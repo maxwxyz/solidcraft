@@ -27,12 +27,12 @@ Changes a default: no
 
 ## Validation
 
-DRAFT: not filled in yet (validation2).
+DRAFT: not filled in yet
 
 ## Screenshots of the behavior (when observable)
 
-DRAFT: not filled in yet (pictures).
+DRAFT: not filled in yet
 
 ## Integration status
 
-DRAFT: not filled in yet (integration2).
+DRAFT: not filled in yet
