@@ -120,6 +120,7 @@ A design keeps the text of a STEP file it imported, so the same list can be made
 A part's `not_used` belongs to the part as a whole, its `on_faces` to some of its faces, edges or corners. The import's own `not_used` is what the file ties to no part, or to several. The part is the one the thing's own references in the file lead to or, when they lead to none, the one a record that points to both ties it to, such as a requirement's assignment. It is never guessed from names, and a list a thing merely shares with a part (an approval, a layer, a category, a style) does not tie them. The notes and drawings that are only drawn are counted for the whole file.
 
 - An import that keeps no STEP text says so in `note`: a file read through cadmpeg is kept as bodies.
+- `split_to_files` writes each part's design with a STEP text of its own, which holds the shapes only. Those designs list nothing; the import's reply is the only place that does.
 - PMI is listed also when `pmi: true` brought it in, because the design does not keep which items came in.
 - An import made with `body_index` lists that body's part and what is of no part.
 - At most 200 parts are listed for each import; `more_parts` counts the others.
