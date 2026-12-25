@@ -28,7 +28,7 @@ Aufgabe:
 1. `crates/display-units` bekommt `Signed`, `typed` und `shown` mit Tests. Keine neue Abhängigkeit in dieser Crate.
 2. Die Abhängigkeit in den Manifesten aller Crates eintragen, die sie später brauchen, damit Stufe 2 `Cargo.lock` nicht anfasst.
 3. Alle Stellen aus Bericht 3.1 über `typed` führen, dazu Exponent und `﹣` im Formelleser, `–` nach der Regel aus 3.4.
-4. Getipptes und Eingefügtes in den Wertfeldern des UI-Kits sofort zu `-` falten. Gemalt wird noch nichts anders.
+4. Getipptes und Eingefügtes in den Wertfeldern des UI-Kits sofort zu `-` falten. Gemalt wird noch nichts anders. `cell_editor_frame` dient auch für Namen und Kommentare, deshalb sagen die Aufrufer künftig, ob die Zelle einen Wert enthält.
 
 Dateien:
 
@@ -47,15 +47,15 @@ Dateien:
 - `crates/script/src/`: `maths.rs`
 - `crates/sketch/`: `Cargo.toml`
 - `crates/ui-egui/`: `Cargo.toml`
-- `crates/ui-egui/src/`: `configurations_ui.rs`, `dialogs_assembly.rs`, `drawing_workspace/detail.rs`, `drawing_workspace/panels.rs`, `drawing_workspace/placement.rs`, `params_named.rs`, `plugin_menu.rs`
+- `crates/ui-egui/src/`: `configurations_ui.rs`, `dialogs_assembly.rs`, `dim_view.rs`, `dim_view/window.rs`, `drawing_workspace/detail.rs`, `drawing_workspace/panels.rs`, `drawing_workspace/placement.rs`, `end_plate_canvas.rs`, `feature_dims.rs`, `params_dialog.rs`, `params_named.rs`, `plugin_menu.rs`, `tool_form/sketch_controls.rs`
 - `crates/ui-kit/`: `Cargo.toml`
-- `crates/ui-kit/src/`: `fields.rs`, `value_focus.rs`
+- `crates/ui-kit/src/`: `fields.rs`, `grid.rs`, `value_focus.rs`
 
 Tests:
 
 - `display-units`: `Signed` mit 0, −0.0, −0.004 bei zwei Stellen, `inf`, Breite und Genauigkeit. `shown` mit `(-5, 3)`, `[-90, 90]`, `10-20`, `1/4-20`, `M8x1`, `B-B`, `ISO 7380-1`, `"STRIP-5"`, `2026-12-25`, `1e-5`, `box/-x`, Umkehrprobe `typed(shown(t)) == t`.
 - `doc/expr.rs`: `1e−3 mm`, `1e−3` mit einem Parameter `e`, `–5 mm`, `10–20 mm` abgelehnt, `'a–b'` unverändert, Fuzz-Test des Lexers weiter grün.
-- `ui-kit`: Einfügen von `−5 mm` in jedes Wertfeld, danach Pfeiltaste, Rad, Ziehen an der Beschriftung. Namen und Kommentare bleiben unverändert (`cell_editor_frame` wird für beides benutzt, deshalb unterscheiden).
+- `ui-kit`: Einfügen von `−5 mm` in jedes Wertfeld, danach Pfeiltaste, Rad, Ziehen an der Beschriftung. Namen und Kommentare bleiben unverändert.
 - Je eine Prüfung für Ansichtswinkel, Versatz, Detailmitte, Plugin-Ganzzahl, CSV der Schweißpunkte.
 - `hostile_params_never_panic` läuft unverändert mit.
 
