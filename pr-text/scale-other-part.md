@@ -22,7 +22,7 @@ Changes a default: no
 
 ## Validation
 
-Head `9849451363`. The tests, the measurements and the pictures are from `535db4fbf9`, one commit earlier; the last commit only changes the text of two format notes.
+Head `7ebbda3346`. The table and the pictures are from `535db4fbf9`. After it, `9849451363` changes the text of two format notes, and the last two commits change how Replace Face finds the frame of its faces and of its target; the other commands look a pick up as on `main` again. Scale is untouched by them.
 
 A plate of 40 x 30 x 10 mm at the origin and a post in another part, its corner made at (60, 0, 0) and the part moved by 100 mm along X. A scale by 2 about `b` puts a point `p` at `2p - b`, so the plate's lowest corner lands on `-b`. Measured in the app by command, with the same script on the nightly `0.72.0-nightly.20261225.242.1` (`main` at `26dd4cd048`) and on this branch:
 
@@ -37,6 +37,8 @@ A plate of 40 x 30 x 10 mm at the origin and a post in another part, its corner 
 | Replace Face, the plate's end onto the post's side | x = 160 | 0 to 160, 0 to 30, 0 to 10 | x 0 to 60 | as expected |
 
 The volumes are 96000 mm³ for every Scale, and 48000 mm³ for Replace Face (18000 mm³ before).
+
+On the head, the engine's tests filtered to `frames::`, `hole`, `replace_face` and `cmd::face`: 1002 passed, 0 failed.
 
 On `535db4fbf9`:
 
@@ -55,6 +57,8 @@ New, in `crates/engine/src/frames_tests.rs`:
 - A design saved by 0.72.0 (`scale-about-a-moved-part-0.72.0.sc`) opens with its plate at x -60 to 20, computes to the same again and keeps it when its Scale is edited with the same corner; with another corner it is about where that is shown.
 - Replace Face onto the post's side, moved, turned, with the plate moved, with the face given by its name, and with the plate named as the body.
 - The right one of two parts whose bodies are made alike, for both tools.
+- Replace Face with the face given by its name and its part placed twice: the first placement goes to x = 160. With `535db4fbf9` it was refused, measured from the other placement.
+- Replace Face with a face given as `{"point": …, "at": …}` where `at` lies on a third part made alike: the target is still the one picked, at x = 60. With `535db4fbf9` the end went to the third part's, at x = 160.
 
 Release 0.72.0 opens a design saved with this change with a warning, builds the Scale as it always did, notices the other place and keeps the plate as it was saved (x -160 to -80).
 
@@ -86,10 +90,11 @@ After: it goes to x = 160.
 
 ## Integration status
 
-Starts at `03532a00e9` and has #40476 merged in up to its head `f4d78dbf08`. Checked for text conflicts on `9849451363`: none with `main` at `60f0d7c85f`, with #40141 at `22ff61326b`, with #40221 at `95d0a75984`, with #40475 at `3f0744c760` or with #40482 at `a727b92058`. Two PRs change the same lines, and both sides stay:
+Starts at `03532a00e9` and has #40476 merged in up to its head `f4d78dbf08`. Checked for text conflicts on `7ebbda3346`: none with `main` at `a72450a30b`, with #40141 at `22ff61326b`, with #40221 at `95d0a75984`, with #40475 at `3f0744c760` or with #40482 at `a727b92058`. These PRs change the same lines, and both sides stay:
 
 - #39431 at `7c9caf9249`, in `replace_face` (`crates/engine/src/cmd/features_more.rs`): its `target_face_normal` finds the target's normal, and the plane is then taken into the replaced faces' part as here.
 - #40468 at `55f533c9c0`, where Scale finds its base point (`crates/doc/src/eval.rs`): its check `placed_by_what_is_there` goes before that. #40476 has the same conflict.
+- #40135 at `9f27e673b8` and #39755 at `2bd040c5a9`, in `crates/ui-egui/src/dialogs.rs` (#39755 also in `dialogs_auto.rs`), through #40476.
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
 
