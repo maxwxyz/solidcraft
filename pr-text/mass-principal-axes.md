@@ -47,10 +47,10 @@ Tests run at the last commit, `b62e48dfe6`, all passed:
 
 - `solidcraft-engine`: 216 integration tests (construction geometry, mass and measuring), 846 for schemas and command contracts, and 548 library tests chosen by name (construction, mass, inertia, command contracts).
 - `solidcraft-ui-egui`: 644 library tests chosen by name (dialogs, timeline, icons, command help), 16 integration tests (every dialog's place and width, ribbon, other windows) and the 5 of `icon_audit`.
-- `solidcraft-doc`: 104 tests on construction geometry, references, reuse and pending formats, and all 353 evaluation cost tests that are not ignored.
+- `solidcraft-doc`: 104 tests on construction geometry, references, reuse and pending formats, and all 354 evaluation cost tests that are not ignored.
 - `cad-geom`: its 5 mass tests, at `469b6870f3`, which has the same `solidcore`.
 
-`cargo xtask` `lists`, `assets`, `icons`, `licences --check`, `skills`, `layers`, `ui-containers`, `ui-modules`, `mesh-decisions`, `app-geometry`, `maths-copies`, `raw-files`, `ui-text-ids`, `package-includes` and `i18n --check --no-registry`, `rustfmt --check` on the changed files and `scripts/test-format-pending.sh`: passed.
+Also at `b62e48dfe6`: `cargo xtask` `lists`, `assets`, `icons`, `licences --check`, `skills`, `layers`, `ui-containers`, `ui-modules`, `mesh-decisions`, `app-geometry`, `maths-copies`, `raw-files`, `ui-text-ids`, `package-includes` and `i18n --check --no-registry`, `rustfmt --check` on the changed files and `scripts/test-format-pending.sh`: passed.
 
 Not run here: the full test suites, clippy, the wasm check and `cargo xtask kernel-cases --coverage`. They are left to CI.
 
