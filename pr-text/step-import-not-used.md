@@ -81,7 +81,17 @@ The records in the tests are written by hand after ISO's published AP242 schema;
 
 ## Screenshots of the behavior (when observable)
 
-(pictures follow)
+One file, a plate with a hinge eye that also holds a hinge joint, two hole features, a wire harness segment, a setup for additive manufacturing, a process plan and a requirement. Those records were written by hand.
+
+Before, with the published release 0.72.1: the status line and Messages say only `Opened hinge-plate`.
+
+![Release 0.72.1 after opening hinge-plate.step: the status line and the Messages list say only "Opened hinge-plate"](images/step-import-not-used-before.png)
+
+The command line, `solidcraft-cli eval hinge-plate.step`, prints nothing on stderr with release 0.72.1. Built from `db3f00a035` it prints:
+
+```text
+note: not used from the file: joints (1), hole features (2), wire harness segments (1), additive manufacturing setups (1), process plans (1), requirements (1)
+```
 
 ## Integration status
 
