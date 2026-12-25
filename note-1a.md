@@ -5,26 +5,35 @@ Kein Hindernis. Beide Branches sind gepusht und können als Basis dienen. Code �
 | Branch | Commit |
 |---|---|
 | `claude/tolerance-move-calculation` | `5c4aaba5cb`, enthält `claude/tolerance-spread-maths` bis `c161dcd0f2` |
-| `claude/tolerance-study-evaluate` | `cbb357cc2f`, enthält den Stand darüber |
+| `claude/tolerance-study-evaluate` | `89cf03b4c2`, enthält den Stand darüber |
 
 ## Gebaut und getestet
 
 | Was | Commit | Ergebnis |
 |---|---|---|
-| `cargo test --profile ci -p solidcraft-engine --test integration -- tolerance_stack` | `7d454114cf` | 26 bestanden |
-| Bytevergleich von `inspect.tolerance_stack` gegen `main`, 301 Anfragen, 56 davon abgelehnt | `7d454114cf` | 301 gleich |
-| `cargo test --profile ci -p solidcraft-engine --test integration -- tolerance_ schema::coverage` | `37cce88708` | 58 bestanden, 11 davon zu `tolerance.study.evaluate` |
-| dieselbe Testdatei, Filter `unit::schema::` | `37cce88708` | 841 bestanden |
-| `cargo test -p cad-geom --lib` | `cbb357cc2f` | 660 bestanden, 1 übersprungen |
+| `cargo test -j1 --profile ci -p solidcraft-engine --test integration -- tolerance_ schema` | `89cf03b4c2` | 882 bestanden, 11 davon zu `tolerance.study.evaluate` |
+| `cargo test -j1 --profile ci -p solidcraft-engine --test integration -- tolerance_stack` | `5c4aaba5cb` | 26 bestanden |
+| Bytevergleich von `inspect.tolerance_stack` gegen die Datei von `main`, 301 Anfragen, 56 davon abgelehnt | `7d454114cf` | 301 gleich |
+| `cargo test -p cad-geom --lib` | `cbb357cc2f` | 660 bestanden, 1 übersprungen (Zeitmessung) |
 
-Der Vergleich für "vorher" lief mit der Datei `tolerance_stack.rs` von `main` im sonst gleichen Baum.
+Den Bytevergleich habe ich nach dem Zusammenlegen von Streuungsformel und Zufallsgenerator nicht wiederholt, weil ihr ihn selbst macht. Die festgeschriebenen Antworten, auf das letzte Bit verglichen, bestehen auf `5c4aaba5cb`.
 
-## Noch nicht gelaufen
+## Behoben
 
-- Engine-Tests und Bytevergleich nach dem Zusammenlegen von Streuungsformel und Zufallsgenerator (`5c4aaba5cb`). Der Bau läuft mit `-j1` und dauert über eine Stunde.
-- Danach dasselbe für `claude/tolerance-study-evaluate`.
-- Clippy für die Engine und `hostile_params_never_panic` über alle Befehle.
-- Die PR-Texte folgen mit den Ergebnissen.
+`tolerance.study.evaluate` zählt seit `89cf03b4c2` als lesend und läuft auf einer Kopie. Der Befund stimmte.
+
+## Läuft noch
+
+- `copy_read_audit` in `solidcraft-ui-egui`
+- `control_pending` und `hostile_params_never_panic` in der Engine
+
+Clippy für die Engine und der wasm-Bau sind nicht gelaufen.
+
+## Dateien
+
+- `pr-tolerance-move-calculation.md` für 40280, `pr-tolerance-study-evaluate.md` für 40281
+- `example-tolerance-study-evaluate.md`: Anfrage und echte Antwort, eine von zwei Grenzen verletzt
+- `before-inspect-tolerance-stack.json`: ganze Antwort auf das Beispiel aus 36583 mit dem Code von `main`. Mit `7d454114cf` ist sie Byte für Byte gleich.
 
 ## Was sich für die anderen Pakete geändert hat
 
