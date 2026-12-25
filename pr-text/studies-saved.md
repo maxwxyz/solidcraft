@@ -1,5 +1,6 @@
-> **Working note, not for the PR.** Still to run on 0210832810: the engine tests of tolerance studies, `hostile_params_never_panic` and clippy. They start when clippy on the cases branch is done; please wait for them. The example below ran on 34cb24d55c, which contains 0210832810; the study commands without a case are the same there.
+> **Working note, not for the PR.** Complete: nothing is running or left to do for 0210832810. The rest of this file is the full PR text; the example ran on this commit.
 > `inspect` and `list` read on a copy (`READ_ON_A_COPY` in `control_job.rs`), not on the window, because `inspect` with a case builds another state of the design. The app crate's audit tests for that list have not been run here; they are left to CI.
+> The 671 `cad-geom` tests on macOS ran in another session, so they are not in the text.
 
 # Tolerance studies: a study is saved with the design and follows its parameters and drawing dimensions
 
@@ -26,11 +27,13 @@ Changes a default: no
 
 ## Validation
 
-At the earlier head f18d9f7165 (before the text-id anchors and the new check of edits):
+At 0210832810:
 
-- `solidcraft-engine --test integration`, filter `tolerance_`: 56 passed. `hostile_params_never_panic`: passed.
-- `solidcraft-doc`, filter `tolerance_study`: 7 passed.
+- `solidcraft-engine --test integration`, filter `tolerance_`: 59 passed, 0 failed.
+- `solidcraft-engine --lib`: `hostile_params_never_panic` passed, `schema_defaults_are_valid` passed, filter `tolerance`: 62 passed.
+- `solidcraft-doc`, filter `tolerance_study`: 7 passed. `solidcraft-feature-tolerance`: 7 passed.
 - `solidcraft-format`, filter `newer`: 14 passed (run on the working copy committed as 0210832810).
+- Clippy with `-D warnings`: clean for the libraries of `solidcraft-format`, `solidcraft-feature-tolerance`, `solidcraft-doc`, `solidcraft-engine` and `solidcraft-ui-egui`, and for the engine integration tests.
 
 The tests cover a study with a live parameter that is saved, reopened and evaluated again; a lost source that names its row; an older design that opens unchanged; and one undo that takes back one edit.
 
@@ -111,7 +114,6 @@ replies
 
 ```json
 {
-  "cases": [],
   "measures": [
     "gap"
   ],
