@@ -1,7 +1,3 @@
-<!-- Branch: claude/tolerance-spatial-chains, commit 3393fb7cc93b632858848f8bb8fce77abd0e668c.
-Stacked on claude/tolerance-study-evaluate (37cce88708) and claude/tolerance-chain-maths (1ddad36fb4).
-Upstream main has fdf1554862 or later; not merged here. -->
-
 # Title
 
 Tolerance study: a measure can be read at the end of a chain of moves and turns, in a plane or in space
@@ -20,6 +16,8 @@ Turns make the result curved, so checking only the limits of each size can miss 
 - `found`: the worst values that real sizes gave, with those sizes,
 - `linear_estimate`: the straight-line estimate, which never decides a requirement.
 
+`to_lower` and `to_upper` of a contribution, and `shift` of a cause, say how far the worst value comes back when that one size alone returns to nominal. In a sum that is its own part, as before. In a chain sizes act together, so these need not add up.
+
 If a limit lies between `found` and `worst_case`, its status is `undecided` and the study is not satisfied. An unproven limit is never reported as met. Sums reply as before, apart from a new `unit` for each contribution.
 
 Part of #36601
@@ -28,7 +26,7 @@ It also covers the open flat chains of #36600. Not included: closed loops and sl
 
 **Open questions of the concept, answered here as it recommends:** 2D and 3D share one kind of chain, and "undecided" is a possible result. The second is one status in `study/requirement.rs`.
 
-**Limits:** at most 256 steps (a move counts once for each axis), 62 variables, two whole turns for an angle, and a fixed amount of work for each end of the range. With many wide angles the guaranteed range stays loose. In a measured flat chain of 12 arms with ±1° at each joint it was still about 8 mm wider than what was found, on a reach of some 35 mm. 64 measures of the most expensive kind took about 17 s in an optimised build.
+**Limits:** at most 256 steps (a move counts once for each axis), 62 variables, two whole turns for an angle, and a fixed amount of work for each end of the range. A chain so large that rounding could move its result by more than a millionth of a millimetre is refused. With many wide angles the guaranteed range stays loose: for a flat chain of 12 arms of 10 ±0.1 mm with ±1° at each joint, the guaranteed upper end was 44.9 mm and the largest value found 38.6 mm. 64 measures of the most expensive kind took about 16 s in an optimised build. The command counts as reading and runs on a copy (#40281), so it does not hold the window.
 
 Changes a default: no
 
@@ -36,15 +34,13 @@ Test change: an angle used in a sum is still refused, but now where the sum uses
 
 ## Validation
 
-Commit 3393fb7cc9, on Linux:
+Commit 8a1e8a30d5, on Linux:
 
-- `cargo test -p solidcraft-engine --test integration -- tolerance_`: 54 passed, 0 failed, 17 of them for `tolerance.study.evaluate`. Built with the `ci` profile, the engine crate itself without optimisation, to fit into 15 GB of memory.
-- `cargo test -p solidcraft-feature-tolerance --lib`: 12 passed.
-- `cargo test -p cad-geom --lib` in `solidcore/`: 658 passed, 1 ignored.
-- Clippy with `-D warnings`: clean for `solidcraft-engine` (library and `integration`) and `solidcraft-feature-tolerance`. In `cad-geom` it reports two uses of `powi` in the tests of `scatter.rs`, which this change does not touch.
-- `cargo fmt --check` for the three crates; `cargo xtask layers`, `app-geometry`, `lists` and `mesh-decisions`: passed.
-
-Not run: the full `cargo xtask ci`, the wasm build, and the engine's library tests, among them `hostile_params_never_panic`; that test binary did not fit into the memory of the machine.
+- `cargo test -p solidcraft-engine --test integration -- tolerance_ schema`: 890 passed, 0 failed, 18 of them for `tolerance.study.evaluate`. Built with the `ci` profile, the engine crate itself without optimisation.
+- `cargo test -p solidcraft-feature-tolerance --lib`: 15 passed.
+- `cargo test -p cad-geom --lib _chain` in `solidcore/`: 36 passed, among them all of `limited_chain` and `placement_chain`.
+- `cargo clippy --all-targets -- -D warnings` for `solidcraft-feature-tolerance` and `cad-geom`: clean.
+- `cargo fmt --check` for `solidcraft-engine`, `solidcraft-feature-tolerance` and `cad-geom`: clean.
 
 | Case | Expected | Measured |
 |---|---|---|
@@ -55,6 +51,8 @@ Not run: the full `cargo xtask ci`, the wasm build, and the engine's library tes
 | 100 mm link at 0 ±1° | x up to 100 mm at 0°, y ±1.745241 mm | equal within 1e-11, at 0° |
 | 100 mm along x turned 1° about y | z = -1.745241 mm; 0 with the pivot at the measured point | equal within 1e-11 |
 | Straight chain, 30 ±0.3 less 29.6 ±0.4 mm | as the sum: 0.4 mm, -0.3 to 1.1 mm | equal within 1e-12 |
+| 12 arms of 10 mm at 0° -1°/+5°, along x | 120 mm, all straight at nominal | found and guaranteed, equal within 1e-11 |
+| Offset of 0 to 0.1 mm turned by ±180°, lower limit -0.05 mm | violated at -0.1 mm, both sizes named | both named, shifts -0.2 and -0.1 mm |
 | 24 arms at 0 ±60°, a lower limit the search cannot settle | undecided, not satisfied | undecided, not satisfied |
 
 ## Screenshots of the behavior (when observable)
@@ -107,8 +105,8 @@ A command without a window. Request and complete reply for the two arms:
           "nominal": 3.0,
           "size_at_lower": 2.9,
           "size_at_upper": 3.1,
-          "to_lower": -0.05935226918574976,
-          "to_upper": 0.060632371551998965,
+          "to_lower": -0.05943394085998399,
+          "to_upper": 0.0605806698724356,
           "unit": "mm",
           "variable": "arm_1"
         },
@@ -118,8 +116,8 @@ A command without a window. Request and complete reply for the two arms:
           "nominal": 90.0,
           "size_at_lower": 91.0,
           "size_at_upper": 89.0,
-          "to_lower": -0.04206270254400568,
-          "to_upper": 0.04171178812265097,
+          "to_lower": -0.040785341656513374,
+          "to_upper": 0.04297567303167593,
           "unit": "deg",
           "variable": "knee"
         },
@@ -129,8 +127,8 @@ A command without a window. Request and complete reply for the two arms:
           "nominal": 4.0,
           "size_at_lower": 3.9,
           "size_at_upper": 4.1,
-          "to_lower": -0.07963415994298195,
-          "to_upper": 0.08035431835221463,
+          "to_lower": -0.08024458967502213,
+          "to_upper": 0.07979798210387212,
           "unit": "mm",
           "variable": "arm_2"
         }
@@ -162,21 +160,21 @@ A command without a window. Request and complete reply for the two arms:
             {
               "at": "upper",
               "name": "arm_2",
-              "shift": 0.08035431835221463,
+              "shift": 0.07979798210387212,
               "size": 4.1,
               "variable": "arm_2"
             },
             {
               "at": "upper",
               "name": "arm_1",
-              "shift": 0.060632371551998965,
+              "shift": 0.0605806698724356,
               "size": 3.1,
               "variable": "arm_1"
             },
             {
               "at": "lower",
               "name": "knee",
-              "shift": 0.04171178812265097,
+              "shift": 0.04297567303167593,
               "size": 89.0,
               "variable": "knee"
             }
@@ -200,4 +198,4 @@ A command without a window. Request and complete reply for the two arms:
 
 ## Integration status
 
-Stacked on the pull request that adds `tolerance.study.evaluate` and on the one with the chain maths (#40178). `placement_chain.rs` gains only a factor for each link. No upstream `main` was merged into this branch; a trial merge with 29ae86b186 had no conflicts.
+Stacked on #40281, which adds `tolerance.study.evaluate`, and on the chain maths in #40178. `placement_chain.rs` gains only a factor for each link and two reasons to refuse. A trial merge of 8a1e8a30d5 with upstream `main` at 47d91ba1d8 had no conflicts.
