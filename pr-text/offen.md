@@ -8,6 +8,8 @@ Alles hier ist gemeldet, nichts davon ist in #40626 geändert.
 2. **Eine Ecke an der zweiten Platzierung eines Teils** (`Post part:2`) wird an der ersten Platzierung gelesen. Die Referenz speichert nicht, welche Platzierung gemeint war. Move um eine Kante macht es dort richtig.
 3. **Replace Face folgt dem Zielteil nicht.** Gespeichert wird eine feste Ebene, nicht die Fläche. Wird das Zielteil danach bewegt, bleibt das Ergebnis stehen. Das war vorher so und bleibt so. Folgen würde es nur mit einer gespeicherten Referenz, also einem neuen Feld im Format.
 
+4. **Gewinde je Körper.** Scale rechnet die gespeicherten Gewinde jetzt mit dem Maßstab des eigenen Körpers um (#40476). Einen eigenen Test dafür gibt es nicht: Ein Gewinde bleibt nur bei einem Faktor erhalten, der praktisch 1 ist, und dann ist kein Unterschied messbar.
+
 ## Weitere Werkzeuge mit demselben Weg?
 
 Verglichen wurde je Werkzeug dieselbe sichtbare Lage: das zweite Teil an Ort und Stelle gebaut, und an anderer Stelle gebaut und dorthin verschoben. Die Ergebnisse müssen gleich sein. Gemessen auf dem Nightly `0.72.0-nightly.20261225.242.1` per Befehl, mit der Wurzel, dem einen und dem anderen Teil aktiv.
@@ -25,3 +27,7 @@ Verglichen wurde je Werkzeug dieselbe sichtbare Lage: das zweite Teil an Ort und
 ## Berichtigung im Issue #40625
 
 Der Satz unter der Tabelle nennt eine um 30 mm verschobene Platte. Dort liegt der angeklickte Punkt (60, 0, 0) auf der Kante der Platte selbst, und x = 70 ist deren eigene Ecke. Als Beispiel taugt das nicht. Mit 10 mm ist die Platte frei, und der benutzte Punkt ist ebenfalls x = 70 (nachgemessen auf demselben Nightly). Richtig muss es heißen: "with the plate moved by 10 mm and the post left at (60, 0, 0), the point used is x = 70". In `issue-scale-other-part.md` ist es geändert.
+
+## Berichtigung in den Formatvermerken
+
+Beide Vermerke zu Scale sagten, 0.72.0 baue ein solches Design wie früher. Nachgemessen: 0.72.0 rechnet wie früher, bemerkt die Abweichung, warnt und behält den gespeicherten Körper. Der Satz ist in #40626 (`9849451363`) in beiden Dateien berichtigt, auch in `scale-about-placed-point.rs` aus #40476. Für #40476 allein habe ich deshalb keinen neuen Kopf gemacht.

@@ -36,6 +36,7 @@ Commit `f4d78dbf08`:
 - On `2ff06a2a79`, the app crate's tests filtered to `scale`, `only_scale`, `fields_of_one_purpose`, `round_pick_tests`, `snap_wake`, `clipboard`, `dialogs_move` and `dialogs_align`: 355 passed, 0 failed.
 - The last commit puts the change and the test of #40141 in place of an own version of the same. In that form they ran on #40475 (`3f0744c760`), which has the same code there; on this branch they did not run. All tests ran with a 32 MB thread stack.
 - On `6572c42758`, where this branch starts, five of the new and extended tests fail, in the versions of the first commit; the scene of two of them was corrected afterwards and not tried there again. `scale_about_a_construction_point_of_a_moved_and_turned_part_is_about_that_point` passes there: the command could do that already. `only_scales_base_point_takes_points_and_faces_alike` needs this change to compile.
+- The five tests of the last two commits fail with the sources of `03532a00e9`, the commit before them: another point by an edit, bodies of two parts, the holes of a perforated sheet, the middle of an edge on a part whose move is not captured, and the picked middle after 256 other points. That was tried on the branch of #40626.
 
 Not run: the whole test suite, Clippy, the tests of the `doc` crate and the other tests; CI does that.
 
@@ -59,7 +60,7 @@ The picture after is from a build of this branch merged with `codex/edge-middle-
 
 ## Integration status
 
-Starts at `6572c42758`, the head of #39692. Checked for text conflicts on `f4d78dbf08`: none with `main` at `47d91ba1d8`, with #40141 at `22ff61326b`, with #40221 at `95d0a75984`, with #40482 at `a727b92058` or with #40475 at `3f0744c760`. With #40468 at `55f533c9c0` there is one in `crates/doc/src/eval.rs`, where Scale finds its base point: #40468 adds its check `placed_by_what_is_there` before that, and both stay.
+Starts at `6572c42758`, the head of #39692. Checked for text conflicts on `f4d78dbf08`: none with `main` at `60f0d7c85f`, with #40141 at `22ff61326b`, with #40221 at `95d0a75984`, with #40482 at `a727b92058` or with #40475 at `3f0744c760`. With #40468 at `55f533c9c0` there is one in `crates/doc/src/eval.rs`, where Scale finds its base point: #40468 adds its check `placed_by_what_is_there` before that, and both stay.
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
 

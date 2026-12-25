@@ -30,7 +30,8 @@ Commit `3f0744c760`:
 - `cargo fmt --all -- --check` and `git diff --check`: clean.
 - The app crate's tests filtered to `round_pick_tests`, `snap_wake`, `selection`, `fields_of_one_purpose`, `construct`, `tangent`, `cell_grid`, `living_hinge`, `scale`, `dialogs_move` and `dialogs_align`: 844 passed, 0 failed.
 - The engine's tests filtered to `construct` and `frames::`: 274 passed, 0 failed. Both ran with a 32 MB thread stack.
-- The new and extended tests fail on `6572c42758`, where this branch starts, and the other tests in `round_pick_tests.rs` pass there. The longer list in the table test was not tried there.
+- The new and extended tests of the fields fail on `6572c42758`, where this branch starts, and the other tests in `round_pick_tests.rs` pass there. The longer list in the table test was not tried there.
+- The two tests of the last commit, `a_picked_middle_outlasts_the_points_woken_after_it` and the middle of an edge on a part whose move is not captured, fail without the change. That was tried on the branch of #40626, with the sources of #40476 at `03532a00e9`.
 
 Not run: the whole test suite, Clippy and the other tests; CI does that.
 
@@ -54,7 +55,7 @@ The picture after is from a build of this branch merged with `codex/scale-constr
 
 ## Integration status
 
-Starts at `6572c42758`, the head of #39692. Checked for text conflicts on `3f0744c760`: none with `main` at `47d91ba1d8`, with #40141 at `22ff61326b`, with #40482 at `a727b92058`, with #40468 at `55f533c9c0` or with #40476 at `f4d78dbf08`. With #40221 at `95d0a75984` there is one in `crates/ui-egui/src/dialogs.rs`, where both sort the construction tools' fields by purpose: `Takes` gets #40221's cases plus `Point`, and `At point` in Tangent Plane becomes `SelInput::point`.
+Starts at `6572c42758`, the head of #39692. Checked for text conflicts on `3f0744c760`: none with `main` at `60f0d7c85f`, with #40141 at `22ff61326b`, with #40482 at `a727b92058`, with #40468 at `55f533c9c0` or with #40476 at `f4d78dbf08`. With #40221 at `95d0a75984` there is one in `crates/ui-egui/src/dialogs.rs`, where both sort the construction tools' fields by purpose: `Takes` gets #40221's cases plus `Point`, and `At point` in Tangent Plane becomes `SelInput::point`.
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
 
