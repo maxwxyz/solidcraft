@@ -1,4 +1,4 @@
-> **Working note, not for the PR.** Everything asked for has run on 34cb24d55c except clippy, which is running. The rest of this file is the full PR text.
+> **Working note, not for the PR.** Complete: nothing is running or left to do for 34cb24d55c. The rest of this file is the full PR text.
 
 # Tolerance studies: a case checks a saved study in another configuration, position or with other sizes
 
@@ -30,6 +30,7 @@ At 34cb24d55c:
 - `solidcraft-engine --lib`: `hostile_params_never_panic` passed, `schema_defaults_are_valid` passed, filter `tolerance`: 62 passed.
 - `solidcraft-doc`, filter `tolerance_study`: 9 passed; filter `newer_file`: 14 passed. `solidcraft-feature-tolerance`: 7 passed.
 - `cargo fmt --all --check`: clean.
+- Clippy with `-D warnings`: clean for the libraries of `solidcraft-format`, `solidcraft-feature-tolerance`, `solidcraft-doc`, `solidcraft-engine` and `solidcraft-ui-egui`, and for the engine integration tests.
 
 | Case | Expected | Measured |
 |---|---|---|
