@@ -50,11 +50,10 @@ Tests run at the last commit, `cca53213bf`, all passed:
 - `solidcraft-engine`: 489 integration tests chosen by name (construction geometry, mass and measuring, components, placements, links, patterns, Combine, deleting), 846 for schemas and command contracts, and 765 library tests (construction, mass, inertia, command contracts).
 - `solidcraft-ui-egui`: 660 library tests chosen by name (dialogs, timeline, icons, command help), 16 integration tests (every dialog's place and width, ribbon, other windows) and the 5 of `icon_audit`.
 - `solidcraft-doc`: 397 library tests chosen by name, 306 of them on evaluation cost and reuse, the others on construction geometry, assemblies, renames and pending formats.
+- `cad-geom`: all of its tests, on macOS arm64 with Rust 1.100.1: 634 passed, 2 ignored.
 - `cargo xtask` `lists`, `assets`, `icons`, `licences --check`, `skills`, `layers`, `ui-containers`, `ui-modules`, `mesh-decisions`, `app-geometry`, `maths-copies`, `raw-files`, `ui-text-ids`, `package-includes` and `i18n --check --no-registry`, `rustfmt --check` on the changed files and `scripts/test-format-pending.sh`.
 
-Run earlier on code that has not changed since: the 5 mass tests of `cad-geom` at `469b6870f3`, and the 10 tests of `solidcraft-geom` on mass properties, inertia and principal axes at `7f2525dff5`.
-
-Not run here: the full test suites, clippy, the wasm check and `cargo xtask kernel-cases --coverage`. They are left to CI.
+Not run: the full test suites of these three crates, clippy, the wasm check and `cargo xtask kernel-cases --coverage`. They are left to CI.
 
 ## Screenshots of the behavior (when observable)
 
@@ -62,6 +61,6 @@ To be added.
 
 ## Integration status
 
-Built on `claude/mass-center-point` at `a51377e822`, which is based on upstream `main` at `0b976da3bc`. Merge that change first. Checked against `47d91ba1d8` on 25 December 2026: it merges without conflicts. The tests were not run again after a merge.
+Built on `claude/mass-center-point` at `a51377e822`, which is based on upstream `main` at `0b976da3bc`. Merge that change first. Checked against `47d91ba1d8` on 25 December 2026: it merges without conflicts.
 
 [#31372, Coordinate System](https://github.com/tangency-labs/solidcraft/pull/31372) changes some of the same files. This change only adds cases there and takes nothing from it.
