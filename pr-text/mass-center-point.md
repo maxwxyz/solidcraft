@@ -23,6 +23,7 @@ How it decides:
 - A renamed body is still found. A body joined into another by Combine counts as the body it is part of now, and the step says so.
 - If a body is gone, or none of them has a mass, the step fails with the reason. It never falls back to the origin or to the bodies that are left.
 - In a component the point is in that component's coordinates, so it moves with the component.
+- A step inside a component sees each of its bodies once. Two placements of the same body are refused there, and the message says to activate the root, where both can be weighed.
 - A design without such a step does no extra mass calculation.
 
 Not part of this: one point for a whole assembly with moving parts.

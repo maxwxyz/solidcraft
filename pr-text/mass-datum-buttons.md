@@ -22,7 +22,24 @@ Changes a default: no
 
 ## Validation
 
-DRAFT: not filled in yet (validation3).
+Expected and measured values, compared to within 1e-9:
+
+| Case | Expected | Measured |
+|---|---|---|
+| Block 40 × 20 × 10 mm, Create Point, then Create Axes | a point at (20, 10, 5) and axes along X, Y and Z through it, two undo steps in all, the window stays open | the same |
+| The block then made 60 mm long by its parameter | point and axes at (30, 10, 5) | the same |
+| A 20 mm cube placed twice, 100 mm apart, the second placement selected | one point at (110, 10, 10) | the same |
+| Both placements selected while their component is active | nothing is made, and the status line says to activate the root | the same |
+| The body left out of the mass, or opened by Unstitch | no buttons | no buttons |
+
+Tests run at the last commit, `7f2525dff5`, all passed:
+
+- `solidcraft-ui-egui`: 661 library tests chosen by name (Properties window, dialogs, timeline, icons, command help) and 16 integration tests (every dialog's place and width, ribbon, other windows).
+- `cargo xtask` `lists`, `assets`, `icons`, `licences --check`, `skills`, `layers`, `ui-containers`, `ui-modules`, `mesh-decisions`, `app-geometry`, `maths-copies`, `raw-files`, `ui-text-ids`, `package-includes` and `i18n --check --no-registry`, and `rustfmt --check` on the changed files.
+
+This step changes only the interface and its texts. The tests of the document and engine code ran on the branch below it.
+
+Not run here: the full test suites, clippy and the wasm check. They are left to CI.
 
 ## Screenshots of the behavior (when observable)
 
@@ -30,4 +47,6 @@ To be added: the window at 1280×720 with both buttons, the result in the view a
 
 ## Integration status
 
-DRAFT: not filled in yet (integration3).
+Built on `claude/mass-principal-axes` at `b62e48dfe6`, and with it on upstream `main` at `0b976da3bc`. Merge the two earlier changes first. Checked against `29ae86b186` on 25 December 2026: it merges without conflicts. The tests were not run again after a merge.
+
+The work on [#10998](https://github.com/tangency-labs/solidcraft/issues/10998), measuring the inertia about an axis you pick, adds a row to the same window. Here the window gets only the calls. The code is in `crates/ui-egui/src/properties_datums.rs`, so the two should meet in a few lines at most.
