@@ -31,7 +31,35 @@ Changes a default: no
 
 ## Validation
 
-DRAFT: not filled in yet (validation1).
+Two 20 mm cubes, A centered at (10, 10, 10) and B at (90, 10, 10). All values in mm, compared to within 1e-9, those of the sketch to within 1e-6:
+
+| Case | Expected | Measured |
+|---|---|---|
+| Same material | (50, 10, 10) | (50, 10, 10) |
+| B twice as dense | (63.333, 10, 10) | (63.333, 10, 10), the same as Center of Mass |
+| Density of B's material edited to three times that of A | (70, 10, 10) | (70, 10, 10) |
+| B 40 mm long, from x = 80 to 120, same material | (70, 10, 10) | (70, 10, 10), the same after saving and opening again |
+| B's Include in Mass turned off | (10, 10, 10) | (10, 10, 10) |
+| B cut in half after the point | (50, 10, 10) | (50, 10, 10) |
+| Both bodies moved 5 mm up after the point | (50, 10, 15) | (50, 10, 15) |
+| Sketch on a plane through the point, B 20 mm, 40 mm and 20 mm long | x = 50, 70, 50 | x = 50, 70, 50, the last two in the design opened again |
+| Point in a component moved by 100 mm | (110, 10, 10) in the design, (10, 10, 10) in the component | the same |
+
+Also tested: undo of a material change, a renamed body, a body joined into another by Combine, a deleted body, a body opened by Unstitch, all bodies left out of the mass, a perforated sheet, two placements of one part, wrong parameters, the dialog with bodies selected before, Edit Feature with nothing changed and with a body taken out, and the Type row of the Point tool.
+
+A cost test counts the bodies that are weighed: 0 in a design without the step, 2 for a point on two bodies, 0 when only another body's material changes or a later feature is added.
+
+Tests run at `e145cef7f8`, all passed. Those of `solidcraft-doc` and the 858 ran at `aef22e61e2`, which has the same engine and document code:
+
+- `solidcraft-engine`: 210 integration tests (construction geometry, mass and measuring), 858 for schemas and command contracts, and 548 library tests chosen by name (construction, mass, inertia, command contracts).
+- `solidcraft-ui-egui`: 643 library tests chosen by name (dialogs, Point window, timeline, icons, command help).
+- `solidcraft-doc`: 90 tests on construction geometry, references and pending formats, and 364 on evaluation cost and reuse.
+
+At the last commit, `e0a67abbed`, which only changes a test in `solidcore/crates/cad-geom`: the 4 mass tests of `cad-geom`.
+
+`cargo xtask` `lists`, `assets`, `icons`, `licences --check`, `skills`, `layers`, `ui-containers`, `ui-modules`, `mesh-decisions`, `app-geometry`, `maths-copies`, `raw-files`, `ui-text-ids`, `package-includes` and `i18n --check --no-registry`, `rustfmt --check` on the changed files and `scripts/test-format-pending.sh`: passed.
+
+Not run here: the full test suites, clippy, the wasm check and `cargo xtask kernel-cases --coverage`. They are left to CI.
 
 ## Screenshots of the behavior (when observable)
 
@@ -39,4 +67,6 @@ To be added.
 
 ## Integration status
 
-DRAFT: not filled in yet (integration1).
+Based on upstream `main` at `0b976da3bc`. Checked again against `29ae86b186` on 25 December 2026: it merges without conflicts. The tests were not run again after a merge.
+
+[#31372, Coordinate System](https://github.com/tangency-labs/solidcraft/pull/31372) changes some of the same files. This change only adds cases there and takes nothing from it.
