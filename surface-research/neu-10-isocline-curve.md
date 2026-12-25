@@ -9,7 +9,7 @@ I design a moulded part. The parting line runs where the wall changes from "open
 Read on `main` at `0b976da3bc`, not run:
 
 - [`inspect.draft`](https://github.com/tangency-labs/solidcraft/blob/0b976da3bc2406ccde5b057f049805e1a13a8ab6/crates/engine/src/cmd/surface_analysis.rs#L40) colours the faces by draft angle. The border between two colours is this line, but it can't be used for modelling.
-- For drafts at a parting line and for mould tools there is geometry of this kind inside some features. No command was found that gives the line itself.
+- [`solid.parting_draft`](https://github.com/tangency-labs/solidcraft/blob/0b976da3bc2406ccde5b057f049805e1a13a8ab6/crates/engine/src/cmd/parting_draft.rs#L19) needs a plane as the parting. `inspect.silhouette` returns a picture mask for a view, not a curve. No command was found that gives the line itself.
 - A curve through hand-picked points can stand in, but it doesn't follow when the shape changes.
 
 ### How you imagine it working
@@ -55,4 +55,4 @@ The draft angle is the angle between the face and the pull direction. Pull is +Z
 
 ### Related
 
-#34067 and #36473 extend the curves that come from faces. #37083 lets Trim use 3D curves.
+#34067 and #36473 extend the curves that come from faces. #37083 lets Trim use 3D curves. #31177 asked for a parting surface from a pull direction and is closed.
