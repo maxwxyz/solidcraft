@@ -32,10 +32,11 @@ At commit 57a3236032, on Linux:
 - `solidcraft-feature-tolerance`: 14 passed.
 - Engine, `tolerance_study`: 18 passed, 8 of them for the new command. `tolerance_stack`: 26 passed. `control_pending`: 6 passed.
 - Engine, every test with `schema` in its name: 1274 passed, `a_number_a_mode_ignores_is_not_bounded_in_the_schema` among them. `hostile_params_never_panic` passed.
-- Clippy with `-D warnings` for `cad-geom` (library) and `solidcraft-feature-tolerance`; formatting of the changed Rust files.
+- `solidcraft-ui-egui`: `copy_read_audit` 2 passed, `control_job` 31 passed (2 ignored), `i18n` 158 passed.
+- Clippy with `-D warnings` for `cad-geom` (library), `solidcraft-feature-tolerance` and `solidcraft-engine` (library and integration tests); formatting of the changed Rust files.
 - `cargo xtask lists`, `layers`, `app-geometry`, `skills` and `mesh-decisions`.
 
-The engine tests were built with `solidcore-kernel` unoptimised, to fit the machine's memory.
+The engine and `ui-egui` tests were built with `solidcore-kernel` unoptimised, to fit the machine's memory.
 
 | Bore and shaft | Expected gap | Measured |
 |---|---|---|
