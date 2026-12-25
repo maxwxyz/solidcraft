@@ -332,7 +332,7 @@ fn a_tolerance_with_a_condition_solidcraft_cannot_keep_is_listed_and_not_read_wi
     let with = |records: &str| format!("#225=(FLATNESS_TOLERANCE()GEOMETRIC_TOLERANCE('F1','',#224,#222){records});");
     let after = |records: &str| format!("{records}\n{END}");
     let (one, two) = ("SolidCraft can't keep this condition yet: ", "SolidCraft can't keep these conditions yet: ");
-    let cases: [(&str, String, &str, &str); 20] = [
+    let cases: [(&str, String, &str, &str); 21] = [
         (FLATNESS, with("GEOMETRIC_TOLERANCE_WITH_MODIFIERS((.FREE_STATE.))"), "F1", &format!("{one}free state")),
         (FLATNESS, with("GEOMETRIC_TOLERANCE_WITH_MODIFIERS(.TANGENT_PLANE.)"), "F1", &format!("{one}tangent plane")),
         (
@@ -382,6 +382,12 @@ fn a_tolerance_with_a_condition_solidcraft_cannot_keep_is_listed_and_not_read_wi
             &format!("{two}free state on datum A, a modifier with a value on datum A"),
         ),
         ("#230=DATUM_SYSTEM('','',#17,.F.,(#229));", "#230=DATUM_SYSTEM('','',#17,.F.,());".into(), "F2", "a datum system with no datums"),
+        (
+            "#230=DATUM_SYSTEM('','',#17,.F.,(#229));",
+            "#230=DATUM_SYSTEM('','',#17,.F.,(#229,#229,#229,#229));".into(),
+            "F2",
+            &format!("{one}more than 3 datums"),
+        ),
         ("(#230));", "(#230,#245));".into(), "F2", "it does not name one datum system"),
     ];
     for (line, by, name, why) in cases {
@@ -391,6 +397,10 @@ fn a_tolerance_with_a_condition_solidcraft_cannot_keep_is_listed_and_not_read_wi
         let [listed] = read.not_read.as_slice() else { panic!("one line for `{by}`: {:?}", read.not_read) };
         assert!(listed.starts_with(&format!("tolerance `{name}` (#")) && listed.ends_with(&format!("): {why}")), "{by}: {listed}");
     }
+    // Three datums are the most a frame names. Many tolerances can share one system, so a longer one
+    // is not looked through (Codex on #38945).
+    let three = edited(&[("#230=DATUM_SYSTEM('','',#17,.F.,(#229));", "#230=DATUM_SYSTEM('','',#17,.F.,(#229,#229,#229));")]);
+    assert_eq!((three.not_read.len(), three.pmi.tolerances[1].datums.len()), (0, 3));
     // A zone's definition with no boundaries is no condition.
     assert_eq!(edited(&[(END, &after("#300=TOLERANCE_ZONE_DEFINITION(#240,());"))]), sample);
     // Both rows of a composite frame: either alone is another frame.
@@ -732,6 +742,7 @@ fn what_the_reader_has_no_kind_for_is_listed() {
         "#306=(DIMENSIONAL_LOCATION()DIMENSIONAL_LOCATION_WITH_PATH(#222)SHAPE_ASPECT_RELATIONSHIP('','',#222,#226));",
         "#307=DIMENSIONAL_SIZE_WITH_DATUM_FEATURE('','',#17,.T.,#307,'thickness');",
         "#308=SHAPE_ASPECT_RELATIONSHIP('','',#307,#220);",
+        "#309=DIMENSIONAL_LOCATION_WITH_NORMAL_CONSTRAINT('linear distance','',#222,#226,#17);",
         // A note in a callout, one with no callout, and the frame of F1 with its own callout.
         "#310=PROPERTY_DEFINITION('semantic text','',#222);",
         "#311=PROPERTY_DEFINITION('','',#226);",
@@ -765,7 +776,13 @@ fn what_the_reader_has_no_kind_for_is_listed() {
         "#315=DRAUGHTING_CALLOUT('F1',(#316));",
         "#315=(DRAUGHTING_CALLOUT((#316))GEOMETRICAL_TOLERANCE_CALLOUT()REPRESENTATION_ITEM('F1'));",
     );
-    for records in [on_annotations, combined, shared, subtype, dimension, subtypes] {
+    // A link can be written as a kind of its own, with the same first five values.
+    let kinds = ["WITH_PLACEHOLDER", "WITH_EXTERNAL_IMAGE_PLACEMENT"].map(|kind| {
+        let link = format!("#317=DRAUGHTING_MODEL_ITEM_ASSOCIATION_{kind}('','',#225,#319,#315,#316);");
+        records.replace("#317=DRAUGHTING_MODEL_ITEM_ASSOCIATION('','',#225,#319,#315);", &link)
+    });
+    assert!(kinds.iter().all(|changed| *changed != records));
+    for records in [on_annotations, combined, shared, subtype, dimension, subtypes].into_iter().chain(kinds) {
         assert_eq!(edited(&[(END, &records)]), read, "{records}");
     }
     assert_eq!(
@@ -778,6 +795,7 @@ fn what_the_reader_has_no_kind_for_is_listed() {
             "dimension #305: a dimension along a path is not read yet",
             "dimension #306: a dimension of this kind is not read yet",
             "dimension #307 (datum B): a size named `thickness` (diameter and radius are read)",
+            "dimension #309: a dimension of this kind is not read yet",
             "2 text notes: notes are not brought in from STEP yet",
             "1 callout: only drawn, with no datum, tolerance or dimension to read",
         ]
@@ -865,7 +883,8 @@ fn a_file_with_only_drawn_callouts_gives_one_line_with_their_number() {
     );
     let alone =
         read("#90001=ANNOTATION_OCCURRENCE('Flatness.1',(),$);\n#90002=(ANNOTATION_CURVE_OCCURRENCE()ANNOTATION_OCCURRENCE()STYLED_ITEM('',(),$));");
-    for drawn in [callouts, alone] {
+    let draughting = read("#90001=DRAUGHTING_ANNOTATION_OCCURRENCE('Flatness.1',(),$);\n#90002=ANNOTATION_SUBFIGURE_OCCURRENCE('Note.1',(),$);");
+    for drawn in [callouts, alone, draughting] {
         assert_eq!(drawn.pmi, StepPmi::default());
         assert_eq!(drawn.not_read, ["2 callouts: only drawn, with no datum, tolerance or dimension to read"]);
     }
