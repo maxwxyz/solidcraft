@@ -44,24 +44,29 @@ In `gallery_tests.rs` and `keyboard_focus_tests.rs` of the UI kit only a call ha
 
 ## Validation
 
-On Linux, on the final commit a4ac1e409b. The unit tests of `ui-egui` and Clippy are still running on it; their results follow here.
+On Linux, on commit a4ac1e409b:
 
 | Crate | Tests | Result |
 |---|---|---|
 | `display-units` | all | 10 passed |
 | `ui-kit` | all unit tests | 854 passed |
+| `ui-egui` | all unit tests | 12569 passed, 61 ignored |
 | `ui-egui` | `scenarios` | 217 passed, 1 ignored |
 | `ui-egui` | `integration` | 133 passed, 4 ignored |
 | `ui-egui` | `icon_audit`, `broken_view_preview` | 6 passed, 1 ignored |
 
-- An earlier run of all 12624 unit tests of `ui-egui`, before the last commits of #40339 were merged, had 8 failures. Five were expectations of a painted text; they are corrected and pass now. Three stopped at the free memory check of `inspect.clearance` while a build was using the memory; run on their own they pass.
-- `cargo xtask lists`, `ui-containers`, `ui-modules`, `layers` and `skills`: pass.
+- `cargo clippy --all-targets -- -D warnings` for `solidcraft-ui-egui`, `solidcraft-ui-kit` and `solidcraft-display-units`: clean.
+- `cargo xtask fmt --check`, `lists`, `ui-containers`, `ui-modules`, `layers` and `skills`: pass.
+
+After that the last two commits of #40339 were merged in 6ee23608ea. The tests of what they change are still running on that commit; their results follow here.
+
+The unit tests were built with the `ci` profile, `ui-egui` itself without optimisation and debug information, and ran in separate processes.
 
 ## Screenshots of the behavior (when observable)
 
 ## Integration status
 
-Builds on #40339, which brings the shared helper and reads a typed or pasted `−`. Its commits up to 0242fd6b2e are part of this branch, so #40339 goes in first. Merging its last four commits had no conflicts; one field that both sides had added to a test helper of the grid was joined into one.
+Builds on #40339, which brings the shared helper and reads a typed or pasted `−`. Its commits up to 328b2074ab are part of this branch, so #40339 goes in first. The merges had no conflicts; one field that both sides had added to a test helper of the grid was joined into one.
 
 #38994 and #38995 change the numbers in the drawing panels and in the joint dynamics rows. This pull request leaves those lines alone.
 
