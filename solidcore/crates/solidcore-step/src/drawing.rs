@@ -467,14 +467,11 @@ impl<'a> File<'a> {
         let linked = self.links.remove(&id).unwrap_or_default();
         let faces = self.faces(&linked)?;
         let mut data: Vec<DrawingData> = Vec::new();
-        for item in linked {
+        let mut said = HashSet::new();
+        for item in linked.into_iter().filter(|item| said.insert(*item)) {
             match ex.get(item) {
                 None => self.say(format!("{}: what it is linked to, #{item}, is not in the file", self.called(id))),
-                Some(e) => {
-                    if let Some(kind) = data_kind(e).filter(|_| !data.iter().any(|d| d.item == item)) {
-                        data.push(DrawingData { item, kind });
-                    }
-                }
+                Some(e) => data.extend(data_kind(e).map(|kind| DrawingData { item, kind })),
             }
         }
         let plane = if drawn.is_some() { frame } else { place.or(frame) };
