@@ -34,7 +34,7 @@ Expected and measured values, compared to within 1e-9 unless said otherwise. For
 | Case | Expected | Measured |
 |---|---|---|
 | Block 40 × 20 × 10 mm, turned 30° about Z | axis 1 along the long side, axis 2 along the 20 mm side, axis 3 along Z, all through the center (12.321, 18.660, 5) | the same |
-| The same block shortened to 15 mm by its parameter, after saving and opening again | axes 1 and 2 change places, and a plane square to axis 1 turns with it | the same |
+| The same block shortened to 15 mm by its parameter, after saving and opening again | axes 1 and 2 change places, and a plane square to axis 1 turns with it | the same; directions to within 1e-6 |
 | Cylinder, radius 10 mm, height 40 mm | axis 1 along the cylinder's axis; axes 2 and 3 along X and Y of the component, each step saying that the shape does not fix the direction | the same; center to within 1e-6 |
 | Two 20 mm cubes 80 mm apart, one then twice as dense | axis 1 along the line between them, through (50, 10, 10), then through (63.333, 10, 10) | the same |
 | A third cube beside them made denser | the axes turn, and are still the ones of Properties | the same |
