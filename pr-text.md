@@ -58,7 +58,17 @@ On Linux, on commit a4ac1e409b:
 - `cargo clippy --all-targets -- -D warnings` for `solidcraft-ui-egui`, `solidcraft-ui-kit` and `solidcraft-display-units`: clean.
 - `cargo xtask fmt --check`, `lists`, `ui-containers`, `ui-modules`, `layers` and `skills`: pass.
 
-After that the last two commits of #40339 were merged in 6ee23608ea. The tests of what they change are still running on that commit; their results follow here.
+After that the last two commits of #40339 were merged in 6ee23608ea. On that commit:
+
+| Crate | Tests | Result |
+|---|---|---|
+| `solidcraft-engine` | `integration`, filter `generator` | 70 passed |
+| `ui-egui` | unit tests, filter `dialogs_assembly` | 281 passed, 3 ignored |
+| `ui-kit` | all unit tests | 854 passed |
+
+- They include the three tests #40339 extends there: `a_table_number_with_a_real_minus_is_a_number`, `offsets_typed_as_expressions_stay_expressions_on_a_turned_part` and `a_minus_in_a_value_cell_is_written_as_typed_and_words_keep_theirs`.
+- `cargo check --locked -p solidcraft-sketch`: passes.
+- `cargo xtask lists`, `ui-containers`, `ui-modules`, `layers` and `skills`: pass.
 
 The unit tests were built with the `ci` profile, `ui-egui` itself without optimisation and debug information, and ran in separate processes.
 
