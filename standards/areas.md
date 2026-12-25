@@ -80,9 +80,10 @@ This table lists every area found where a standard changes how a design looks, w
 | Pipes and tubes | EN 10220:2003, ISO 4200:1991; ASME B36.10M; JIS G 3452:2026 | the list shown first | free diameters, no list [`routes.rs:25`](https://github.com/tangency-labs/solidcraft/blob/47d91ba1d84e0b78e2f288ce1e6621805e85f92a/crates/engine/src/schema/routes.rs#L25) | start | #6078, #19159 |
 | Flanges | EN 1092-1:2018; ASME B16.5-2025; JIS B 2220:2012. They don't fit each other † | the list shown first | nothing found | start | none found |
 | Gears | ISO 53:1998, ISO 54:1996 (module); AGMA (diametral pitch); quality ISO 1328-1:2013 | module or pitch as the first entry | module only [`gear_profile.rs:3`](https://github.com/tangency-labs/solidcraft/blob/47d91ba1d84e0b78e2f288ce1e6621805e85f92a/crates/engine/src/cmd/gear_profile.rs#L3) | start, result | #36661, #22278; **new-inch-first-choice** |
-| Shaft splines | ISO 4156-1:2021, ISO 14:1982, DIN 5480; ANSI B92.1 | presets, if they come | free numbers [`shaft_spline.rs:39`](https://github.com/tangency-labs/solidcraft/blob/47d91ba1d84e0b78e2f288ce1e6621805e85f92a/crates/engine/src/cmd/shaft_spline.rs#L39) | start | #36662 |
-| Belt pulleys | maker and ISO belt profiles | nothing | GT2 and two HTD profiles [`pulleys.rs:54`](https://github.com/tangency-labs/solidcraft/blob/47d91ba1d84e0b78e2f288ce1e6621805e85f92a/crates/engine/src/cmd/pulleys.rs#L54) | none | none needed |
+| Shaft splines | ISO 4156-1:2021, ISO 14:1982, DIN 5480-1:2026; ANSI B92.1 (diametral pitch †) | presets, if they come | free numbers [`shaft_spline.rs:39`](https://github.com/tangency-labs/solidcraft/blob/47d91ba1d84e0b78e2f288ce1e6621805e85f92a/crates/engine/src/cmd/shaft_spline.rs#L39) | start | #36662 |
+| Belts and chains | ISO 13050:2022 (toothed belts), ISO 4183:2026 (V belts), ISO 606:2015 (chains, European and American series in one document †) | nothing | GT2 and two HTD profiles [`pulleys.rs:54`](https://github.com/tangency-labs/solidcraft/blob/47d91ba1d84e0b78e2f288ce1e6621805e85f92a/crates/engine/src/cmd/pulleys.rs#L54) | none | none needed |
 | Springs | EN 13906-1:2013; JIS B 2704-1:2026 | the method of a new check | a coil without a calculation | check | #36662 |
+| Fluid ports | ISO 6149-1:2022, ISO 1179-1:2013; US ports by SAE. They don't fit each other † | the series of a new port | nothing found | start | none found |
 | Bearings | ISO 15:2017; same sizes worldwide for metric series | the way the name is written | ISO 15 series [`parts.rs:132`](https://github.com/tangency-labs/solidcraft/blob/47d91ba1d84e0b78e2f288ce1e6621805e85f92a/crates/engine/src/cmd/parts.rs#L132) | name | #36659 |
 
 ## 5. Materials, making and exchange
@@ -97,9 +98,11 @@ This table lists every area found where a standard changes how a design looks, w
 | QIF, JT | ISO 23952:2020, ISO 14306-1:2024; same worldwide | as STEP | nothing found | result | #36631, #39236, #39235 |
 | PDF for archives | ISO 19005-4:2020 (PDF/A-4); same worldwide | nothing | normal PDF | none | none found |
 | DXF | layer names by ISO 13567-1:2017, US rules or the shop's | nothing. The shop's profile decides | own layer names, a profile file can replace them [`sheet.rs:289`](https://github.com/tangency-labs/solidcraft/blob/47d91ba1d84e0b78e2f288ce1e6621805e85f92a/crates/engine/src/cmd/sheet.rs#L289). A file without units is read as mm [`dxf.rs:72`](https://github.com/tangency-labs/solidcraft/blob/47d91ba1d84e0b78e2f288ce1e6621805e85f92a/crates/io/src/dxf.rs#L72) | look | none needed |
-| Wires and cables | IEC 60228 (mm²) or AWG; colour codes | the size list shown first | free diameters | start | #1624, #3719 |
-| Electrical and hydraulic symbols | IEC 60617, ISO 1219-1:2012 | nothing now | nothing found | look | #1624 |
-| Machine safety | ISO 13857:2019, ISO 14122:2016 (stairs and ladders); GB 4053-2025; national rules | the rule set of a new check | nothing found | check | none found |
+| Wires and cables | IEC 60228:2023 (mm²), ASTM B258 (AWG). The steps don't match † | the size list shown first | free diameters | start | #1624, #3719 |
+| Wire colours and machine electrics | IEC 60445:2021, EN 60204-1:2018; NFPA 79 | the colour scheme and rules of a new harness | nothing found | start, check | #1624 |
+| Circuit boards | IPC-2221C, IEC 60664-1:2020; same worldwide † | nothing | nothing found | none | none needed |
+| Electrical and hydraulic symbols | IEC 60617, JIS C 0617-1:2024, a US set †; ISO 1219-1:2012 | nothing now | nothing found | look | #1624 |
+| Machine safety | ISO 13857:2019, ISO 14122:2016 (stairs and ladders); GB 4053-2025 from 2027; US federal rules (29 CFR 1910.23 to .29) | the rule set of a new check | nothing found | check | none found |
 | Units and dates | ISO 80000-1:2022, ISO 8601-1:2019 | **nothing.** Units and language are separate choices | units per design [`design.rs:25`](https://github.com/tangency-labs/solidcraft/blob/47d91ba1d84e0b78e2f288ce1e6621805e85f92a/crates/ui-egui/src/prefs/fields/design.rs#L25) | look | #5887 |
 
 ## What the table shows
@@ -123,4 +126,4 @@ Catalogues read on 25 December 2026. They confirm number, edition and status, no
 - GOST: [Russian Institute of Standardization](https://nd.gostinfo.ru/search.aspx), also for the drawing standards that change on 1 October 2027
 - EN and DIN: [EVS](https://www.evs.ee/en), [DIN Media](https://www.dinmedia.de/en), for example [DIN 824](https://www.dinmedia.de/en/standard/din-824/891673) and [DIN 2769](https://www.dinmedia.de/de/norm/din-2769/364625893)
 
-Not confirmed in a catalogue: the present editions of ASME B4.1, DIN 509 and DIN 5480, ANSI B92.1, AGMA, SAE J429, ASTM A6, ASME B36.10M, IEC 60228 and IEC 60617. They are named without a year.
+Not confirmed in a catalogue: the present editions of ASME B4.1, DIN 509, ANSI B92.1, AGMA, AISC 360, NFPA 79, SAE J429, SAE ports, ASTM A6, ASME B36.10M and IEC 60617. They are named without a year.
