@@ -1351,6 +1351,8 @@ fn drawing_items(app: &SolveApp) -> Vec<Item> {
                 item.icon = "restore".into();
                 v.push(item);
             }
+        } else if drawing.edge_indication(*one).is_some() {
+            v.push(act("ui.drawingEdit", tr!(app, "cmd.drawing.edge_indication.edit"), "edit").with(object));
         }
     }
     if !chosen.is_empty() {

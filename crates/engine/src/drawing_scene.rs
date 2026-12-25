@@ -135,12 +135,16 @@ pub mod sketch;
 pub mod symbol;
 pub use marks::CENTRE_MARK_OVERSHOOT_MM;
 use marks::Mark;
+#[path = "drawing_scene_edge_indication.rs"]
+pub mod edge_indication;
 #[path = "drawing_scene_gdt.rs"]
 pub mod gdt;
 #[path = "drawing_scene_manual_weld.rs"]
 pub mod manual_weld;
 #[path = "drawing_scene_marks.rs"]
 mod marks;
+#[path = "drawing_scene_symbol_text.rs"]
+mod symbol_text;
 
 /// Eligible automatic marks and centre lines on one view, before exclusions.
 pub(crate) fn automatic_mark_candidates(
@@ -1227,6 +1231,7 @@ fn built_sheet(
     let mut marks = gdt::groups(s, drawing, &mark_frames, &datum_lines);
     marks.extend(centre_marks);
     marks.extend(manual_weld::groups(s, drawing, &mark_frames, true));
+    marks.extend(edge_indication::groups(s, drawing, &mark_frames, true));
     for state in &assembly.states {
         if !assembly.placed.contains_key(&state.view) {
             marks.extend(marks::unframed(drawing, state.view, &state.status));
@@ -3257,8 +3262,9 @@ impl Assembly {
         let ends = marks::ends(&mark);
         let mut why = mark.why;
         if let Some(group) = mark.group {
-            // A frame, a datum box or a weld symbol is never cut: its lines cross nothing it must clear.
-            let never_cut = matches!(mark.kind, ObjectKind::FeatureFrame | ObjectKind::DatumFeature | ObjectKind::WeldAnnotation);
+            // A frame, a datum box, a weld symbol or an edge indication is never cut: its lines cross nothing it must clear.
+            let never_cut =
+                matches!(mark.kind, ObjectKind::FeatureFrame | ObjectKind::DatumFeature | ObjectKind::WeldAnnotation | ObjectKind::EdgeIndication);
             let group = match if never_cut { Ok(group) } else { marks::cut_gaps(group, gaps) } {
                 Ok(group) => group,
                 Err(reason) => {
@@ -4437,6 +4443,8 @@ struct Inputs {
     welds: Vec<Arc<solidcraft_doc::drawing::weld::WeldAnnotation>>,
     /// The drafting profile id and length decimals when the sheet has weld annotations.
     weld_profile: Option<(String, u8)>,
+    /// The edge indications in the views, written in the drawing's lettering ([`Lettering`]).
+    edges: Vec<Arc<solidcraft_doc::drawing::edge_indication::EdgeIndication>>,
     gdt_standard: solidcraft_geom::gdt::Standard,
     /// Views whose centre references cannot be read from the host design.
     centre_foreign_views: Vec<u64>,
@@ -4666,6 +4674,7 @@ impl Cache {
             let profile = d.drafting_profile();
             (profile.id.clone(), profile.length_decimals)
         });
+        let edges = d.edge_indications.iter().filter(|e| ids.contains(&e.view)).cloned().collect();
         let automatic =
             d.views.iter().filter(|view| ids.contains(&view.id)).filter_map(|view| view.centre_marks.clone().map(|rule| (view.id, rule))).collect();
         let images = crate::drawing_pictures::groups(d, record.id);
@@ -4695,6 +4704,7 @@ impl Cache {
             datums,
             welds,
             weld_profile,
+            edges,
             gdt_standard: d.gdt_standard_in_use(),
             centre_foreign_views,
             centre_flat_views,
@@ -4908,6 +4918,7 @@ pub fn extract(s: &mut Session, sheet: u64) -> Result<SheetView> {
         || !d.feature_frames.is_empty()
         || !d.datum_features.is_empty()
         || !d.weld_annotations.is_empty()
+        || !d.edge_indications.is_empty()
         || d.views.iter().any(|v| v.centre_marks.is_some());
     let reference_statuses: Vec<_> =
         if has_marks { s.model.results.iter().map(|r| (r.id, r.skipped, r.error.clone())).collect() } else { Vec::new() };
@@ -4978,7 +4989,7 @@ pub fn extract(s: &mut Session, sheet: u64) -> Result<SheetView> {
         Some(last)
             if !last.pending
                 && !pending
-                && (inputs.welds.is_empty() || last.lettering == lettering)
+                && ((inputs.welds.is_empty() && inputs.edges.is_empty()) || last.lettering == lettering)
                 && last.inputs == inputs
                 && last.cells == cells
                 && last.text.faces() == text.faces()
@@ -4991,6 +5002,7 @@ pub fn extract(s: &mut Session, sheet: u64) -> Result<SheetView> {
                     && inputs.frames.is_empty()
                     && inputs.datums.is_empty()
                     && inputs.welds.is_empty()
+                    && inputs.edges.is_empty()
                     && inputs.automatic.is_empty())
                     || Arc::ptr_eq(&last.state, &state)) =>
         {
@@ -5152,6 +5164,7 @@ fn provider_marks(
             .or_else(|| d.feature_frame(object).map(|f| f.view))
             .or_else(|| d.datum_feature(object).map(|x| x.view))
             .or_else(|| d.weld_annotation(object).map(|w| w.view))
+            .or_else(|| d.edge_indication(object).map(|e| e.view))
             .or_else(|| d.view(object).map(|view| view.id))
     };
     let mut by_view: BTreeMap<u64, Vec<Mark>> = BTreeMap::new();
@@ -5193,25 +5206,21 @@ fn provider_marks(
     }
     // A retained host-model group must not survive if its view now names another design.
     for group in &mut groups {
-        let weld = group.kind == ObjectKind::WeldAnnotation;
-        let why = if crate::drawing_view::centre_on_another_design(d, group.view) {
-            Some(if weld {
-                "weld annotations on a view of another design are not supported yet"
-            } else {
-                "centre annotations on a view of another design are not supported yet"
-            })
+        let what = match group.kind {
+            ObjectKind::WeldAnnotation => "weld annotations",
+            ObjectKind::EdgeIndication => "edge indications",
+            _ => "centre annotations",
+        };
+        let on = if crate::drawing_view::centre_on_another_design(d, group.view) {
+            Some("a view of another design")
         } else if d.view(group.view).and_then(crate::drawing_view::no_model_edges).is_some() {
-            Some(if weld {
-                "weld annotations on a flat pattern view are not supported yet"
-            } else {
-                "centre annotations on a flat pattern view are not supported yet"
-            })
+            Some("a flat pattern view")
         } else {
             None
         };
-        if let Some(why) = why {
+        if let Some(on) = on {
             group.group = None;
-            group.why = Some(why.into());
+            group.why = Some(format!("{what} on {on} are not supported yet"));
         }
     }
     groups.sort_by_key(|group| (matches!(group.kind, ObjectKind::CentreLine), group.object));
@@ -5548,6 +5557,7 @@ impl ViewJob {
             let mut all = gdt::groups(from, &drawing, &frames, &dimension_lines(lines.iter()));
             all.extend(centre_marks);
             all.extend(manual_weld::groups(from, &drawing, &frames, false));
+            all.extend(edge_indication::groups(from, &drawing, &frames, false));
             all
         } else {
             marks::unframed(&drawing, ticket.view, &drawn.status)
