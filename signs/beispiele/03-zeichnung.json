@@ -1,0 +1,9 @@
+{"commands": [
+  {"command": "solid.box", "params": {"length": 80, "width": 40, "height": 30, "body_name": "Box"}},
+  {"command": "solid.cylinder", "params": {"radius": 3, "height": 42, "base": [10, -1, 15], "axis": "Y", "operation": "cut", "targets": ["Box"], "name": "H10"}},
+  {"command": "solid.cylinder", "params": {"radius": 3, "height": 42, "base": [30, -1, 15], "axis": "Y", "operation": "cut", "targets": ["Box"], "name": "H30"}},
+  {"command": "solid.cylinder", "params": {"radius": 3, "height": 42, "base": [60, -1, 15], "axis": "Y", "operation": "cut", "targets": ["Box"], "name": "H60"}},
+  {"command": "drawing.create", "params": {}},
+  {"command": "drawing.view.base", "params": {"sheet": "Sheet 1", "view": "front", "scale": "1:1", "position_mm": [150, 120], "label": {"show_letter": true}}},
+  {"command": "drawing.inspect", "params": {}}
+]}

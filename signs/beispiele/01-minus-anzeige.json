@@ -1,0 +1,12 @@
+{"commands": [
+  {"command": "parameters.add", "params": {"name": "w", "expression": "20 mm"}},
+  {"command": "parameters.add", "params": {"name": "neg", "expression": "-5 mm"}},
+  {"command": "parameters.add", "params": {"name": "tilt", "expression": "-45 deg"}},
+  {"command": "solid.box", "params": {"corner": [-60, -40, -10], "length": 40, "width": 30, "height": 10, "body_name": "Left"}},
+  {"command": "sketch.create", "params": {"plane": "XY", "name": "NegativeDimensions"}},
+  {"command": "sketch.line", "params": {"points": [[0, 0], [30, 0]], "ids": ["base"]}},
+  {"command": "sketch.line", "params": {"points": [[0, 0], [20, -20]], "ids": ["slope"]}},
+  {"command": "sketch.dimension", "params": {"entities": ["base"], "type": "length", "value": "30 mm", "tolerance": {"plus": 0.1, "minus": 0.05}}},
+  {"command": "sketch.finish", "params": {}},
+  {"command": "inspect.mass_properties", "params": {}}
+]}
