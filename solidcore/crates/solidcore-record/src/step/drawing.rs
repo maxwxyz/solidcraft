@@ -27,12 +27,13 @@ pub struct Drawing {
     pub kind: String,
     /// The saved views that show it, by name.
     pub views: Vec<String>,
-    /// The annotation plane it lies on, `x` its reading direction, in mm in the part's axes. For
-    /// one with a place only, the place. `None` where the file gives neither.
+    /// The annotation plane the file puts it on, `x` its reading direction, in mm in the part's
+    /// axes; its lines may lie in front of or behind it. For one with a place only, the place.
+    /// `None` where the file gives neither.
     pub plane: Option<Frame>,
     /// Its lines and triangles; `None` where the file gives a place for it and no drawing.
     pub drawn: Option<Drawn>,
-    /// The faces it points to (`ADVANCED_FACE` entity numbers).
+    /// The faces it points to, exact or triangulated (entity numbers).
     pub faces: Vec<u64>,
     /// The requirements it draws that the same file also holds as data.
     pub data: Vec<DrawingData>,

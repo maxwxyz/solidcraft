@@ -20,9 +20,12 @@ pub(super) fn summary(ex: &Exchange) -> String {
     let read = drawing::read(ex);
     let drawn = read.drawings.iter().filter(|d| d.drawn.is_some());
     let (count, only) = drawn.fold((0, 0), |(count, only), d| (count + 1, only + usize::from(d.data.is_empty())));
-    let not_read = read.not_read.first().map(|first| format!("; {} lines on what could not be read, the first: {first}", read.not_read.len()));
+    let not_read = match read.not_read.as_slice() {
+        [] => String::new(),
+        [one] => format!(". Not read: {one}"),
+        [first, rest @ ..] => format!(". Not read: {first} (and {} more)", rest.len()),
+    };
     format!(
-        "the file draws {count} annotations (tolerance frames, datums, dimensions, notes), {only} of them without the data behind them, such as a value: a drawing is not brought in as a tolerance, annotation.graphics.list says what each one is{}",
-        not_read.unwrap_or_default()
+        "the file draws {count} annotations (tolerance frames, datums, dimensions, notes) and holds no value or other data for {only} of them. Drawings are not brought in as tolerances: annotation.graphics.list says what each one is{not_read}"
     )
 }

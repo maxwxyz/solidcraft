@@ -61,7 +61,8 @@ pub struct Drawing {
     pub faces: Vec<DrawingFace>,
     /// The requirements it draws that the file also holds as data. Empty: it is only drawn.
     pub data: Vec<DrawingRecord>,
-    /// The annotation plane it lies on.
+    /// The annotation plane the file puts it on. Some files draw it in front of or behind the plane:
+    /// `drawn` says where its lines are.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub plane: Option<Plane>,
     /// Its lines and triangles; left out when the file gives a place for it and no drawing.
@@ -74,7 +75,8 @@ pub struct Drawing {
 pub struct DrawingFace {
     /// Its entity number in the STEP file.
     pub record: u64,
-    /// The body it is on now; left out when the face is no longer in the design.
+    /// The body it is on now; left out when the design has no such face, as with a part the file
+    /// gives as triangles.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub body: Option<String>,
     /// Its name on that body.

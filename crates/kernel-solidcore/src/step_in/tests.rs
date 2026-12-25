@@ -4429,7 +4429,7 @@ fn ap242_drawn_annotations_are_counted_in_one_line_and_are_no_missing_parts() {
 
     let imp = step_import(&plain.replace(TAIL, &format!("{drawn}{TAIL}"))).unwrap();
     let [warning] = imp.warnings.as_slice() else { panic!("{:?}", imp.warnings) };
-    assert!(warning.starts_with("the file draws 3 annotations") && warning.contains("3 of them without the data"), "{warning}");
+    assert!(warning.starts_with("the file draws 3 annotations") && warning.contains("no value or other data for 3 of them"), "{warning}");
     let without = step_import(&plain).unwrap();
     assert_eq!((imp.report.parts, imp.report.solids), (without.report.parts, without.report.solids));
     assert_eq!(format!("{:?}", imp.tree), format!("{:?}", without.tree), "no node for them, and nothing left out");
