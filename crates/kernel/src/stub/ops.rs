@@ -9,7 +9,6 @@ use solidcraft_kernel_api::history::History;
 use solidcraft_kernel_api::op_values::{
     Boundary, Frame, LoftEndFrame, LoftPoint, LoftShape, LoftShown, RadiusSpline, SpaceLoftPoint, SpaceLoftSection, Taper,
 };
-use solidcraft_kernel_api::picks::EdgeSought;
 use solidcraft_kernel_api::record::{Loop2, Plane, Region2, Seg2, Vec2, Vec3};
 use solidcraft_kernel_api::{BoolOp, ChamferSide, Continuity, DomeShape, DraftCorner, FilletTurn, FirstFace, Mesh, RailFit, TrimKeep};
 
@@ -55,6 +54,21 @@ pub fn chamfer_vertices(_body: &Body, _vertices: &[Vec3], _distances: [f64; 3]) 
 /// Always, in the stub build.
 pub fn fillet_chord(_body: &Body, _edges: &[Vec3], _chord: f64) -> Result<Body> {
     refused("fillet chord")
+}
+
+/// Smooth fillet with radii or chord widths.
+pub fn fillet_smooth(_body: &Body, _edges: &[Vec3], _sizes: &[f64], _chord: bool, _g: crate::Continuity) -> Result<Body> {
+    refused("smooth fillet")
+}
+
+/// Smooth fillet with two setbacks.
+pub fn fillet_smooth_distances(_body: &Body, _edges: &[Vec3], _distances: [f64; 2], _flip: bool, _g: crate::Continuity) -> Result<Body> {
+    refused("smooth fillet")
+}
+
+/// Smooth fillet with a radius law.
+pub fn fillet_smooth_law(_body: &Body, _edges: &[Vec3], _start: Vec3, _spline: &RadiusSpline, _g: crate::Continuity) -> Result<Body> {
+    refused("smooth fillet")
 }
 
 /// [`fillet_chord`], with the picks whose edges a larger round removed whole.
@@ -690,6 +704,22 @@ pub fn stitch(_bodies: &[&Body], _tol: f64) -> Result<Body> {
     refused("stitch")
 }
 
+/// [`stitch`], the faces numbered by the rank of the body each came from.
+///
+/// # Errors
+/// Always, in the stub build.
+pub fn stitch_ranked(_bodies: &[&Body], _tol: f64, _rank: &[usize]) -> Result<Body> {
+    refused("stitch")
+}
+
+/// The body each face of `bodies`, sewn, comes from.
+///
+/// # Errors
+/// Always, in the stub build.
+pub fn stitch_order(_bodies: &[&Body], _tol: f64) -> Result<Option<Vec<usize>>> {
+    refused("stitch")
+}
+
 /// Sew for the explicit Sew command.
 ///
 /// # Errors
@@ -742,16 +772,6 @@ pub fn blend_edge_middles(_body: &Body, _picks: &[Vec3]) -> Result<Vec<Vec3>> {
 /// # Errors
 /// Always, in the stub build.
 pub fn blend_edges(_body: &Body, _picks: &[Vec3]) -> Result<Vec<usize>> {
-    refused("blend edges")
-}
-
-/// The edge a copied blend takes for each edge of `sought`, and the point to blend it at: the edge
-/// through the point sought, or the one nearest across it that runs the same way. `None` where
-/// there is no such edge.
-///
-/// # Errors
-/// Always, in the stub build.
-pub fn blend_edges_along(_body: &Body, _sought: &[EdgeSought]) -> Result<Vec<Option<(usize, Vec3)>>> {
     refused("blend edges")
 }
 
@@ -1289,6 +1309,24 @@ pub fn projection_hidden(
 /// Always, in the stub build.
 pub fn projection_folds(_curve: &solidcraft_kernel_api::record::brep::Curve, _interval: [f64; 2], _direction: Vec3) -> Result<Vec<f64>> {
     refused("projection folds")
+}
+
+/// A projected curve and where it turns back seen along the projection, as the solidcore build's
+/// `Turning`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Turning {
+    pub curve: solidcraft_kernel_api::record::brep::Curve,
+    pub interval: [f64; 2],
+    /// The parameters inside `interval` where it crosses the outline of the face's surface.
+    pub turns: Vec<f64>,
+}
+
+/// [`project_onto_face`], each curve with its turns.
+///
+/// # Errors
+/// Always, in the stub build.
+pub fn project_onto_face_with_turns(_body: &Body, _face_at: Vec3, _plane: &Plane, _segs: &[Seg2], _direction: Vec3) -> Result<Vec<Turning>> {
+    refused("project onto face with turns")
 }
 
 /// A tool grown for a cut's clearance: the faces of the closed solid `b` (every face, or the

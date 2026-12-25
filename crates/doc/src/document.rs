@@ -685,19 +685,31 @@ impl FilletTrim {
     }
 }
 
-/// The cross-section of a Surface Fillet's round (#32435), as Fillet's `type` names it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+/// Surface Fillet's sizing method and legacy section. An explicit continuity selects the
+/// section independently of these sizes.
+#[derive(Clone, Debug, PartialEq, Default, Serialize, Deserialize, solidcraft_derive::Walk)]
 #[serde(rename_all = "snake_case")]
 pub enum SurfaceFilletType {
-    /// A circular arc of the radius.
+    /// The contacts of a circular arc of the given radius.
     #[default]
     Constant,
-    /// A circular arc whose chord (the width across the round, between where it meets the two
-    /// surfaces) is the radius value.
+    /// The radius value specifies the chord between contacts with the two surfaces.
     Chord,
     /// Curvature-continuous (G2) with both surfaces, meeting them where a circular round of the
     /// radius would.
     Curvature,
+    /// One law over the entire open tangent seam. Without a start hint the
+    /// first face pick selects the nearer end. Swap reverses that choice.
+    Variable {
+        #[walk(length = "End radius")]
+        radius2: Expr,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        start: Option<Position>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        swap_ends: bool,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        mid: Vec<FilletMid>,
+    },
 }
 
 impl SurfaceFilletType {
@@ -708,7 +720,7 @@ impl SurfaceFilletType {
     /// What the feature's `radius` is in this type (the label of its parameter).
     pub fn radius_label(&self) -> &'static str {
         match self {
-            SurfaceFilletType::Constant | SurfaceFilletType::Curvature => "Radius",
+            SurfaceFilletType::Constant | SurfaceFilletType::Curvature | SurfaceFilletType::Variable { .. } => "Radius",
             SurfaceFilletType::Chord => "Chord length",
         }
     }
@@ -1538,7 +1550,7 @@ pub const UNSTITCH_FACES_OR_EDGES: &str = "Unstitch takes faces to take out or e
 // A Shaft Spline keeps every number of its teeth as an expression (28 of them), so it is larger than the
 // other variants. Boxing them would cost an allocation each, and a design holds one value per feature.
 #[allow(clippy::large_enum_variant)]
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, solidcraft_derive::Walk)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, solidcraft_derive::Walk, solidcraft_derive::OmissibleFields)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum FeatureKind {
     /// A feature a newer SolidCraft saved that this build can't read ([`crate::newer_file`]): it
@@ -1649,6 +1661,9 @@ pub enum FeatureKind {
         /// radius varying along each edge.
         #[serde(default, skip_serializing_if = "FilletStyle::is_constant")]
         style: FilletStyle,
+        /// The section's contact order. Without a choice the legacy curvature type is G2 and the other types are G1.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        continuity: Option<Continuity>,
         /// What to do when the radius is too large for the geometry around the edges.
         #[serde(default, skip_serializing_if = "FilletFit::is_exact")]
         fit: FilletFit,
@@ -4816,9 +4831,12 @@ pub enum FeatureKind {
         trim: FilletTrim,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         extend: bool,
-        /// The round's cross-section: circular (the default), by chord, or curvature-continuous.
+        /// The sizing method and legacy curvature-continuous section.
         #[serde(default, skip_serializing_if = "SurfaceFilletType::is_default")]
         section: SurfaceFilletType,
+        /// The section's contact order. Without a choice the legacy curvature type is G2 and the other types are G1.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        continuity: Option<Continuity>,
         /// Where `a` and `b` keep their points (#37978): set, each in the frame of the body it lies
         /// on; unset, as designs saved before it keep them, in the frame of the feature's component,
         /// and both are read in the first surface's frame, as those designs were built.
@@ -4947,6 +4965,11 @@ pub enum FeatureKind {
         /// the mesh as it is.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         repair: bool,
+        /// Parts of the mesh that run through each other keep their own faces instead of being
+        /// united: the conversion of designs from before format 101, whose features name those
+        /// faces (`format/pending/mesh-convert-parts-apart.rs`). Never set on a new conversion.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        parts_apart: bool,
     },
     /// Derive a reduced mesh without changing its upstream source.
     MeshReduce {
@@ -5409,6 +5432,26 @@ pub enum ExtendTo {
     EachOther,
 }
 
+/// Where a variable fillet passes through a radius. A bare number is the original
+/// fraction from the start end, so older designs need no translation.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, solidcraft_derive::Walk)]
+#[serde(untagged, deny_unknown_fields)]
+pub enum FilletPosition {
+    Fraction(f64),
+    Distance {
+        #[walk(length = "Distance from start")]
+        distance: Expr,
+    },
+    Point {
+        construct_point: FeatureId,
+    },
+}
+
+/// A position and its radius, saved as a pair. The feature walk visits both the
+/// position's input (a distance or point reference) and the radius.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, solidcraft_derive::Walk)]
+pub struct FilletMid(pub FilletPosition, #[walk(length = "Mid radius")] pub Expr);
+
 /// How a fillet's size is given.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, solidcraft_derive::Walk)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -5431,7 +5474,7 @@ pub enum FilletStyle {
     /// `radius` sets the equivalent circular setback.
     Curvature,
     /// `radius` at the end of each edge nearest `start`, `radius2` at the other; `mid` radii at
-    /// positions between (0 to 1 from the start end); straight between them, or `smooth`.
+    /// fractions, distances from the start, or projected construction points; straight between them, or `smooth`.
     /// With the fillet's `tangent_chain`, "each edge" is each picked edge's tangent chain when
     /// it has two ends: the radius runs along the whole chain in one round.
     Variable {
@@ -5439,8 +5482,7 @@ pub enum FilletStyle {
         radius2: Expr,
         start: Position,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        #[walk(length = "Mid radius")]
-        mid: Vec<(f64, Expr)>,
+        mid: Vec<FilletMid>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         smooth: bool,
     },
@@ -6410,6 +6452,9 @@ pub enum PatternKind {
         /// `spacing` is the distance from the first to the last instance.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         extent: bool,
+        /// Space the instances over the remaining path, or a full lap for a closed chain.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        even_spacing: bool,
         /// Run from the path's other end.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         flip: bool,
@@ -7430,7 +7475,21 @@ pub fn part_scope_participants(component: u64) -> Vec<String> {
     vec![format!("{PART_SCOPE}{component}")]
 }
 
+/// A picked sheet of a Midsurface by its walls ([`Feature::sheet_walls`]): the pick, as the name in
+/// `face_names` and its point, and the names of the two walls the sheet lies halfway between. A
+/// pick with another name or point is another pick, and this says nothing of it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SheetWalls {
+    pub face: String,
+    pub at: Vec3,
+    pub walls: [String; 2],
+    /// The walls are of the sheet in use, and another could be the one picked: found as an older
+    /// design opened. The feature says so until its sheet is picked again.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unsure: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, solidcraft_derive::OmissibleFields)]
 pub struct Feature {
     pub id: u64,
     pub name: String,
@@ -7487,6 +7546,11 @@ pub struct Feature {
     /// component's bodies.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub participants: Vec<String>,
+    /// Upstream features whose live created or modified bodies participate in this feature's
+    /// boolean or hole cut (`Hole`, `Box`, `Cylinder`, `Sphere`, `Torus`, `Cone`, `Wedge`),
+    /// resolved dynamically on every rebuild alongside `participants`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub participant_features: Vec<FeatureId>,
     /// The pieces this feature splits a body into take its body names in the kernel's shell order,
     /// as builds before format 14 named them, instead of after their faces (`lineage::order_lumps`).
     /// Set on the features of designs saved before then, whose stored body names mean that order.
@@ -7531,6 +7595,12 @@ pub struct Feature {
     /// feature with face names stored by an older build) keeps the names older builds gave.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub section_face_order: bool,
+    /// The two walls that each picked sheet of a Midsurface lies halfway between (#39192): its number
+    /// can be another sheet's after an edit. Set when the sheet is picked, and for a design saved
+    /// before then, whose picks are found by number, point and the Midsurface's own picks, as it
+    /// opens.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sheet_walls: Vec<SheetWalls>,
     /// A Tab and Slot's plates keep the face history of the cuts that made them (#26957), so a
     /// face it only notches keeps its name. Set on a Tab and Slot when it is made; one without it
     /// (saved before then) names its changed plates' faces from geometry, as older builds did.
@@ -7611,8 +7681,29 @@ pub struct Feature {
     /// of the first of them (`frame_source`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub profile_frame: Option<crate::Mat>,
-    #[serde(flatten)]
+    #[serde(flatten, deserialize_with = "read_feature_kind")]
     pub kind: FeatureKind,
+}
+
+/// Native designs and timeline edits both read a whole feature. Wait until
+/// its sizing method is known before dropping an explicit tangent default.
+fn read_feature_kind<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Result<FeatureKind, D::Error> {
+    let mut kind = FeatureKind::deserialize(d)?;
+    let (continuity, curvature) = match &mut kind {
+        FeatureKind::Fillet { style: FilletStyle::FullRound, continuity: Some(_), .. } => {
+            return Err(serde::de::Error::custom("a full round is always tangent. Omit `continuity`"));
+        }
+        FeatureKind::Fillet { style, continuity, .. } => (continuity, matches!(style, FilletStyle::Curvature)),
+        FeatureKind::SurfaceFillet { section, continuity, .. } => (continuity, matches!(section, SurfaceFilletType::Curvature)),
+        _ => return Ok(kind),
+    };
+    if *continuity == Some(Continuity::G1) {
+        if curvature {
+            return Err(serde::de::Error::custom("type curvature needs at least G2 continuity"));
+        }
+        *continuity = None;
+    }
+    Ok(kind)
 }
 
 /// Record `name` as the request in `slot` of `requests`; an empty name clears it.
@@ -7629,6 +7720,36 @@ fn set_request(requests: &mut Vec<String>, slot: usize, name: &str) {
 }
 
 impl Feature {
+    /// Whether this feature dynamically resolves any body, tool, or target inputs from upstream
+    /// features (via `FeatureKind` feature-body lists or `Feature::participant_features`).
+    pub fn has_feature_body_inputs(&self) -> bool {
+        !self.participant_features.is_empty() || self.kind.has_feature_body_inputs()
+    }
+
+    /// Upstream features whose live bodies are dynamically targeted by this feature's boolean or
+    /// hole operation (`FeatureKind::target_features` plus `Feature::participant_features`).
+    pub fn all_target_features(&self) -> Vec<FeatureId> {
+        let mut ids = self.kind.target_features().to_vec();
+        for &id in &self.participant_features {
+            if !ids.contains(&id) {
+                ids.push(id);
+            }
+        }
+        ids
+    }
+
+    /// Every upstream feature id referenced dynamically as a body, tool, or target input
+    /// (`FeatureKind::feature_body_ids` plus `Feature::participant_features`).
+    pub fn feature_body_ids(&self) -> Vec<FeatureId> {
+        let mut ids = self.kind.feature_body_ids();
+        for &id in &self.participant_features {
+            if !ids.contains(&id) {
+                ids.push(id);
+            }
+        }
+        ids
+    }
+
     /// The component whose bodies the feature takes part in when its `participants` are a part
     /// scope ([`PART_SCOPE`]); `None` otherwise.
     pub fn part_scope(&self) -> Option<u64> {
@@ -10798,11 +10919,13 @@ impl Document {
             old_cap_names: Vec::new(),
             require_sheet_faces: matches!(kind, FeatureKind::SheetRecognize { .. }),
             participants: Vec::new(),
+            participant_features: Vec::new(),
             shell_piece_order: false,
             kernel_piece_order: false,
             least_face_piece_order: false,
             name_kept_by: None,
             section_face_order: false,
+            sheet_walls: Vec::new(),
             plate_face_history: false,
             closed_surface_models,
             pattern_names_in_order: false,

@@ -2167,6 +2167,30 @@ fn path_pattern_editor(params: serde_json::Value) -> crate::scenario::Harness {
     h
 }
 
+/// An evenly spaced pattern's window shows no Distance Type choice and no step: the pattern works
+/// its step out from the path, so there is nothing there to type. OK keeps it evenly spaced.
+#[test]
+fn path_pattern_window_shows_no_step_for_even_spacing() {
+    let mut h = path_pattern_editor(json!({"bodies":["Pin"],"even_spacing":true}));
+    let id = h.app.session.doc.find_feature("Copies").unwrap().id;
+    h.app.edit_feature(id);
+    h.frames(4);
+    assert!(h.step(&json!({"widget":"Extent"})).is_err(), "no Distance Type choice");
+    assert!(h.step(&json!({"widget":"Spacing"})).is_err(), "no step field");
+    h.step(&json!({"widget":"OK"})).unwrap();
+    h.frames(3);
+    assert!(h.app.dialog.is_none(), "{:?}", h.app.dialog.as_ref().and_then(|d| d.error.clone()));
+    let saved = h.app.session.doc.find_feature("Copies").unwrap();
+    assert!(
+        matches!(
+            &saved.kind,
+            solidcraft_engine::doc::FeatureKind::Pattern { pattern: solidcraft_engine::doc::PatternKind::Path { even_spacing: true, .. }, .. }
+        ),
+        "{:?}",
+        saved.kind
+    );
+}
+
 /// #32876: the window has a Distance Type choice. Extent sends the length as `distance`, the
 /// way from the first copy to the last; Spacing sends it as `spacing` again. A pitch is not an
 /// extent (owner, 2026-12-17: a mode switch never relabels a value), so Extent starts at the
@@ -2646,6 +2670,29 @@ fn variable_fillet_round_trip() {
 }
 
 #[test]
+fn variable_fillet_mixed_positions_round_trip_in_design_units() {
+    let mut app = boxed();
+    let point = app.run("construct.point.vertex", json!({"point":{"point":[20,0,20]},"name":"Guide"})).unwrap()["feature"].to_string();
+    let e = edge(&app, Vec3::new(20.0, 0.0, 20.0));
+    let mut d = start(&mut app, vec![e], "solid.fillet");
+    d.inputs[0].items.truncate(1);
+    d.extra.insert("type".into(), json!("variable"));
+    d.extra.insert("radius2".into(), json!("2 mm"));
+    d.extra.insert("continuity".into(), json!("g4"));
+    app.session.doc_mut().units = "in".into();
+    d.extra.insert("mid".into(), json!([[0.35, "2 mm"], [{"distance":"0.25"}, "1.5 mm"], [{"construct_point":point}, "2.5 mm"]]));
+    let expected = json!([[0.35, "2 mm"], [{"distance":"0.25 in"}, "1.5 mm"], [{"construct_point":point}, "2.5 mm"]]);
+    assert_eq!(apply_commands(&app, &d).unwrap()[0].1["mid"], expected);
+    let id = apply(&mut app, &d);
+    let reopened = crate::dialogs::for_feature(&app, id, None).unwrap();
+    assert_eq!(reopened.extra["mid"], expected);
+    assert_eq!(reopened.extra["continuity"], "g4");
+    let edit = apply_commands(&app, &reopened).unwrap();
+    assert_eq!(edit[0].1["params"]["mid"], expected);
+    assert_eq!(edit[0].1["params"]["continuity"], "g4");
+}
+
+#[test]
 fn variable_fillet_mid_radii_round_trip() {
     let mut app = boxed();
     let e0 = edge(&app, Vec3::new(40.0, 15.0, 20.0));
@@ -2841,6 +2888,41 @@ fn a_face_only_fillet_in_a_moved_part_keeps_its_swapped_start_when_edited() {
     assert_eq!(again, sent, "OK sends the start the fillet was made with");
     assert!(saved_fillet_start(&h, id).dist(saved) < 1e-9, "the saved start moved: {saved:?}");
     assert!((after - before).abs() < 1e-6 * before, "volume {before} became {after}");
+}
+
+/// A Variable fillet along an open tangent chain starts at one of the chain's outer ends, and Swap
+/// Ends at the other. One saved with its start at a corner inside the chain keeps that start when
+/// it is edited, so its body stays the same; swapped, it goes to the outer end farther from it.
+#[test]
+fn a_tangent_chain_fillet_starts_at_an_outer_end_and_keeps_a_saved_inner_start() {
+    let mut h = crate::scenario::Harness::new();
+    h.app.home.open = false;
+    // The top edge runs 35 mm along the front, round a 5 mm corner, then 25 mm along the right side.
+    h.app.run("solid.box", json!({"length": 40, "width": 30, "height": 20})).unwrap();
+    h.app.run("solid.fillet", json!({"edges": [[40, 0, 10]], "radius": "5 mm"})).unwrap();
+    let edge = crate::dialogs::edge_sel(&h.app.session, Vec3::new(20.0, 0.0, 20.0)).expect("the front top edge");
+    let (left, back, inner) = (json!([0.0, 0.0, 20.0]), json!([40.0, 30.0, 20.0]), json!([35.0, 0.0, 20.0]));
+    let sent = |h: &crate::scenario::Harness, d: &Dialog, swap: bool| {
+        let mut d = d.clone();
+        d.extra.insert("swap_ends".into(), json!(swap));
+        let commands = apply_commands(&h.app, &d).unwrap();
+        commands.iter().find_map(|(_, p)| p.pointer("/params/start").or_else(|| p.get("start")).cloned()).unwrap_or_default()
+    };
+    let near = |a: &serde_json::Value, b: &serde_json::Value| (0..3).all(|i| (a[i].as_f64().unwrap() - b[i].as_f64().unwrap()).abs() < 1e-6);
+    let mut d = start(&mut h.app, vec![edge], "solid.fillet");
+    d.extra.insert("type".into(), json!("variable"));
+    d.extra.insert("radius2".into(), json!("2 mm"));
+    let ends = [sent(&h, &d, false), sent(&h, &d, true)];
+    assert!(ends.iter().any(|e| near(e, &left)) && ends.iter().any(|e| near(e, &back)), "{ends:?}");
+    h.app.dialog = None;
+    let made = h.app.run("solid.fillet", json!({"edges": [[20, 0, 20]], "radius": "1 mm", "radius2": "2 mm", "type": "variable", "start": inner}));
+    let id = made.unwrap()["feature"].as_u64().unwrap();
+    h.app.edit_feature(id);
+    h.frames(3);
+    let e = h.app.dialog.clone().expect("the Fillet window opens for editing");
+    assert_eq!(e.extra["swap_ends"], json!(false));
+    assert!(near(&sent(&h, &e, false), &inner), "the saved start is sent back: {}", sent(&h, &e, false));
+    assert!(near(&sent(&h, &e, true), &left), "swapped, the end farther from it: {}", sent(&h, &e, true));
 }
 
 /// #34073 review: an edited variable fillet whose start was the edge's last point, until an
@@ -3862,6 +3944,54 @@ fn surface_fillet_and_chamfer_sizes_are_lengths_in_the_design_unit() {
     assert_eq!(crate::length_input::fields(&app.session.doc, &mut k).len(), 2);
 }
 
+#[test]
+fn surface_variable_fillet_keeps_mixed_positions_and_only_sends_active_fields() {
+    use crate::dialogs_surface::Surf;
+    use solidcraft_engine::kernel::Continuity;
+    let mut app = app_with(json!([
+        {"command":"sketch.create","params":{"plane":"XY","name":"Floor"}},
+        {"command":"sketch.rectangle.two_point","params":{"p0":[-10,-10],"p1":[10,10]}},
+        {"command":"sketch.finish","params":{}},
+        {"command":"surface.patch","params":{"sketch":"Floor","body_name":"A"}},
+        {"command":"sketch.create","params":{"plane":"XZ","name":"Wall"}},
+        {"command":"sketch.rectangle.two_point","params":{"p0":[-10,-10],"p1":[10,10]}},
+        {"command":"sketch.finish","params":{}},
+        {"command":"surface.patch","params":{"sketch":"Wall","body_name":"B"}}
+    ]));
+    let point = app.run("construct.point.vertex", json!({"point":{"point":[-4,0,1]},"name":"Guide"})).unwrap()["feature"].to_string();
+    let picks = vec![
+        Sel::Face { body: "A".into(), index: 0, point: Vec3::new(-4., 6., 0.) },
+        Sel::Face { body: "B".into(), index: 0, point: Vec3::new(4., 0., 6.) },
+    ];
+    let mut d = start(&mut app, picks, "surface.fillet");
+    app.session.doc_mut().units = "in".into();
+    let Kind::Surface(Surf::Fillet { ftype, order, trim, .. }) = &mut d.kind else { panic!() };
+    (*ftype, *order, *trim) = (2, Continuity::G4, 2);
+    d.extra.insert("radius2".into(), json!("1.5 mm"));
+    d.extra.insert("swap_ends".into(), json!(true));
+    d.extra.insert("start".into(), json!([-10.0, 0.0, 0.0]));
+    d.extra.insert("mid".into(), json!([[{"construct_point":""},"2 mm"]]));
+    assert!(apply_commands(&app, &d).is_err());
+    d.extra.insert("mid".into(), json!([[0.5,"2 mm"],[{"distance":"0.2"},"1.7 mm"],[{"construct_point":point},"2.2 mm"]]));
+    let mid = json!([[0.5,"2 mm"],[{"distance":"0.2 in"},"1.7 mm"],[{"construct_point":point},"2.2 mm"]]);
+    let params = &apply_commands(&app, &d).unwrap()[0].1;
+    assert_eq!(params["mid"], mid);
+    let id = apply(&mut app, &d);
+    let mut edit = crate::dialogs::for_feature(&app, id, None).unwrap();
+    let sent = &apply_commands(&app, &edit).unwrap()[0].1["params"];
+    for field in ["type", "continuity", "radius2", "mid", "start", "swap_ends"] {
+        assert_eq!(sent[field], params[field], "{field}");
+    }
+    let Kind::Surface(Surf::Fillet { ftype, .. }) = &mut edit.kind else { panic!() };
+    *ftype = 1;
+    let chord = &apply_commands(&app, &edit).unwrap()[0].1["params"];
+    assert_eq!(chord["type"], "chord");
+    assert_eq!(chord["continuity"], "g4");
+    for field in ["radius2", "mid", "start", "swap_ends", "smooth"] {
+        assert!(chord.get(field).is_none(), "{field}");
+    }
+}
+
 /// Surface Fillet and Surface Chamfer open a dialog that picks a face on each side (#24974): the
 /// ribbon sent them without `a` and `b`, so they always failed. Two selected faces fill the two
 /// picks, each sent as its body and point, and an edit brings both back.
@@ -3901,6 +4031,7 @@ fn surface_fillet_and_chamfer_dialogs_pick_a_face_on_each_side() {
         (k.clone(), crate::dialogs_surface::commands(&app, &k, &inputs, &extra).unwrap().remove(0))
     };
     let fillet = FeatureKind::SurfaceFillet {
+        continuity: None,
         a: a.clone(),
         b: b.clone(),
         radius: "3 mm".into(),
@@ -3916,6 +4047,23 @@ fn surface_fillet_and_chamfer_dialogs_pick_a_face_on_each_side() {
         p,
         json!({"a":{"body":"A", "point":[5.0,5.0,10.0]}, "b":{"body":"B", "point":[20.0,5.0,5.0]}, "radius":"3 mm", "trim":"first", "extend":true})
     );
+    for order in [solidcraft_engine::kernel::Continuity::G3, solidcraft_engine::kernel::Continuity::G4] {
+        let chord = FeatureKind::SurfaceFillet {
+            a: a.clone(),
+            b: b.clone(),
+            radius: "4 mm".into(),
+            trim: FilletTrim::First,
+            extend: true,
+            section: solidcraft_engine::doc::SurfaceFilletType::Chord,
+            continuity: Some(order),
+            picks_on_bodies: true,
+        };
+        let (k, (_, p)) = edit(&chord);
+        assert!(matches!(k,Surf::Fillet {ftype:1,order:g,..} if g==order));
+        assert_eq!(p["type"], "chord");
+        assert_eq!(p["radius"], "4 mm");
+        assert_eq!(p["continuity"], order.as_str());
+    }
     let chamfer = FeatureKind::SurfaceChamfer {
         a,
         b,
@@ -9595,8 +9743,8 @@ fn feature_body_selection_guards_and_align_feature_picks() {
 }
 
 /// Cell Grid UI wires mixed body and upstream feature target picks (`targets` + `target_features`),
-/// `dialogs_targets::sync` preserves feature-only Target Bodies picks across frames, and non-Coil
-/// primitives keep `BODIES` in Target Bodies so they never emit unsupported `target_features`.
+/// `dialogs_targets::sync` preserves feature-only Target Bodies picks across frames, and Coil
+/// offers feature picks in Target Bodies.
 #[test]
 fn feature_body_selection_cell_grid_and_target_bodies_sync() {
     let mut app = app_with(json!([
@@ -9661,21 +9809,7 @@ fn feature_body_selection_cell_grid_and_target_bodies_sync() {
     assert_eq!(ex_cmds[0].1["target_features"], json!([pat_id]));
     app.dialog = None;
 
-    // 3. Non-Coil primitives keep `BODIES` in Target Bodies and never emit `target_features`;
-    //    Coil keeps `BODY_OR_FEATURE`.
-    app.start("solid.box");
-    {
-        let s = &app.session;
-        let d = app.dialog.as_mut().unwrap();
-        if let crate::dialogs::Kind::Primitive { operation, .. } = &mut d.kind {
-            *operation = crate::op_auto::CUT;
-        }
-        crate::dialogs::targets::sync(s, d);
-        let t_idx = d.inputs.iter().position(|i| i.label == crate::dialogs::targets::TARGETS).expect("Box Target Bodies");
-        assert_eq!(d.inputs[t_idx].accept, crate::selection::BODIES, "Box must not offer feature picks yet");
-    }
-    app.dialog = None;
-
+    // 3. Coil offers feature picks too; the other primitives are below.
     app.start("solid.coil");
     {
         let s = &app.session;
@@ -9688,6 +9822,79 @@ fn feature_body_selection_cell_grid_and_target_bodies_sync() {
         assert_eq!(d.inputs[t_idx].accept, crate::selection::BODY_OR_FEATURE, "Coil accepts target_features");
     }
     app.dialog = None;
+}
+
+/// Primitive boolean dialogs (`solid.box`) and `solid.hole` accept mixed `Sel::Body` and
+/// `Sel::Feature` picks in Target Bodies, emit `targets` + `target_features`, execute cleanly,
+/// and restore mixed picks intact when reopened for edit.
+#[test]
+fn feature_body_selection_primitives_and_hole_dialogs() {
+    let mut app = app_with(json!([
+        {"command": "solid.box", "params": {"length": 4, "width": 20, "height": 20, "corner": [0, 0, 0], "body_name": "Plate", "name": "PlateBox"}},
+        {"command": "solid.pattern.rectangular", "params": {"bodies": ["Plate"], "dir1": [1, 0, 0], "count1": 2, "spacing1": 10, "name": "PlatePat"}},
+        {"command": "solid.box", "params": {"length": 4, "width": 20, "height": 20, "corner": [25, 0, 0], "operation": "new", "body_name": "Extra", "name": "ExtraBox"}}
+    ]));
+    let pat_id = app.session.doc.find_feature("PlatePat").unwrap().id;
+
+    // 1. Box Cut Target Bodies accepts feature-only and mixed picks, preserves across sync,
+    //    executes cleanly, and restores on Edit.
+    app.session.selection.clear();
+    app.start("solid.box");
+    {
+        let s = &app.session;
+        let d = app.dialog.as_mut().unwrap();
+        if let crate::dialogs::Kind::Primitive { operation, fields, .. } = &mut d.kind {
+            *operation = crate::op_auto::CUT;
+            for (k, v) in fields.iter_mut() {
+                match *k {
+                    "length" => *v = "35 mm".into(),
+                    "width" => *v = "6 mm".into(),
+                    "height" => *v = "6 mm".into(),
+                    _ => {}
+                }
+            }
+        }
+        crate::dialogs::targets::sync(s, d);
+        let t_idx = d.inputs.iter().position(|i| i.label == crate::dialogs::targets::TARGETS).expect("Box Target Bodies");
+        assert_eq!(d.inputs[t_idx].accept, crate::selection::BODY_OR_FEATURE);
+        d.inputs[t_idx].items = vec![Sel::Feature { id: pat_id }];
+        crate::dialogs::targets::sync(s, d);
+        assert_eq!(d.inputs[t_idx].items, vec![Sel::Feature { id: pat_id }], "feature-only pick must survive sync");
+        d.inputs[t_idx].items.push(Sel::Body { name: "Extra".into() });
+    }
+    let box_cmds = apply_commands(&app, app.dialog.as_ref().unwrap()).unwrap();
+    assert_eq!(box_cmds[0].0, "solid.box");
+    assert_eq!(box_cmds[0].1["targets"], json!(["Extra"]));
+    assert_eq!(box_cmds[0].1["target_features"], json!([pat_id]));
+    let box_id = app.run(&box_cmds[0].0, box_cmds[0].1.clone()).unwrap()["feature"].as_u64().unwrap();
+    app.dialog = None;
+
+    let reopened_box = crate::dialogs::for_feature(&app, box_id, None).unwrap();
+    let box_targets = reopened_box.inputs.iter().find(|i| i.label == crate::dialogs::targets::TARGETS).expect("Box Target Bodies on edit");
+    assert_eq!(box_targets.items, vec![Sel::Body { name: "Extra".into() }, Sel::Feature { id: pat_id }]);
+
+    // 2. Hole Target Bodies accepts mixed Sel::Body + Sel::Feature, emits both, executes, and restores on Edit.
+    app.session.selection.clear();
+    app.start("solid.hole");
+    {
+        let s = &app.session;
+        let d = app.dialog.as_mut().unwrap();
+        let face = crate::dialogs::face_sel(s, Vec3::new(0.0, 10.0, 10.0)).expect("Plate -X face");
+        d.inputs[0].items = vec![face];
+        let t_idx = d.inputs.iter().position(|i| i.label == crate::dialogs::targets::TARGETS).expect("Hole Target Bodies");
+        assert_eq!(d.inputs[t_idx].accept, crate::selection::BODY_OR_FEATURE);
+        d.inputs[t_idx].items = vec![Sel::Body { name: "Extra".into() }, Sel::Feature { id: pat_id }];
+    }
+    let hole_cmds = apply_commands(&app, app.dialog.as_ref().unwrap()).unwrap();
+    assert_eq!(hole_cmds[0].0, "solid.hole");
+    assert_eq!(hole_cmds[0].1["targets"], json!(["Extra"]));
+    assert_eq!(hole_cmds[0].1["target_features"], json!([pat_id]));
+    let hole_id = app.run(&hole_cmds[0].0, hole_cmds[0].1.clone()).unwrap()["feature"].as_u64().unwrap();
+    app.dialog = None;
+
+    let reopened_hole = crate::dialogs::for_feature(&app, hole_id, None).unwrap();
+    let hole_targets = reopened_hole.inputs.iter().find(|i| i.label == crate::dialogs::targets::TARGETS).expect("Hole Target Bodies on edit");
+    assert_eq!(hole_targets.items, vec![Sel::Body { name: "Extra".into() }, Sel::Feature { id: pat_id }]);
 }
 
 /// Living Hinge and Split Body dialogs accept `Sel::Feature` picks in their dynamic body inputs,

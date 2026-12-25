@@ -151,8 +151,8 @@ mod blends;
 #[cfg(feature = "solidcore")]
 pub use blends::{
     chamfer_vertices, fillet_chord, fillet_chord_removing, fillet_g2, fillet_g2_corners, fillet_g2_corners_removing,
-    fillet_g2_with_g2_corners_removing, fillet_radii, fillet_tapered, fillet_two_distances, fillet_variable, fillet_variable_points,
-    fillet_variable_spline, fillet_variable_spline_chain,
+    fillet_g2_with_g2_corners_removing, fillet_radii, fillet_smooth, fillet_smooth_distances, fillet_smooth_law, fillet_tapered,
+    fillet_two_distances, fillet_variable, fillet_variable_points, fillet_variable_spline, fillet_variable_spline_chain,
 };
 #[cfg(feature = "solidcore")]
 mod closest;
@@ -478,7 +478,8 @@ mod surface_ops;
 #[cfg(feature = "solidcore")]
 pub use surface_ops::{
     as_surface, blend_between, copy_faces, extend, extend_surface, extend_surface_growing_target, extend_surface_noted, fill_closed_shells,
-    morph_surface, patch_edges, patch_edges_on_face, remove_faces, reverse_faces, stitch, stitch_at_requested_tolerance, unstitch, unstitch_edges,
+    morph_surface, patch_edges, patch_edges_on_face, remove_faces, reverse_faces, stitch, stitch_at_requested_tolerance, stitch_order, stitch_ranked,
+    unstitch, unstitch_edges,
 };
 #[cfg(feature = "solidcore")]
 pub mod surfaces;
@@ -503,9 +504,9 @@ pub use measure::{
     measure_many, measure_mass, measure_mass_many, normals_past, pull_side_facts, reach_past, reaches_past_plane,
 };
 pub use picks::{
-    CylinderFace, CylinderStart, EdgeBeside, EdgeCircle, EdgeSought, EndOpening, FieldKind, PieceSides, comb_edge_near, cone_face,
-    cylinder_between_rims, cylinder_end_at, cylinder_face, cylinder_face_at, edge_beside, edge_circle, edge_closest_point, edge_distance,
-    edge_middle, edge_middle_offset, end_opening, exact_cylinder_face, face_edge_indices, material_in_ring, split_piece_sides,
+    CylinderFace, CylinderStart, EdgeCircle, EndOpening, FieldKind, PieceSides, comb_edge_near, cone_face, cylinder_between_rims, cylinder_end_at,
+    cylinder_face, cylinder_face_at, edge_circle, edge_closest_point, edge_distance, edge_middle, edge_middle_offset, end_opening,
+    exact_cylinder_face, face_edge_indices, material_in_ring, split_piece_sides,
 };
 pub use projection::{PlanarPiece, PlanarSpline};
 pub use rigor::with_rigor;

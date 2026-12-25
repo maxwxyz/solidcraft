@@ -1206,7 +1206,7 @@ fn edge_picks_at_a_corner_are_refused() {
     }
 }
 
-mod web_cut_from_arch_saved;
+mod curves_that_nearly_cross;
 
 /// Edge picks on bodies apart: one pick keeps its body on the feature (the model has two), and
 /// picks on both keep none, each found where it lies.
@@ -1322,6 +1322,8 @@ fn a_construction_plane_on_the_cut_face_of_a_split_body_finds_its_half() {
         assert!((plane.origin.x - want).abs() < 1e-9, "{half}: {plane:?}");
     }
 }
+
+mod setback_corner_saved;
 
 /// A box touching a cylinder along the cylinder's seam: the seam is not an edge to blend, so the
 /// box's edge there is cut.
@@ -2522,8 +2524,8 @@ mod curved_seam_round;
 mod cut_round_press_pull_saved;
 mod delete_face_cone_saved;
 mod dogbone_corner_off_square_saved;
-mod draft_hair_hole_saved;
 mod drafted_off_xy_saved;
+mod drafted_round_shell_saved;
 mod ellipse_rim_chamfer_saved;
 mod elliptic_shell_far_out_saved;
 mod extended_split_thicken_saved;
@@ -2567,6 +2569,7 @@ mod loft_ring;
 mod loft_round_rims_import_saved;
 mod loft_spacing;
 mod loose_hole_rim_join_refused_saved;
+mod lost_piece_beside_rounded_bore_saved;
 mod match_surface_gap_saved;
 mod midsurface_blend_pairs_saved;
 mod midsurface_stepped_wall_saved;
@@ -2581,7 +2584,6 @@ mod nudge_slivers;
 mod offset_after_curvature_corner_saved;
 mod offset_behind_bend_saved;
 mod offset_blunt_rounds_saved;
-mod offset_crease_at_a_corner_saved;
 mod offset_face_keeps_bends_saved;
 mod offset_face_ring_saved;
 mod offset_face_round_past_corner;
@@ -2593,6 +2595,7 @@ mod offset_part_turn_twice;
 mod offset_two_bosses_saved;
 #[cfg(not(target_arch = "wasm32"))]
 mod openusd;
+mod patch_crown_saved;
 mod patch_half_discs_saved;
 mod patch_plate_plug_saved;
 mod patch_round_holes;
@@ -2605,7 +2608,6 @@ mod pointed_pin_saved;
 mod primitive_points;
 mod reduced_rim_round_saved;
 mod repair_flat_face_with_a_hole_saved;
-mod rib_round_at_boss_seam_saved;
 mod rim_blend_past_the_side_saved;
 mod rim_cut;
 mod ring_sliver_saved;
@@ -2618,6 +2620,7 @@ mod round_under_taller_wall_saved;
 mod rounded_boxes_join;
 mod rounded_loft_face;
 mod rounds_in_turns_left_sharp_saved;
+mod seam_end_closed_saved;
 mod seam_point_follows_height_saved;
 mod shell_a_duct_whose_quick_try_gaps;
 mod shell_beside_a_slight_turn;
@@ -2626,6 +2629,7 @@ mod shell_both_hollow_touching_saved;
 mod shell_corner_slid_saved;
 mod shell_hollow_touching_pocket_saved;
 mod shell_lost_pocket_saved;
+mod shell_post_with_a_side_boss;
 mod shell_thin_rounds_saved;
 mod shelled_ball_saved;
 mod shelled_rim_sweep_saved;
@@ -2660,6 +2664,7 @@ mod tspline_sheets_saved;
 mod tube_under_a_fillet;
 mod turned_pocket_wall_lost_saved;
 mod varying_round_curved_side_saved;
+mod weaving_blend_saved;
 mod window_round_saved;
 mod xz_plane;
 
@@ -4523,6 +4528,24 @@ fn step_insert_matrix_translation_follows_its_parameters() {
         assert!(e.contains(expected), "{e}");
         assert_eq!(d.doc, before);
     }
+    // The placement options of an importer plugin's files are refused, not ignored (T-5949).
+    for (key, value) in [("axis", json!([0, 0, 1])), ("angle", json!(30)), ("origin", json!([1, 2, 3]))] {
+        let e = d.execute("file.insert_step", &json!({"path": p.to_string_lossy(), key: value})).unwrap_err().to_string();
+        assert!(e.contains(&format!("`{key}` places a file an importer plugin reads")), "{e}");
+        assert_eq!(d.doc, before);
+    }
+}
+
+/// A refused placement option leaves an open sketch as it was: the refusal comes before the session
+/// finishes the open edit for the command (T-5949).
+#[test]
+fn step_insert_refused_for_axis_leaves_the_open_sketch_open() {
+    let mut s = Session::default();
+    run(&mut s, "sketch.create", json!({"plane": "XY", "name": "Open"}));
+    assert!(s.active_sketch.is_some());
+    let e = s.execute("file.insert_step", &json!({"path": "part.step", "axis": [0, 0, 1]})).unwrap_err().to_string();
+    assert!(e.contains("`axis` places a file an importer plugin reads"), "{e}");
+    assert!(s.active_sketch.is_some(), "the refusal finished the open sketch");
 }
 
 /// Shell an imported body; insert STEP into an existing design; extension case; bad files.
@@ -5571,6 +5594,49 @@ fn section_planes_flip_on_their_own() {
     assert_eq!(s.section[0], first, "the first plane keeps its side");
     assert!((s.section[1].normal + Vec3::X).len() < 1e-12 && (s.section[1].origin.x - 22.0).abs() < 1e-12, "{:?}", s.section[1]);
     assert!(hidden(&s, [10.0, 5.0, 10.0]) && !hidden(&s, [30.0, 5.0, 10.0]));
+}
+
+/// An open Section Analysis dialog's cut is the one its command makes, worked out on the model as
+/// it is shown: while results are out of date (a sketch being dragged), the command brings the
+/// model up to date first, and each step of the plane's drag evaluated the whole design again.
+#[test]
+fn a_section_preview_cuts_the_model_as_shown_and_evaluates_nothing() {
+    let mut s = Session::default();
+    run(&mut s, "sketch.create", json!({"plane": "XY"}));
+    let sketch = s.active_sketch.unwrap();
+    let line = run(&mut s, "sketch.line", json!({"points": [[0, 0], [40, 0]]}))["curves"][0].as_str().unwrap().to_string();
+    run(&mut s, "sketch.finish", json!({}));
+    run(&mut s, "solid.box", json!({"length": 40, "width": 30, "height": 20}));
+    run(&mut s, "inspect.section", json!({"plane": "YZ", "at": 10}));
+    let on_show = s.section_state();
+    let changes = [
+        json!({"plane": "XZ", "offset": -15}),
+        json!({"plane": "XY", "at": 5, "add": true, "flip": true}),
+        json!({"plane": "XZ", "offset": -8, "replace": 1, "slice": 2}),
+        json!({"plane": "XZ", "replace": 9}),
+    ];
+    let expected: Vec<_> = changes
+        .iter()
+        .map(|p| {
+            let mut copy = s.scratch();
+            copy.set_section_state(on_show.clone());
+            let _ = copy.execute("inspect.section", p);
+            copy.section_state()
+        })
+        .collect();
+    assert_eq!(expected[3], on_show, "a plane the section does not have changes nothing");
+
+    run(&mut s, "sketch.edit", json!({"sketch": sketch}));
+    run(&mut s, "sketch.drag", json!({"entity": format!("{line}.end"), "from": [40, 0], "to": [45, 3], "live": true}));
+    assert!(s.model.is_stale(), "a drag leaves the features after its sketch for later");
+    let mut command = s.scratch();
+    command.execute("inspect.section", &changes[0]).unwrap();
+    assert!(command.evaluations > 0, "the command evaluates the design first");
+    for (p, expected) in changes.iter().zip(&expected) {
+        assert_eq!(&s.section_preview(on_show.clone(), p), expected, "{p}");
+        assert_eq!(s.section_tried(&on_show, p).0.evaluations, 0, "{p}: nothing is evaluated");
+    }
+    assert!(s.model.is_stale() && s.section_state() == on_show, "the design and its section are left as they were");
 }
 
 /// Every change to a section is one undo step, undone and redone like any other, and none
@@ -8793,6 +8859,145 @@ fn chord_and_variable_fillets() {
         )
         .is_err()
     );
+}
+
+#[test]
+fn measured_smooth_chain_follows_distance_and_guide_after_reopening() {
+    use solidcraft_doc::{FeatureKind, FilletMid, FilletPosition, FilletStyle};
+
+    for (order, smooth) in [("g3", false), ("g4", true)] {
+        let mut s = Session::default();
+        run(&mut s, "solid.box", json!({"length":100,"width":60,"height":30}));
+        run(&mut s, "solid.fillet", json!({"edges":[[100,0,15]],"radius":"10 mm"}));
+        run(&mut s, "parameters.add", json!({"name":"station","expression":"40 mm"}));
+        run(&mut s, "construct.point.vertex", json!({"point":{"point":[100,35,30]},"name":"Guide"}));
+        // The guide lies beyond both the picked line and the R10 bend.
+        run(
+            &mut s,
+            "solid.fillet",
+            json!({
+                "edges":[[45,0,30]],"radius":"2 mm","type":"variable","radius2":"2 mm",
+                "start":[0,0,30],"tangent_chain":true,"continuity":order,"smooth":smooth,
+                "mid":[[{"distance":"station"},3],[{"construct_point":"Guide"},1.5]],"name":"Round"
+            }),
+        );
+        let mut s = Session::new(solidcraft_doc::Document::from_json(&s.doc.to_json()).unwrap());
+        let check = |s: &Session, x: f64, y: f64| {
+            let f = s.doc.find_feature("Round").unwrap();
+            let FeatureKind::Fillet { style: FilletStyle::Variable { mid, .. }, continuity: Some(g), tangent_chain: true, .. } = &f.kind else {
+                panic!()
+            };
+            assert_eq!(g.as_str(), order);
+            let [FilletMid(distance, _), FilletMid(guide, _)] = mid.as_slice() else { panic!() };
+            assert_eq!(*distance, FilletPosition::Distance { distance: "station".into() });
+            assert_eq!(*guide, FilletPosition::Point { construct_point: s.doc.find_feature("Guide").unwrap().id.into() });
+            let r = s.model.result(f.id).unwrap();
+            assert!(r.error.is_none() && r.warning.is_none(), "{order}: {:?} {:?}", r.error, r.warning);
+            let body = &s.model.state().bodies[0].body;
+            if !smooth {
+                // A slope change leaves a vertex on the top contact at each measured position.
+                for target in [cad_values::Vec3::new(x, 3., 30.), cad_values::Vec3::new(98.5, y, 30.)] {
+                    assert!((0..body.vertex_count()).filter_map(|i| body.vertex_point(i)).any(|p| (p - target).len() < 1e-7), "{target:?}");
+                }
+            }
+            body.clone()
+        };
+        let original = check(&s, 40., 35.);
+        run(&mut s, "parameters.change", json!({"name":"station","expression":"45 mm"}));
+        let moved = check(&s, 45., 35.);
+        assert!(!moved.same_shape(&original));
+        run(&mut s, "timeline.redefine", json!({"feature":"Guide","command":"construct.point.vertex","params":{"point":{"point":[100,40,30]}}}));
+        assert!(!check(&s, 45., 40.).same_shape(&moved));
+    }
+}
+
+/// The distance stays an expression and the guide stays a feature reference
+/// through editing and reopening. The blend rig checks the resulting cuts.
+#[test]
+fn variable_fillet_follows_a_distance_or_a_construction_point_after_reopening() {
+    use solidcraft_doc::{FeatureKind, FilletMid, FilletPosition, FilletStyle};
+
+    let check = |s: &Session, expected: &FilletPosition| {
+        let f = s.doc.find_feature("Round").unwrap();
+        let FeatureKind::Fillet { style: FilletStyle::Variable { mid, .. }, .. } = &f.kind else { panic!() };
+        let [FilletMid(position, radius)] = mid.as_slice() else { panic!() };
+        assert_eq!(position, expected);
+        assert_eq!(radius.as_str(), "4");
+        assert!(s.model.results.iter().all(|result| result.error.is_none()));
+    };
+    let round = |position: Value| {
+        let mut s = Session::default();
+        run(&mut s, "solid.box", json!({"length": 10, "width": 20, "height": 30, "body_name": "B"}));
+        run(&mut s, "parameters.add", json!({"name": "station", "expression": "5 mm"}));
+        run(&mut s, "construct.point.vertex", json!({"point": {"point": [10, 5, 30]}, "name": "Mark"}));
+        run(
+            &mut s,
+            "solid.fillet",
+            json!({"edges": [[10, 10, 30]], "type": "variable", "radius": 2, "radius2": 2, "start": [10, 0, 30], "mid": [[position, 4]], "name": "Round"}),
+        );
+        Session::new(solidcraft_doc::Document::from_json(&s.doc.to_json()).unwrap())
+    };
+    let mut by_distance = round(json!({"distance": "station"}));
+    let mut by_point = round(json!({"construct_point": "Mark"}));
+    let distance = FilletPosition::Distance { distance: "station".into() };
+    let point = FilletPosition::Point { construct_point: by_point.doc.find_feature("Mark").unwrap().id.into() };
+    check(&by_distance, &distance);
+    check(&by_point, &point);
+    run(&mut by_distance, "parameters.change", json!({"name": "station", "expression": "1 cm"}));
+    run(
+        &mut by_point,
+        "timeline.redefine",
+        json!({"feature": "Mark", "command": "construct.point.vertex", "params": {"point": {"point": [10, 10, 30]}}}),
+    );
+    for (s, position) in [(&by_distance, &distance), (&by_point, &point)] {
+        check(s, position);
+        let reopened = Session::new(solidcraft_doc::Document::from_json(&s.doc.to_json()).unwrap());
+        check(&reopened, position);
+    }
+}
+
+#[test]
+fn variable_fillet_rejects_bad_or_coincident_positions_without_changing_the_design() {
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length": 10, "width": 20, "height": 30, "name": "Block"}));
+    let before = s.doc.to_json();
+    for mid in [
+        json!([[0.5, 3], [0.5, 4]]),
+        json!([[0.5, 3], [0.5000000001, 4]]),
+        json!([[0.0000000001, 3]]),
+        json!([[0.9999999999, 3]]),
+        json!([[0.5, 3], [{"distance": "10 mm"}, 4]]),
+        json!([[{"distance": 0}, 3]]),
+        json!([[{"distance": 21}, 3]]),
+        json!([[{"distance": "2 deg"}, 3]]),
+        json!([[{"construct_point": "Missing"}, 3]]),
+        json!([[{"construct_point": "Block"}, 3]]),
+        json!([[{"distance": 10, "construct_point": "Missing"}, 3]]),
+        json!([[0.5, 3, 4]]),
+        json!(vec![[0.5, 3.0]; 101]),
+    ] {
+        let p = json!({"edges": [[10, 10, 30]], "type": "variable", "radius": 2, "radius2": 2, "start": [10, 0, 30], "mid": mid});
+        assert!(s.execute("solid.fillet", &p).is_err(), "{p}");
+        assert_eq!(s.doc.to_json(), before);
+    }
+}
+
+/// A radius entered twice at one fraction is one entry: the fillet 2 → 4 → 2 mm of
+/// `chord_and_variable_fillets`, with the removed volume derived there.
+#[test]
+fn variable_fillet_takes_a_doubled_position_once() {
+    use solidcraft_doc::{FeatureKind, FilletStyle};
+
+    for mid in [json!([[0.5, 4], [0.5, 4]]), json!([[0.5, 4], [0.5000000001, 4]])] {
+        let mut s = Session::default();
+        run(&mut s, "solid.box", json!({"length": 10, "width": 20, "height": 30, "body_name": "B"}));
+        let p = json!({"edges": [[10, 10, 30]], "type": "variable", "radius": 2, "radius2": 2, "start": [10, 0, 30], "mid": mid, "name": "Round"});
+        run(&mut s, "solid.fillet", p);
+        let FeatureKind::Fillet { style: FilletStyle::Variable { mid, .. }, .. } = &s.doc.find_feature("Round").unwrap().kind else { panic!() };
+        assert_eq!(mid.len(), 1, "{mid:?}");
+        let removed = 6000.0 - volume(&mut s);
+        assert!(rel(removed, 39.541034) < 1e-4, "{removed}");
+    }
 }
 
 /// Both distance expressions and the side swap survive a design round trip.

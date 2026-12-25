@@ -10,12 +10,6 @@
 //! It also thins a triangle mesh for drawing ([`simplify`], display levels of detail), which an
 //! application with no kernel needs as much as one with a kernel, and finds the box, cylinder or
 //! sphere that best stands in for a closed mesh ([`simple_shape`], a robot export's collisions).
-//!
-//! The statistics of parts that vary are here too, on plain numbers: normal probabilities
-//! ([`normal_tail`]), processes and their repeatable draws ([`process_spread`]), means that move
-//! ([`process_drift`]), values that vary together ([`correlation`], [`shared_spread`]), what a count
-//! of failures proves ([`failure_limit`]) and the clearance a chain of toleranced lengths leaves
-//! ([`tolerance_stack`]).
 #![forbid(unsafe_code)]
 
 pub mod aabb2;
@@ -39,7 +33,6 @@ pub mod chain;
 pub mod chord_step;
 pub mod circle_points;
 pub mod constraint;
-pub mod correlation;
 pub mod cover;
 pub mod cylinder;
 pub mod det;
@@ -55,7 +48,6 @@ pub mod expected_measure;
 pub mod extrude;
 pub mod facet_side;
 pub mod facing;
-pub mod failure_limit;
 pub mod flat_loop;
 pub mod forms;
 pub mod frame;
@@ -69,7 +61,6 @@ pub mod interval;
 pub mod junction;
 pub mod label_place;
 pub mod lean_geom;
-pub mod linear_range;
 pub mod loop_close;
 pub mod loop_corner;
 pub mod loop_flatten;
@@ -79,7 +70,6 @@ pub mod mesh_facet;
 pub mod mesh_qualification;
 pub mod mesh_radius;
 pub mod narrow_bump;
-pub mod normal_tail;
 pub mod numbered;
 pub mod offset_ends;
 pub mod opposite_rounds;
@@ -91,8 +81,6 @@ pub mod plane_geom;
 pub mod plate_layout;
 pub mod plate_samples;
 pub mod polyline;
-pub mod process_drift;
-pub mod process_spread;
 pub mod profile;
 pub mod random_shapes;
 pub mod raster;
@@ -104,8 +92,6 @@ pub mod ring;
 pub mod rolling_circle;
 pub mod round_step;
 pub mod run;
-pub mod scatter;
-pub mod shared_spread;
 pub mod sheet_crossing;
 pub mod simple_region;
 pub mod simple_shape;
@@ -113,15 +99,12 @@ pub mod simplify;
 pub mod sketch;
 pub mod space_section;
 pub mod split_curve;
-pub mod spread_sum;
 pub mod stepped_lines;
 pub mod strip;
 pub mod surf;
 pub mod symmetry;
 pub mod tangent_draft;
-pub mod tolerance_stack;
 pub mod torus_view;
-pub mod trial_counts;
 pub mod values;
 pub mod vec_geom;
 pub mod vector;

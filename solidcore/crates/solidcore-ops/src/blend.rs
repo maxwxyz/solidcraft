@@ -255,6 +255,18 @@ pub const MAX_SIZE: f64 = 1e6;
 /// The most control radii a radius law takes.
 pub const MAX_LAW_RADII: usize = 100;
 
+/// Derivatives matched by a blend-curve section at both supporting faces.
+/// Independent of the solver that positions the two contact lines.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SmoothOrder {
+    /// Curvature.
+    G2 = 2,
+    /// Curvature and its rate of change.
+    G3 = 3,
+    /// Curvature and its first two rates of change.
+    G4 = 4,
+}
+
 /// What [`blend`] makes along each edge.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Blend {
@@ -263,6 +275,10 @@ pub enum Blend {
     /// The curvature-continuous round: the Gⁿ section of order 2 at the equal-area thumbweight,
     /// the size the radius of the ball whose area it takes off.
     Curvature,
+    /// A blend-curve section with the given continuity, sized by radius.
+    SmoothRadius(SmoothOrder),
+    /// A blend-curve section with the given continuity, sized by the chord.
+    SmoothChord(SmoothOrder),
     /// A circular round sized by the width of its chord.
     Chord,
     /// A chamfer at equal distances from the edge along both faces, the size the distance; its
@@ -597,12 +613,14 @@ impl From<Error> for Refused {
 #[derive(Clone, Copy)]
 enum Section<'a> {
     Round(&'a [f64]),
-    Curvature(&'a [f64]),
+    Curvature(&'a [f64], SmoothOrder),
+    SmoothChord(&'a [f64], SmoothOrder),
     Chord(&'a [f64]),
     /// A radius law; the size is its larger end radius.
-    Variable(f64),
+    Variable(f64, Option<SmoothOrder>),
     /// A tangent conic between rails at the two setbacks.
     Conic {
+        order: Option<SmoothOrder>,
         sizes: &'a [ChamferSize],
         along: &'a [FaceId],
     },
@@ -1290,26 +1308,45 @@ fn prepare(
         (Section::Round(sizes), _) => {
             s.prepare_per_edge_constant_radius(k, edges, sizes, &circular, 1, 1.0)
         }
-        (Section::Variable(_), laws) if laws.is_empty() => Err(SolidError::invalid_input(
+        (Section::Variable(_, _), laws) if laws.is_empty() => Err(SolidError::invalid_input(
             "solidcore-ops blend",
             "a variable round needs its law",
         )),
-        (Section::Variable(size), laws) => {
-            s.prepare_variable_radius_edge_laws(k, edges, size, laws, 1, 1)
+        (Section::Variable(size, order), laws) => {
+            let (section, continuity) = order.map_or((1, 1), |g| (2, g as u32));
+            s.prepare_variable_radius_edge_laws(k, edges, size, laws, section, continuity)
         }
         // the equal-area thumbweight by the kernel's name, never its value
-        (Section::Curvature(sizes), _) => s.prepare_per_edge_constant_radius(
+        (Section::Curvature(sizes, order), _) => s.prepare_per_edge_constant_radius(
             k,
             edges,
             sizes,
             &[FilletSurfaceGeneratorType::BlendCurve],
-            2,
+            order as u32,
+            GN_THUMBWEIGHT_EQUAL_AREA,
+        ),
+        (Section::SmoothChord(sizes, order), _) => s.prepare_per_edge_constant_distance(
+            k,
+            edges,
+            sizes,
+            &[FilletSurfaceGeneratorType::BlendCurve],
+            order as u32,
             GN_THUMBWEIGHT_EQUAL_AREA,
         ),
         (Section::Chord(sizes), _) => {
             s.prepare_per_edge_constant_distance(k, edges, sizes, &circular, 1, 1.0)
         }
-        (Section::Conic { sizes, along }, _) => s.prepare_conics_along(k, edges, sizes, along),
+        (
+            Section::Conic {
+                sizes,
+                along,
+                order,
+            },
+            _,
+        ) => match order {
+            None => s.prepare_conics_along(k, edges, sizes, along),
+            Some(g) => s.prepare_smooth_offsets(k, edges, sizes, along, g as usize),
+        },
         (Section::Chamfer { sizes, along }, _) => {
             s.prepare_chamfers_along(k, edges, sizes, along).map(|_| ())
         }
@@ -1415,7 +1452,7 @@ struct ConcaveTrim {
     /// ([`PolygonLimit`]).
     limit: std::cell::Cell<PolygonLimit>,
     /// Lone rounds keep the far edges of faces they are bigger than ([`EdgeOverflow`]).
-    keep_edges: bool,
+    keep_edges: std::cell::Cell<bool>,
     /// The pieces of the chain taken off the seams between them ([`off_short_seam_pieces`]).
     pieces: PieceLength,
     /// Its sessions build an End across a notch split along the notch's line
@@ -1469,7 +1506,7 @@ impl ConcaveTrim {
             met_a_turn: std::cell::Cell::new(false),
             unmapped_edge: std::cell::Cell::new(false),
             limit: std::cell::Cell::new(PolygonLimit::default()),
-            keep_edges: true,
+            keep_edges: std::cell::Cell::new(true),
             pieces: PieceLength::Short,
             split_ends: SplitEnds::No,
             ride_edges: false,
@@ -1483,8 +1520,8 @@ impl ConcaveTrim {
     }
 
     /// This trim, its rounds keeping edges as `overflow` says.
-    fn overflowing(mut self, overflow: EdgeOverflow) -> Self {
-        self.keep_edges = overflow.keeps_edges();
+    fn overflowing(self, overflow: EdgeOverflow) -> Self {
+        self.keep_edges.set(overflow.keeps_edges());
         self
     }
 
@@ -1627,7 +1664,19 @@ struct Made {
 /// the chain there
 /// ([`sphere_seam_turns_onto_pole_edges`]), and the rest of this ladder runs on the turned body,
 /// kept on the same terms.
+///
+/// Its traces end as the try of the blend it is in asks ([`or_with_trace_ends_closed`]).
 fn pass(
+    k: &mut Kernel,
+    b: &mut Brep,
+    p: Pass<'_>,
+    stopped: &mut Stopped,
+) -> solidcore::Result<std::result::Result<Made, Refused>> {
+    as_this_try_asks(k, |k| pass_as_asked(k, b, p, stopped))
+}
+
+/// [`pass`], with the kernel's traces set.
+fn pass_as_asked(
     k: &mut Kernel,
     b: &mut Brep,
     p: Pass<'_>,
@@ -2106,7 +2155,7 @@ fn pass_on(
     let done = {
         let mut s = FilletSession::new(k, b)?;
         // read as the corners are made: a lone round's rims (#30466)
-        s.set_keep_edges(p.trim.keep_edges);
+        s.set_keep_edges(p.trim.keep_edges.get());
         // read as the corners are made: an End split at a notch, only on a round's second try
         // (#34108, [`SplitEnds`])
         s.set_split_ends_at_notches(p.trim.split_ends == SplitEnds::AtNotches);
@@ -3891,9 +3940,11 @@ fn blend_impl(
             &mut op, body, order, kind, edges, sizes, edge_turns, setbacks, corners,
         );
     }
-    let made = blend_impl_tried(
-        body, order, kind, edges, sizes, edge_turns, setbacks, corners, options,
-    );
+    let made = or_with_trace_ends_closed(|| {
+        blend_impl_tried(
+            body, order, kind, edges, sizes, edge_turns, setbacks, corners, options,
+        )
+    });
     op.end(&made);
     made
 }
@@ -4173,8 +4224,10 @@ fn blend_impl_tried(
         .filter(|s| sizes.iter().all(|x| x == s));
     let sized = matches!(
         (kind, fit),
-        (Blend::Round | Blend::Curvature, FitKind::Radius)
-            | (Blend::Chord, FitKind::Chord)
+        (
+            Blend::Round | Blend::Curvature | Blend::SmoothRadius(_),
+            FitKind::Radius
+        ) | (Blend::Chord | Blend::SmoothChord(_), FitKind::Chord)
             | (Blend::Chamfer, FitKind::Distance)
     );
     let Some(asked) = asked.filter(|_| sized && !estimated_sizes()) else {
@@ -4878,6 +4931,87 @@ fn with_seam_split<T>(state: SeamSplit, run: impl FnOnce() -> T) -> (T, SeamSpli
     (made, left)
 }
 
+/// Which try at a blend this thread is in ([`or_with_trace_ends_closed`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum TraceTry {
+    /// None yet: outside the blend.
+    Outside,
+    /// The first: a trace that stops just short of its boundary end point is left so.
+    First,
+    /// The first, where a trace was left short.
+    LeftShort,
+    /// The second: such a trace is closed onto its end point.
+    Closed,
+}
+
+thread_local! {
+    static TRACE_TRY: std::cell::Cell<TraceTry> = const { std::cell::Cell::new(TraceTry::Outside) };
+}
+
+/// `run` with the kernel's traces ending as the try this thread is in asks, and noted in it
+/// where one was left short.
+fn as_this_try_asks<T>(k: &mut Kernel, run: impl FnOnce(&mut Kernel) -> T) -> T {
+    let (made, left_short) = k.with_trace_ends_closed(trace_try() == TraceTry::Closed, run);
+    if left_short && trace_try() == TraceTry::First {
+        let _ = TRACE_TRY.try_with(|c| c.set(TraceTry::LeftShort));
+    }
+    made
+}
+
+fn trace_try() -> TraceTry {
+    TRACE_TRY
+        .try_with(std::cell::Cell::get)
+        .unwrap_or(TraceTry::Outside)
+}
+
+/// `run` in the try `state`, the state before put back after it; the state `run` left.
+fn in_trace_try<T>(state: TraceTry, run: impl FnOnce() -> T) -> (T, TraceTry) {
+    let was = TRACE_TRY
+        .try_with(|c| c.replace(state))
+        .unwrap_or(TraceTry::Outside);
+    let made = run();
+    let left = TRACE_TRY
+        .try_with(|c| c.replace(was))
+        .unwrap_or(TraceTry::Outside);
+    (made, left)
+}
+
+/// (not upstream, tangency-labs/solidcraft#36057) `run`, a whole blend with all it tries; where it
+/// is refused and one of its traces was left just short of the boundary point it was to end on,
+/// once more with such a trace closed onto it ([`Kernel::with_trace_ends_closed`]). Rounds beside
+/// a chamfer on a drafted tray meet in such traces, and left short they do not close the solid.
+/// Closed, a round that builds without gets edges up to 5e-4 mm away, which a later Shell can fail
+/// on, so only a refused blend comes to it. The same holds for the larger tolerance the corners
+/// a blend makes take to cover their own distance to their faces and edges (#33644): the second
+/// try gives it to every corner, the first only to those of a blend that ends past the start of
+/// a foot round. The second try's result passes the checks every blend's does, and where it does
+/// not build the first refusal stands. A blend inside a blend is part of its try.
+fn or_with_trace_ends_closed<T>(run: impl Fn() -> Result<T>) -> Result<T> {
+    if trace_try() != TraceTry::Outside {
+        return run();
+    }
+    let refused = match in_trace_try(TraceTry::First, &run) {
+        (Err(e @ (Error::Cancelled | Error::OutOfFuel { .. } | Error::ChangedMeanwhile)), _) => {
+            return Err(e)
+        }
+        (Err(e), TraceTry::LeftShort) => e,
+        (made, _) => return made,
+    };
+    let (note, failed) = (crate::session::note(), crate::session::failed_so_far());
+    let again = in_trace_try(TraceTry::Closed, || {
+        crate::attempts::run("ops.blend.trace_ends_closed", &run)
+    });
+    match again.0 {
+        Ok(made) => Ok(made),
+        Err(e @ (Error::Cancelled | Error::OutOfFuel { .. } | Error::ChangedMeanwhile)) => Err(e),
+        Err(_) => {
+            crate::session::note_back(note);
+            crate::session::failure_back(failed);
+            Err(refused)
+        }
+    }
+}
+
 /// Whether this thread's sessions may roll a round past the end of the wall beside it
 /// ([`FilletSession::withhold_rolls_past_walls`], [`or_refused_at_the_wall`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -5421,6 +5555,9 @@ fn blend_routes(
                 split,
             };
             if let Some(blended) = blend_swallowed_strips(body, asked, kind, options)? {
+                return Ok(blended);
+            }
+            if let Some(blended) = round_strips_without_splits(body, asked, options)? {
                 return Ok(blended);
             }
         }
@@ -6336,16 +6473,13 @@ fn blend_routes(
         // round step's top edge and its foot) have no free ends to cross past, so
         // [`crossing_in_turns`] never takes them: the outside round first, then the foot's on
         // it, as a straight step's build. An outside round that reaches past the end of an
-        // inside one beside it (no edge for one of its rails): the inside round first. With an
-        // opening beside them too, the refusal is of the rail that leaves its face there: the
-        // inside round first again, each turn with the routes a round asked alone has, which
-        // take it across the opening.
+        // inside one beside it (no edge for one of its rails): the inside round first.
         Err(refused)
             if ((unmapped_edge.get() && matches!(refused, Error::BlendFailed { .. }))
                 || matches!(
                     refused,
                     Error::TooLarge {
-                        why: Some(RoomReason::BandsOverlap | RoomReason::RailLeavesFace),
+                        why: Some(RoomReason::BandsOverlap),
                         ..
                     }
                 ))
@@ -6367,9 +6501,7 @@ fn blend_routes(
                 edge_turns,
                 split,
             };
-            let refused_for = |reason: RoomReason| matches!(&refused, Error::TooLarge { why: Some(why), .. } if *why == reason);
-            let alone = refused_for(RoomReason::RailLeavesFace);
-            let (name, sides) = if refused_for(RoomReason::BandsOverlap) {
+            let (name, sides) = if matches!(refused, Error::TooLarge { .. }) {
                 (
                     "ops.blend.convex_first_in_turns",
                     [Side::Convex, Side::Concave],
@@ -6380,9 +6512,7 @@ fn blend_routes(
                     [Side::Concave, Side::Convex],
                 )
             };
-            match crate::attempts::run_opt(name, || {
-                sides_in_turns(body, asked, options, sides, alone)
-            }) {
+            match crate::attempts::run_opt(name, || sides_in_turns(body, asked, options, sides)) {
                 Ok(Some(made)) => Ok(made),
                 Err(e @ (Error::Cancelled | Error::OutOfFuel { .. } | Error::ChangedMeanwhile)) => {
                     Err(e)
@@ -6407,35 +6537,40 @@ fn paired_riser(
     options: BlendOptions,
 ) -> Result<Blended> {
     with_body("paired_riser", body, |k, b| {
-        with_made_faces(k, b, |k, b| {
-            let Some(picked) = asked_edges_on(b, order, edges) else {
-                return Ok(Err(Error::Argument));
-            };
-            let expect = blend_expect(k, b, options.contract)?.judged_by(options.judge);
-            {
-                let mut session = FilletSession::new(k, b)?;
-                session.prepare_per_edge_constant_radius(
-                    k,
-                    &picked,
-                    radii,
-                    &[FilletSurfaceGeneratorType::Circular],
-                    1,
-                    0.5,
-                )?;
-                if !session.consume_riser(k)? {
-                    return Ok(Err(Error::NoRoom));
-                }
-            }
-            Ok(
-                finish_under(k, std::mem::take(b), expect, options.contract)?.map(|(made, _)| {
-                    *b = made;
-                    Blended {
-                        dropped: vec![false; edges.len()],
-                        holes: Vec::new(),
-                        made: Vec::new(),
+        // (its session is no [`pass`])
+        as_this_try_asks(k, |k| {
+            with_made_faces(k, b, |k, b| {
+                let Some(picked) = asked_edges_on(b, order, edges) else {
+                    return Ok(Err(Error::Argument));
+                };
+                let expect = blend_expect(k, b, options.contract)?.judged_by(options.judge);
+                {
+                    let mut session = FilletSession::new(k, b)?;
+                    session.prepare_per_edge_constant_radius(
+                        k,
+                        &picked,
+                        radii,
+                        &[FilletSurfaceGeneratorType::Circular],
+                        1,
+                        0.5,
+                    )?;
+                    if !session.consume_riser(k)? {
+                        return Ok(Err(Error::NoRoom));
                     }
-                }),
-            )
+                }
+                Ok(
+                    finish_under(k, std::mem::take(b), expect, options.contract)?.map(
+                        |(made, _)| {
+                            *b = made;
+                            Blended {
+                                dropped: vec![false; edges.len()],
+                                holes: Vec::new(),
+                                made: Vec::new(),
+                            }
+                        },
+                    ),
+                )
+            })
         })
     })?
 }
@@ -6638,14 +6773,12 @@ enum Side {
 /// map), outside edges first where the two overlap on the wall between them.
 /// A tangent chain or a shared vertex must never be split between those turns. `None`, `body`
 /// untouched, where the picks are all of one side, a turn is refused, or the turns leave some
-/// of a picked edge sharp ([`left_sharp`]). `alone`: each turn builds as a round asked alone does
-/// ([`Turned::alone`]).
+/// of a picked edge sharp ([`left_sharp`]).
 fn sides_in_turns(
     body: &Body,
     asked: Asked<'_>,
     options: BlendOptions,
     sides: [Side; 2],
-    alone: bool,
 ) -> Result<Option<Blended>> {
     let Asked {
         order,
@@ -6709,7 +6842,7 @@ fn sides_in_turns(
         strips: 0,
         measured: false,
         tag: SIDE_PICKED_ID,
-        alone,
+        alone: false,
     };
     let Some((out, made, seen)) = in_turns(body, turned, &[0, 1])? else {
         return Ok(None);
@@ -8562,7 +8695,14 @@ fn blend_on_body_inner(
     }
     let section: fn(&[f64]) -> Section<'_> = match kind {
         Blend::Round => |s| Section::Round(s),
-        Blend::Curvature => |s| Section::Curvature(s),
+        Blend::Curvature | Blend::SmoothRadius(SmoothOrder::G2) => {
+            |s| Section::Curvature(s, SmoothOrder::G2)
+        }
+        Blend::SmoothRadius(SmoothOrder::G3) => |s| Section::Curvature(s, SmoothOrder::G3),
+        Blend::SmoothRadius(SmoothOrder::G4) => |s| Section::Curvature(s, SmoothOrder::G4),
+        Blend::SmoothChord(SmoothOrder::G2) => |s| Section::SmoothChord(s, SmoothOrder::G2),
+        Blend::SmoothChord(SmoothOrder::G3) => |s| Section::SmoothChord(s, SmoothOrder::G3),
+        Blend::SmoothChord(SmoothOrder::G4) => |s| Section::SmoothChord(s, SmoothOrder::G4),
         Blend::Chord => |s| Section::Chord(s),
         Blend::Chamfer => {
             // chamfers whose Ends meet across an unblended edge: in passes (#17026)
@@ -8661,6 +8801,15 @@ fn blend_on_body_inner(
     let split_joined = through
         .as_ref()
         .is_some_and(|d| d.picks.len() < picked.len());
+    // the pieces of one edge that a line across its faces cut are a lone round, which keeps the
+    // edges past a face it is bigger than as on that edge whole (#39728)
+    if split_joined
+        && through.as_ref().is_some_and(|d| d.picks.len() == 1)
+        && options.edge_overflow.keeps_edges()
+        && !trim.keep_edges.replace(true)
+    {
+        EDGES_KEPT.with(|n| n.set(n.get().wrapping_add(1)));
+    }
     // each pick's place among the asked edges, through the cleanups below, for `dropped`
     let places: Vec<usize> = match &through {
         Some(d) => d.kept.clone(),
@@ -8734,8 +8883,18 @@ fn blend_on_body_inner(
         };
     let each = sizes.as_slice();
     let edge_turns = remapped_turns.as_slice();
+    // a strip the joined rounds swallow is blended as one that no split crosses: in one pass its
+    // one round could leave the strip's other edge without its own and say nothing (#39728).
+    // Failing to tell is no strip, a cancel aside
+    let joined_strip = split_joined && kind == Blend::Round && {
+        let of = solidcore::blend::run_out::RunOutKind::Round;
+        match solidcore::blend::run_out::swallowed_strips(k, b, &picked, of, each) {
+            Err(e) if e.is_cancelled() => return Err(e),
+            strips => strips.is_ok_and(|strips| !strips.is_empty()),
+        }
+    };
     let may_go_first = OVERFLOW_GOES_FIRST
-        && !split_joined
+        && (!split_joined || joined_strip)
         && back.is_empty()
         && corners == Corners::Filled
         && picked.len() > 1;
@@ -10911,6 +11070,116 @@ fn blend_swallowed_strips(
     }
 }
 
+/// [`blend_swallowed_strips`] of rounds where a line across the faces beside a strip cuts its long
+/// edges into pieces: neither the pieces nor the halves of the strip end as the strip does, so the
+/// line is taken out first where the picks run through it ([`without_splits_at_picks`]), as the
+/// executives do. They then build one round over the strip and leave its other edge without one
+/// (tangency-labs/solidcraft#39728). `None`, `body` as it was, where the picks have no such strip or
+/// pieces, or the rounds have no plan on the joined edges either.
+///
+/// # Errors
+/// [`Error::Cancelled`], [`Error::OutOfFuel`] and [`Error::ChangedMeanwhile`].
+fn round_strips_without_splits(
+    body: &Body,
+    asked: Asked<'_>,
+    options: BlendOptions,
+) -> Result<Option<Blended>> {
+    // a strip's two edges, one of them in two pieces
+    if asked.edges.len() < 3 {
+        return Ok(None);
+    }
+    let note = crate::session::note();
+    let code = crate::session::code_now();
+    let made = crate::attempts::run_opt("ops.blend.running_out_strip_without_splits", || {
+        strips_on_joined_edges(body, asked, options)
+    });
+    match made {
+        Ok(Some(made)) => Ok(Some(made)),
+        Err(e @ (Error::Cancelled | Error::OutOfFuel { .. } | Error::ChangedMeanwhile)) => Err(e),
+        Ok(None) | Err(_) => {
+            crate::session::note_back(note);
+            crate::session::code_back(code);
+            Ok(None)
+        }
+    }
+}
+
+/// [`round_strips_without_splits`]'s work, on a copy.
+///
+/// # Errors
+/// The kernel's from the copy, the removal and the rounds; [`Error::ChangedMeanwhile`].
+fn strips_on_joined_edges(
+    body: &Body,
+    asked: Asked<'_>,
+    options: BlendOptions,
+) -> Result<Option<Blended>> {
+    use solidcore::blend::run_out::{swallowed_strips, RunOutKind};
+    let (out, order, seen) = if let Some(o) = asked.order {
+        let (out, mapped, seen) = body.copy_counted_with_order(o)?;
+        (out, Some(mapped), seen)
+    } else {
+        let (out, seen) = body.copy_counted()?;
+        (out, None, seen)
+    };
+    let joined = with_body("blend_strips_without_splits", &out, |k, b| {
+        let native = b.edge_list().to_vec();
+        let listed = order.as_ref().map_or(&native, |o| &o.edges);
+        let picked: Option<Vec<EdgeId>> = asked
+            .edges
+            .iter()
+            .map(|&i| listed.get(i).copied())
+            .collect();
+        let Some(picked) = picked else {
+            return Ok(Ok::<_, Error>(None));
+        };
+        if swallowed_strips(k, b, &picked, RunOutKind::Round, asked.each)?.is_empty() {
+            return Ok(Ok(None));
+        }
+        let Some((without, picks, kept)) = without_splits_at_picks(k, b, &picked, asked.each)?
+        else {
+            return Ok(Ok(None));
+        };
+        if picks.len() == picked.len() {
+            return Ok(Ok(None));
+        }
+        *b = without;
+        let list = b.edge_list();
+        let places: Option<Vec<usize>> = picks
+            .iter()
+            .map(|e| list.iter().position(|x| x == e))
+            .collect();
+        Ok(Ok(places.map(|places| (places, kept))))
+    })??;
+    let Some((places, kept)) = joined else {
+        return Ok(None);
+    };
+    let each: Vec<f64> = kept
+        .iter()
+        .filter_map(|&i| asked.each.get(i).copied())
+        .collect();
+    let edge_turns: Vec<EdgeTurn> = kept
+        .iter()
+        .filter_map(|&i| asked.edge_turns.get(i).copied())
+        .collect();
+    let joined = Asked {
+        order: None,
+        edges: &places,
+        each: &each,
+        edge_turns: &edge_turns,
+        split: asked.split,
+    };
+    let Some(blended) = blend_swallowed_strips(&out, joined, Blend::Round, options)? else {
+        return Ok(None);
+    };
+    if !body.take_from_unchanged(&out, seen) {
+        return Err(Error::ChangedMeanwhile);
+    }
+    Ok(Some(Blended {
+        dropped: vec![false; asked.edges.len()],
+        ..blended
+    }))
+}
+
 /// Whether an attempt ended because the work was stopped or its body changed, so that nothing
 /// else may be tried.
 fn stopped<T>(attempt: &Result<T>) -> bool {
@@ -11996,33 +12265,50 @@ pub fn fillet_two_distances(
     distances: [f64; 2],
     flip: bool,
 ) -> Result<()> {
+    fillet_two_distances_with_order(body, edges, distances, flip, None)
+}
+
+/// [`fillet_two_distances`] with an optional blend-curve order on the same rails.
+///
+/// # Errors
+/// As [`fillet_two_distances`].
+pub fn fillet_two_distances_with_order(
+    body: &Body,
+    edges: &[usize],
+    distances: [f64; 2],
+    flip: bool,
+    order: Option<SmoothOrder>,
+) -> Result<()> {
     if edges.is_empty() || !distances.into_iter().all(size_ok) {
         return Err(Error::Argument);
     }
     let [a, b] = distances;
     let sizes = [ChamferSize::Distances(if flip { [b, a] } else { [a, b] })];
     let contract = Contract::Closed;
-    ConcaveTrim::run_or_retry(|trim| {
-        with_body("fillet_two_distances", body, |k, b| {
-            let picked = match each_once(b.edge_list(), edges) {
-                Ok(picked) => picked,
-                Err(e) => return Ok(Err(e)),
-            };
-            let Some(along) = first_faces(k, b, None, &picked, Along::Facing([0.0, 0.0, 1.0]))?
-            else {
-                return Ok(Err(Error::Argument));
-            };
-            let expect = blend_expect(k, b, contract)?;
-            let section = Section::Conic {
-                sizes: &sizes,
-                along: &along,
-            };
-            let pass = together(&picked, section, Turn::Mitre, &[], &[], contract, trim);
-            if let Err(e) = pass_or_refuse(k, b, pass)? {
-                return Ok(Err(e));
-            }
-            done(k, b, expect, contract)
-        })?
+    or_with_trace_ends_closed(|| {
+        ConcaveTrim::run_or_retry(|trim| {
+            with_body("fillet_two_distances", body, |k, b| {
+                let picked = match each_once(b.edge_list(), edges) {
+                    Ok(picked) => picked,
+                    Err(e) => return Ok(Err(e)),
+                };
+                let Some(along) = first_faces(k, b, None, &picked, Along::Facing([0.0, 0.0, 1.0]))?
+                else {
+                    return Ok(Err(Error::Argument));
+                };
+                let expect = blend_expect(k, b, contract)?;
+                let section = Section::Conic {
+                    order,
+                    sizes: &sizes,
+                    along: &along,
+                };
+                let pass = together(&picked, section, Turn::Mitre, &[], &[], contract, trim);
+                if let Err(e) = pass_or_refuse(k, b, pass)? {
+                    return Ok(Err(e));
+                }
+                done(k, b, expect, contract)
+            })?
+        })
     })
 }
 
@@ -12087,6 +12373,25 @@ enum Along<'a> {
 /// [`sides_turned_over_in_turns`]; refused, built once more as [`or_with_swept_walls`] does.
 #[allow(clippy::too_many_arguments)]
 fn chamfer_sides_impl(
+    body: &Body,
+    order: Option<&crate::Order>,
+    edges: &[usize],
+    along: Along<'_>,
+    distance: f64,
+    second: ChamferSecond,
+    contract: Contract,
+    in_turn: InTurn,
+) -> Result<()> {
+    or_with_trace_ends_closed(|| {
+        chamfer_sides_tried(
+            body, order, edges, along, distance, second, contract, in_turn,
+        )
+    })
+}
+
+/// [`chamfer_sides_impl`], in the try its traces end by.
+#[allow(clippy::too_many_arguments)]
+fn chamfer_sides_tried(
     body: &Body,
     order: Option<&crate::Order>,
     edges: &[usize],
@@ -12602,6 +12907,7 @@ pub fn fillet_variable_with(
         radii,
         contract,
         RoundSection::RollingBall,
+        None,
     )
 }
 
@@ -12663,6 +12969,7 @@ pub fn fillet_variable_ordered_with(
         radii,
         contract,
         RoundSection::RollingBall,
+        None,
     )
 }
 
@@ -12708,6 +13015,7 @@ pub fn fillet_variable_from_with(
         radii,
         contract,
         RoundSection::RollingBall,
+        None,
     )
 }
 
@@ -12735,7 +13043,106 @@ pub fn fillet_variable_from_section(
         radii,
         Contract::Closed,
         section,
+        None,
     )
+}
+
+/// A station along a variable fillet, before mapping it to the radius spline.
+#[derive(Clone, Copy, Debug)]
+pub enum FilletStation {
+    /// An existing spline coordinate.
+    Fraction(f64),
+    /// Arc length from the chosen start.
+    Distance(f64),
+    /// Project this point to the nearest member of the path.
+    Point([f64; 3]),
+}
+
+/// Resolve the stations on the same path the variable fillet follows. Returns
+/// the path length and one spline coordinate per input. An out-of-range station
+/// gives `None` so a dialog can still show the other occupied positions.
+///
+/// # Errors
+/// Invalid inputs, a path that is not one edge or an open chain, or measurement failure.
+pub fn fillet_stations(
+    body: &Body,
+    order: &crate::Order,
+    edges: &[usize],
+    start: [f64; 3],
+    stations: &[FilletStation],
+    smooth: bool,
+    tolerance: f64,
+) -> Result<(f64, Vec<Option<f64>>)> {
+    use solidcore::blend::fillet_path::RadiusPath;
+    if edges.is_empty()
+        || start.iter().any(|x| !x.is_finite())
+        || !(tolerance.is_finite() && tolerance >= 0.0)
+    {
+        return Err(Error::Argument);
+    }
+    let ids = edges
+        .iter()
+        .map(|&i| order.edges.get(i).copied().ok_or(Error::Argument))
+        .collect::<Result<Vec<_>>>()?;
+    read_body("fillet_stations", body, |k, b| {
+        if ids.iter().any(|id| !b.edge_list().contains(id)) {
+            return Ok(Err(Error::Argument));
+        }
+        let [x, y, z] = start;
+        let Some(path) = RadiusPath::measure(k, b, &ids, Vec3::new(x, y, z))? else {
+            return Ok(Err(Error::Unsupported(
+                "cannot measure the fillet path for an intermediate radius",
+            )));
+        };
+        let mut positions = Vec::with_capacity(stations.len());
+        for &station in stations {
+            let at = match station {
+                FilletStation::Fraction(t) => (t > 0.0 && t < 1.0).then_some(t),
+                FilletStation::Distance(d) => path.fraction(k, d, smooth)?,
+                FilletStation::Point([a, b, c]) => {
+                    let p = Vec3::new(a, b, c);
+                    if ![a, b, c].iter().all(|v| v.is_finite()) {
+                        return Ok(Err(Error::Argument));
+                    }
+                    path.fraction(k, path.project(k, p, tolerance)?, smooth)?
+                }
+            };
+            positions.push(at);
+        }
+        Ok(Ok((path.length(), positions)))
+    })?
+}
+
+/// The path and law intervals of an open variable fillet, in order from the end
+/// nearest `start`. The input edges are record indices. Each span indexes `edges`.
+///
+/// # Errors
+/// [`Error::Argument`] for missing edges or a nonfinite start, [`Error::Unsupported`]
+/// for an unsuitable chain, or the kernel's measurement error.
+pub fn fillet_chain_spans(
+    body: &Body,
+    order: &crate::Order,
+    edges: &[usize],
+    start: [f64; 3],
+) -> Result<Vec<solidcore::blend::fillet_law::RadiusSpan>> {
+    if edges.is_empty() || start.iter().any(|x| !x.is_finite()) {
+        return Err(Error::Argument);
+    }
+    read_body("fillet_chain_spans", body, |k, b| {
+        let mut ids = Vec::new();
+        for &i in edges {
+            let Some(&e) = order.edges.get(i).filter(|e| b.edge_list().contains(e)) else {
+                return Ok(Err(Error::Argument));
+            };
+            ids.push(e);
+        }
+        let [x, y, z] = start;
+        Ok(
+            FilletLaw::chain_spans(k, b, &ids, Vec3::new(x, y, z))?.ok_or(Error::Unsupported(
+                "a radius law needs one open tangent chain",
+            )),
+        )
+    })?
 }
 
 /// The edges of `body` at native edge-list indices `edges`, one tangent chain, rounded in one
@@ -12785,12 +13192,71 @@ pub fn fillet_variable_chain_from_section(
     radii: &[f64],
     section: RoundSection,
 ) -> Result<()> {
-    law_corners_or_as_before(body, || {
-        fillet_variable_chain_once(body, edges, start, degree, knots, radii, section)
+    variable_chain_impl(body, edges, start, degree, knots, radii, section, None)
+}
+
+/// One variable-radius law with a smooth section, on a single edge (possibly
+/// closed) or along an open tangent chain.
+///
+/// # Errors
+/// As [`fillet_variable_from`] or [`fillet_variable_chain_from`].
+pub fn fillet_variable_smooth(
+    body: &Body,
+    edges: &[usize],
+    start: [f64; 3],
+    degree: usize,
+    knots: &[f64],
+    radii: &[f64],
+    continuity: SmoothOrder,
+) -> Result<()> {
+    if let &[edge] = edges {
+        fillet_variable_impl(
+            body,
+            None,
+            edge,
+            VariableStart::Point(start),
+            degree,
+            knots,
+            radii,
+            Contract::Closed,
+            RoundSection::RollingBall,
+            Some(continuity),
+        )
+    } else {
+        variable_chain_impl(
+            body,
+            edges,
+            start,
+            degree,
+            knots,
+            radii,
+            RoundSection::RollingBall,
+            Some(continuity),
+        )
+    }
+}
+
+fn variable_chain_impl(
+    body: &Body,
+    edges: &[usize],
+    start: [f64; 3],
+    degree: usize,
+    knots: &[f64],
+    radii: &[f64],
+    section: RoundSection,
+    continuity: Option<SmoothOrder>,
+) -> Result<()> {
+    or_with_trace_ends_closed(|| {
+        law_corners_or_as_before(body, || {
+            fillet_variable_chain_once(
+                body, edges, start, degree, knots, radii, section, continuity,
+            )
+        })
     })
 }
 
-/// [`fillet_variable_chain_from_section`]'s one attempt.
+/// [`variable_chain_impl`]'s one attempt.
+#[allow(clippy::too_many_arguments)] // [`variable_chain_impl`]'s
 fn fillet_variable_chain_once(
     body: &Body,
     edges: &[usize],
@@ -12799,6 +13265,7 @@ fn fillet_variable_chain_once(
     knots: &[f64],
     radii: &[f64],
     section: RoundSection,
+    continuity: Option<SmoothOrder>,
 ) -> Result<()> {
     let contract = Contract::Closed;
     if !law_ok(degree, knots, radii) || edges.is_empty() {
@@ -12814,9 +13281,18 @@ fn fillet_variable_chain_once(
     if start.iter().any(|x| !x.is_finite()) {
         return Err(Error::Argument);
     }
+    // Only a smooth rolling-ball chain with an interior knot can need
+    // the previous fit. Keep the station splits for successful rounds and
+    // for the sections specified normal to a surface seam.
+    let retry = (edges.len() > 1
+        && degree > 1
+        && radii.len() > degree + 1
+        && continuity.is_none()
+        && section == RoundSection::RollingBall)
+        .then(|| body.edits_now());
     held_run_on_first(|run_on, curved, work| {
         or_without_rim_reach(|reach| {
-            ConcaveTrim::run_or_retry(|trim| {
+            let build = |trim: &ConcaveTrim, split_stations: bool| {
                 with_body("fillet_variable_chain", body, |k, b| {
                     let list = b.edge_list();
                     let mut ids = Vec::new();
@@ -12831,15 +13307,29 @@ fn fillet_variable_chain_once(
                     }
                     curved.set(beside_a_curved_face(b, &ids)?);
                     let [x, y, z] = start;
-                    let Some(laws) = FilletLaw::chain_of_radii(
-                        k,
-                        b,
-                        &ids,
-                        Vec3::new(x, y, z),
-                        degree,
-                        knots,
-                        radii,
-                    )?
+                    let start = Vec3::new(x, y, z);
+                    // At a slope change on a tangent join, the middle member must
+                    // trace both neighbouring seams before the free ends. Choose it
+                    // in path order, independently of the order of the edge picks.
+                    if degree == 1 && radii.len() >= 3 && ids.len() >= 3 && continuity.is_none() {
+                        if let Some(spans) = FilletLaw::chain_spans(k, b, &ids, start)? {
+                            if let Some(lead) = spans.iter().position(|span| {
+                                let [a, b] = span.interval;
+                                a > 0.0 && b < 1.0 && (knots.contains(&a) || knots.contains(&b))
+                            }) {
+                                let mut ordered = Vec::with_capacity(ids.len());
+                                for span in spans.iter().skip(lead).chain(spans.iter().take(lead)) {
+                                    let Some(&edge) = ids.get(span.index) else {
+                                        return Ok(Err(Error::Argument));
+                                    };
+                                    ordered.push(edge);
+                                }
+                                ids = ordered;
+                            }
+                        }
+                    }
+                    let Some(laws) =
+                        FilletLaw::chain_of_radii(k, b, &ids, start, degree, knots, radii)?
                     else {
                         return Ok(Err(Error::Unsupported(
                             "a radius law along edges that are not one open tangent chain",
@@ -12847,7 +13337,8 @@ fn fillet_variable_chain_once(
                     };
                     let laws = laws
                         .into_iter()
-                        .map(|law| {
+                        .map(|mut law| {
+                            law.split_stations = split_stations;
                             law.with_section(section)
                                 .with_run_on(run_on)
                                 .with_proof_work(work)
@@ -12860,7 +13351,7 @@ fn fillet_variable_chain_once(
                     );
                     let p = Pass {
                         edges: &ids,
-                        section: Section::Variable(if r0 > r1 { r0 } else { r1 }),
+                        section: Section::Variable(if r0 > r1 { r0 } else { r1 }, continuity),
                         laws,
                         setbacks: &[],
                         earlier: &[],
@@ -12880,8 +13371,25 @@ fn fillet_variable_chain_once(
                     }
                     done(k, b, expect, contract)
                 })?
-            })
+            };
+            let run = |split| ConcaveTrim::run_or_retry(|trim| build(trim, split));
+            match (run(true), retry) {
+                // with_body rolled the failed edit back. Use the same edges, direction
+                // and radii on that input and apply the same solid check to the retry.
+                // Cancellation, exhausted fuel and stale edits never enter this arm.
+                (
+                    Err(Error::NotSolid | Error::NotSolidBecause(crate::SolidTest::Invalid)),
+                    Some(edits),
+                ) => crate::body::expecting_unchanged(body, edits, || run(false)),
+                (result, _) => result,
+            }
         })
+    })
+    .map_err(|mut error| {
+        if let (true, Error::BlendFailed { phrase, .. }) = (corner_not_computed(&error), &mut error) {
+            *phrase = "The variable fillet could not join the rounds where the edges meet. Try smaller radii or a tangent join.".into();
+        }
+        error
     })
 }
 
@@ -12964,11 +13472,14 @@ fn fillet_variable_impl(
     radii: &[f64],
     contract: Contract,
     section: RoundSection,
+    continuity: Option<SmoothOrder>,
 ) -> Result<()> {
-    law_corners_or_as_before(body, || {
-        fillet_variable_once(
-            body, order, edge, start, degree, knots, radii, contract, section,
-        )
+    or_with_trace_ends_closed(|| {
+        law_corners_or_as_before(body, || {
+            fillet_variable_once(
+                body, order, edge, start, degree, knots, radii, contract, section, continuity,
+            )
+        })
     })
 }
 
@@ -13010,6 +13521,7 @@ fn fillet_variable_once(
     radii: &[f64],
     contract: Contract,
     section: RoundSection,
+    continuity: Option<SmoothOrder>,
 ) -> Result<()> {
     if !law_ok(degree, knots, radii) {
         return Err(Error::Argument);
@@ -13167,7 +13679,7 @@ fn fillet_variable_once(
                     );
                     let p = Pass {
                         edges: &chain,
-                        section: Section::Variable(if r0 > r1 { r0 } else { r1 }),
+                        section: Section::Variable(if r0 > r1 { r0 } else { r1 }, continuity),
                         laws,
                         setbacks: &[],
                         earlier: &[],
