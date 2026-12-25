@@ -1,55 +1,44 @@
-# Offene Prüfungen für 40309 und 40310
-
-Diese Prüfungen laufen in der Cloud-Sitzung nicht, weil 15 GB Speicher und der freie Plattenplatz nicht reichen. Keine davon ist bisher auf diesen Ständen gelaufen.
+# Offene Punkte für 40308, 40309 und 40310
 
 | PR | Branch | SHA |
 |---|---|---|
-| 40309 | `claude/mass-principal-axes` | `cca53213bf` |
-| 40310 | `claude/mass-datum-buttons` | `0088da85fa` |
+| 40308 | `claude/mass-center-point` | `bd3d22ad22` |
+| 40309 | `claude/mass-principal-axes` | `09aff9e0da` |
+| 40310 | `claude/mass-datum-buttons` | `e318763047` |
 
-40310 enthält 40309 vollständig. Wenn die Zeit knapp ist, zuerst 40310 prüfen. Für 40309 allein genügt dann Befehl 1.
+40310 enthält die beiden anderen vollständig. Wenn die Zeit knapp ist, dort prüfen.
 
-Vor jedem Lauf den Stand holen (Adresse des Forks, der Branch ist dort öffentlich):
+## Clippy: gelaufen, eine Lücke
 
-```bash
-git fetch https://github.com/maxwxyz/solidcraft claude/mass-principal-axes claude/mass-datum-buttons
-```
+Mit `-D warnings`, Profil `ci`, am Stand von 40310 (`c9f6efc7f9`), nach einer Korrektur an `e318763047` für `solidcraft-ui-egui` noch einmal:
 
-```bash
-git checkout --detach 0088da85fa
-```
+- `cad-geom`, `solidcraft-geom`, `solidcraft-look`, `solidcraft-doc`: alle Ziele, ohne Meldung. `cad-geom` lief an `bd3d22ad22` und `09aff9e0da`.
+- `solidcraft-engine`, `solidcraft-ui-egui`: Bibliothek und Integrationstests, ohne Meldung.
+- Die Bibliothekstests dieser zwei Crates passen für Clippy nicht in 15 GB. Sie liefen in einem Auszug: 764 Tests der Engine und 567 der Oberfläche, darin alle Tests, die diese drei PRs hinzufügen oder ändern. Eine Meldung in `dialogs_auto_tests.rs`, behoben in `bd3d22ad22`.
 
-Für 40309 dieselbe Zeile mit `cca53213bf`. Alle Befehle laufen im Wurzelordner des Repos.
+Offen ist also nur Clippy über die übrigen Bibliothekstests, an denen die drei PRs nichts ändern. Das macht die CI.
 
-## 1. Clippy, wie in der CI
+## Bekannte Lücke: verlinktes Teil bewegt sich, während der Entwurf geschlossen ist
 
-Einzeln je Crate, damit nie zwei große Übersetzungen zugleich im Speicher liegen. `--jobs 2` ist für 16 GB gedacht. Hier brauchte schon `cargo check` der Engine mit Testcode zeitweise 13 GB.
+Ein Entwurf ist ohne die Körper seiner Links gespeichert. In der verlinkten Datei wird ein Teil in eine andere Komponente verschoben, während der Entwurf geschlossen ist. Beim Öffnen schlägt der Punkt am Schwerpunkt dann fehl und nennt den Grund, und seine Körper müssen neu gewählt werden. Er wandert nicht zu einem anderen Körper.
 
-```bash
-cargo clippy -p solidcraft-doc --all-targets --profile ci --locked --jobs 2 -- -D warnings
-```
+`closed-design.patch` auf diesem Branch enthält einen Test, der das zeigt. Er lief am Stand `0088da85fa` und schlug für eine verlinkte `unit.sc` fehl: `doc.open` meldet zwei Fehler statt keinem. Der Fall mit einer STEP-Datei wurde nicht erreicht. Ursache: Der Abgleich des Links läuft beim Öffnen, bevor es ein Modell gibt (`tree::sync_doc_before_eval` in `component_link.rs`), und kann die Namen der gewogenen Körper deshalb nicht mitführen.
 
-```bash
-cargo clippy -p solidcraft-engine --all-targets --profile ci --locked --jobs 2 -- -D warnings
-```
+Vorschlag: ein eigener kleiner PR, sobald 40308 gemergt ist. Der Fall ist selten, der Schritt sagt, was fehlt, und die Änderung greift in das Öffnen verlinkter Entwürfe ein.
 
-```bash
-cargo clippy -p solidcraft-ui-egui --all-targets --profile ci --locked --jobs 2 -- -D warnings
-```
-
-## 2. Browser-Build
+## Nicht gelaufen: Browser-Build
 
 ```bash
 cargo xtask wasm
 ```
 
-## 3. Abdeckung der Kernel-Fälle
+## Nicht gelaufen: Abdeckung der Kernel-Fälle
 
 ```bash
 cargo xtask kernel-cases --coverage
 ```
 
-## 4. Volle Testsätze
+## Nicht gelaufen: volle Testsätze
 
 Der größte Posten. Ob das Binden der vollen Testprogramme in 16 GB passt, habe ich nicht gemessen; hier ging es nicht.
 
