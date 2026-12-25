@@ -11,7 +11,7 @@ Kein Hindernis. Beide Branches sind gepusht und können als Basis dienen. Code �
 
 | Was | Commit | Ergebnis |
 |---|---|---|
-| `cargo test -j1 --profile ci -p solidcraft-engine --test integration -- tolerance_ schema` | `89cf03b4c2` | 882 bestanden, 11 davon zu `tolerance.study.evaluate` |
+| `cargo test -j1 --profile ci -p solidcraft-engine --test integration -- tolerance_ schema` | `89cf03b4c2` | 882 bestanden, 10 davon zu `tolerance.study.evaluate` |
 | `cargo test -j1 --profile ci -p solidcraft-engine --test integration -- tolerance_stack` | `5c4aaba5cb` | 26 bestanden |
 | Bytevergleich von `inspect.tolerance_stack` gegen die Datei von `main`, 301 Anfragen, 56 davon abgelehnt | `7d454114cf` | 301 gleich |
 | `cargo test -p cad-geom --lib` | `cbb357cc2f` | 660 bestanden, 1 übersprungen (Zeitmessung) |

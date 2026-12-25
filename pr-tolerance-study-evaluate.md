@@ -32,7 +32,7 @@ Changes a default: no
 
 | What ran | Commit | Result |
 |---|---|---|
-| Engine tests, filters `tolerance_` and `schema` | 89cf03b4c2 | 882 passed, 11 of them for this command |
+| Engine tests, filters `tolerance_` and `schema` | 89cf03b4c2 | 882 passed, 10 of them for this command |
 | `cad-geom` unit tests | cbb357cc2f | 660 passed, 1 ignored (a timing) |
 | `solidcraft-feature-tolerance` unit tests | 37cce88708 | 6 passed |
 | `cargo xtask layers`, `app-geometry`, `maths-copies`, `mesh-decisions`, `lists`, `package-includes`, `skills` | a2fc8dda92 | passed |
