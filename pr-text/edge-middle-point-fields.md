@@ -42,7 +42,9 @@ Before (release 0.72.0): the field stays empty and OK stays off.
 
 After: the point is taken, and OK makes a construction point there.
 
-(The picture follows once the build is done: `images/edge-middle-after.png`.)
+![After](images/edge-middle-after.png)
+
+The picture after is from a build of this branch merged with `codex/scale-construction-point` (`03532a00e9`).
 
 ## Integration status
 

@@ -30,7 +30,7 @@ Commit `03532a00e9`:
 - `cargo fmt --all -- --check`, `git diff --check` and `scripts/test-format-pending.sh`: clean.
 - The app crate's tests filtered to `scale`, `only_scale`, `fields_of_one_purpose`, `round_pick_tests`, `snap_wake` and `clipboard`: 72 passed, 0 failed. The test program was built without optimisation (`opt-level=0`) and run with a 32 MB thread stack.
 - The engine's tests filtered to `scale`, `schema::tests` and `references_match`: 179 passed, 0 failed. They ran on the engine code of this commit, before the last commit changed the app crate alone.
-- On `6572c42758`, where this branch starts, the new and extended tests fail in the versions of the first commit. The scene of two of them was corrected afterwards and not tried there again.
+- On `6572c42758`, where this branch starts, five of the new and extended tests fail, in the versions of the first commit; the scene of two of them was corrected afterwards and not tried there again. `scale_about_a_construction_point_of_a_moved_and_turned_part_is_about_that_point` passes there: the command could do that already. `only_scales_base_point_takes_points_and_faces_alike` needs this change to compile.
 
 Not run: the whole test suite, Clippy, the tests of the `doc` crate and the other tests; CI does that.
 
@@ -48,7 +48,9 @@ Before (release 0.72.0): the click is ignored, and the box shrinks about its own
 
 After: Pin is the base point, and the box shrinks towards it.
 
-(The picture follows once the build is done: `images/scale-point-after.png`.)
+![After](images/scale-point-after.png)
+
+The picture after is from a build of this branch merged with `codex/edge-middle-point-fields` (`9e0271c4d2`).
 
 ## Integration status
 
