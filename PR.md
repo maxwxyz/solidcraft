@@ -35,13 +35,28 @@ All on commit `1e88c3499cab032c10c4c7d797a7285d3388ce2b`, on Linux:
 - `cargo xtask assets`: passed, every file has its attribution row.
 - `cargo xtask lists`: passed.
 - `cargo test -p solidcraft-look`: 24 passed. Every icon master parses and draws at every size in both themes.
+- `cargo test -p solidcraft-ui-egui --lib icon`: 70 passed, among them all of `icon_svg::tests`.
+- `cargo test -p solidcraft-ui-egui --test icon_audit`: 5 passed. The list of icons the running app asks for matches `requested_icons.txt`, which has one new line, `mass_properties`.
+- Compared the whole window at 1280×720 with the Inspect tab open on `main` (`0b976da3bc`) and on this branch, light and dark: only the pixels of the Properties icon differ.
 - Looked at the icon at 16, 20, 24 and 32 px in the light and dark theme, drawn by the app's own icon renderer, next to Measure, Center of Mass and "Mass not set". All four are easy to tell apart at every size.
 
-Still running, to be added here before the PR is opened: `icon_svg::tests` and `icon_audit` of `solidcraft-ui-egui`, and the ribbon pictures before and after.
+The two `solidcraft-ui-egui` runs used the `ci` profile with less optimisation for the largest crates, to fit the memory of the machine. The full test suite and Clippy were not run here; CI runs them.
 
 ## Screenshots of the behavior (when observable)
 
-The four icons at 16, 20, 24 and 32 px, light and dark, enlarged four times (`sizes.png`).
+The Inspect tab before and after, light and dark, at the size of the ribbon:
+
+(attach `before-after.png`)
+
+Measure, Properties, Center of Mass and "Mass not set" at 16, 20, 24 and 32 px, light and dark, enlarged four times:
+
+(attach `sizes.png`)
+
+The whole window at 1280×720 after the change:
+
+(attach `window-light.png` and `window-dark.png`)
+
+The pictures come from the app's own interface, drawn without a window or graphics card, so the 3D view in them is empty.
 
 ## Integration status
 
