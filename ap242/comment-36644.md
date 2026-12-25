@@ -14,7 +14,7 @@ The concept covers a mesh and an exact shape of one part. These kinds are named 
 
 A practice exists only for reference geometry: [Supplemental Geometry 1.3](https://www.mbx-if.org/home/wp-content/uploads/2025/09/rec_prac_suppl_geo_v13.pdf). It also explains how a single curve is attached to a part. For scans, curved triangles and the mesh kinds of Edition 4 I found none.
 
-The last column comes from small files written by hand, read with `main` at `47d91ba1d8`. The rows on trimmed surfaces and mixed solids are read in the source.
+The last column comes from small files written by hand, read with `main` at `47d91ba1d8`. The rows on free curves, trimmed surfaces and mixed solids are read in the source, not run.
 
 ### Proposed behaviour
 

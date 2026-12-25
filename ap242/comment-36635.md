@@ -27,7 +27,7 @@ These are in STEP files since Edition 1. The [PDM Schema practice 4.3](https://w
 | `assembly_component_usage_substitute` | part B may replace A in this place | lost, or both parts come in |
 | `make_from_usage_option` | the part is made from that raw part | the raw part looks like a child |
 
-The first two already give a wrong model today: one plate too many, or a screw at the origin without its assembly and count. That is a bug with its own issue, {{new-step-usage-kinds}}. The last three are dropped without a message.
+The first two already give a wrong model today: one plate too many, or a screw at the origin without its assembly and count. That is a bug with its own issue, {{new-step-usage-kinds}}. The last three are dropped without a message (read in the source, not run).
 
 **Proposed behaviour**
 

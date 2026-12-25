@@ -8,8 +8,8 @@ Checked on 2026-12-25. Working paper for a coverage study, not an issue text. On
 
 | What | State |
 |---|---|
-| SolidCraft | `main` at [`47d91ba1d8`](https://github.com/tangency-labs/solidcraft/commit/47d91ba1d84e0b78e2f288ce1e6621805e85f92a) (2026-12-25), read in the source. 21 small STEP files of our own were read with a build of this commit (results below) |
-| scx | clone of the fork at `3e3dc89396`, plus the branches of the open and landed pull requests. Read, not built |
+| SolidCraft | `main` at [`47d91ba1d8`](https://github.com/tangency-labs/solidcraft/commit/47d91ba1d84e0b78e2f288ce1e6621805e85f92a) (2026-12-25), read in the source. 18 small STEP files of our own were read with a build of this commit (results below) |
+| scx | clone of the fork at `3e3dc89396`, plus the branches of the open and landed pull requests. Read in the source. Only the structure reader `scx-p21` was built and run with some of the same files |
 | Issues | the copies on the branch `claude/brief-issues`, with all comments, of 2026-12-25 |
 | Schema | the free long form EXPRESS files of Editions 1 to 4, counted by script |
 | Practices | every public PDF of the forums was opened. No paid standard was read |
