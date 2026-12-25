@@ -20,9 +20,17 @@ Changes a default: no
 
 ## Validation
 
-Commit `a818f25a74`. Formatting of the changed files and `git diff --check` are clean. **Not compiled and not tested yet**: the first build is still running. The results go here once they are in.
+Commit `9e0271c4d2`:
 
-New or extended tests, in `round_pick_tests.rs` and `dialogs_all_tests.rs`: every one of these fields takes a click on the middle of an edge; each construction and a tangent plane follow that middle when the part changes; and the table of fields with one purpose lists them.
+- `cargo fmt --all -- --check` and `git diff --check`: clean.
+- The app crate's tests filtered to `round_pick_tests`, `snap_wake`, `selection`, `fields_of_one_purpose` and the Construct, Tangent Plane, Cell Grid and Living Hinge dialog tests: 60 passed, 0 failed. The test program was built without optimisation (`opt-level=0`) and run with a 32 MB thread stack.
+- The new and extended tests fail on `6572c42758`, where this branch starts, and the other tests in `round_pick_tests.rs` pass there. The longer list in the table test was not tried there.
+
+Not run: the whole test suite, Clippy and the other tests; CI does that.
+
+New: a click on the middle of an edge fills every one of these fields, and each construction and a tangent plane follow that middle when the part changes.
+
+Test change: `every_point_field_takes_every_kind_of_model_point` and `a_point_field_leaves_a_sketch_point_on_another_copy` now cover the Construct fields too, and expect Cell Grid and Living Hinge to take the middle of an edge, which they refused before. The table test `fields_of_one_purpose_take_the_same_picks` lists the Construct fields.
 
 ## Screenshots of the behavior (when observable)
 
@@ -38,7 +46,7 @@ After: the point is taken, and OK makes a construction point there.
 
 ## Integration status
 
-Starts at `6572c42758`, the head of #39692. Checked for text conflicts on `a818f25a74`: none with `main` at `47d91ba1d8`. With #40141 at `22ff61326b` there is one in `crates/ui-egui/src/round_pick_tests.rs`, where both add tests at the same place. With #40221 at `95d0a75984` there is one in `crates/ui-egui/src/dialogs.rs`, where both sort the construction tools' fields by purpose. Both sides are kept in each.
+Starts at `6572c42758`, the head of #39692. Checked for text conflicts on `9e0271c4d2`: none with `main` at `47d91ba1d8` and none with #40141 at `22ff61326b`. With #40221 at `95d0a75984` there is one in `crates/ui-egui/src/dialogs.rs`, where both sort the construction tools' fields by purpose: `Takes` gets #40221's cases plus `Point`, and `At point` in Tangent Plane becomes `SelInput::point`.
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
 

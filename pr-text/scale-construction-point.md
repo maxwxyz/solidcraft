@@ -9,11 +9,13 @@ Now the field takes both, besides everything it took before:
 
 - **A construction point.** The Scale saves the point itself, not where it was, so it follows when the point moves, also after saving and opening the design.
 - **The middle of a straight edge.** It is saved as the middle of that edge and follows the edge.
-- **A round edge** is saved as that edge, for its centre.
+- **A round edge** is saved as that edge, for its centre. Before, the click sent the place of the centre as if it were a corner.
 
 A click on a face still takes the face.
 
-The construction point can belong to another part. The Scale is then about the point where it is shown, and stays about it when either part is moved. For this the Scale saves one new value, `placed` (`crates/doc/src/format/pending/scale-about-placed-point.rs`). A design saved earlier does not have it and keeps its result, also when its Scale is edited without picking another point.
+The construction point or the edge can belong to another part. The Scale is then about the point where it is shown, and stays about it when either part is moved. For this the Scale saves one new value, `placed` (`crates/doc/src/format/pending/scale-about-placed-point.rs`). A design saved earlier does not have it and keeps its result, also when its Scale is edited without picking another point.
+
+Not changed here: a corner or a face of another part that is placed apart is still read as if it were on the scaled part, so the Scale is about the wrong place. That was so before this change.
 
 Commands can name the middle of an edge as `{"edge": [x, y, z], "snap": "middle"}` wherever they take a reference to the model.
 
