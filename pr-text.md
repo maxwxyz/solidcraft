@@ -35,6 +35,7 @@ Test change: these existing tests fix a text that the window paints, and that te
 | `dialogs_assembly_tests.rs` | `Stopped at -1` | `Stopped at −1` |
 | `dialogs_coupling_tests.rs` | `-2 deg / deg` | `−2 deg / deg` |
 | `viewport_overlays_tests.rs` | `Yaw -90.0°`, `Roll -10.0°` | `Yaw −90.0°`, `Roll −10.0°` |
+| `viewport_overlays_tests.rs`, the section's status | `Y · -25.40 mm` and seven more of the kind | `Y · −25.40 mm` and so on |
 | `extrude_edit_tests.rs`, the value box beside the arrow | `-10 mm`, and the taper as its field holds it | `−10 mm`, and that taper with `−`; the check that the stored distance is `-10 mm` is unchanged |
 | `drawing_sheet_page_tests.rs`, the offset while a view is moved | built with `-` | built with `−`, with a check of the two directions |
 | `design_properties.rs`, a moment that rounds to zero | does not start with `-` | starts with neither `-` nor `−` |
@@ -43,12 +44,18 @@ In `gallery_tests.rs` and `keyboard_focus_tests.rs` of the UI kit only a call ha
 
 ## Validation
 
-On Linux. The full test run of the final commit is still going; its numbers replace this list when it is done.
+On Linux, on the final commit a4ac1e409b. The unit tests of `ui-egui` and Clippy are still running on it; their results follow here.
 
-- On the final commit de2fee96a0: `cargo xtask lists`, `ui-containers`, `ui-modules`, `layers` and `skills` pass.
-- On 49e64096e5, before the last commits of #40339 were merged: all 851 tests of `ui-kit` and all 10 tests of `display-units` pass.
-- `cargo clippy --all-targets -- -D warnings` for `solidcraft-ui-egui`, `solidcraft-ui-kit` and `solidcraft-display-units` was clean on 7bdb7d02e7, also before that merge.
-- Not finished yet: the unit tests, the scenarios and the integration tests of `ui-egui` on the final commit, and Clippy after the merge.
+| Crate | Tests | Result |
+|---|---|---|
+| `display-units` | all | 10 passed |
+| `ui-kit` | all unit tests | 854 passed |
+| `ui-egui` | `scenarios` | 217 passed, 1 ignored |
+| `ui-egui` | `integration` | 133 passed, 4 ignored |
+| `ui-egui` | `icon_audit`, `broken_view_preview` | 6 passed, 1 ignored |
+
+- An earlier run of all 12624 unit tests of `ui-egui`, before the last commits of #40339 were merged, had 8 failures. Five were expectations of a painted text; they are corrected and pass now. Three stopped at the free memory check of `inspect.clearance` while a build was using the memory; run on their own they pass.
+- `cargo xtask lists`, `ui-containers`, `ui-modules`, `layers` and `skills`: pass.
 
 ## Screenshots of the behavior (when observable)
 
