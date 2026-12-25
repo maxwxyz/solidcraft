@@ -514,7 +514,6 @@ fn local_pattern_kind(doc: &Document, before: &ModelState, components: &Owners, 
             follow_frame: _,
             // Bodies: where they sit, which the caller requires to be local. Features: their
             // tools, which `local_replayed_features` requires to be local (#18476).
-            even_spacing: _,
             from_seed: _,
             skip: _,
             skip_members: _,
@@ -758,7 +757,7 @@ pub(super) fn placement_local_feature_in(doc: &Document, f: &Feature, before: &M
                     .all(|sketch| own_sketch(doc, components, sketch.0, f.component))
                 && boolean_body_targets_local(doc, components, before, f, *operation, targets)
         }
-        FeatureKind::Fillet { continuity: _,
+        FeatureKind::Fillet {
             faces: _,
             edges: _,
             radius: _,

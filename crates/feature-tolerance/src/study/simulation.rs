@@ -254,16 +254,15 @@ fn causes(study: &Study, drawn: &[Drawn]) -> Result<Vec<Cause>, SimulationRefusa
 /// [`Closing::rounding`] covers what grows with the fixed length and with the nominal sizes and limits,
 /// and no process: a mean may be far from both. This adds what grows with the drawn sizes. With
 /// `u = 2^-53`, to first order, take a size whose addends (its mean, its own part and those of its `k`
-/// shared effects) come to `a` in absolute values, and factors that come to `w`:
+/// shared effects) come to `a` in absolute values, and a sensitivity of `s` that is off by at most `r`:
 ///
 /// - The mean is off by at most `2 u a` and `4 u` times the nominal size and the limit. The latter is
 ///   in `Closing::rounding`, which has at least `20 u` for them.
 /// - An own part takes one rounding, a shared one four: `std_dev` and `factor` as stored and two
 ///   products. Together with the mean that is at most `4 u a`, and the `1 + k` sums add `(1 + k) u a`.
-/// - The factors are each stored within `u` and added up with at most two more, so `3 u w`. The product
-///   and the sums over `n` variables add `(1 + n) u w a`.
+/// - The product with `s` and the sums over `n` variables add `(1 + n) u |s| a`, and `r` adds `r a`.
 ///
-/// So each variable adds at most `(n + k + 9) u w a`. An equation that is not a sum is taken as
+/// So each variable adds at most `(r + (n + k + 6) u |s|) a`. An equation that is not a sum is taken as
 /// straight near nominal, by its sensitivities.
 struct Rounding {
     closing: f64,
@@ -277,7 +276,7 @@ impl Rounding {
         let count = moving().count();
         let drawn = moving().map(|i| {
             let shared = causes.iter().filter(|cause| cause.moves.iter().any(|(variable, _)| *variable == i.variable)).count();
-            (i.variable, (count + shared + 9) as f64 * 0.5 * f64::EPSILON * i.weight)
+            (i.variable, i.sensitivity_rounding + (count + shared + 6) as f64 * 0.5 * f64::EPSILON * i.sensitivity.abs())
         });
         Self { closing: closing.rounding, drawn: drawn.collect() }
     }

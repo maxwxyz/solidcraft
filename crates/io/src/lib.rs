@@ -9,7 +9,6 @@
 #![forbid(unsafe_code)]
 
 mod airfoil;
-pub mod at_work;
 pub mod blend;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 #[allow(dead_code)]
@@ -194,7 +193,6 @@ pub use airfoil::read_airfoil;
 pub use dxf::DxfReadProfile;
 pub use dxf::DxfWriteOptions;
 pub use dxf::dxf_text_from_bytes;
-pub use dxf::dxf_unit_note;
 pub use dxf::read_dxf;
 pub use dxf::read_dxf_counting;
 pub use dxf::read_dxf_file;
@@ -4667,7 +4665,6 @@ mod tests {
         .unwrap();
         doc.add_feature(
             FeatureKind::Fillet {
-                continuity: None,
                 faces: Vec::new(),
                 edges: vec![solidcraft_doc::Position(Vec3::new(0.0, 0.0, 5.0))],
                 radius: "4".into(),
@@ -5125,7 +5122,6 @@ mod tests {
         .unwrap();
         doc.add_feature(
             FeatureKind::Fillet {
-                continuity: None,
                 faces: Vec::new(),
                 edges: vec![solidcraft_doc::Position(Vec3::new(0.1, -0.3, 5.0 + 1.0 / 3.0))],
                 radius: "4".into(),

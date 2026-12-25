@@ -255,18 +255,6 @@ pub const MAX_SIZE: f64 = 1e6;
 /// The most control radii a radius law takes.
 pub const MAX_LAW_RADII: usize = 100;
 
-/// Derivatives matched by a blend-curve section at both supporting faces.
-/// Independent of the solver that positions the two contact lines.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SmoothOrder {
-    /// Curvature.
-    G2 = 2,
-    /// Curvature and its rate of change.
-    G3 = 3,
-    /// Curvature and its first two rates of change.
-    G4 = 4,
-}
-
 /// What [`blend`] makes along each edge.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Blend {
@@ -275,10 +263,6 @@ pub enum Blend {
     /// The curvature-continuous round: the Gⁿ section of order 2 at the equal-area thumbweight,
     /// the size the radius of the ball whose area it takes off.
     Curvature,
-    /// A blend-curve section with the given continuity, sized by radius.
-    SmoothRadius(SmoothOrder),
-    /// A blend-curve section with the given continuity, sized by the chord.
-    SmoothChord(SmoothOrder),
     /// A circular round sized by the width of its chord.
     Chord,
     /// A chamfer at equal distances from the edge along both faces, the size the distance; its
@@ -613,14 +597,12 @@ impl From<Error> for Refused {
 #[derive(Clone, Copy)]
 enum Section<'a> {
     Round(&'a [f64]),
-    Curvature(&'a [f64], SmoothOrder),
-    SmoothChord(&'a [f64], SmoothOrder),
+    Curvature(&'a [f64]),
     Chord(&'a [f64]),
     /// A radius law; the size is its larger end radius.
-    Variable(f64, Option<SmoothOrder>),
+    Variable(f64),
     /// A tangent conic between rails at the two setbacks.
     Conic {
-        order: Option<SmoothOrder>,
         sizes: &'a [ChamferSize],
         along: &'a [FaceId],
     },
@@ -1308,45 +1290,26 @@ fn prepare(
         (Section::Round(sizes), _) => {
             s.prepare_per_edge_constant_radius(k, edges, sizes, &circular, 1, 1.0)
         }
-        (Section::Variable(_, _), laws) if laws.is_empty() => Err(SolidError::invalid_input(
+        (Section::Variable(_), laws) if laws.is_empty() => Err(SolidError::invalid_input(
             "solidcore-ops blend",
             "a variable round needs its law",
         )),
-        (Section::Variable(size, order), laws) => {
-            let (section, continuity) = order.map_or((1, 1), |g| (2, g as u32));
-            s.prepare_variable_radius_edge_laws(k, edges, size, laws, section, continuity)
+        (Section::Variable(size), laws) => {
+            s.prepare_variable_radius_edge_laws(k, edges, size, laws, 1, 1)
         }
         // the equal-area thumbweight by the kernel's name, never its value
-        (Section::Curvature(sizes, order), _) => s.prepare_per_edge_constant_radius(
+        (Section::Curvature(sizes), _) => s.prepare_per_edge_constant_radius(
             k,
             edges,
             sizes,
             &[FilletSurfaceGeneratorType::BlendCurve],
-            order as u32,
-            GN_THUMBWEIGHT_EQUAL_AREA,
-        ),
-        (Section::SmoothChord(sizes, order), _) => s.prepare_per_edge_constant_distance(
-            k,
-            edges,
-            sizes,
-            &[FilletSurfaceGeneratorType::BlendCurve],
-            order as u32,
+            2,
             GN_THUMBWEIGHT_EQUAL_AREA,
         ),
         (Section::Chord(sizes), _) => {
             s.prepare_per_edge_constant_distance(k, edges, sizes, &circular, 1, 1.0)
         }
-        (
-            Section::Conic {
-                sizes,
-                along,
-                order,
-            },
-            _,
-        ) => match order {
-            None => s.prepare_conics_along(k, edges, sizes, along),
-            Some(g) => s.prepare_smooth_offsets(k, edges, sizes, along, g as usize),
-        },
+        (Section::Conic { sizes, along }, _) => s.prepare_conics_along(k, edges, sizes, along),
         (Section::Chamfer { sizes, along }, _) => {
             s.prepare_chamfers_along(k, edges, sizes, along).map(|_| ())
         }
@@ -4210,10 +4173,8 @@ fn blend_impl_tried(
         .filter(|s| sizes.iter().all(|x| x == s));
     let sized = matches!(
         (kind, fit),
-        (
-            Blend::Round | Blend::Curvature | Blend::SmoothRadius(_),
-            FitKind::Radius
-        ) | (Blend::Chord | Blend::SmoothChord(_), FitKind::Chord)
+        (Blend::Round | Blend::Curvature, FitKind::Radius)
+            | (Blend::Chord, FitKind::Chord)
             | (Blend::Chamfer, FitKind::Distance)
     );
     let Some(asked) = asked.filter(|_| sized && !estimated_sizes()) else {
@@ -8601,14 +8562,7 @@ fn blend_on_body_inner(
     }
     let section: fn(&[f64]) -> Section<'_> = match kind {
         Blend::Round => |s| Section::Round(s),
-        Blend::Curvature | Blend::SmoothRadius(SmoothOrder::G2) => {
-            |s| Section::Curvature(s, SmoothOrder::G2)
-        }
-        Blend::SmoothRadius(SmoothOrder::G3) => |s| Section::Curvature(s, SmoothOrder::G3),
-        Blend::SmoothRadius(SmoothOrder::G4) => |s| Section::Curvature(s, SmoothOrder::G4),
-        Blend::SmoothChord(SmoothOrder::G2) => |s| Section::SmoothChord(s, SmoothOrder::G2),
-        Blend::SmoothChord(SmoothOrder::G3) => |s| Section::SmoothChord(s, SmoothOrder::G3),
-        Blend::SmoothChord(SmoothOrder::G4) => |s| Section::SmoothChord(s, SmoothOrder::G4),
+        Blend::Curvature => |s| Section::Curvature(s),
         Blend::Chord => |s| Section::Chord(s),
         Blend::Chamfer => {
             // chamfers whose Ends meet across an unblended edge: in passes (#17026)
@@ -12042,20 +11996,6 @@ pub fn fillet_two_distances(
     distances: [f64; 2],
     flip: bool,
 ) -> Result<()> {
-    fillet_two_distances_with_order(body, edges, distances, flip, None)
-}
-
-/// [`fillet_two_distances`] with an optional blend-curve order on the same rails.
-///
-/// # Errors
-/// As [`fillet_two_distances`].
-pub fn fillet_two_distances_with_order(
-    body: &Body,
-    edges: &[usize],
-    distances: [f64; 2],
-    flip: bool,
-    order: Option<SmoothOrder>,
-) -> Result<()> {
     if edges.is_empty() || !distances.into_iter().all(size_ok) {
         return Err(Error::Argument);
     }
@@ -12074,7 +12014,6 @@ pub fn fillet_two_distances_with_order(
             };
             let expect = blend_expect(k, b, contract)?;
             let section = Section::Conic {
-                order,
                 sizes: &sizes,
                 along: &along,
             };
@@ -12663,7 +12602,6 @@ pub fn fillet_variable_with(
         radii,
         contract,
         RoundSection::RollingBall,
-        None,
     )
 }
 
@@ -12725,7 +12663,6 @@ pub fn fillet_variable_ordered_with(
         radii,
         contract,
         RoundSection::RollingBall,
-        None,
     )
 }
 
@@ -12771,7 +12708,6 @@ pub fn fillet_variable_from_with(
         radii,
         contract,
         RoundSection::RollingBall,
-        None,
     )
 }
 
@@ -12799,106 +12735,7 @@ pub fn fillet_variable_from_section(
         radii,
         Contract::Closed,
         section,
-        None,
     )
-}
-
-/// A station along a variable fillet, before mapping it to the radius spline.
-#[derive(Clone, Copy, Debug)]
-pub enum FilletStation {
-    /// An existing spline coordinate.
-    Fraction(f64),
-    /// Arc length from the chosen start.
-    Distance(f64),
-    /// Project this point to the nearest member of the path.
-    Point([f64; 3]),
-}
-
-/// Resolve the stations on the same path the variable fillet follows. Returns
-/// the path length and one spline coordinate per input. An out-of-range station
-/// gives `None` so a dialog can still show the other occupied positions.
-///
-/// # Errors
-/// Invalid inputs, a path that is not one edge or an open chain, or measurement failure.
-pub fn fillet_stations(
-    body: &Body,
-    order: &crate::Order,
-    edges: &[usize],
-    start: [f64; 3],
-    stations: &[FilletStation],
-    smooth: bool,
-    tolerance: f64,
-) -> Result<(f64, Vec<Option<f64>>)> {
-    use solidcore::blend::fillet_path::RadiusPath;
-    if edges.is_empty()
-        || start.iter().any(|x| !x.is_finite())
-        || !(tolerance.is_finite() && tolerance >= 0.0)
-    {
-        return Err(Error::Argument);
-    }
-    let ids = edges
-        .iter()
-        .map(|&i| order.edges.get(i).copied().ok_or(Error::Argument))
-        .collect::<Result<Vec<_>>>()?;
-    read_body("fillet_stations", body, |k, b| {
-        if ids.iter().any(|id| !b.edge_list().contains(id)) {
-            return Ok(Err(Error::Argument));
-        }
-        let [x, y, z] = start;
-        let Some(path) = RadiusPath::measure(k, b, &ids, Vec3::new(x, y, z))? else {
-            return Ok(Err(Error::Unsupported(
-                "cannot measure the fillet path for an intermediate radius",
-            )));
-        };
-        let mut positions = Vec::with_capacity(stations.len());
-        for &station in stations {
-            let at = match station {
-                FilletStation::Fraction(t) => (t > 0.0 && t < 1.0).then_some(t),
-                FilletStation::Distance(d) => path.fraction(k, d, smooth)?,
-                FilletStation::Point([a, b, c]) => {
-                    let p = Vec3::new(a, b, c);
-                    if ![a, b, c].iter().all(|v| v.is_finite()) {
-                        return Ok(Err(Error::Argument));
-                    }
-                    path.fraction(k, path.project(k, p, tolerance)?, smooth)?
-                }
-            };
-            positions.push(at);
-        }
-        Ok(Ok((path.length(), positions)))
-    })?
-}
-
-/// The path and law intervals of an open variable fillet, in order from the end
-/// nearest `start`. The input edges are record indices. Each span indexes `edges`.
-///
-/// # Errors
-/// [`Error::Argument`] for missing edges or a nonfinite start, [`Error::Unsupported`]
-/// for an unsuitable chain, or the kernel's measurement error.
-pub fn fillet_chain_spans(
-    body: &Body,
-    order: &crate::Order,
-    edges: &[usize],
-    start: [f64; 3],
-) -> Result<Vec<solidcore::blend::fillet_law::RadiusSpan>> {
-    if edges.is_empty() || start.iter().any(|x| !x.is_finite()) {
-        return Err(Error::Argument);
-    }
-    read_body("fillet_chain_spans", body, |k, b| {
-        let mut ids = Vec::new();
-        for &i in edges {
-            let Some(&e) = order.edges.get(i).filter(|e| b.edge_list().contains(e)) else {
-                return Ok(Err(Error::Argument));
-            };
-            ids.push(e);
-        }
-        let [x, y, z] = start;
-        Ok(
-            FilletLaw::chain_spans(k, b, &ids, Vec3::new(x, y, z))?.ok_or(Error::Unsupported(
-                "a radius law needs one open tangent chain",
-            )),
-        )
-    })?
 }
 
 /// The edges of `body` at native edge-list indices `edges`, one tangent chain, rounded in one
@@ -12948,69 +12785,12 @@ pub fn fillet_variable_chain_from_section(
     radii: &[f64],
     section: RoundSection,
 ) -> Result<()> {
-    variable_chain_impl(body, edges, start, degree, knots, radii, section, None)
-}
-
-/// One variable-radius law with a smooth section, on a single edge (possibly
-/// closed) or along an open tangent chain.
-///
-/// # Errors
-/// As [`fillet_variable_from`] or [`fillet_variable_chain_from`].
-pub fn fillet_variable_smooth(
-    body: &Body,
-    edges: &[usize],
-    start: [f64; 3],
-    degree: usize,
-    knots: &[f64],
-    radii: &[f64],
-    continuity: SmoothOrder,
-) -> Result<()> {
-    if let &[edge] = edges {
-        fillet_variable_impl(
-            body,
-            None,
-            edge,
-            VariableStart::Point(start),
-            degree,
-            knots,
-            radii,
-            Contract::Closed,
-            RoundSection::RollingBall,
-            Some(continuity),
-        )
-    } else {
-        variable_chain_impl(
-            body,
-            edges,
-            start,
-            degree,
-            knots,
-            radii,
-            RoundSection::RollingBall,
-            Some(continuity),
-        )
-    }
-}
-
-fn variable_chain_impl(
-    body: &Body,
-    edges: &[usize],
-    start: [f64; 3],
-    degree: usize,
-    knots: &[f64],
-    radii: &[f64],
-    section: RoundSection,
-    continuity: Option<SmoothOrder>,
-) -> Result<()> {
     law_corners_or_as_before(body, || {
-        fillet_variable_chain_once(
-            body, edges, start, degree, knots, radii, section, continuity,
-        )
+        fillet_variable_chain_once(body, edges, start, degree, knots, radii, section)
     })
 }
 
-/// [`variable_chain_impl`]'s one attempt.
-#[allow(clippy::too_many_arguments)] // [`variable_chain_impl`]'s
+/// [`fillet_variable_chain_from_section`]'s one attempt.
 fn fillet_variable_chain_once(
     body: &Body,
     edges: &[usize],
@@ -13019,7 +12799,6 @@ fn fillet_variable_chain_once(
     knots: &[f64],
     radii: &[f64],
     section: RoundSection,
-    continuity: Option<SmoothOrder>,
 ) -> Result<()> {
     let contract = Contract::Closed;
     if !law_ok(degree, knots, radii) || edges.is_empty() {
@@ -13035,18 +12814,9 @@ fn fillet_variable_chain_once(
     if start.iter().any(|x| !x.is_finite()) {
         return Err(Error::Argument);
     }
-    // Only a smooth rolling-ball chain with an interior knot can need
-    // the previous fit. Keep the station splits for successful rounds and
-    // for the sections specified normal to a surface seam.
-    let retry = (edges.len() > 1
-        && degree > 1
-        && radii.len() > degree + 1
-        && continuity.is_none()
-        && section == RoundSection::RollingBall)
-        .then(|| body.edits_now());
     held_run_on_first(|run_on, curved, work| {
         or_without_rim_reach(|reach| {
-            let build = |trim: &ConcaveTrim, split_stations: bool| {
+            ConcaveTrim::run_or_retry(|trim| {
                 with_body("fillet_variable_chain", body, |k, b| {
                     let list = b.edge_list();
                     let mut ids = Vec::new();
@@ -13061,29 +12831,15 @@ fn fillet_variable_chain_once(
                     }
                     curved.set(beside_a_curved_face(b, &ids)?);
                     let [x, y, z] = start;
-                    let start = Vec3::new(x, y, z);
-                    // At a slope change on a tangent join, the middle member must
-                    // trace both neighbouring seams before the free ends. Choose it
-                    // in path order, independently of the order of the edge picks.
-                    if degree == 1 && radii.len() >= 3 && ids.len() >= 3 && continuity.is_none() {
-                        if let Some(spans) = FilletLaw::chain_spans(k, b, &ids, start)? {
-                            if let Some(lead) = spans.iter().position(|span| {
-                                let [a, b] = span.interval;
-                                a > 0.0 && b < 1.0 && (knots.contains(&a) || knots.contains(&b))
-                            }) {
-                                let mut ordered = Vec::with_capacity(ids.len());
-                                for span in spans.iter().skip(lead).chain(spans.iter().take(lead)) {
-                                    let Some(&edge) = ids.get(span.index) else {
-                                        return Ok(Err(Error::Argument));
-                                    };
-                                    ordered.push(edge);
-                                }
-                                ids = ordered;
-                            }
-                        }
-                    }
-                    let Some(laws) =
-                        FilletLaw::chain_of_radii(k, b, &ids, start, degree, knots, radii)?
+                    let Some(laws) = FilletLaw::chain_of_radii(
+                        k,
+                        b,
+                        &ids,
+                        Vec3::new(x, y, z),
+                        degree,
+                        knots,
+                        radii,
+                    )?
                     else {
                         return Ok(Err(Error::Unsupported(
                             "a radius law along edges that are not one open tangent chain",
@@ -13091,8 +12847,7 @@ fn fillet_variable_chain_once(
                     };
                     let laws = laws
                         .into_iter()
-                        .map(|mut law| {
-                            law.split_stations = split_stations;
+                        .map(|law| {
                             law.with_section(section)
                                 .with_run_on(run_on)
                                 .with_proof_work(work)
@@ -13105,7 +12860,7 @@ fn fillet_variable_chain_once(
                     );
                     let p = Pass {
                         edges: &ids,
-                        section: Section::Variable(if r0 > r1 { r0 } else { r1 }, continuity),
+                        section: Section::Variable(if r0 > r1 { r0 } else { r1 }),
                         laws,
                         setbacks: &[],
                         earlier: &[],
@@ -13125,25 +12880,8 @@ fn fillet_variable_chain_once(
                     }
                     done(k, b, expect, contract)
                 })?
-            };
-            let run = |split| ConcaveTrim::run_or_retry(|trim| build(trim, split));
-            match (run(true), retry) {
-                // with_body rolled the failed edit back. Use the same edges, direction
-                // and radii on that input and apply the same solid check to the retry.
-                // Cancellation, exhausted fuel and stale edits never enter this arm.
-                (
-                    Err(Error::NotSolid | Error::NotSolidBecause(crate::SolidTest::Invalid)),
-                    Some(edits),
-                ) => crate::body::expecting_unchanged(body, edits, || run(false)),
-                (result, _) => result,
-            }
+            })
         })
-    })
-    .map_err(|mut error| {
-        if let (true, Error::BlendFailed { phrase, .. }) = (corner_not_computed(&error), &mut error) {
-            *phrase = "The variable fillet could not join the rounds where the edges meet. Try smaller radii or a tangent join.".into();
-        }
-        error
     })
 }
 
@@ -13226,11 +12964,10 @@ fn fillet_variable_impl(
     radii: &[f64],
     contract: Contract,
     section: RoundSection,
-    continuity: Option<SmoothOrder>,
 ) -> Result<()> {
     law_corners_or_as_before(body, || {
         fillet_variable_once(
-            body, order, edge, start, degree, knots, radii, contract, section, continuity,
+            body, order, edge, start, degree, knots, radii, contract, section,
         )
     })
 }
@@ -13273,7 +13010,6 @@ fn fillet_variable_once(
     radii: &[f64],
     contract: Contract,
     section: RoundSection,
-    continuity: Option<SmoothOrder>,
 ) -> Result<()> {
     if !law_ok(degree, knots, radii) {
         return Err(Error::Argument);
@@ -13431,7 +13167,7 @@ fn fillet_variable_once(
                     );
                     let p = Pass {
                         edges: &chain,
-                        section: Section::Variable(if r0 > r1 { r0 } else { r1 }, continuity),
+                        section: Section::Variable(if r0 > r1 { r0 } else { r1 }),
                         laws,
                         setbacks: &[],
                         earlier: &[],

@@ -185,7 +185,7 @@ pub struct SurfaceBindParams {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SurfaceUnbindParams {
-    /// The saved render setup. A name that no setup has is refused.
+    /// The render setup.
     pub name: String,
     #[schemars(schema_with = "target_schema")]
     pub target: RenderBodyTarget,

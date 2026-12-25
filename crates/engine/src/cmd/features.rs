@@ -247,8 +247,7 @@ pub static COMMANDS: &[CommandSpec] = &[
             "start?: [x,y,z]; ",
             "radii?: [expr, …]; ",
             "knots?: [number, …]; ",
-            "mid?: [[position, radius expr], …] (up to 98 distinct intermediate radii, 32 when smooth). Use a fraction between 0 and 1 from start. ",
-            "Alternatively use {distance: length expr} along the edge or entire open tangent chain from start, or {construct_point: name or id string} for the nearest place on that path. ",
+            "mid?: [[position 0…1 from start, radius expr], …] (variable radii between the ends); ",
             "smooth?: bool (smooth instead of straight between the radii); ",
             "corner?: rolling|g2 (rolling, the default: the corners where three blended edges meet are pieces of the rolling ball's sphere, tangent to each blend; a curvature round's corners are always g2 patches, between its own sections; g2: each corner where three or more rounded edges meet, and every edge there is rounded, is set back (1.5 × the radius along each edge unless `setbacks` names it) and filled with a patch meeting the rounds and the faces round it to the second order (curvature-continuous seams, clear of the points where a round's section ends on a face), constant-radius exact fillets only, refused where it cannot be built); ",
             "setbacks?: [{vertex: [x,y,z], distance: expr}, …] (corner setbacks: the corner at the vertex nearest `vertex`, where every edge meeting it is rounded, starts its patch `distance` along each of those edges from the vertex, past where the rounds would meet (past the radius at a square corner), so the rounds blend through a larger patch; one distance for all of a corner's edges; constant-radius exact fillets only; with `corner: g2`, the G2 patch's corners); ",
@@ -362,7 +361,7 @@ pub static COMMANDS: &[CommandSpec] = &[
             "path: [curve ids in order]; ",
             "path_body?: body name; path_edges?: [points on its edges] (the path is a chain of that body's edges, instead of a sketch's curves, starting at the chain's end nearest the first point, or a closed chain at its point nearest the first point); ",
             "count; ",
-            "spacing (between instances) | distance (first to last) | even_spacing: true (fill the remaining path or one closed lap); ",
+            "spacing (between instances) | distance (first to last); ",
             "start?: expr (start point: how far along the path the original sits, the copies measured on from there; default 0, the path's start) | start_fraction?: expr (the start point as 0…1 of the path's length, kept as the path changes); ",
             "orientation?: identical (copies keep the original's orientation, the default)|path (copies turn with the path, keeping the original's relation to it); ",
             "spacing_measured?: along_path (the default)|straight (the straight distance between neighbours' starts on the path, as a chain's links on their pins; with orientation path each copy lies along the line to the next); ",
@@ -4383,78 +4382,6 @@ fn press_pull(s: &mut Session, p: &Value) -> Result<Value> {
     })
 }
 
-/// Retain the old representation for the default and for constant-radius G2 sections.
-pub(super) fn fillet_continuity(p: &Value, cmd: &str, curvature: bool) -> Result<Option<solidcraft_kernel::Continuity>> {
-    use solidcraft_kernel::{Construction, Continuity};
-    let Some(value) = p.get("continuity").filter(|v| !v.is_null()) else {
-        return Ok(None);
-    };
-    let g = crate::params::continuity(cmd, Some(value), "`continuity`", Construction::Fillet)?;
-    match g {
-        Continuity::G1 if curvature => Err(bad(cmd, "type curvature needs at least G2 continuity")),
-        Continuity::G1 => Ok(None),
-        Continuity::G2 if curvature => Ok(None),
-        _ => Ok(Some(g)),
-    }
-}
-
-/// Keep length expressions and construction references so a rebuild can locate the radius
-/// again after the edge or the point moves.
-pub(super) fn fillet_mid(s: &Session, p: &Value, smooth: bool, cmd: &str) -> Result<Vec<solidcraft_doc::FilletMid>> {
-    use crate::schema::features::FilletPositionParam;
-    use crate::schema::types::LengthExpr;
-    use serde::Deserialize;
-    use solidcraft_doc::{FilletMid, FilletPosition};
-
-    let Some(rows) = p.get("mid") else { return Ok(Vec::new()) };
-    let rows = rows.as_array().ok_or_else(|| bad(cmd, "`mid` must be a list of [position, radius] pairs"))?;
-    // RadiusSpline takes 100 control radii. Each span after the first point adds
-    // three control radii when smooth, one when straight. Both ends are given separately.
-    let max = if smooth { 32 } else { 98 };
-    if rows.len() > max {
-        return Err(bad(cmd, format!("`mid` takes at most {max} intermediate radii")));
-    }
-    let mut mid: Vec<FilletMid> = Vec::new();
-    for (i, row) in rows.iter().enumerate() {
-        let (position, LengthExpr(radius)) = <(FilletPositionParam, LengthExpr)>::deserialize(row)
-            .map_err(|_| bad(cmd, format!("`mid` entry {} needs [position, radius] with a fraction, {{distance}} or {{construct_point}}", i + 1)))?;
-        let position = match position {
-            FilletPositionParam::Fraction(t) => {
-                if !(t > 0.0 && t < 1.0) {
-                    return Err(bad(cmd, "`mid` fractions must lie between 0 and 1 from the start end"));
-                }
-                // RadiusSpline::of_points would coalesce two positions less than 1e-9 apart.
-                let same = |other: f64| (other - t).abs() < 1e-9;
-                let there = mid.iter().find(|FilletMid(pos, _)| matches!(pos, FilletPosition::Fraction(other) if same(*other)));
-                // The same entry given twice counts once. Two radii at one place are refused.
-                if there.is_some_and(|FilletMid(_, other)| *other == radius) {
-                    continue;
-                }
-                if same(0.0) || same(1.0) || there.is_some() {
-                    return Err(bad(cmd, format!("fraction {t} in `mid` coincides with another radius position")));
-                }
-                FilletPosition::Fraction(t)
-            }
-            FilletPositionParam::Distance { distance: LengthExpr(distance) } => {
-                let length = built_length(s, &distance).map_err(|e| bad(cmd, format!("`mid` distance: {e}")))?;
-                if !(length.is_finite() && length > 0.0) {
-                    return Err(bad(cmd, "`mid` distances must be positive lengths from the start end"));
-                }
-                FilletPosition::Distance { distance }
-            }
-            FilletPositionParam::Point { .. } => {
-                let GeoRef::ConstructPoint { feature } = super::construct::geo(s, row.get(0), cmd, "mid")? else {
-                    return Err(bad(cmd, "`mid` needs a construction point"));
-                };
-                FilletPosition::Point { construct_point: feature }
-            }
-        };
-        check_expr(s, &radius, Kind::Length, cmd, "mid radius")?;
-        mid.push(FilletMid(position, radius));
-    }
-    Ok(mid)
-}
-
 /// Resolve two adjacent faces to ordinary named edge picks. A face pick kept
 /// in the feature would round its entire boundary on every rebuild.
 fn between_face_edges(s: &Session, p: &Value, cmd: &str) -> Result<EdgePicks> {
@@ -4584,8 +4511,23 @@ fn fillet(s: &mut Session, p: &Value) -> Result<Value> {
             check_expr(s, &radius2, Kind::Length, cmd, "radius2")?;
             let start =
                 p.get("start").and_then(vec3).ok_or_else(|| bad(cmd, "a variable fillet needs `start`: [x,y,z] near the end that takes `radius`"))?;
+            let mut mid = Vec::new();
+            for m in p.get("mid").and_then(Value::as_array).into_iter().flatten().take(100) {
+                let (Some(t), Some(r)) = (m.get(0).and_then(Value::as_f64), m.get(1)) else {
+                    return Err(bad(cmd, "`mid` entries are [position, radius]"));
+                };
+                if !(t.is_finite() && t > 0.0 && t < 1.0) {
+                    return Err(bad(cmd, "`mid` positions lie between 0 and 1 (from the start end)"));
+                }
+                let r = match r {
+                    Value::String(x) => x.clone(),
+                    Value::Number(n) => n.to_string(),
+                    _ => return Err(bad(cmd, "a `mid` radius is a number or an expression")),
+                };
+                check_expr(s, &r, Kind::Length, cmd, "mid radius")?;
+                mid.push((t, r.into()));
+            }
             let smooth = p.get("smooth").and_then(Value::as_bool).unwrap_or(false);
-            let mid = fillet_mid(s, p, smooth, cmd)?;
             solidcraft_doc::FilletStyle::Variable { radius2, start: Position(start), mid, smooth }
         }
         Some("spline") => {
@@ -4672,22 +4614,7 @@ fn fillet(s: &mut Session, p: &Value) -> Result<Value> {
     {
         return Err(bad(cmd, solidcraft_doc::EDGE_RADII_TAKE));
     }
-    let mut continuity = fillet_continuity(p, cmd, matches!(style, solidcraft_doc::FilletStyle::Curvature))?;
-    // Legacy curvature commands accept a turn, which their own corner construction ignores.
-    let smooth_turn = p.get("continuity").is_some_and(|g| !g.is_null()) && matches!(turn, solidcraft_doc::FilletTurn::Swept);
-    let style = if style.is_constant() && continuity == Some(solidcraft_kernel::Continuity::G2) && edge_radii.is_empty() {
-        continuity = None;
-        solidcraft_doc::FilletStyle::Curvature
-    } else {
-        style
-    };
-    if (continuity.is_some() || matches!(style, solidcraft_doc::FilletStyle::Curvature))
-        && (!fit.is_exact() || !corner.is_rolling() || !setbacks.is_empty() || smooth_turn)
-    {
-        return Err(bad(cmd, "a smooth section needs exact fit without a swept turn or a separate corner patch"));
-    }
     let kind = FeatureKind::Fillet {
-        continuity,
         faces: faces.into_iter().map(FacePick).collect(),
         edges: picks.points.into_iter().map(Position).collect(),
         radius,
@@ -7119,23 +7046,13 @@ fn path_pattern_input(s: &Session, p: &Value) -> Result<PatternInput> {
     };
     let count = req_expr(cmd, p, "count")?;
     check_count(s, &count, cmd, "count")?;
-    let even_spacing = match p.get("even_spacing") {
-        None | Some(Value::Null) => false,
-        Some(Value::Bool(b)) => *b,
-        Some(_) => return Err(bad(cmd, "`even_spacing` must be true or false")),
-    };
     let (spacing, extent) = match (optional_expr(p, "spacing", cmd)?, optional_expr(p, "distance", cmd)?) {
-        (None, None) if even_spacing => ("0".into(), false),
-        _ if even_spacing => return Err(bad(cmd, "even_spacing replaces spacing and distance")),
         (Some(x), _) => (x, false),
         (None, Some(x)) => (x, true),
         (None, None) => return Err(bad(cmd, "give `spacing` (between instances) or `distance` (first to last)")),
     };
-    // Even spacing computes the step from the path. Its stored zero is a placeholder.
-    if !even_spacing {
-        check_expr(s, &spacing, Kind::Length, cmd, "spacing")?;
-        refuse_zero_spacing(s, cmd, &count, &spacing, if extent { "distance" } else { "spacing" })?;
-    }
+    check_expr(s, &spacing, Kind::Length, cmd, "spacing")?;
+    refuse_zero_spacing(s, cmd, &count, &spacing, if extent { "distance" } else { "spacing" })?;
     let orient = match str_(p, "orientation") {
         None | Some("identical") => false,
         Some("path" | "path_direction" | "along_path") => true,
@@ -7184,7 +7101,6 @@ fn path_pattern_input(s: &Session, p: &Value) -> Result<PatternInput> {
         start,
         start_fraction,
         follow_frame: true,
-        even_spacing,
         from_seed: true,
         skip,
         skip_members,
@@ -11656,35 +11572,6 @@ mod corner_tests {
         let (types, v) = three(None);
         assert_eq!((types.get("sphere"), types.get("cylinder"), types.get("torus")), (Some(&1), Some(&3), None), "{types:?}");
         assert_eq!(v.to_bits(), three(Some("mitre")).1.to_bits());
-    }
-
-    #[test]
-    fn fillet_continuity_is_saved_with_its_sizing_method() {
-        for (order, mut params) in [
-            ("g3", json!({"type":"chord","radius":2})),
-            ("g4", json!({"type":"two_distance","distance":2,"distance2":3})),
-            ("g3", json!({"type":"variable","radius":1,"radius2":2,"start":[0,0,10]})),
-            ("g4", json!({"type":"spline","radius":1,"radii":[2,1.5],"knots":[0,0,0,1,1,1],"start":[0,0,10]})),
-            ("g4", json!({"radius":2})),
-        ] {
-            let mut s = Session::default();
-            run(&mut s, "solid.box", &json!({"length":30,"width":20,"height":10,"body_name":"B"}));
-            params["edges"] = json!([[15, 0, 10]]);
-            params["continuity"] = json!(order);
-            let reply = run(&mut s, "solid.fillet", &params);
-            let saved = s.doc.to_json();
-            let doc = solidcraft_doc::Document::from_json(&saved).unwrap();
-            let id = reply["feature"].as_u64().unwrap();
-            let feature = doc.features.iter().find(|f| f.id == id).unwrap();
-            assert!(matches!(&feature.kind,solidcraft_doc::FeatureKind::Fillet {continuity:Some(g),..} if g.as_str()==order), "{params}");
-            let reopened = Session::new(doc);
-            let body = reopened.world_state().unwrap().body("B").unwrap().body.clone();
-            assert!(body.validity().is_empty(), "{params}");
-            assert_eq!(body.face_count(), 7, "{params}");
-        }
-        for g in ["g0", "g5", "unknown"] {
-            assert!(super::fillet_continuity(&json!({"continuity":g}), "solid.fillet", false).is_err());
-        }
     }
 
     /// `solid.fillet edge_radii: [r, ...]`: each picked edge at its own radius in one blend. On a

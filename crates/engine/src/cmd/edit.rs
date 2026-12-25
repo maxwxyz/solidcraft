@@ -3414,7 +3414,6 @@ fn convert_blend_kind(kind: &FeatureKind, target: Option<BlendTarget>) -> std::r
     use solidcraft_doc::{FilletCorner, FilletFit, FilletOverflow, FilletStyle, FilletTurn};
     match kind {
         FeatureKind::Fillet {
-            continuity,
             faces,
             edges,
             radius,
@@ -3435,9 +3434,6 @@ fn convert_blend_kind(kind: &FeatureKind, target: Option<BlendTarget>) -> std::r
             }
             if !faces.is_empty() {
                 return Err("cannot convert a fillet picked by faces to a chamfer".into());
-            }
-            if continuity.is_some() {
-                return Err("cannot convert a smooth fillet to a chamfer".into());
             }
             if !edge_radii.is_empty() {
                 return Err("cannot convert a fillet with per-edge radii to a chamfer".into());
@@ -3506,7 +3502,6 @@ fn convert_blend_kind(kind: &FeatureKind, target: Option<BlendTarget>) -> std::r
                 BlendTarget::Chamfer,
                 BlendTarget::Fillet,
                 FeatureKind::Fillet {
-                    continuity: None,
                     faces: Vec::new(),
                     edges: edges.clone(),
                     radius: distance.clone(),
@@ -5017,24 +5012,8 @@ fn input_keys(kind: &FeatureKind, edge_names: &[String]) -> Vec<(String, solidcr
         }
         match style {
             solidcraft_doc::FilletStyle::Variable { mid, .. } => {
-                use solidcraft_doc::{FilletMid, FilletPosition};
-                // The walk visits the start and end radii, then each position's distance
-                // (if any) and radius. Inserting a row must keep both names at their position.
-                let mut fields = keys.iter_mut().skip(2);
-                for FilletMid(position, _) in mid {
-                    let at = match position {
-                        FilletPosition::Fraction(t) => t.to_bits().to_string(),
-                        FilletPosition::Distance { distance } => {
-                            if let Some((key, _)) = fields.next() {
-                                *key = format!("fillet.distance.{distance}");
-                            }
-                            format!("distance.{distance}")
-                        }
-                        FilletPosition::Point { construct_point } => format!("point.{}", construct_point.0),
-                    };
-                    if let Some((key, _)) = fields.next() {
-                        *key = format!("fillet.mid.{at}");
-                    }
+                for ((key, _), (position, _)) in keys.iter_mut().skip(2).zip(mid) {
+                    *key = format!("fillet.mid.{}", position.to_bits());
                 }
             }
             solidcraft_doc::FilletStyle::Spline { .. } => {

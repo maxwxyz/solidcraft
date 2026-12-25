@@ -445,9 +445,7 @@ pub fn round_reported(v: f64) -> f64 {
     }
     // `:.11e` keeps 12 significant digits; parsing back gives the f64 nearest that decimal,
     // which serializes as the shortest form that reads back to it.
-    // `+ 0.0` turns a negative zero (`-0`, `0 * -3`, the negative of a zero parameter) into a plain zero, which a
-    // reply would otherwise print as `-0.0`.
-    format!("{v:.11e}").parse().unwrap_or(v) + 0.0
+    format!("{v:.11e}").parse().unwrap_or(v)
 }
 
 fn unit(name: &str) -> Option<Value> {
@@ -3165,8 +3163,6 @@ mod tests {
         assert_eq!(round_reported(1.0000000000001), 1.0);
         // Zero and non-finite values pass through.
         assert_eq!(round_reported(0.0), 0.0);
-        // A negative zero is reported as a plain zero.
-        assert!(round_reported(-0.0).is_sign_positive());
         assert!(round_reported(f64::INFINITY).is_infinite());
         assert!(round_reported(f64::NAN).is_nan());
     }

@@ -57,21 +57,6 @@ pub fn fillet_chord(_body: &Body, _edges: &[Vec3], _chord: f64) -> Result<Body> 
     refused("fillet chord")
 }
 
-/// Smooth fillet with radii or chord widths.
-pub fn fillet_smooth(_body: &Body, _edges: &[Vec3], _sizes: &[f64], _chord: bool, _g: crate::Continuity) -> Result<Body> {
-    refused("smooth fillet")
-}
-
-/// Smooth fillet with two setbacks.
-pub fn fillet_smooth_distances(_body: &Body, _edges: &[Vec3], _distances: [f64; 2], _flip: bool, _g: crate::Continuity) -> Result<Body> {
-    refused("smooth fillet")
-}
-
-/// Smooth fillet with a radius law.
-pub fn fillet_smooth_law(_body: &Body, _edges: &[Vec3], _start: Vec3, _spline: &RadiusSpline, _g: crate::Continuity) -> Result<Body> {
-    refused("smooth fillet")
-}
-
 /// [`fillet_chord`], with the picks whose edges a larger round removed whole.
 ///
 /// # Errors
@@ -1304,24 +1289,6 @@ pub fn projection_hidden(
 /// Always, in the stub build.
 pub fn projection_folds(_curve: &solidcraft_kernel_api::record::brep::Curve, _interval: [f64; 2], _direction: Vec3) -> Result<Vec<f64>> {
     refused("projection folds")
-}
-
-/// A projected curve and where it turns back seen along the projection, as the solidcore build's
-/// `Turning`.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Turning {
-    pub curve: solidcraft_kernel_api::record::brep::Curve,
-    pub interval: [f64; 2],
-    /// The parameters inside `interval` where it crosses the outline of the face's surface.
-    pub turns: Vec<f64>,
-}
-
-/// [`project_onto_face`], each curve with its turns.
-///
-/// # Errors
-/// Always, in the stub build.
-pub fn project_onto_face_with_turns(_body: &Body, _face_at: Vec3, _plane: &Plane, _segs: &[Seg2], _direction: Vec3) -> Result<Vec<Turning>> {
-    refused("project onto face with turns")
 }
 
 /// A tool grown for a cut's clearance: the faces of the closed solid `b` (every face, or the

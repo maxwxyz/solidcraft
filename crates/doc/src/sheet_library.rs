@@ -616,8 +616,7 @@ fn csv_fields(record: &str, line: usize, separator: char) -> Result<Vec<String>,
 }
 
 fn read_csv(text: &str) -> Result<ReadPack, PackError> {
-    let text = crate::csv::line_feeds(text);
-    let mut records = split_outside_quotes(&text, '\n').enumerate().filter(|(_, r)| !r.trim().is_empty());
+    let mut records = split_outside_quotes(text, '\n').enumerate().filter(|(_, r)| !r.trim().is_empty());
     let Some((line, header)) = records.next() else { return Err(PackError::Empty) };
     let separator = crate::csv::separator(header);
     let header = csv_fields(header, line + 1, separator)?;
