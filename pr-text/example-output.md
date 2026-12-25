@@ -1,6 +1,6 @@
 # Example: insert in housing
 
-Request, the same `definition` for both commands:
+Made with commit 055a95ae86. Request, the same `definition` for both commands:
 
 ```json
 {
@@ -227,8 +227,8 @@ Request, the same `definition` for both commands:
 ```json
 {
   "assembly": {
-    "failed_ppm_at_least": 5726.273251993798,
-    "failed_ppm_at_most": 9170.022443979662,
+    "failed_ppm_at_least": 5726.27325199517,
+    "failed_ppm_at_most": 9170.022443977994,
     "failed_ppm_max": 7300.0,
     "failed_ppm_min": 7300.0,
     "good": 9927,
@@ -248,8 +248,8 @@ Request, the same `definition` for both commands:
       "above": 1,
       "below": 72,
       "counts": {
-        "failed_ppm_at_least": 5726.273251993798,
-        "failed_ppm_at_most": 9170.022443979662,
+        "failed_ppm_at_least": 5726.27325199517,
+        "failed_ppm_at_most": 9170.022443977994,
         "failed_ppm_max": 7300.0,
         "failed_ppm_min": 7300.0,
         "good": 9927,

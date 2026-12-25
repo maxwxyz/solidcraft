@@ -16,7 +16,9 @@ The counts and their ranges are in `solidcore/crates/cad-geom/src/trial_counts.r
 Decisions for review:
 
 - The command has its own order of random values, as the concept recommends.
-- The range is two-sided. When no attempt failed (or all did), one end is certain and the other has the whole confidence; `one_sided` says so.
+- The range is two-sided. When no attempt failed (or all did), one end is certain and the other has the whole confidence; `one_sided` says so. The concept in #36588 asks for the one-sided 300 ppm at zero failures. Because the choice is made after counting, the range holds the true rate a little less often than the confidence says: with a true rate of 300 ppm, 10,000 attempts and 95 %, in 93.8 % of runs. The help text and the documentation say so.
+- This gap grows at a low confidence, so `confidence` must be 0.8 to 0.999999.
+- Sizes so large that their mean or standard deviation passes a double are refused, naming the measure.
 - A size with the process `limits_only` cannot be drawn. The run is refused, naming the row.
 - At most 500,000 attempts, as today, and fewer for very large studies. The refusal says how many.
 - Two variables with the same draw number are refused, because they would vary together.
@@ -28,16 +30,14 @@ Changes a default: no
 
 ## Validation
 
-Run without solidcore (`--no-default-features`, the kernel-less build, `ci` profile), because the build machine has too little memory for the kernel:
+On commit 055a95ae86:
 
-- `crates/feature-tolerance`: 22 passed, 0 failed.
-- `tolerance_simulation` tests of the engine: 6 passed; `tolerance_study`: 13 passed.
-- `cad-geom`'s statistics tests (spread, counts, failure limits, tails, correlation, sums): 40 passed.
-- `cargo fmt --check`: clean. Clippy with `-D warnings`: clean for `feature-tolerance` and the `cad-geom` library. The engine library is clean apart from one unused method in the plugin code, which only the kernel-less build reports.
-- `cargo xtask layers`, `mesh-decisions`, `lists`, `skills`, `app-geometry` and `i18n --no-registry`: passed.
-- 8 `inspect.tolerance_stack` tests that measure a real body could not run in that build ("this build has no geometry kernel"); the other 18 pass. This change does not touch that command's code.
-- `a_number_a_mode_ignores_is_not_bounded_in_the_schema` fails in that build ("the axis is zero"); it was not run with the kernel. The other 10 schema coverage tests pass.
-- Not run: the full `cargo xtask ci`, `cargo xtask wasm`, the UI tests, `hostile_params_never_panic`, and anything with the real kernel.
+- `cad-geom`, `spread_sum` and `trial_counts`: 8 passed.
+- `solidcraft-feature-tolerance`: 24 passed.
+- Engine, `tolerance_simulation` (command and schema tests): 6 passed; `tolerance_study`: 13 passed.
+- Clippy with `-D warnings` for `solidcraft-feature-tolerance` and `cad-geom`, tests included, and `cargo fmt --check` for both and the engine: clean.
+
+The engine tests were built without the geometry kernel (`--no-default-features`, `ci` profile). In that build, 8 of the 26 `tolerance_stack` tests fail with "this build has no geometry kernel", as they measure a real body; the other 18 pass. This change does not touch that command's code.
 
 Expected and measured:
 
@@ -48,13 +48,13 @@ Expected and measured:
 
 ## Screenshots of the behavior (when observable)
 
-None: a read-only command without a window. Its reply to the example:
+None: a read-only command without a window. Its reply to the example, with the default 10,000 attempts and seed 42:
 
 ```json
 {
   "assembly": {
-    "failed_ppm_at_least": 5726.273251993798,
-    "failed_ppm_at_most": 9170.022443979662,
+    "failed_ppm_at_least": 5726.27325199517,
+    "failed_ppm_at_most": 9170.022443977994,
     "failed_ppm_max": 7300.0,
     "failed_ppm_min": 7300.0,
     "good": 9927,
@@ -74,8 +74,8 @@ None: a read-only command without a window. Its reply to the example:
       "above": 1,
       "below": 72,
       "counts": {
-        "failed_ppm_at_least": 5726.273251993798,
-        "failed_ppm_at_most": 9170.022443979662,
+        "failed_ppm_at_least": 5726.27325199517,
+        "failed_ppm_at_most": 9170.022443977994,
         "failed_ppm_max": 7300.0,
         "failed_ppm_min": 7300.0,
         "good": 9927,
@@ -142,4 +142,4 @@ None: a read-only command without a window. Its reply to the example:
 
 ## Integration status
 
-Commit a921631634, stacked on `claude/tolerance-process-kinds` (61c0a84317). All tests named above for the crates ran on this commit or its parent, whose only difference is one line of a test. It merges without conflicts into upstream `main` 757210624b. Newer commits of PR 40179 are not merged yet. Open upstream PRs were not checked: the PR list was not readable from that session.
+Stacked on "Tolerance studies: each size says how its production spreads, and the reply predicts the gap" (#36588), which is stacked on #40281 (including #40280 and #40179), merged at cbb357cc2f.

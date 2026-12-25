@@ -21,8 +21,8 @@ The formulas are in `solidcore/crates/cad-geom/src/spread_sum.rs`, the choices i
 
 Decisions for review:
 
-- Expected failures take the sum as normally distributed. That is exact when every process is normal. Otherwise `all_normal` is false and the number is an estimate.
-- With `limits_only` sizes, each side's failure rate is the one at the worse end.
+- Expected failures take the sum as normally distributed. That is exact when every size has a normal process. Otherwise `all_normal` is false: other shapes make the numbers an estimate, `limits_only` sizes an upper bound.
+- With `limits_only` sizes, the failure rate of each side is the most there can be on its own. `outside_ppm` is the most there can be at one and the same mean, so it may be less than the two sides added up.
 - Cp is refused when the two limits are the same, with the way out (`std_dev`). The study's default process does not apply to an `exact` size.
 - Measured values, shared effects, drift and the planning factor are left for later pull requests, as in the concept.
 
@@ -32,21 +32,21 @@ Changes a default: no
 
 ## Validation
 
-Run without solidcore (`--no-default-features`, the kernel-less build, `ci` profile), because the build machine has too little memory for the kernel:
+On commit 2cca329883:
 
-- `crates/feature-tolerance`: 11 passed, 0 failed.
-- `tolerance_study` tests of the engine: 13 passed, 0 failed.
-- `cad-geom`'s `spread_sum` tests: 4 passed.
-- `cargo fmt --check`: clean. Clippy with `-D warnings`: clean for `feature-tolerance` and the `cad-geom` library.
-- 8 `inspect.tolerance_stack` tests that measure a real body could not run in that build ("this build has no geometry kernel"); the other 18 pass. This change does not touch that command's code.
-- `a_number_a_mode_ignores_is_not_bounded_in_the_schema` fails in that build ("the axis is zero"); it was not run with the kernel. The other 10 schema coverage tests pass.
-- Not run: the full `cargo xtask ci`, `cargo xtask wasm`, the UI tests, `hostile_params_never_panic`, and anything with the real kernel.
+- `cad-geom`, `spread_sum`: 5 passed.
+- `solidcraft-feature-tolerance`: 12 passed.
+- Engine, `tolerance_study` (command and schema tests): 13 passed.
+
+The engine tests were built without the geometry kernel (`--no-default-features`, `ci` profile). In that build, 8 of the 26 `tolerance_stack` tests fail with "this build has no geometry kernel", as they measure a real body; the other 18 pass. This change does not touch that command's code.
 
 Expected and measured for 30 ±0.3 less 29.6 ±0.4 mm: √(0.1² + (0.4/3)²) = 0.166667, measured 0.16666666666666666; 0.4 ± 0.5 = -0.1 to 0.9; shares 0.01 / 0.027778 = 36 % and 64 %. ±0.3 mm at Cp 1 gives 0.1 mm. Uniform over [-1, 1] has variance 1/3, the triangle 1/6.
 
+With a housing of σ 0.1 mm, an insert of 29.6 ±0.4 mm known only by its limits and 0 to 0.8 mm allowed, at most 500,000 ppm are below, at most 500,000 above, and at most 500,000 outside, not 1,000,000.
+
 ## Screenshots of the behavior (when observable)
 
-None: a read-only command without a window. Its reply to the example:
+None: a read-only command without a window. Its reply to the example, shortened, with a Cp of 1 given for the housing:
 
 ```json
 {
@@ -130,4 +130,4 @@ None: a read-only command without a window. Its reply to the example:
 
 ## Integration status
 
-Commit 61c0a84317, stacked on `claude/tolerance-study-evaluate` (37cce88708) with `claude/tolerance-spread-maths` (759a0d329b, PR 40179) merged in. It merges without conflicts into upstream `main` 757210624b. The engine tests ran on 86d3bd8844; the only change since rewrites two squares in a test, which was run on the stacked branch. Newer commits of PR 40179 (5e55fd9468, 97116154f1) are not merged yet; they merge without conflicts. Open upstream PRs were not checked: the PR list was not readable from that session.
+Stacked on #40281 (which includes #40280 and #40179), merged at cbb357cc2f. The simulation (#36593) builds on this pull request.
