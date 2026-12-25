@@ -26,7 +26,7 @@ It also covers the open flat chains of #36600. Not included: closed loops and sl
 
 **Open questions of the concept, answered here as it recommends:** 2D and 3D share one kind of chain, and "undecided" is a possible result. The second is one status in `study/requirement.rs`.
 
-**Limits:** at most 256 steps (a move counts once for each axis), 62 variables, two whole turns for an angle, and a fixed amount of work for each end of the range. A chain so large that rounding could move its result by more than a millionth of a millimetre is refused. With many wide angles the guaranteed range stays loose: for a flat chain of 12 arms of 10 ±0.1 mm with ±1° at each joint, the guaranteed upper end was 44.9 mm and the largest value found 38.6 mm. 64 measures of the most expensive kind took about 16 s in an optimised build. The command counts as reading and runs on a copy (#40281), so it does not hold the window.
+**Limits:** at most 256 steps (a move counts once for each axis), 62 variables, two whole turns for an angle, and a fixed amount of work for each end of the range. A chain whose result is not known to a millionth of a millimetre is refused, never guessed: rounding adds up with every turn that is not a right angle, so with 45° at each joint 40 arms are answered and 48 are not. With many wide angles the guaranteed range stays loose: for a flat chain of 12 arms of 10 ±0.1 mm with ±1° at each joint, the guaranteed upper end was 44.9 mm and the largest value found 38.6 mm. 64 measures of the most expensive kind took about 16 s in an optimised build. The command counts as reading and runs on a copy (#40281), so it does not hold the window.
 
 Changes a default: no
 
@@ -34,11 +34,11 @@ Test change: an angle used in a sum is still refused, but now where the sum uses
 
 ## Validation
 
-Commit 8a1e8a30d5, on Linux:
+Commit 3756d9acff, on Linux:
 
-- `cargo test -p solidcraft-engine --test integration -- tolerance_ schema`: 890 passed, 0 failed, 18 of them for `tolerance.study.evaluate`. Built with the `ci` profile, the engine crate itself without optimisation.
-- `cargo test -p solidcraft-feature-tolerance --lib`: 15 passed.
-- `cargo test -p cad-geom --lib _chain` in `solidcore/`: 36 passed, among them all of `limited_chain` and `placement_chain`.
+- `cargo test -p solidcraft-engine --test integration -- tolerance_ schema`: 891 passed, 0 failed, 19 of them for `tolerance.study.evaluate`. Built with the `ci` profile, the engine crate itself without optimisation.
+- `cargo test -p solidcraft-feature-tolerance --lib`: 16 passed.
+- `cargo test -p cad-geom --lib _chain` in `solidcore/`: 40 passed, among them all of `limited_chain` and `placement_chain`.
 - `cargo clippy --all-targets -- -D warnings` for `solidcraft-feature-tolerance` and `cad-geom`: clean.
 - `cargo fmt --check` for `solidcraft-engine`, `solidcraft-feature-tolerance` and `cad-geom`: clean.
 
@@ -53,6 +53,8 @@ Commit 8a1e8a30d5, on Linux:
 | Straight chain, 30 ±0.3 less 29.6 ±0.4 mm | as the sum: 0.4 mm, -0.3 to 1.1 mm | equal within 1e-12 |
 | 12 arms of 10 mm at 0° -1°/+5°, along x | 120 mm, all straight at nominal | found and guaranteed, equal within 1e-11 |
 | Offset of 0 to 0.1 mm turned by ±180°, lower limit -0.05 mm | violated at -0.1 mm, both sizes named | both named, shifts -0.2 and -0.1 mm |
+| Ring of 24 fixed arms of 10 mm at 15°, upper limit 0 mm | closes: 0 mm, at the limit | `at_limit`, satisfied |
+| 100 fixed arms at 45°, 26.131 mm away | refused, as rounding could decide | refused |
 | 24 arms at 0 ±60°, a lower limit the search cannot settle | undecided, not satisfied | undecided, not satisfied |
 
 ## Screenshots of the behavior (when observable)
@@ -134,8 +136,8 @@ A command without a window. Request and complete reply for the two arms:
         }
       ],
       "found": {
-        "lower": 4.81925581043266,
-        "upper": 5.183014583390192
+        "lower": 4.819255810432626,
+        "upper": 5.183014583390228
       },
       "id": "reach",
       "linear_estimate": {
@@ -144,7 +146,7 @@ A command without a window. Request and complete reply for the two arms:
         "upper": 5.1818879020478565
       },
       "margins": {
-        "upper": -0.003014583390192449
+        "upper": -0.003014583390227976
       },
       "name": "reach",
       "nominal": 4.999999999999993,
@@ -154,8 +156,8 @@ A command without a window. Request and complete reply for the two arms:
       "status": "violated",
       "violations": [
         {
-          "actual": 5.183014583390192,
-          "by": 0.003014583390192449,
+          "actual": 5.183014583390228,
+          "by": 0.003014583390227976,
           "causes": [
             {
               "at": "upper",
@@ -198,4 +200,4 @@ A command without a window. Request and complete reply for the two arms:
 
 ## Integration status
 
-Stacked on #40281, which adds `tolerance.study.evaluate`, and on the chain maths in #40178. `placement_chain.rs` gains only a factor for each link and two reasons to refuse. A trial merge of 8a1e8a30d5 with upstream `main` at 47d91ba1d8 had no conflicts.
+Stacked on #40281, which adds `tolerance.study.evaluate`, and on the chain maths in #40178. `placement_chain.rs` gains only a factor for each link and two reasons to refuse. A trial merge of 3756d9acff with upstream `main` at 47d91ba1d8 had no conflicts.

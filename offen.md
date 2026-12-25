@@ -17,7 +17,7 @@ Clippy für die Engine lief zuletzt auf `3393fb7cc9`, also vor den Korrekturen d
 cargo clippy -p solidcraft-engine --lib --test integration -- -D warnings
 ```
 
-Der Integrationslauf (`--test integration -- tolerance_ schema`) läuft hier und braucht keinen Mac.
+Der Integrationslauf (`--test integration -- tolerance_ schema`) ist hier auf diesem Stand gelaufen: 891 von 891.
 
 ## Für PR 40178 (`placement_chain.rs`), dort nichts geändert
 
