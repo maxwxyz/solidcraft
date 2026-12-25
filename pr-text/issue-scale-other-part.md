@@ -6,7 +6,7 @@ I scale a body in one part and pick a corner of a body in another part as the **
 
 The wrong point is where the corner would be if the other part had never been moved. In the example the corner stands at x = 160, and the plate scales about x = 60.
 
-It is the same for a flat face, a round face, a round edge and a sketch point of the other part.
+It is the same for a flat face, a round face, a round edge and a sketch point of the other part. I tried the corner in the window and by command, the others by command only.
 
 **Expected:** the picked corner stays where it is seen, and the plate grows away from it.
 
