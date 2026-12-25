@@ -9,7 +9,7 @@
 //! be worth any length. Such an axis is dragged along a screen direction the caller chooses, at
 //! the scale of the point's own depth.
 
-use crate::vector::{dot, length, scaled, sub};
+use crate::vector::{cross, dot, length, scaled, sub};
 
 /// World to screen: a column-major homogeneous matrix (its y up) and the view's width and height
 /// in display points. Screen directions run right and down.
@@ -31,10 +31,16 @@ impl Screen {
         [row(|c| c[0]), row(|c| c[1]), row(|c| c[3])]
     }
 
+    /// The view direction, scaled to the depth it adds: zero in a parallel view.
+    fn depth(&self) -> [f64; 3] {
+        let [a, b, c, _] = &self.matrix;
+        [a[3], b[3], c[3]]
+    }
+
     /// The model length one display point covers across the view at the depth `w`.
     fn pixel(&self, w: f64) -> f64 {
         let [a, b, c, _] = &self.matrix;
-        let (right, depth) = ([a[0], b[0], c[0]], [a[3], b[3], c[3]]);
+        let (right, depth) = ([a[0], b[0], c[0]], self.depth());
         // An off-centre view adds a share of the depth to x; the scale across the view is the rest.
         let square = dot(depth, depth);
         let across = if square > 0.0 {
@@ -66,8 +72,11 @@ impl AxisDrag {
     ///
     /// `least` is the sine of the smallest angle between the axis and the view at which the point
     /// is still dragged along the axis's own way on screen. Nearer the view direction the drag runs
-    /// along the unit screen direction `facing` instead. One display point is then never worth more
-    /// than `1 / least` of the length it covers across the view at the point's depth.
+    /// along the unit screen direction `facing` instead. In perspective that is the direction the
+    /// view looks in, so a point off the middle counts as the middle does, and also the line of
+    /// sight to the point, on which the axis has no way on screen either. One display point is then
+    /// never worth more than `1 / least` of the length it covers across the view at the point's
+    /// depth.
     ///
     /// `None` when the point is not in front of the viewer or the view is degenerate.
     pub fn new(
@@ -77,8 +86,9 @@ impl AxisDrag {
         least: f64,
         facing: [f64; 2],
     ) -> Option<Self> {
+        let axis = axis.into();
         let [x, y, w] = screen.clip(at.into(), 1.0);
-        let [dx, dy, dw] = screen.clip(axis.into(), 0.0);
+        let [dx, dy, dw] = screen.clip(axis, 0.0);
         if !(w > 1e-9 && least > 0.0) {
             return None;
         }
@@ -93,7 +103,10 @@ impl AxisDrag {
         if !(pixel.is_finite() && pixel > 0.0 && speed.is_finite()) {
             return None;
         }
-        let drag = if speed * pixel < least {
+        // In a parallel view `speed * pixel` is the sine of the angle to the view.
+        let depth = screen.depth();
+        let along_view = length(cross(axis, depth)) < least * length(depth);
+        let drag = if along_view || speed * pixel < least {
             Self {
                 toward: facing,
                 rate: pixel,
@@ -200,15 +213,14 @@ mod tests {
     #[test]
     fn a_hundred_points_straight_at_the_viewer_are_worth_a_hundred_across_the_view() {
         for perspective in [false, true] {
-            for away in [false, true] {
-                let drag = AxisDrag::new(
-                    &view(perspective),
-                    [0.0; 3],
-                    axis(0.0, away),
-                    least(),
-                    UP_LEFT,
-                )
-                .unwrap();
+            // In the middle of the view and off it, where the line of sight is 21 degrees out.
+            for (away, at) in [
+                (false, [0.0; 3]),
+                (true, [0.0; 3]),
+                (true, [-50.0, 30.0, 0.0]),
+            ] {
+                let drag = AxisDrag::new(&view(perspective), at, axis(0.0, away), least(), UP_LEFT)
+                    .unwrap();
                 assert!(drag.facing());
                 assert_eq!(drag.toward(), UP_LEFT);
                 let moved = drag.along(UP_LEFT.map(|c| c * 100.0));
