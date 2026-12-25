@@ -10,14 +10,14 @@ On the Inspect tab, Measure and Properties stand in the same group and showed th
 
 Properties now has its own icon: a weight, a grey block with a flat bottom and a blue ring on top. It is the filled version of the dashed weight that already means "Mass not set". Measure keeps the ruler.
 
-The weight is used wherever SolidCraft reports or sets what counts as mass:
+These show the weight now:
 
 - Component Physical Properties (the Properties button) and Occurrence Physical Properties
 - Mass Properties of an assembly
 - Include in Mass
 - the Properties row in the right-click menus, so the menu and the ribbon show the same icon
 
-All other commands with the ruler keep it. Mass Override keeps it too; it could take the weight in a later change.
+Every other command with the ruler keeps it, Mass Override included.
 
 The drawing is original SolidCraft artwork, made from the icon style guide and the existing icons. It is left open for review on the icon review page.
 
