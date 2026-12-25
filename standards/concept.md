@@ -80,7 +80,7 @@ A company policy acts on the program setting: recommended (start value) or manda
 
 - Each area saves the edition with its name, as `asme_y14_5_2018` or `iso2553_2019_a` do today. "ISO" alone is never saved as a rule.
 - A new edition is a new value. It never replaces the old one in a file. The window says "A newer edition is available", and changing is a normal switch with a preview.
-- This matters now: ISO 2768:2026 replaced ISO 2768-1:1989 on 9 November 2026, and a new edition of ISO 2553 is at the enquiry stage ([ISO open data](https://www.iso.org/open-data.html)).
+- This matters now: ISO 2768:2026 replaced ISO 2768-1:1989 on 9 November 2026. By its published scope it covers sizes only and leaves out distances, which the 1989 edition covered. A silent update would take the tolerance away from every distance. A new edition of ISO 2553 is at the enquiry stage ([ISO open data](https://www.iso.org/open-data.html)).
 
 ## Company standard
 

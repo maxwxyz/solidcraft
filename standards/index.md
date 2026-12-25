@@ -27,9 +27,10 @@ Order is the suggested order of posting. The collecting issue comes first, so th
 | 1 | [comment-33763.md](comment-33763.md) | #33763 | A copied ASME profile loses AWS symbols, and the design's weld standard isn't asked | **first**, before the next release saves these symbols |
 | 2 | [comment-39648.md](comment-39648.md) | #39648 | The row "Standard" changes only the numbers, not the tolerances | soon, the pull request is open |
 | 3 | [comment-27003.md](comment-27003.md) | #27003 | Suggestion for its open question (profile or template), editions of general tolerances | after the collecting issue |
-| 4 | [comment-34866.md](comment-34866.md) | #34866 | ISO 2768:2026 replaced the edition the text names | after the collecting issue |
-| 5 | [comment-10316.md](comment-10316.md) | #10316 | Inch bolts are offered metric grades | any time |
-| 6 | [comment-26314.md](comment-26314.md) | #26314 | Family of an entry, a company standard as one entry, `based_on` | after the collecting issue |
+| 4 | [comment-36553.md](comment-36553.md) | #36553 | Its open question about "Applies to": the 2026 edition excludes distances | any time |
+| 5 | [comment-34866.md](comment-34866.md) | #34866 | ISO 2768:2026 replaced the edition the text names and covers less | any time |
+| 6 | [comment-10316.md](comment-10316.md) | #10316 | Inch bolts are offered metric grades | any time |
+| 7 | [comment-26314.md](comment-26314.md) | #26314 | Family of an entry, a company standard as one entry, `based_on` | after the collecting issue |
 
 ## Before posting
 

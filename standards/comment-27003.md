@@ -17,7 +17,7 @@ ISO 2768-1:1989 was replaced by [ISO 2768:2026](https://www.iso.org/standard/857
 
 Many drawings will name the 1989 edition for years. A built-in table should have the year in its id, for example `iso_2768_1_1989_m`, and a drawing should keep the edition it was made with. A table with only "ISO 2768" in its name would become ambiguous.
 
-I haven't compared the values of the two editions. That needs someone with both texts.
+**The new edition isn't the old table with new numbers.** Its published scope covers linear and angular *sizes* only, for example a diameter or a width. Distances, such as a hole's position from an edge, are excluded. The 1989 edition covered linear and angular dimensions in general. So a profile with ISO 2768:2026 leaves the distances of a drawing without a general tolerance, and the drawing has to say so. I read the scope in ISO's open data, not the text of the standard, and I haven't compared the values.
 
 **3. Weld symbols already hang on the profile, by its name.**
 

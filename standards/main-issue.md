@@ -88,6 +88,7 @@ They don't need an issue of their own yet:
 - The drawing panel's list of standards turns every entry other than ISO into ASME ([`gdt.rs:955`](https://github.com/tangency-labs/solidcraft/blob/47d91ba1d84e0b78e2f288ce1e6621805e85f92a/crates/ui-egui/src/drawing_workspace/gdt.rs#L955)). A third entry would silently set ASME (also noted in #36548).
 - Surface texture has rules for ISO and ASME in the code, but no command uses them ([`surface_texture.rs:165`](https://github.com/tangency-labs/solidcraft/blob/47d91ba1d84e0b78e2f288ce1e6621805e85f92a/crates/geom/src/surface_texture.rs#L165)). When it gets one, it should ask the design's standard (#7258, #36560).
 - Welds of an inserted design don't come in (#36843). When they do, their standard has to be compared with the design's first, because a design has only one.
+- The limits for weld angles name ISO 13920:1996 ([`weld_tolerance.rs:175`](https://github.com/tangency-labs/solidcraft/blob/47d91ba1d84e0b78e2f288ce1e6621805e85f92a/crates/feature-weld/src/weld_tolerance.rs#L175)). The present edition is ISO 13920:2023. Whether the value used has changed needs someone with both texts.
 - The aluminium grade is written "Aluminium" for fasteners and "Aluminum" for materials.
 
 ### How to check the whole
