@@ -48,4 +48,15 @@ Die Meldung kommt aus einem `debug_assert!` in `vendor/egui/crates/epaint/src/te
 
 ## Zusatz: Kopf ohne diese Debug-Assertion
 
-Läuft noch, das Ergebnis folgt an dieser Stelle.
+- Commit: `0242fd6b2edadabdcad6555a6016c4448f7bb5e6`
+- Befehl: `cargo test --config fast-t.toml --config 'profile.dev.package.epaint.debug-assertions=false' --locked -p solidcraft-ui-egui --lib -- focused_only_steps_a_drag_or_type_number_only_during_its_edit`
+- Ergebnis: bestanden, Exitcode 0
+
+```
+running 1 test
+test value_step::tests::focused_only_steps_a_drag_or_type_number_only_during_its_edit ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 12622 filtered out; finished in 0.14s
+```
+
+Abweichung vom Vorschlag: Die Debug-Assertions sind nur für `epaint` abgeschaltet, die Crate mit der Prüfung. In allen anderen Crates blieben sie an. Mit `--profile ci` oder mit überall abgeschalteten Debug-Assertions ist der Test hier nicht gelaufen, das hätte einen vollständigen Neubau gebraucht.
