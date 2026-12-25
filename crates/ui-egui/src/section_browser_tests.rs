@@ -1610,6 +1610,18 @@ fn a_slices_thickness_is_dragged_from_straight_ahead() {
             assert_eq!(thickness(&h), "6.5 mm", "{case}: back at the press");
             button(&mut h, press, false);
             assert_eq!(distance_text(&h), distance, "{case}: the cut stays");
+            if degrees > 10.0 {
+                continue;
+            }
+            // Straight ahead, the rings' centre beside both arrows still takes its own press.
+            let centre = pos2(centre[0] as f32, centre[1] as f32);
+            button(&mut h, centre, true);
+            for k in 1..=5 {
+                move_to(&mut h, centre + vec2(4.0, 4.0) * k as f32, true);
+            }
+            button(&mut h, centre + vec2(20.0, 20.0), false);
+            assert_eq!((distance_text(&h), thickness(&h)), (distance, "6.5 mm".into()), "{case}: a drag on the rings' centre");
+            assert!(h.app.dialog.as_ref().is_some_and(|d| d.extra.contains_key("pivot")), "{case}: the centre moves");
         }
     }
 }

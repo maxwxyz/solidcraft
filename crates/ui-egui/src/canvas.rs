@@ -3593,6 +3593,8 @@ fn thickness_arrow(
 ) -> Option<egui::Rect> {
     /// The shortest half of the arrow (screen points), so a thin slice's can still be grabbed.
     const HALF: f32 = 20.0;
+    /// How far from the arrow a press still takes it.
+    const REACH: f32 = 8.0;
     let id = egui::Id::unique("sc_slice_thickness");
     let held = HeldArrow::get(ui, id);
     let drag = held.as_ref().map(|h| h.drag).or_else(|| axis_drag(proj, centre, n))?;
@@ -3610,9 +3612,11 @@ fn thickness_arrow(
         (proj.to_screen(centre + n * half)?, proj.to_screen(centre - n * half)?)
     };
     let (a, b) = (a + side, b + side);
-    let area = egui::Rect::from_two_pos(a, b).expand(8.0);
-    let on_handle = ui.input(|i| i.pointer.hover_pos()).is_some_and(crate::place_gizmo::drawn_at);
-    let r = crate::motion::handle(ui, if on_handle { egui::Rect::NOTHING } else { area }, id, egui::Sense::DRAG);
+    let area = egui::Rect::from_two_pos(a, b).expand(REACH);
+    // Aslant beside the rings' centre, its square covers that centre: only the arrow itself answers.
+    let elsewhere = |p: Pos2| crate::place_gizmo::drawn_at(p) || drag.facing() && to_segment(p, a, b) > REACH;
+    let off = held.is_none() && ui.input(|i| i.pointer.hover_pos()).is_some_and(elsewhere);
+    let r = crate::motion::handle(ui, if off { egui::Rect::NOTHING } else { area }, id, egui::Sense::DRAG);
     if r.drag_started()
         && let Some(from) = ui.input(|i| i.pointer.press_origin()).or(r.interact_pointer_pos())
     {
