@@ -19,6 +19,8 @@ Almost every negative number in the window is written with the keyboard hyphen `
 
 **Unchanged:** `-` can be typed everywhere. A copied value, the design file, exports and the replies to scripts keep `-`. That includes what a click on the quick measure readout, the copy buttons in Measure, a value in Properties and a cell in Parameters put on the clipboard.
 
+**Weld picks:** two points that round to the same text now read the same on either side of zero, so taking one out of the list goes by its place and leaves the other. "All points of this sketch" had the same comparison and dropped the points it had just added; they stay now.
+
 One limit: a plain number field and the value box of a slider show `−` at rest and `-` while they have the keyboard. They are egui's own number field, which paints the text that is being typed as it is.
 
 Not part of this pull request: drawings and sketch tolerances, the translated texts, and messages that come from the engine. The numbers in the drawing panels and in the joint dynamics rows are left for later because #38994 and #38995 are changing those lines.
@@ -40,7 +42,7 @@ Test change: these existing tests fix a text that the window paints, and that te
 | `drawing_sheet_page_tests.rs`, the offset while a view is moved | built with `-` | built with `−`, with a check of the two directions |
 | `design_properties.rs`, a moment that rounds to zero | does not start with `-` | starts with neither `-` nor `−` |
 
-In `gallery_tests.rs` and `keyboard_focus_tests.rs` of the UI kit only a call has one more argument.
+In `dialogs_weld_tests.rs` a pick is taken out with the panel's own event, which now names its place, instead of editing the list by hand; the picks left are the same. In `gallery_tests.rs` and `keyboard_focus_tests.rs` of the UI kit only a call has one more argument.
 
 ## Validation
 
@@ -76,7 +78,7 @@ The unit tests were built with the `ci` profile, `ui-egui` itself without optimi
 
 ## Integration status
 
-Builds on #40339, which brings the shared helper and reads a typed or pasted `−`. Its commits up to 328b2074ab are part of this branch, so #40339 goes in first. The merges had no conflicts; one field that both sides had added to a test helper of the grid was joined into one.
+Builds on #40339, which brings the shared helper and reads a typed or pasted `−`. Its commits up to e1e53f182a are part of this branch, so #40339 goes in first. The merges had one conflict, an import line in `dim_view.rs`; one field that both sides had added to a test helper of the grid was joined into one.
 
 #38994 and #38995 change the numbers in the drawing panels and in the joint dynamics rows. This pull request leaves those lines alone.
 
