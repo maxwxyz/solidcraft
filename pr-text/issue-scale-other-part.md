@@ -53,7 +53,7 @@ The volume is right in every case (96000 mm³). Two checks give the expected res
 - The same script with `"origin": [160, 0, 0]` instead of `"about"` puts the plate at x -160 to -80.
 - With the post made at (60, 0, 0) and not moved, a scale about that corner is right.
 
-It makes no difference which part is active. It also happens when the scaled part was moved and the other one was not: with the plate moved by 30 mm and the post left at (60, 0, 0), the point used is x = 70.
+It makes no difference which part is active. It also happens when the scaled part was moved and the other one was not: with the plate moved by 10 mm and the post left at (60, 0, 0), the point used is x = 70.
 
 ## SolidCraft version and OS
 

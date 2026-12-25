@@ -12,6 +12,11 @@ Now all of them show the middle of the edge under the pointer and take a click o
 
 The Construct fields are now built as point fields (`SelInput::point`), like the other fields for one point. Two things come with that: they also take the origin's point shown in the view, and they no longer take a sketch point on another copy of its part, where OK failed before. They keep taking points of a point cloud.
 
+Two things that could lose the middle are fixed with it:
+
+- A point picked in a field stays what it is while many more snap points wake before OK. After 256 more, the middle was sent as a corner. This is the change of #40141, word for word.
+- On a part whose move is not captured yet, a construction from the middle of an edge finds the edge where the design has the part, as one from an edge or a corner does.
+
 A round edge in Point At Vertex is unchanged: the click takes the edge, and the point is its centre.
 
 Part of #39319. Builds on #39692, which builds on #39683.
@@ -20,17 +25,18 @@ Changes a default: no
 
 ## Validation
 
-Commit `9e0271c4d2`:
+Commit `3f0744c760`:
 
 - `cargo fmt --all -- --check` and `git diff --check`: clean.
-- The app crate's tests filtered to `round_pick_tests`, `snap_wake`, `selection`, `fields_of_one_purpose` and the Construct, Tangent Plane, Cell Grid and Living Hinge dialog tests: 60 passed, 0 failed. The test program was built without optimisation (`opt-level=0`) and run with a 32 MB thread stack.
+- The app crate's tests filtered to `round_pick_tests`, `snap_wake`, `selection`, `fields_of_one_purpose`, `construct`, `tangent`, `cell_grid`, `living_hinge`, `scale`, `dialogs_move` and `dialogs_align`: 844 passed, 0 failed.
+- The engine's tests filtered to `construct` and `frames::`: 274 passed, 0 failed. Both ran with a 32 MB thread stack.
 - The new and extended tests fail on `6572c42758`, where this branch starts, and the other tests in `round_pick_tests.rs` pass there. The longer list in the table test was not tried there.
 
 Not run: the whole test suite, Clippy and the other tests; CI does that.
 
-New: a click on the middle of an edge fills every one of these fields, and each construction and a tangent plane follow that middle when the part changes.
+New: a click on the middle of an edge fills every one of these fields, and each construction and a tangent plane follow that middle when the part changes; a picked middle is still sent as the middle after more than 256 other points woke.
 
-Test change: `every_point_field_takes_every_kind_of_model_point` and `a_point_field_leaves_a_sketch_point_on_another_copy` now cover the Construct fields too, and expect Cell Grid and Living Hinge to take the middle of an edge, which they refused before. The table test `fields_of_one_purpose_take_the_same_picks` lists the Construct fields.
+Test change: `every_point_field_takes_every_kind_of_model_point` and `a_point_field_leaves_a_sketch_point_on_another_copy` now cover the Construct fields too, and expect Cell Grid and Living Hinge to take the middle of an edge, which they refused before. The table test `fields_of_one_purpose_take_the_same_picks` lists the Construct fields. `construction_picks_on_a_part_whose_move_is_pending_are_found_where_the_design_has_it` has the middle of an edge as another case.
 
 ## Screenshots of the behavior (when observable)
 
@@ -48,7 +54,7 @@ The picture after is from a build of this branch merged with `codex/scale-constr
 
 ## Integration status
 
-Starts at `6572c42758`, the head of #39692. Checked for text conflicts on `9e0271c4d2`: none with `main` at `47d91ba1d8` and none with #40141 at `22ff61326b`. With #40221 at `95d0a75984` there is one in `crates/ui-egui/src/dialogs.rs`, where both sort the construction tools' fields by purpose: `Takes` gets #40221's cases plus `Point`, and `At point` in Tangent Plane becomes `SelInput::point`.
+Starts at `6572c42758`, the head of #39692. Checked for text conflicts on `3f0744c760`: none with `main` at `47d91ba1d8`, with #40141 at `22ff61326b`, with #40482 at `a727b92058`, with #40468 at `55f533c9c0` or with #40476 at `f4d78dbf08`. With #40221 at `95d0a75984` there is one in `crates/ui-egui/src/dialogs.rs`, where both sort the construction tools' fields by purpose: `Takes` gets #40221's cases plus `Point`, and `At point` in Tangent Plane becomes `SelInput::point`.
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
 
