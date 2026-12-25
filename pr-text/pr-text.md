@@ -16,9 +16,11 @@ A size can say what is available with `adjust`: single choices, or a travel with
 
 For example, a gap of 0.40 to 0.60 mm must keep 0.15 to 0.35 mm after a shim. Of 0.20, 0.25 and 0.30 mm only an exact 0.25 mm works. If the shims vary by ±0.01 mm none does, and the reply says it is short by 0.02 mm.
 
+The command counts as reading on the control channel, so the app answers it on a copy of the design and the window stays free.
+
 Whether a choice works is decided by the same check as in `tolerance.study.evaluate`, so the two cannot disagree. The maths on plain numbers is in `cad-geom` (`linear_solve`), the question and its answer in `feature-tolerance`.
 
-Part of #36610. This covers pull requests 1 to 3 of its design concept. Saved studies and cases are not included. It builds on `tolerance.study.evaluate` and needs that change first.
+Part of #36610. This covers pull requests 1 to 3 of its design concept. Saved studies and cases are not included. It builds on `tolerance.study.evaluate` from #40281, which builds on #40280. Both need to land first.
 
 Design choices to confirm:
 - This is a command of its own instead of more fields on the evaluation, as the concept recommends. That question to the maintainers is still open.
@@ -31,16 +33,16 @@ Changes a default: no
 
 ## Validation
 
-At `61b3b8f0c6`:
+At `c7d8ff0d58`:
 
 - `cad-geom`, tests matching `linear_`: 15 passed.
 - `solidcraft-feature-tolerance`: 13 passed. One puts the answers for 3,000 random chains back into the evaluation: each passes, and 1e-9 mm beyond it fails.
-- `solidcraft-engine`, integration tests: 61 with `toleran` in their name, 843 schema tests and 39 hostile-input tests passed.
+- `solidcraft-engine`, integration tests: 58 matching `tolerance_` and 846 matching `schema` passed.
+
+At `61b3b8f0c6`, before the current base was merged in:
+
 - 4,376 damaged requests to the new command through the CLI: 3,992 refused with a message, 384 answered, no internal error.
 - Clippy with `-D warnings` on `solidcraft-engine` (library and integration tests), `solidcraft-feature-tolerance` (all targets) and `cad-geom` (library): clean.
-- `cargo fmt --check` in both workspaces, and `cargo xtask layers`, `app-geometry`, `lists`, `mesh-decisions` and `i18n`: clean.
-
-Not run: `cargo xtask ci`, the `ui-egui` tests (one line was added to a list there), and `hostile_params_never_panic`, whose test binary needs more than the 15 GB of memory available.
 
 | Case | Expected | Reply |
 |---|---|---|
@@ -57,4 +59,4 @@ None: this is a command without a window. The table above shows its replies.
 
 ## Integration status
 
-Based on `claude/tolerance-study-evaluate` at `37cce88708`, merged in before the last test run. Upstream `main` was at `29ae86b186` when checked; it does not have this command and has not been merged in since `5b14efd7fd`. Open upstream pull requests were not checked.
+Stacked on #40281 (`89cf03b4c2`), merged in at `1af9b0dc6d`. After the test runs at `c7d8ff0d58` that merge only added the entries that let `tolerance.study.evaluate` count as reading, and their tests.
