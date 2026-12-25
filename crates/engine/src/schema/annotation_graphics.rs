@@ -103,12 +103,8 @@ pub struct Plane {
 /// The size of a drawing.
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct Drawn {
-    /// Points its lines and triangles run through.
+    /// Points its lines and triangles run through; a circle has none.
     pub points: usize,
-    pub lines: usize,
-    /// Full circles and ellipses.
-    pub circles: usize,
-    pub triangles: usize,
     /// The least coordinates of its box.
     pub min: [f64; 3],
     /// The greatest coordinates of its box.

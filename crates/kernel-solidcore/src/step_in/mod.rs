@@ -1550,8 +1550,7 @@ impl Reader {
     /// The warnings (worded as `warnings`, in their order) by kind and part, and how many of the
     /// file's parts came in as closed solids.
     fn report(&self, warnings: &[String], single_root: bool) -> ImportReport {
-        let parts =
-            self.plan.iter().map(|p| p.item).filter(|i| !self.shown_exactly.contains_key(i) && !self.draws(*i)).collect::<HashSet<_>>().len();
+        let parts = self.plan.iter().map(|p| p.item).filter(|i| !self.shown_exactly.contains_key(i) && !self.draws(*i)).collect::<HashSet<_>>().len();
         let solids = self.bodies.iter().filter(|b| b.closed && b.refused.is_none()).map(|b| b.source_item).collect::<HashSet<_>>().len();
         // The products holding each part, at every place the file puts it (each once, in order).
         let mut paths: HashMap<u64, Vec<&[String]>> = HashMap::new();

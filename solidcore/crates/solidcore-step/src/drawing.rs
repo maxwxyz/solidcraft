@@ -117,7 +117,11 @@ pub fn read(ex: &Exchange) -> Drawings {
             Err(why) => {
                 let left = annotations.len().min(MAX_DRAWINGS) - at;
                 if file.steps == 0 {
-                    file.say(format!("{}: the file's drawings take too much work to read: this one and the {} after it are left out", file.called(*id), left - 1));
+                    file.say(format!(
+                        "{}: the file's drawings take too much work to read: this one and the {} after it are left out",
+                        file.called(*id),
+                        left - 1
+                    ));
                     break;
                 }
                 file.say(format!("{}: {why}", file.called(*id)));
@@ -413,7 +417,8 @@ impl<'a> File<'a> {
             }
         }
         let (points, triangles) = (self.points, self.triangles);
-        let mut walk = Walk { reader: Reader::new(ex, units), file: self, path: Vec::new(), placed: Vec::new(), extent: Extent::new(frame), drawn: [0; 4] };
+        let mut walk =
+            Walk { reader: Reader::new(ex, units), file: self, path: Vec::new(), placed: Vec::new(), extent: Extent::new(frame), drawn: [0; 4] };
         let (mut name, mut kind, mut place) = (ex.get(id).map(name_of).unwrap_or(""), "", None);
         let mut has_drawing = false;
         let mut read = Ok(());

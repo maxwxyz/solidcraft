@@ -107,9 +107,10 @@ fn a_drawing_in_inches_comes_in_millimetres() {
 #[test]
 fn nested_placements_are_applied_once_each() {
     // The outer set turns X to Y and moves by (10, 20, 5); the inner one moves by (0, 0, 5).
-    let nested = with("REPOSITIONED_TESSELLATED_ITEM(#13)REPRESENTATION_ITEM('flatness')TESSELLATED_GEOMETRIC_SET((#14,#15))",
-        "REPOSITIONED_TESSELLATED_ITEM(#17)REPRESENTATION_ITEM('flatness')TESSELLATED_GEOMETRIC_SET((#18))")
-        + "#17=AXIS2_PLACEMENT_3D('',#60,#70,#71);\n#19=AXIS2_PLACEMENT_3D('',#61,#70,#72);\n\
+    let nested = with(
+        "REPOSITIONED_TESSELLATED_ITEM(#13)REPRESENTATION_ITEM('flatness')TESSELLATED_GEOMETRIC_SET((#14,#15))",
+        "REPOSITIONED_TESSELLATED_ITEM(#17)REPRESENTATION_ITEM('flatness')TESSELLATED_GEOMETRIC_SET((#18))",
+    ) + "#17=AXIS2_PLACEMENT_3D('',#60,#70,#71);\n#19=AXIS2_PLACEMENT_3D('',#61,#70,#72);\n\
            #18=(GEOMETRIC_REPRESENTATION_ITEM()REPOSITIONED_TESSELLATED_ITEM(#19)REPRESENTATION_ITEM('')TESSELLATED_GEOMETRIC_SET((#14))TESSELLATED_ITEM());\n";
     let read = drawings(&nested);
     let drawn = read.drawings[0].drawn.as_ref().unwrap();
@@ -131,13 +132,17 @@ fn polylines_and_circles_have_exact_boxes() {
     // The circle stands across X at (10, 20, 5): y 18 to 22, z 3 to 7. The ellipse lies flat, its
     // long half axis along Y: x 9 to 11, y 15 to 25. The line starts at (0, 0, 5).
     assert_eq!((drawn.min, drawn.max), ([0.0, 0.0, 3.0], [11.0, 25.0, 7.0]));
-    let filled = curves.replace("GEOMETRIC_CURVE_SET('diameter',(#101,#102,#103))", "ANNOTATION_FILL_AREA('',(#102))")
+    let filled = curves
+        .replace("GEOMETRIC_CURVE_SET('diameter',(#101,#102,#103))", "ANNOTATION_FILL_AREA('',(#102))")
         .replace("ANNOTATION_CURVE_OCCURRENCE", "ANNOTATION_FILL_AREA_OCCURRENCE")
         .replace("(),#100)", "(),#100,#61)");
     let read = drawings(&filled);
     assert_eq!(read.drawings[0].drawn.as_ref().unwrap().max, [10.0, 22.0, 7.0], "an outline to fill: {:?}", read.not_read);
     let read = drawings(&curves.replace("#103=ELLIPSE('',#105,5.,1.)", "#103=LINE('',#61,#61)"));
-    assert_eq!((items(&read), read.not_read), (vec![20], vec!["drawing `Flatness.1` (#10): #103 is a LINE: drawings made of it are not read yet".into()]));
+    assert_eq!(
+        (items(&read), read.not_read),
+        (vec![20], vec!["drawing `Flatness.1` (#10): #103 is a LINE: drawings made of it are not read yet".into()])
+    );
 }
 
 /// The place a file gives for an annotation is no drawing: it is listed with its place and data.
@@ -155,11 +160,16 @@ fn a_placeholder_is_a_place_without_a_drawing() {
 /// one drawing; one that no model, plane or link holds is part of a 2D drawing sheet.
 #[test]
 fn an_occurrence_without_a_callout_is_one_drawing_when_a_model_shows_it() {
-    let loose = DRAWN.replace("#10=DRAUGHTING_CALLOUT('Flatness.1',(#11));\n", "").replace("(#10,", "(#11,").replace(",#10,", ",#11,").replace("#90,#10)", "#90,#11)");
+    let loose = DRAWN
+        .replace("#10=DRAUGHTING_CALLOUT('Flatness.1',(#11));\n", "")
+        .replace("(#10,", "(#11,")
+        .replace(",#10,", ",#11,")
+        .replace("#90,#10)", "#90,#11)");
     let read = drawings(&loose);
     assert_eq!((items(&read), read.not_read.len()), (vec![11, 20], 0), "{read:?}");
     assert_eq!((read.drawings[0].views.as_slice(), read.drawings[0].faces.as_slice()), (&["Front".to_string()][..], &[50][..]));
-    let sheet = "#1=ANNOTATION_CURVE_OCCURRENCE('',(),#2);\n#2=POLYLINE('',(#3,#4));\n#3=CARTESIAN_POINT('',(0.,0.));\n#4=CARTESIAN_POINT('',(1.,0.));\n";
+    let sheet =
+        "#1=ANNOTATION_CURVE_OCCURRENCE('',(),#2);\n#2=POLYLINE('',(#3,#4));\n#3=CARTESIAN_POINT('',(0.,0.));\n#4=CARTESIAN_POINT('',(1.,0.));\n";
     assert_eq!(drawings(sheet), Drawings::default());
 }
 
@@ -167,8 +177,10 @@ fn an_occurrence_without_a_callout_is_one_drawing_when_a_model_shows_it() {
 #[test]
 fn faces_are_found_through_groups_tolerances_and_datums() {
     let faces = |entities: &str| drawings(entities).drawings.into_iter().map(|d| d.faces).collect::<Vec<_>>();
-    let group = with("#42=GEOMETRIC_ITEM_SPECIFIC_USAGE('','',#31,#91,#50);\n",
-        "#42=GEOMETRIC_ITEM_SPECIFIC_USAGE('','',#35,#91,#50);\n#35=SHAPE_ASPECT('','',#34,.T.);\n#36=SHAPE_ASPECT_RELATIONSHIP('','',#31,#35);\n#37=SHAPE_ASPECT_RELATIONSHIP('','',#31,#32);\n");
+    let group = with(
+        "#42=GEOMETRIC_ITEM_SPECIFIC_USAGE('','',#31,#91,#50);\n",
+        "#42=GEOMETRIC_ITEM_SPECIFIC_USAGE('','',#35,#91,#50);\n#35=SHAPE_ASPECT('','',#34,.T.);\n#36=SHAPE_ASPECT_RELATIONSHIP('','',#31,#35);\n#37=SHAPE_ASPECT_RELATIONSHIP('','',#31,#32);\n",
+    );
     assert_eq!(faces(&group), [vec![50, 51], vec![51]]);
     // One usage may name several faces.
     let set = with("#31,#91,#50)", "#31,#91,SET_REPRESENTATION_ITEM((#50,#51)))");
@@ -286,35 +298,36 @@ fn hostile_records_never_panic() {
     assert_eq!(read_all("").len(), 0);
 }
 
-/// TEMPORARY: counts over the public files.
+/// The public NIST PMI files (`solidcore/scripts/fetch-nist-pmi-corpus.sh`, not in the repository;
+/// `SOLIDCORE_STEP_CORPUS` is their directory): how many annotations each kind of file has, draws,
+/// and draws beside the data for them, as counted from the files' own records.
 #[test]
-#[ignore = "temporary"]
-fn corpus_counts() {
-    let mut sum = [0usize; 6];
-    let list = std::fs::read_to_string(std::env::var("SC_LIST").unwrap()).unwrap();
-    for path in list.lines() {
-        let text = std::fs::read(path).unwrap();
-        let ex = p21::parse(&String::from_utf8_lossy(&text)).unwrap();
-        let t = std::time::Instant::now();
-        let r = read(&ex);
-        let ms = t.elapsed().as_millis();
-        let c = |f: &dyn Fn(&Drawing) -> bool| r.drawings.iter().filter(|d| f(d)).count();
-        let row = [
-            r.drawings.len(),
-            c(&|d| d.drawn.is_some()),
-            c(&|d| d.drawn.is_some() && !d.data.is_empty()),
-            c(&|d| !d.faces.is_empty()),
-            c(&|d| d.plane.is_some()),
-            c(&|d| !d.views.is_empty()),
-        ];
-        let pts: usize = r.drawings.iter().filter_map(|d| d.drawn.as_ref()).map(|d| d.points).sum();
-        println!("{row:?} pts {pts} {ms} ms nr {} {}", r.not_read.len(), path.rsplit('/').next().unwrap());
-        for n in r.not_read.iter().take(4) {
-            println!("   {n}");
-        }
-        for (s, r) in sum.iter_mut().zip(row) {
-            *s += r;
+#[ignore = "reads the NIST files in SOLIDCORE_STEP_CORPUS"]
+fn the_nist_files_draw_as_many_annotations_as_their_records_say() {
+    fn files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+        for path in std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()) {
+            if path.is_dir() {
+                files(&path, out);
+            } else if path.extension().is_some_and(|e| e == "stp") {
+                out.push(path);
+            }
         }
     }
-    println!("total all/drawn/drawn+data/faces/plane/views {sum:?}");
+    let mut paths = Vec::new();
+    files(std::path::Path::new(&std::env::var("SOLIDCORE_STEP_CORPUS").unwrap()), &mut paths);
+    let (mut ap242, mut ap203, mut graphics_only) = ([0; 3], [0; 3], [0; 3]);
+    for path in paths {
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        let read = read(&p21::parse(&String::from_utf8_lossy(&std::fs::read(&path).unwrap())).unwrap());
+        assert_eq!(read.not_read, Vec::<String>::new(), "{name}");
+        let drawn = read.drawings.iter().filter(|d| d.drawn.is_some());
+        let row = [read.drawings.len(), drawn.clone().count(), drawn.filter(|d| !d.data.is_empty()).count()];
+        println!("{row:?} {name}, {} with faces", read.drawings.iter().filter(|d| !d.faces.is_empty()).count());
+        if name.contains("ftc_08") && name.ends_with("-tg.stp") {
+            graphics_only = row;
+        }
+        let sum = if name.contains("ap242") { &mut ap242 } else { &mut ap203 };
+        sum.iter_mut().zip(row).for_each(|(sum, n)| *sum += n);
+    }
+    assert_eq!((ap242, ap203, graphics_only), ([900, 800, 681], [141, 141, 0], [60, 60, 0]));
 }

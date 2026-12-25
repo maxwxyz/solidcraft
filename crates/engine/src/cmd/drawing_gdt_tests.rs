@@ -1305,7 +1305,7 @@ fn drawn_annotations_of_a_step_file_are_listed_and_are_never_tolerances() {
     assert_eq!((&f1["item"], &f1["name"], &f1["kind"], &f1["views"]), (&json!(9010), &json!("Drawn F1"), &json!("flatness"), &json!(["Top"])));
     assert_eq!(f1["data"], json!([{"kind": "tolerance", "record": 225}]));
     assert_eq!(f1["plane"], json!({"origin": [0.0, 0.0, 0.0], "normal": [0.0, -1.0, 0.0], "x": [1.0, 0.0, 0.0]}));
-    let size = json!({"points": 3, "lines": 2, "circles": 0, "triangles": 0, "min": [0.0, 0.0, 20.0], "max": [8.0, 0.0, 24.0], "size_mm": [8.0, 4.0]});
+    let size = json!({"points": 3, "min": [0.0, 0.0, 20.0], "max": [8.0, 0.0, 24.0], "size_mm": [8.0, 4.0]});
     assert_eq!(f1["drawn"], size);
     // Its face is the one the frame of the same tolerance is on.
     let frame = listed.as_array().unwrap().iter().find(|i| i["kind"] == "frame" && i["text"].as_str().is_some_and(|t| t.starts_with('⏥'))).unwrap();

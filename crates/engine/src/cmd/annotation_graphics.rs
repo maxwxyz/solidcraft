@@ -28,7 +28,7 @@ pub static COMMANDS: &[CommandSpec] = &[CommandSpec::new(LIST, "List Drawn Annot
     .read_only()
     .contract(&CONTRACT)
     .output(output_schema_for::<GraphicsListResult>)
-    .params("feature?: an Import feature's id (default: every STEP import) → {drawings: [{feature, item: the entity number in the STEP file, name, kind: the name of its geometric set (\"flatness\", \"datum\", ...: what the file calls it, a hint), views: the saved views that show it, by name, faces: [{record: the face's entity number, body?, face?: its name in the design now, when it is there}], data: [{kind: datum|dimension|tolerance, record}]: the requirements it draws that the file also holds as data (empty: it is only drawn), plane?: {origin, normal, x: its reading direction}, drawn?: {points, lines, circles, triangles, min, max, size_mm?: [width, height] on its plane}; no `drawn`: the file gives a place for it and no drawing}], counts: {drawn, without_data, place_only}, not_read: one line for each drawing left out and each view, link or plane that cannot be followed, with why}: the annotations the STEP files of the design's imports draw as lines and triangles. Lengths in mm, in the axes of the part as its file has them (an assembly's placement of the part is not applied). A drawing is not a tolerance: no value is read from its lines, and annotation.list does not give it. Limits per file: 10,000 drawings, 1,000,000 points, 2,000,000 triangles, 32 nested sets. An import from another format keeps no STEP text, which not_read says. Read-only.")];
+    .params("feature?: an Import feature's id (default: every STEP import) → {drawings: [{feature, item: the entity number in the STEP file, name, kind: the name of its geometric set (\"flatness\", \"datum\", ...: what the file calls it, a hint), views: the saved views that show it, by name, faces: [{record: the face's entity number, body?, face?: its name in the design now, when it is there}], data: [{kind: datum|dimension|tolerance, record}]: the requirements it draws that the file also holds as data (empty: it is only drawn), plane?: {origin, normal, x: its reading direction}, drawn?: {points: how many its lines and triangles run through (a circle has none), min, max: its box, size_mm?: [width, height] on its plane}; no `drawn`: the file gives a place for it and no drawing}], counts: {drawn, without_data, place_only}, not_read: one line for each drawing left out and each view, link or plane that cannot be followed, with why}: the annotations the STEP files of the design's imports draw as lines and triangles. Lengths in mm, in the axes of the part as its file has them (an assembly's placement of the part is not applied). A drawing is not a tolerance: no value is read from its lines, and annotation.list does not give it. Limits per file: 10,000 drawings, 1,000,000 points, 2,000,000 triangles, 32 nested sets. An import from another format keeps no STEP text, which not_read says. Read-only.")];
 
 fn list(s: &mut Session, p: &Value) -> Result<Value> {
     let request: GraphicsListParams = crate::schema::read(LIST, p)?;
@@ -63,15 +63,7 @@ fn list(s: &mut Session, p: &Value) -> Result<Value> {
                 faces: d.faces.iter().flat_map(|record| now(&faces, *record)).collect(),
                 data: d.data.iter().map(|r| DrawingRecord { kind: r.kind.name().into(), record: r.item }).collect(),
                 plane: d.plane.map(|f| Plane { origin: f.origin, normal: f.z, x: f.x }),
-                drawn: d.drawn.map(|d| Drawn {
-                    points: d.points,
-                    lines: d.lines,
-                    circles: d.circles,
-                    triangles: d.triangles,
-                    min: d.min,
-                    max: d.max,
-                    size_mm: d.size,
-                }),
+                drawn: d.drawn.map(|d| Drawn { points: d.points, min: d.min, max: d.max, size_mm: d.size }),
             });
         }
     }
@@ -90,7 +82,9 @@ fn faces_now(s: &Session, feature: u64, wanted: &HashSet<u64>) -> HashMap<u64, V
             .iter()
             .enumerate()
             .filter_map(|(at, source)| match source {
-                Some(FaceSource::Imported { face, producer: Some(producer), .. }) if *producer == feature && wanted.contains(face) => Some((at, *face)),
+                Some(FaceSource::Imported { face, producer: Some(producer), .. }) if *producer == feature && wanted.contains(face) => {
+                    Some((at, *face))
+                }
                 _ => None,
             })
             .collect();
