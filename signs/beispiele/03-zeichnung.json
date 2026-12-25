@@ -1,9 +1,18 @@
 {"commands": [
   {"command": "solid.box", "params": {"length": 80, "width": 40, "height": 30, "body_name": "Box"}},
-  {"command": "solid.cylinder", "params": {"radius": 3, "height": 42, "base": [10, -1, 15], "axis": "Y", "operation": "cut", "targets": ["Box"], "name": "H10"}},
-  {"command": "solid.cylinder", "params": {"radius": 3, "height": 42, "base": [30, -1, 15], "axis": "Y", "operation": "cut", "targets": ["Box"], "name": "H30"}},
-  {"command": "solid.cylinder", "params": {"radius": 3, "height": 42, "base": [60, -1, 15], "axis": "Y", "operation": "cut", "targets": ["Box"], "name": "H60"}},
   {"command": "drawing.create", "params": {}},
-  {"command": "drawing.view.base", "params": {"sheet": "Sheet 1", "view": "front", "scale": "1:1", "position_mm": [150, 120], "label": {"show_letter": true}}},
-  {"command": "drawing.inspect", "params": {}}
+  {"command": "drawing.set", "params": {"units": "mm"}},
+  {"command": "drawing.view.base", "params": {"sheet": "Sheet 1", "view": "front", "scale": "1:1", "position_mm": [150, 180]}},
+  {"command": "drawing.dimension.add", "params": {"view": "Front", "kind": {"ordinate": {"origin": [80, 0, 0], "targets": [[0, 0, 0]], "direction": "horizontal"}}}},
+  {"command": "drawing.dimension.add", "params": {"view": "Front", "kind": {"overall": {"body": "Box", "direction": "vertical"}}, "tolerance": {"plus": 0.2, "minus": 0.05}}},
+  {"command": "drawing.scene", "params": {"sheet": "Sheet 1"}},
+  {"command": "drawing.set", "params": {"profile": "iso_129_1"}},
+  {"command": "drawing.scene", "params": {"sheet": "Sheet 1"}},
+  {"command": "drawing.set", "params": {"profile": "asme_y14_5"}},
+  {"command": "drawing.scene", "params": {"sheet": "Sheet 1"}},
+  {"command": "drawing.set", "params": {"units": "in"}},
+  {"command": "drawing.scene", "params": {"sheet": "Sheet 1"}},
+  {"command": "drawing.set", "params": {"length_format": "fractional_inch"}},
+  {"command": "drawing.scene", "params": {"sheet": "Sheet 1"}},
+  {"command": "drawing.set", "params": {"units": "mm", "length_format": "decimal", "profile": "iso_decimal_point"}}
 ]}

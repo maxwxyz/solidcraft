@@ -7,8 +7,8 @@ Many readouts, messages and catalog texts use what is easy to type instead of th
 | Shown | Should be | Example |
 |---|---|---|
 | `45 deg` | `45°` | Parameters, Value column; the joint slider; `more than 0 deg` in messages |
-| `20.0 mm x 40.0 mm` | `20.0 mm × 40.0 mm` | sheet metal bend table, custom sheet size, picture size on the start page |
-| `+-`, `+/-` | `±` | message for a sketch point too far out |
+| `20.0 mm x 40.0 mm` | `20.0 mm × 40.0 mm` | list of rolls in a sheet metal flat pattern, custom sheet size, picture size on the start page |
+| `+-`, `+/-` | `±` | message when an inserted DXF has an arc that is almost straight |
 | `...` | `…` | `Open library...`, `Trace Region...`; 14 English texts against several thousand with `…` |
 | `N m`, `N m s/rad` | `N·m`, `N·m·s/rad` | joint dynamics |
 | `mm2`, `mm3`, `g/cm3` | `mm²`, `mm³`, `g/cm³` | messages |
@@ -36,7 +36,7 @@ The proper sign wherever a person reads the text. What people type stays free: `
 
 - **`deg` in readouts:** `crates/ui-egui/src/params_dialog.rs:505`, `timeline_2d/assembly.rs:86`, `dialogs_coupling.rs:197-199`, `tool_form/motion_controls.rs:7-16`, `dialogs_assembly.rs:4544, 5615`.
 - **`deg` in messages:** `crates/doc/src/document.rs:11292`, `parting_draft.rs:1165`, `crates/kernel-api/src/sweep.rs:170`, `crates/feature-cam/src/lib.rs`, `crates/feature-mesh-fit/src/untessellator/validate.rs:97, 110`, `crates/engine/src/cmd/limit_warnings.rs:25`, `cmd/joints.rs:2743, 3715`.
-- **`x`:** `crates/ui-egui/src/dialogs_sheet.rs:1822`, `home.rs:305`, `agent_cursor.rs:116`, `crates/geom/src/drawing_sheet.rs:416`, `crates/doc/src/drawing/hole_callout.rs:2207` and `hardware_callout.rs:109` (`(x2)`, only in a command's reply).
+- **`x`:** `crates/ui-egui/src/dialogs_sheet.rs:1822`, `home.rs:305`, `agent_cursor.rs:116`, `crates/geom/src/drawing_sheet.rs:416`, `crates/doc/src/drawing/hole_callout.rs:2207` and `crates/doc/src/drawing/hardware_callout.rs:109` (`(x2)`, only in a command's reply).
 - **`+-` and `+/-`:** `crates/sketch/src/model.rs:1480, 3177`, `crates/doc/src/frame_cope.rs:228`, `render_job.rs:425`, `render_resources.rs:592`, `crates/feature-cam/src/lib.rs:139`, `crates/engine-cam/src/lib.rs:165`, `crates/render/src`.
 - **`...`:** 14 English catalog texts, 373 over all languages, `crates/engine/src/title_block_text.rs:286` (printed in the title block), `crates/ui-egui/src/browser.rs:5101`, `dialogs_library.rs:179, 235`, `dialogs_weld.rs:896`.
 - **Units:** `crates/ui-egui/src/dialogs_assembly.rs:2357`, `crates/feature-cell-grid/src/sketch.rs:440, 451`, `crates/io/src/catalog/entry.rs:120`, `crates/engine/src/cmd/generator.rs:397`.

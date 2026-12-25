@@ -1,0 +1,8 @@
+{"commands": [
+  {"command": "parameters.add", "params": {"name": "tilt", "expression": "45 deg"}},
+  {"command": "expr.evaluate", "params": {"expression": "asin(2)"}},
+  {"command": "parameters.complete", "params": {"prefix": "til"}},
+  {"command": "parameters.complete", "params": {"prefix": "le"}},
+  {"command": "solid.box", "params": {"length": 60, "width": 40, "height": 10, "body_name": "Plate"}},
+  {"command": "parameters.list", "params": {}}
+]}

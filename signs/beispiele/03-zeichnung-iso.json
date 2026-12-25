@@ -1,0 +1,10 @@
+{"commands": [
+  {"command": "solid.box", "params": {"length": 80, "width": 40, "height": 30, "body_name": "Box"}},
+  {"command": "drawing.create", "params": {}},
+  {"command": "drawing.set", "params": {"units": "mm"}},
+  {"command": "drawing.view.base", "params": {"sheet": "Sheet 1", "view": "front", "scale": "1:1", "position_mm": [150, 180]}},
+  {"command": "drawing.dimension.add", "params": {"view": "Front", "kind": {"ordinate": {"origin": [80, 0, 0], "targets": [[0, 0, 0]], "direction": "horizontal"}}}},
+  {"command": "drawing.dimension.add", "params": {"view": "Front", "kind": {"overall": {"body": "Box", "direction": "vertical"}}, "tolerance": {"plus": 0.2, "minus": 0.05}}},
+  {"command": "drawing.set", "params": {"profile": "iso_129_1"}},
+  {"command": "drawing.scene", "params": {"sheet": "Sheet 1"}}
+]}

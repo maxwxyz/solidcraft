@@ -108,7 +108,7 @@ Dateien:
 - `crates/engine/src/`: `cmd/drawing_dimension_tests.rs`, `cmd/sketch_import.rs`, `drawing_dimension_paper_tests.rs`
 - `crates/sketch/src/`: `model.rs`, `tests.rs`, `tolerance.rs`
 
-Tests: Koordinatenmaß in allen Profilen, in mm, Zoll und Brüchen. DXF schreiben und wieder lesen. Die vorhandenen Erwartungen mit `-` ändern und im PR begründen (`solidcraft-kernel-rules` verlangt das für Erwartungswerte).
+Tests: Koordinatenmaß in allen Profilen, in mm, Zoll und Brüchen. PDF-Text auf U+2212 prüfen. Die vorhandenen Erwartungen mit `-` ändern und im PR begründen (`solidcraft-kernel-rules` verlangt das für Erwartungswerte).
 
 ### F Meldungen der tieferen Crates
 

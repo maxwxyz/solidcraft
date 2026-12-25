@@ -8,5 +8,7 @@
   {"command": "sketch.line", "params": {"points": [[0, 0], [20, -20]], "ids": ["slope"]}},
   {"command": "sketch.dimension", "params": {"entities": ["base"], "type": "length", "value": "30 mm", "tolerance": {"plus": 0.1, "minus": 0.05}}},
   {"command": "sketch.finish", "params": {}},
-  {"command": "inspect.mass_properties", "params": {}}
+  {"command": "inspect.measure", "params": {}},
+  {"command": "annotation.list", "params": {}},
+  {"command": "parameters.complete", "params": {"prefix": "ne"}}
 ]}

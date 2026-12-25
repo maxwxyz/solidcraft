@@ -2,14 +2,14 @@
 
 Geprüfter Stand: `main` von `tangency-labs/solidcraft`, Commit `47d91ba1d84e0b78e2f288ce1e6621805e85f92a` vom 25.12.2026 (Merge #37553), Cargo-Version 0.72.0. Zum Vergleich: Ausgabe 0.72.0 ist `e7595a003e`. Zwischen beiden Ständen hat sich in `crates`, `apps` und `assets/locales` keine Zeile mit `−` geändert, außer in Kommentaren. Die Befunde gelten daher auch für die installierte 0.72.0.
 
-Vorgehen: Alle Stellen im Code gelesen, nicht nur per Suche gefunden. Ob eine Zahl negativ werden kann, ist aus dem Code hergeleitet. Im Fenster nachgestellt habe ich nichts, das ist Sache der Projektzentrale. Zeilen mit „(unsicher)“ sind nicht bis zum Ende verfolgt. Welche Skripte gelaufen sind, steht in `beispiele/README.md`. Die Suche nach vorhandenen Issues war hier nicht möglich, der Zugriff reicht nur bis zum Fork.
+Vorgehen: Jede genannte Stelle im Code nachgelesen, nicht nur per Suche gefunden. Ob eine Zahl negativ werden kann, ist aus dem Code hergeleitet. Zusätzlich habe ich `solidcraft-cli` aus diesem Stand gebaut und die Skripte in `beispiele/` laufen lassen. Im Fenster nachgestellt habe ich nichts, das ist Sache der Projektzentrale. Zeilen mit „(unsicher)“ sind nicht bis zum Ende verfolgt. Was die Skripte ausgeben, steht in `beispiele/README.md`. Die Suche nach vorhandenen Issues war hier nicht möglich, der Zugriff reicht nur bis zum Fork.
 
 Pfade sind gekürzt: `ui-egui/` steht für `crates/ui-egui/src/`, `ui-kit/` für `crates/ui-kit/src/`, `engine/` für `crates/engine/src/`, `doc/` für `crates/doc/src/`. Alle anderen Pfade beginnen unter `crates/`.
 
 ## 1. Fazit
 
 1. **SolidCraft zeigt fast überall `-` statt `−`.** Gefunden: 75 Zeilen reine Anzeige (86 Codestellen), 102 Zeilen Eingabefelder (140 Codestellen), 83 Zeilen Meldungen im Fenster (296 Codestellen), dazu 13 Meldungen, die nur Programme sehen. Richtig ist es heute nur an wenigen Stellen: Abmaße auf der Zeichnung, Farbskala der Schrägenanalyse, Achsen in der Statuszeile, einzelne Katalogtexte.
-2. **Am auffälligsten ist die Mischung.** Auf derselben Zeichnung steht `-20.00` neben `20 +0.20/−0.05`. In der Skizze steht dasselbe Abmaß als `+0.1/-0.05`. Welches Minus ein Zeichnungsmaß bekommt, hängt heute vom Zeichnungsprofil ab: Vorgabe `-20.00`, ISO 129-1 `−20,00`, ASME in mm `−20`, ASME in Zoll wieder `-`. Das ist keine Regel, sondern ein Nebeneffekt von `rounded_as_asked` (`doc/drawing/dimension.rs:141`).
+2. **Am auffälligsten ist die Mischung.** Auf derselben Zeichnung steht `-80.00` neben `30.00 +0.20/−0.05`. In der Skizze steht dasselbe Abmaß als `+0.1/-0.05`. Welches Minus ein Zeichnungsmaß bekommt, hängt heute vom Zeichnungsprofil ab: Vorgabe (ISO mit Dezimalpunkt) `-80.00`, ISO 129-1 mit Komma `−80,00`, ASME in mm `−80`, ASME in Zoll `-3.15`. Alle vier mit dem Skript bestätigt, Bild in `beispiele/03-blatt-pdf.png`. Das ist keine Regel, sondern ein Nebeneffekt von `rounded_as_asked` (`doc/drawing/dimension.rs:141`). Umstellen lässt sich das Profil nur per Befehl oder Vorlage, im Fenster habe ich dafür nichts gefunden.
 3. **Die Eingabe muss zuerst kommen.** Formeln nehmen `−` schon an. 18 Einträge in der Tabelle 3.1 lehnen es ab oder lesen es falsch, 7 Bedienhilfen (Pfeiltasten, Ziehen an der Beschriftung) fallen bei `−` aus. Wer erst die Anzeige umstellt, sperrt in der Zeichnung den Knopf OK, weil das Feld seinen eigenen Text nicht mehr lesen kann.
 4. **Es braucht keine 177 Einzeländerungen.** Felder behalten `-` im Puffer und malen nur `−`. Das geht an fünf Stellen im UI-Kit. Für reine Anzeigen reicht ein kleiner Helfer in `crates/display-units`, für Meldungen eine Umwandlung am Ausgang zum Fenster. Gespeichert, gesendet und kopiert wird weiter `-`.
 5. **Das größte Risiko ist Text, der Geometrie wird** (`text_params.rs`): Dort würde ein anderes Zeichen bestehende Designs beim Öffnen verändern. Empfehlung: nicht anfassen.
@@ -56,13 +56,13 @@ Diese wenigen Funktionen erzeugen den größten Teil der Fundstellen:
 
 | Datei und Zeile | Art | heute | soll | Auslöser | Schwere |
 |---|---|---|---|---|---|
-| `doc/drawing/dimension.rs:141-151 rounded_as_asked` | Anzeige | `-20.00` bei Profil Vorgabe und bei ASME in Zoll, `−20,00` bei ISO 129-1, `−20` bei ASME in mm | immer `−` | Koordinatenmaß, dessen Ziel vor dem Ursprung liegt. Dafür gibt es in der Zeichnung kein Werkzeug, nur `drawing.dimension.add` mit `ordinate` (Skript, MCP, Assistent) | mittel |
-| `doc/drawing/length_format.rs:59 fractional_inches` | Anzeige | `-1 3/8` | `−1 3/8` | dasselbe in Zoll mit Brüchen | gering |
+| `doc/drawing/dimension.rs:141-151 rounded_as_asked` | Anzeige | `-20.00` beim Vorgabeprofil `iso_decimal_point` und bei `asme_y14_5` in Zoll, `−20,00` bei `iso_129_1`, `−20` bei `asme_y14_5` in mm | immer `−` | Koordinatenmaß, dessen Ziel vor dem Ursprung liegt. Dafür gibt es in der Zeichnung kein Werkzeug, nur `drawing.dimension.add` mit `ordinate` (Skript, MCP, Assistent) | mittel |
+| `doc/drawing/length_format.rs:59 fractional_inches` | Anzeige | `-3 1/8` | `−3 1/8` | dasselbe in Zoll mit Brüchen, im Lauf bestätigt | gering |
 | `sketch/src/tolerance.rs:125-147 suffix` | Anzeige | `25 +0.1/-0.05`, Grenzmaße `(20.1/-0.1)` | `25 +0.1/−0.05` | Skizzenmaß mit ungleichen Abmaßen, in der Skizze, in der 3D-Ansicht und im Browser (`ui-egui/browser.rs:6558`) | hoch |
 | `ui-egui/drawing_workspace/panels.rs:1038` | Anzeige | `-20.00`, ohne Einheit | `−20.00` | Zeichnung, Bedienfeld Maß: Liste der Maße auf dem Blatt, wenn ein Koordinatenmaß darunter ist (unsicher) | gering |
 | `engine/cmd/annotation.rs:809-823 dimension_text` | JSON | `"text": "25 +0.1/-0.05"` | folgt `suffix`. Zahl und Toleranz müssen dasselbe Zeichen haben | `annotation.list` | gering |
 
-Richtig sind dort heute schon: Abmaße der Zeichnung (`20 +0.20/−0.05`), `±`, `⌀`, `S⌀`, `SR`, `R`, `°`, Senkungen `⌴ ⌵`, Tiefe `↧`, Anzahl `4×`. Negative Zahlen können in Bohrungsangaben, Schweißangaben, Oberflächenangaben, Form- und Lagetoleranzen, Stücklisten und Schriftfeldern nach dem Code nicht vorkommen, dort sind nur Werte ab 0 erlaubt. Der Winkel einer gedrehten Ansicht wird auf 0° bis 360° gebracht (`doc/drawing/view.rs:674`), also auch dort kein Fund.
+Richtig sind dort heute schon: Abmaße der Zeichnung (`20 +0.20/−0.05`), `±`, `⌀`, `S⌀`, `SR`, `R`, `°`, Senkungen `⌴ ⌵`, Tiefe `↧`, Anzahl `4×`. Negative Zahlen können in Bohrungsangaben, Schweißangaben, Oberflächenangaben, Form- und Lagetoleranzen, Stücklisten und Schriftfeldern nach dem Code nicht vorkommen, dort sind nur Werte ab 0 erlaubt. Der Winkel einer gedrehten Ansicht wird auf 0° bis 360° gebracht (`doc/drawing/view.rs:674`). Eine Drehung um −45° liest im Lauf `VIEW A 315°`, also auch dort kein Fund.
 
 Die Rahmen der Form- und Lagetoleranzen und die Oberflächenzeichen werden als Linien gezeichnet (`geom/src/gdt.rs`, `geom/src/surface_texture.rs`), nicht als Schriftzeichen. Sie können kein leeres Kästchen ergeben. Der Browser schreibt `(M) (L) (P)` mit Absicht statt `Ⓜ Ⓛ Ⓟ` (`ui-egui/model_annotations.rs:793`).
 
@@ -359,7 +359,7 @@ Diese Sätze entstehen in den tieferen Crates und stehen genauso in der JSON-Ant
 | `kernel-solidcore/src/boundary_network.rs:177,278,805`, `kernel-solidcore/src/continuity.rs:161,247`, `kernel-solidcore/src/fill.rs:318`, `kernel-solidcore/src/offset_backend.rs:57,65`, `kernel-solidcore/src/smlib_boolean.rs:255`, `kernel-solidcore/src/smlib_sweeps.rs:1352`, `kernel-solidcore/src/surfaces.rs:1695,2158`, `kernel-solidcore/src/sweep_path.rs:343,345`, `kernel-solidcore/src/text.rs:9`, `kernel-solidcore/src/vertex_chamfer.rs:41,97`, `kernel-solidcore/src/iges_in.rs:1246` | Meldung | Punkt in der Meldung: `(-12.5, 0, 3)` | `(−12.5, 0, 3)` | Fläche, Sweep oder Boolesche Operation scheitert im Kern | gering |
 | `kernel-solidcore/src/delete_face.rs:178-202` | Meldung | `the flat face facing -X at (-12.5, 0, 3)` | `the flat face facing −X at (−12.5, 0, 3)` | Fläche löschen, Rest ohne Kanten | gering |
 | `sketch/src/freeform_offset/trim.rs:985,1788` | Meldung | Punkt in der Meldung: `(-12.5, 0, 3)` | `(−12.5, 0, 3)` | Spline zu weit versetzen | gering |
-| `sketch/src/model.rs:1480,1943,3177` | Meldung | `(+-1000000000 mm)`, `dimension value -5` | `(±1000000000 mm)`, `dimension value −5` | Außerhalb des Skizzenbereichs zeichnen, negatives Maß | gering |
+| `sketch/src/model.rs:1480,1943,3177` | Meldung | `(+-1000000000 mm)`, `dimension value -5` | `(±1000000000 mm)`, `dimension value −5` | DXF mit fast geradem Bogen einfügen, negatives Maß | gering |
 | `doc/eval.rs:22626,22955,22996,23192` | Meldung | `the hole diameter must be more than 0.000002 mm, not -5 mm`; `… not -10°` | `… not −5 mm`; `… not −10°` | Bohrung: negativer Durchmesser, Tiefe oder Winkel | mittel |
 | `doc/eval.rs:23606` | Meldung | `its end is -20000000 mm from the sketch plane` | `… −20000000 mm …` | Extrusion weiter als 10 km unter die Ebene | gering |
 | `doc/eval_cell_grid.rs:97,131,143,216`, `doc/eval_net_edit.rs:75`, `doc/eval_surface.rs:1570`, `doc/eval_tab_slot.rs:75,77,87,109,119`, `doc/eval_more.rs:3033,4408`, `doc/frame.rs:646,656,662,675,848`, `doc/frame_corners.rs:145`, `doc/joints.rs:1538`, `doc/construct.rs:370`, `doc/sheet_surface_bead.rs:96,100`, `doc/expr.rs:1687` | Meldung | `must be positive (got -3)` | `… (got −3)` | Negativer Wert, wo nur positive gelten | gering |
@@ -476,7 +476,7 @@ Text in Anführungszeichen und Namen werden nie umgewandelt.
 | Was | Stellen | Grund |
 |---|---|---|
 | Gespeicherte Ausdrücke und Zahlen | `doc/params.rs:717-742`, `doc/document.rs:6475-6491,6551-6560`, `doc/assembly.rs:726-775`, `doc/config_rules.rs:406`, `engine/cmd/parameters.rs:506`, `engine/cmd/joints.rs:4851`, `engine/cmd/features.rs:4370,5073`, `engine/cmd/sketch_modify.rs:4995,5933,7257`, `engine/frames.rs:533,955`, `io/src/native_cad/design.rs:91,95` | Die Ausdrücke stehen in der Datei. Ausgabe 0.11.1 liest `−` in Formeln bereits (Test im Lexer), an den Stellen oben mit einfachem `parse::<f64>` aber nicht einmal der heutige Stand |
-| Benannte Flächen und Kanten | `doc/persistent_name/write.rs:25`, `parser.rs:95`, Schlüssel wie `edge@-5,0,10` in `engine/cmd/sketch_inspect.rs:239,613,621` | Kennungen, `box/-x` |
+| Benannte Flächen und Kanten | `doc/persistent_name/write.rs:25`, `doc/persistent_name/parser.rs:95`, Schlüssel wie `edge@-5,0,10` in `engine/cmd/sketch_inspect.rs:239,613,621` | Kennungen, `box/-x` |
 | Text, der Geometrie wird | `doc/text_params.rs:319-356`, `engine/cmd/sketch_create.rs:456` | siehe 3.3 |
 | Teilenummern und daraus Stückliste, Schriftfeld, STEP-Kennung | `doc/metadata.rs:481,510-520` | würde Teilenummern alter Designs still umbenennen |
 | Namen, die der Befehl vergibt | `engine/cmd/mesh.rs:304` („Section 1 of 3 (-5 mm)“) | gespeicherter Name |
@@ -493,10 +493,10 @@ Text in Anführungszeichen und Namen werden nie umgewandelt.
 
 ### 4.2 DXF, PDF, SVG
 
-- **DXF:** `−` wird als `\U+2212` geschrieben (`io/src/dxf_out/text_encode.rs`), die eigene Einlesefunktion versteht es wieder. Ob das Zielprogramm es zeigt, hängt von dessen Schrift ab.
-- **PDF:** Zeichen und Rückübersetzung (`ToUnicode`) stimmen, Suchen und Kopieren liefert `−`.
+- **DXF eines Blatts:** Die Schrift steht als Kurven darin, nicht als Text (geprüft: kein `TEXT`, kein `MTEXT` in der Ausgabe). Das Minus kann dort nicht verloren gehen, ein Suchen nach Text gibt es nicht. Wo der Schreiber echten Text ausgibt, schreibt er `−` als `\U+2212` (`io/src/dxf_out/text_encode.rs`), und die eigene Einlesefunktion versteht es wieder.
+- **PDF:** Zeichen und Rückübersetzung (`ToUnicode`) stimmen. Aus der erzeugten Datei gelesen: `−0.05` mit U+2212 und daneben `-80.00` mit ASCII-Zeichen.
 - **Schrift:** Alle mitgelieferten Textschriften enthalten U+2212, außer der reinen Symbolschrift `SolidCraftDrawingSymbols` und Noto Sans Arabic. Für diese springt die Ersatzschrift ein. Auf Papier wird ein Zeichen, das keine Schrift hat, mit Namen abgelehnt und nie als Kästchen gedruckt (`sketch/src/paper_text.rs`).
-- **SVG:** Text wird als Umriss oder Text mit `−` geschrieben. Pfaddaten bleiben ASCII.
+- **SVG eines Blatts:** Schrift als Umrisse (geprüft: kein `<text>`). Pfaddaten bleiben ASCII.
 
 Ergebnis: Auf Zeichnungen steht einem echten Minus technisch nichts im Weg. Die Abmaße gehen diesen Weg heute schon.
 
@@ -554,7 +554,7 @@ Bleiben: Gewinde `M5x0.5`, Rohrnamen, Teilenamen (`engine/cmd/parts.rs:1152`). I
 
 ### 5.3 Plusminus
 
-`doc/frame_cope.rs:228`, `doc/render_job.rs:425`, `doc/render_resources.rs:592`, `engine-cam/src/lib.rs:165`, `feature-cam/src/lib.rs:139`, `engine/cmd/render/environment.rs:24`, `engine/cmd/render.rs:84` (Beschreibung, kann bleiben), `render/src/lighting/environment.rs:151`, `render/src/job/cpu_sky.rs:26`, `volume.rs:36`, `aging.rs:187`, `render/src/mapping.rs:28, 31` mit `+/-`. `sketch/src/model.rs:1480, 3177` mit `+-` vor der Grenze in mm: Diese Meldung sieht jeder, der zu weit außen zeichnet. Kataloge: zwei Texte in `vi.json` (`Signed axes`, `ui.navigator.cube_removed`).
+`doc/frame_cope.rs:228`, `doc/render_job.rs:425`, `doc/render_resources.rs:592`, `engine-cam/src/lib.rs:165`, `feature-cam/src/lib.rs:139`, `engine/cmd/render/environment.rs:24`, `engine/cmd/render.rs:84` (Beschreibung, kann bleiben), `render/src/lighting/environment.rs:151`, `render/src/job/cpu_sky.rs:26`, `volume.rs:36`, `aging.rs:187`, `render/src/mapping.rs:28, 31` mit `+/-`. `sketch/src/model.rs:1480, 3177` mit `+-1000000000 mm`: erscheint zum Beispiel beim Einfügen einer DXF mit einem fast geraden Bogen (Skript `04-meldung-plusminus.json`). Kataloge: zwei Texte in `vi.json` (`Signed axes`, `ui.navigator.cube_removed`).
 
 ### 5.4 Auslassungspunkte
 
@@ -580,7 +580,7 @@ Im Code: `ui-egui/browser.rs:5101`, `dialogs_library.rs:179, 235`, `dialogs_weld
 
 Sicher sichtbar: `doc/sheet_hardware.rs:33 mm()` hat keinen Schutz und bekommt an der Aufrufstelle `-center.y`. Ein Loch auf y = 0 steht in der Meldung als `(-12.5, -0)`.
 
-Möglich, wenn ein Wert knapp unter null liegt: `prefs.rs:3040, 3084`, `length_input.rs:169`, `snap_wake.rs:470`, `dialogs.rs:6177`, `dialogs_dense.rs:2637`, `dialogs_assembly.rs:2465`, `dialogs_capture.rs:185`, `design_properties.rs:730`, `quick_measure.rs:280`, `loft_handles.rs:570, 1102`, `sketch_dims.rs:635`, `sketch_move_ui.rs:483`, `sketch_cursor_readout.rs:32`, `joint_handles.rs:916`, `view_tools.rs:917`, `range_track.rs:495`, `motion_controls.rs:7`, `transform_feedback.rs:86`, `engine/cmd/parameters.rs:1253`, `engine/selection_context.rs:658` (JSON). Die Tests in `display-units/src/lib.rs` und `doc/display_units.rs` legen `-0.00` sogar fest, weil die Funktion auch Felder speist. Der neue Helfer für die Anzeige löst das mit.
+Möglich, wenn ein Wert knapp unter null liegt: `prefs.rs:3040, 3084`, `length_input.rs:169`, `snap_wake.rs:470`, `dialogs.rs:6177`, `dialogs_dense.rs:2637`, `dialogs_assembly.rs:2465`, `dialogs_capture.rs:185`, `design_properties.rs:730`, `quick_measure.rs:280`, `loft_handles.rs:570, 1102`, `sketch_dims.rs:635`, `sketch_move_ui.rs:483`, `sketch_cursor_readout.rs:32`, `joint_handles.rs:916`, `drawing_sheet_page/view_tools.rs:917`, `browser/range_track.rs:495`, `tool_form/motion_controls.rs:7`, `forms_prototype/transform_feedback.rs:86`, `engine/cmd/parameters.rs:1253`, `engine/selection_context.rs:658` (JSON). Die Tests in `display-units/src/lib.rs` und `doc/display_units.rs` legen `-0.00` sogar fest, weil die Funktion auch Felder speist. Der neue Helfer für die Anzeige löst das mit.
 
 ### 5.7 Bereiche, Minuten, Zoll, Leerzeichen
 
@@ -620,7 +620,7 @@ In `crates/display-units`, der Crate ohne Abhängigkeiten, die alle nutzen dürf
 
 ### 7.2 Felder
 
-Fünf Stellen im UI-Kit: `fields.rs:1504 editor_with` (nur Formelfelder), `fields.rs:2095 cell_editor_frame` (nur Zellen mit Werten, nicht mit Namen), `fields.rs:3293 canvas_value_field`, `fields.rs:3336 placement_field` und für Zahlenfelder `value_focus.rs:36, 86` mit `Style::number_formatter`. Dort wird gemalt (`shown`) und Getipptes gefaltet (`typed`). Die 102 Zeilen „Feld“ und die 7 Bedienhilfen aus 3.2 erledigen sich damit, ohne dass sie einzeln geändert werden. Ausnahme sind Stellen mit eigenem Formatierer: `breaks.rs:223`, `detail.rs:235`, `canvas.rs:4435`.
+Fünf Stellen im UI-Kit: `fields.rs:1504 editor_with` (nur Formelfelder), `fields.rs:2095 cell_editor_frame` (nur Zellen mit Werten, nicht mit Namen), `fields.rs:3293 canvas_value_field`, `fields.rs:3336 placement_field` und für Zahlenfelder `value_focus.rs:36, 86` mit `Style::number_formatter`. Dort wird gemalt (`shown`) und Getipptes gefaltet (`typed`). Die 102 Zeilen „Feld“ und die 7 Bedienhilfen aus 3.2 erledigen sich damit, ohne dass sie einzeln geändert werden. Ausnahme sind Stellen mit eigenem Formatierer: `drawing_workspace/breaks.rs:223`, `drawing_workspace/detail.rs:235`, `canvas.rs:4435`.
 
 ### 7.3 Meldungen
 
@@ -640,7 +640,7 @@ Grenze: Der Wächter sieht nur, was ein Test malt und wo dabei ein negativer Wer
 - `cargo xtask lists`: prüft heute nur Sortierung und Doppelte. Geänderte Texte brauchen nichts weiter. Neue Texte kommen nach `assets/locales/pending/<name>.json`.
 - `det`: betrifft die Bits der Rechenfunktionen in solidcore, keine Texte. Nicht betroffen.
 - Goldens: `doc/feature_walk_tests/golden_*.txt`, die von solidcore und `kernel-cases` enthalten keine angezeigten Maße. Nicht betroffen.
-- Tests mit festem `-`: `doc/drawing/dimension_tests.rs:869`, `length_format.rs:132`, `engine/cmd/drawing_dimension_tests.rs:1100`, `drawing_dimension_paper_tests.rs:1590`, `sketch/src/tests.rs:6210`. Dazu die Tests im Fenster, die gemalten Text vergleichen: 879 Textmuster mit `-` und Ziffer in den Testdateien von `ui-egui` und `ui-kit`, die meisten davon Befehle und Feldtext, die gleich bleiben. Wie viele wirklich anzupassen sind, zeigt erst der erste Lauf.
+- Tests mit festem `-`: `doc/drawing/dimension_tests.rs:869`, `doc/drawing/length_format.rs:132`, `engine/cmd/drawing_dimension_tests.rs:1100`, `drawing_dimension_paper_tests.rs:1590`, `sketch/src/tests.rs:6210`. Dazu die Tests im Fenster, die gemalten Text vergleichen: 879 Textmuster mit `-` und Ziffer in den Testdateien von `ui-egui` und `ui-kit`, die meisten davon Befehle und Feldtext, die gleich bleiben. Wie viele wirklich anzupassen sind, zeigt erst der erste Lauf.
 - `cargo xtask shared`: baut `display-units` einzeln, bleibt ohne Abhängigkeit grün.
 
 ### 7.6 Ist das eine geänderte Voreinstellung?

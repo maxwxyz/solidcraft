@@ -1,0 +1,16 @@
+{"commands": [
+  {"command": "expr.evaluate", "params": {"expression": "-5 mm"}},
+  {"command": "expr.evaluate", "params": {"expression": "−5 mm"}},
+  {"command": "expr.evaluate", "params": {"expression": "－5 mm"}},
+  {"command": "expr.evaluate", "params": {"expression": "﹣5 mm"}},
+  {"command": "expr.evaluate", "params": {"expression": "–5 mm"}},
+  {"command": "expr.evaluate", "params": {"expression": "10 − 5 mm"}},
+  {"command": "expr.evaluate", "params": {"expression": "10–20 mm"}},
+  {"command": "expr.evaluate", "params": {"expression": "1e-3 mm"}},
+  {"command": "expr.evaluate", "params": {"expression": "1e−3 mm"}},
+  {"command": "parameters.add", "params": {"name": "e", "expression": "4 mm"}},
+  {"command": "expr.evaluate", "params": {"expression": "1e-3 mm"}},
+  {"command": "expr.evaluate", "params": {"expression": "1e−3 mm"}},
+  {"command": "parameters.add", "params": {"name": "pasted", "expression": "−5 mm"}},
+  {"command": "parameters.list", "params": {}}
+]}

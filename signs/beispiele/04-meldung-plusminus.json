@@ -1,0 +1,4 @@
+{"commands": [
+  {"command": "sketch.create", "params": {"plane": "XY"}},
+  {"command": "sketch.insert_dxf", "params": {"text": "0\nSECTION\n2\nENTITIES\n0\nLWPOLYLINE\n90\n2\n70\n0\n10\n0\n20\n0\n42\n1e-9\n10\n10\n20\n0\n0\nENDSEC\n0\nEOF\n"}}
+]}
