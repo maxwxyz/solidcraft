@@ -2,7 +2,8 @@
 
 - Head of 40366: `3a16f01044e480fae2cf28c1715327ca29ed2c03`, pushed.
 - 40339 stays on `328b2074ab835f6fc95192242a41c1554348cb4d`. Nothing was pushed to `claude/signs-1-input`; the fixes to its files are part of 40366.
-- Tests on the head of 40366 are still running, except `display-units` (11 passed) and `ui-kit` (855 passed). The numbers follow in `signs-readouts.md`.
+- Done on 3a16f01044, no failure so far: `display-units` 11 passed, `ui-kit` 855 passed, `solidcraft-doc` filters `expr::` and `config::rules` 61 passed, `ui-egui` filters `dim_view`, `params_`, `dialogs_weld`, `weld_panel`, `transform_feedback`, `design_properties` and `a_reported_status` 325 passed. Clippy for `ui-egui`, `ui-kit`, `display-units` and `solidcraft-doc`: clean. `cargo xtask fmt --check`, `lists`, `ui-containers`, `ui-modules`, `layers`, `skills`, `app-geometry` and `mesh-decisions`: pass.
+- Still running: all unit tests of `ui-egui` and `solidcraft-doc`, and the `generator` tests of the engine.
 
 ## Findings in the files of 40339, fixed in 40366
 
