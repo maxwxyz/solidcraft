@@ -41,7 +41,7 @@ The reply has `curves`: `largest` (the distance, its point and the nearest point
 
 Changes a default: no
 
-Test change: none of an existing test. Tests are only added, in `crates/engine/src/cmd/compare_tests.rs`, `crates/engine/tests/unit/schema/compare_tests.rs`, `crates/ui-egui/src/distance_map.rs`, `solidcore/crates/solidcore-ops/tests/measure.rs` and beside the new kernel query.
+Test change: none of an existing test. Tests are only added, in `crates/engine/src/cmd/compare_tests.rs`, `crates/engine/tests/unit/schema/compare_tests.rs`, `crates/ui-egui/src/distance_map.rs`, `solidcore/crates/solidcore-ops/tests/measure.rs` and beside the new kernel query. `tests/units/length_fields.txt`, the generated list of length and point fields, gains the two points of the edges.
 
 ## Validation
 
@@ -59,13 +59,40 @@ Expected values worked out by hand, as tests in `compare_tests.rs` (within 0.000
 
 All in mm. A point up to `tolerance` (0.01 mm) past an end of the second curve still counts as opposite it, as past the free edge of a surface: hence 19.990 and not 20.
 
-The test runs and checks at the final head are still going and follow here.
+The table was measured with the command line built from `62b67f7aae`. After that commit only tests and the list of length fields changed.
+
+**Tests** on Linux with software graphics; the app crates with the project's `ci` profile, the kernel and window crates less optimised so that they build in the memory of the machine. Focused on what the change touches, not the whole suite:
+
+| Tests | Commit | Passed | Failed |
+|---|---|---:|---:|
+| `solidcore-kernel`: `curves_apart` | `253c9551d4` | 8 | 0 |
+| `solidcore-ops`: `measure` | `253c9551d4` | 61 | 0 |
+| `solidcraft-engine`, integration: `unit::schema`, `unit::cmd` | `62b67f7aae` | 2201 | 0 |
+| `solidcraft-engine`, unit: `compare`, the length field list | `6cce1e70d4` | 84 | 0 |
+| `solidcraft-engine`, unit: `schema::` | `6cce1e70d4` | 411 | 0 |
+| `solidcraft-engine`, unit: analyses, status row, view, plugins, commands, placements | `62b67f7aae` | 925 | 0 |
+| `solidcraft-engine`, unit: `hostile`, `every_`, `registry`, `catalog`, `mesh_decision`, docs | `253c9551d4` | 418 | 1, see below |
+| `solidcraft-ui-egui`: `distance_map`, `copy_read_audit` | `5fdbf4493e` | 9 | 0 |
+| `solidcraft-ui-egui`: overlays, details card, status row, jobs, control, highlight, documents | `5fdbf4493e` | 512 | 0 |
+| `solidcraft-ui-egui`: `every_`, `hostile`, `message`, `catalog`, `esc`, `toolbar` | `5fdbf4493e` | 939 | 0 |
+| `solidcraft-gpu`: `analysis_hooks` | `62b67f7aae` | 5 | 0 |
+| `solidcraft-cli`, integration | `62b67f7aae` | 211 | 2, see below |
+
+- The one engine failure was `every_length_and_point_field_is_listed`: the points of the two edges were missing in `tests/units/length_fields.txt`. `6cce1e70d4` lists them, and the test passes there.
+- The two command line failures come from the test machine: `json_out_does_not_replace_a_file_the_caller_cannot_write` runs as root there, which may write any file, and `linux_software_policy_finds_opengl_llvmpipe_without_vulkan_icd` finds no OpenGL driver.
+- New tests for the rules of #40235 on two edges: `a_map_of_two_edges_follows_their_bodies` (renames, placed bodies, undo and redo, views, a refused and a stopped call, an answer from a copy) and `two_edges_keep_to_a_stop_to_renames_and_to_their_view`.
+
+**Checks**
+
+- `cargo xtask` at `6cce1e70d4`: `assets`, `icons`, `licences --check`, `lists`, `skills`, `layers`, `package-includes`, `ui-containers`, `ui-modules`, `mesh-decisions`, `app-geometry`, `maths-copies`, `raw-files`, `ui-text-ids`, `i18n --check`, `kernel-cases --coverage`, `wasm` (61 crates), `shared` (24 crates): no findings. `cargo fmt --all -- --check` in both workspaces: clean.
+- Clippy with `-D warnings`, all targets: the changed app crates at `62b67f7aae`, `solidcraft-ui-egui` again at `5fdbf4493e`, `cad-values`, `solidcore-kernel` and `solidcore-ops` at `d6999c0a11`, after which `solidcore/` has not changed: no findings. solidcore's panic site check at `6cce1e70d4`: no new site.
+- Not run here: the whole test suite, `web-offline-test`, macOS and Windows.
 
 ## Screenshots of the behavior (when observable)
 
 Two surfaces with a gap between their edges, 80 and 76 mm wide. The gap widens along its length, from about 0.3 mm to 0.85 mm.
 
-Same model and same view with the command line. Before (`6c81b1375c`), two edges cannot be compared, `inspect.compare` takes bodies only:
+All pictures show the state of `62b67f7aae`; nothing visible has changed since. Same model and same view with the command line. Before, as in #40235, two edges cannot be compared, `inspect.compare` takes bodies only:
 
 ![Before: the two surfaces, the gap shows as a thin line](compare-curves/before.png)
 
@@ -113,7 +140,7 @@ Small window, 900 × 620:
 
 ## Integration status
 
-Builds on [Compare Bodies: colours show the distance at every point](https://github.com/tangency-labs/solidcraft/pull/40235) at `89cb14d00a`, merged as `62b67f7aae`. Checked against, as text and without a build (`git merge-tree`):
+Builds on [Compare Bodies: colours show the distance at every point](https://github.com/tangency-labs/solidcraft/pull/40235) at `158481478a`, merged into this branch without rewriting its history. Checked against, as text and without a build (`git merge-tree`):
 
 - `main` at `47d91ba1d8` (25 December 2026): no conflict.
 - [Compare Bodies: find deviations and regions on the exact faces, not mesh triangles](https://github.com/tangency-labs/solidcraft/pull/36346) at `0510811fbb`: no conflict. It changes how two bodies are measured; two curves have their own kernel query and do not use it.
