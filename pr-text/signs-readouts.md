@@ -78,7 +78,7 @@ The unit tests were built with the `ci` profile, `ui-egui` itself without optimi
 
 ## Integration status
 
-Builds on #40339, which brings the shared helper and reads a typed or pasted `−`. Its commits up to e1e53f182a are part of this branch, so #40339 goes in first. The merges had one conflict, an import line in `dim_view.rs`; one field that both sides had added to a test helper of the grid was joined into one.
+Builds on #40339, which brings the shared helper and reads a typed or pasted `−`. Its commits up to 328b2074ab are part of this branch, so #40339 goes in first. The later fixes to how formulas, tables and parameters read a minus (7773cddb07 and e1e53f182a) are only in this pull request.
 
 #38994 and #38995 change the numbers in the drawing panels and in the joint dynamics rows. This pull request leaves those lines alone.
 
