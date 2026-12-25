@@ -1293,14 +1293,14 @@ fn drawn_annotations_of_a_step_file_are_listed_and_are_never_tolerances() {
 
     // Saved and opened again, the design still has the text they are read from.
     let saved = dir.path().join("drawn.sc");
-    run(&mut s, "doc.save", json!({"path": saved}));
+    run(&mut s, "file.save", json!({"path": saved}));
     let mut s = Session::default();
     run(&mut s, "doc.open", json!({"path": saved}));
     let listed = run(&mut s, "annotation.list", json!({}))["items"].clone();
     let list = run(&mut s, "annotation.graphics.list", json!({}));
     assert_eq!(run(&mut s, "annotation.list", json!({}))["items"], listed);
     assert_eq!(list["counts"], pmi["drawings"], "{list}");
-    assert_eq!(list["not_read"], json!([format!("import `drawn.step`: {broken}")]), "{list}");
+    assert_eq!(list["not_read"], json!([format!("import `pmi-block`: {broken}")]), "{list}");
     let [f1, only, placed] = list["drawings"].as_array().unwrap().as_slice() else { panic!("{list}") };
     assert_eq!((&f1["item"], &f1["name"], &f1["kind"], &f1["views"]), (&json!(9010), &json!("Drawn F1"), &json!("flatness"), &json!(["Top"])));
     assert_eq!(f1["data"], json!([{"kind": "tolerance", "record": 225}]));
