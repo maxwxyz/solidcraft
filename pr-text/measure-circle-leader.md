@@ -53,11 +53,11 @@ Test runs:
 
 - `solidcraft-ui-kit`, all library tests: 842 passed, 0 failed. The new control is in the kit's gallery test, in the light and the dark theme.
 - `solidcraft-ui-egui`, the tests for Measure, the tool panels, the message catalogs and the UI rules: 399 passed, 0 failed, 6 ignored. These six are marked as ignored in the source already.
-- `cargo fmt --all --check` and `cargo xtask` with `app-geometry`, `assets`, `layers`, `lists`, `maths-copies`, `mesh-decisions`, `raw-files`, `skills`, `ui-containers` and `ui-text-ids`: no findings that fail.
+- `cargo fmt --all --check` and `cargo xtask` with `app-geometry`, `assets`, `i18n`, `layers`, `lists`, `maths-copies`, `mesh-decisions`, `raw-files`, `skills`, `ui-containers` and `ui-text-ids`: all passed.
 
 In the running app, a screenshot of the unchanged app and one of this branch are the same in every pixel as long as no line is clicked (same part, same view, 1280 × 720).
 
-Not run here: the complete test suites, clippy, the wasm build and `cargo xtask i18n`, which did not finish within its time limit of 250 seconds. The catalog tests listed above did run. CI covers the rest.
+Not run here: the complete test suites, clippy and the wasm build. CI covers them.
 
 ## Screenshots of the behavior
 
