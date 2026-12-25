@@ -544,9 +544,9 @@ struct Tally<'a> {
 }
 
 impl<'a> Tally<'a> {
-    fn add(&mut self, name: &'a str, count: usize) {
-        self.count += count;
-        *self.names.entry(name).or_default() += count;
+    fn add(&mut self, name: &'a str) {
+        self.count += 1;
+        *self.names.entry(name).or_default() += 1;
     }
 
     fn entry(self, kind: NotUsedKind) -> NotUsed {
@@ -570,77 +570,81 @@ fn short(name: &str) -> String {
     }
 }
 
+/// One of the things that count, by the record that stands for it.
+pub(super) struct Counted<'a> {
+    kind: NotUsedKind,
+    name: &'a str,
+    pub(super) id: u64,
+}
+
 /// What the import had no use for in `ex`, by kind, in the kinds' order: at most one entry for
 /// each. One look at every record; empty for a file with nothing but parts.
 pub(super) fn find(ex: &Exchange) -> Vec<NotUsed> {
-    let mut main: BTreeMap<(NotUsedKind, usize), Tally> = BTreeMap::new();
-    let mut parts: BTreeMap<NotUsedKind, Tally> = BTreeMap::new();
-    let mut other = Tally::default();
+    list(&counted(ex), pmi::notes_and_drawn(ex))
+}
+
+/// `counted` by kind, with `drawn` notes and drawings among the PMI.
+pub(super) fn list<'a>(counted: impl IntoIterator<Item = &'a Counted<'a>>, drawn: usize) -> Vec<NotUsed> {
+    let mut kinds: BTreeMap<NotUsedKind, Tally> = BTreeMap::new();
+    for one in counted {
+        kinds.entry(one.kind).or_default().add(one.name);
+    }
+    if drawn > 0 {
+        // Several records make up a note or a drawing, so it gives no name of one.
+        kinds.entry(NotUsedKind::Pmi).or_default().count += drawn;
+    }
+    kinds.into_iter().map(|(kind, tally)| tally.entry(kind)).collect()
+}
+
+/// The records of `ex` that count, each once, but for the notes and drawings of the PMI
+/// ([`pmi::notes_and_drawn`]).
+pub(super) fn counted(ex: &Exchange) -> Vec<Counted<'_>> {
+    let mut found: Vec<(Class, &str, u64)> = Vec::new();
     // Products the file calls requirements, once each.
     let mut requirements: BTreeSet<u64> = BTreeSet::new();
     let mut classes: HashMap<&str, Class> = HashMap::new();
-    // The plain instances, by name: a file has millions of them under a few names.
-    let mut plain: HashMap<&str, (Class, usize)> = HashMap::new();
-    let mut add = |class: Class, name, count: usize| match class {
-        _ if count == 0 => {}
-        Class::Main(kind, at) => main.entry((kind, at)).or_default().add(name, count),
-        Class::Camera => main.entry((NotUsedKind::SavedView, 0)).or_default().add(name, count),
-        Class::Part(kind) => parts.entry(kind).or_default().add(name, count),
-        Class::Other => other.add(name, count),
-        Class::Category | Class::Quiet => {}
-    };
-    for e in ex.entities.values() {
-        if e.is_complex() {
+    // The plain instances' own: only they can be PMI by one name alone.
+    let mut plain: HashMap<&str, Class> = HashMap::new();
+    for (&id, e) in &ex.entities {
+        let (class, name) = if e.is_complex() {
             let classed = e.records.iter().map(|r| {
                 let name = r.name.as_str();
                 (*classes.entry(name).or_insert_with(|| class_of(name)), name)
             });
-            let Some((mut class, mut name)) = classed.min_by_key(|(class, _)| *class) else { continue };
-            if !matches!(class, Class::Main(..)) && pmi::is_item(e) {
-                (class, name) = (Class::Main(NotUsedKind::Pmi, 0), pmi_name(e));
+            match classed.min_by_key(|(class, _)| *class) {
+                Some((Class::Main(kind, at), name)) => (Class::Main(kind, at), name),
+                Some(_) if pmi::is_item(e) => (Class::Main(NotUsedKind::Pmi, 0), pmi_name(e)),
+                Some(classed) => classed,
+                None => continue,
             }
-            match class {
-                Class::Category => requirements.extend(required(e)),
-                Class::Camera if !is_named(e) => {}
-                _ => add(class, name, 1),
-            }
-            continue;
-        }
-        let (class, count) = plain.entry(e.name()).or_insert_with(|| {
-            let class = if pmi::is_item(e) { Class::Main(NotUsedKind::Pmi, 0) } else { class_of(e.name()) };
-            (class, 0)
-        });
+        } else {
+            let class = || if pmi::is_item(e) { Class::Main(NotUsedKind::Pmi, 0) } else { class_of(e.name()) };
+            (*plain.entry(e.name()).or_insert_with(class), e.name())
+        };
         match class {
+            Class::Quiet => {}
             Class::Category => requirements.extend(required(e)),
             Class::Camera if !is_named(e) => {}
-            _ => *count += 1,
+            _ => found.push((class, name, id)),
         }
     }
-    for (name, (class, count)) in plain {
-        add(class, name, count);
-    }
-    add(Class::Main(NotUsedKind::Requirement, 0), CATEGORY, requirements.len());
-    let drawn = pmi::notes_and_drawn(ex);
-    if drawn > 0 {
-        // Several records make up a note or a drawing, so it gives no name of one.
-        main.entry((NotUsedKind::Pmi, 0)).or_default().count += drawn;
-    }
-    let mut out: Vec<NotUsed> = Vec::new();
-    for ((kind, _), tally) in main {
-        // The first list of the kind that the file has records of.
-        if out.last().is_none_or(|last| last.kind != kind) {
-            out.push(tally.entry(kind));
+    found.extend(requirements.into_iter().map(|id| (Class::Main(NotUsedKind::Requirement, 0), CATEGORY, id)));
+    // Of each kind, the first list the file has records of.
+    let mut lists: BTreeMap<NotUsedKind, usize> = BTreeMap::new();
+    for (class, ..) in &found {
+        if let Class::Main(kind, at) = class {
+            let first = lists.entry(*kind).or_insert(*at);
+            *first = (*first).min(*at);
         }
     }
-    for (kind, tally) in parts {
-        if !out.iter().any(|found| found.kind == kind) {
-            tally.names.into_iter().for_each(|(name, count)| other.add(name, count));
-        }
-    }
-    if other.count > 0 {
-        out.push(other.entry(NotUsedKind::Other));
-    }
-    out
+    let kind_of = |class: Class| match class {
+        Class::Main(kind, at) => lists.get(&kind).is_some_and(|first| *first == at).then_some(kind),
+        Class::Camera => Some(NotUsedKind::SavedView),
+        Class::Part(kind) => (!lists.contains_key(&kind)).then_some(NotUsedKind::Other),
+        Class::Other => Some(NotUsedKind::Other),
+        Class::Category | Class::Quiet => None,
+    };
+    found.into_iter().filter_map(|(class, name, id)| Some(Counted { kind: kind_of(class)?, name, id })).collect()
 }
 
 /// The record of a complex PMI instance that says the most: not the general one of every
