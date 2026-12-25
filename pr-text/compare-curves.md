@@ -61,7 +61,7 @@ The test runs and checks at the final head are still going and follow here.
 
 ## Screenshots of the behavior (when observable)
 
-Two surfaces with a gap between their edges, 80 and 76 mm long. The gap widens along its length, from about 0.3 mm to 0.85 mm.
+Two surfaces with a gap between their edges, 80 and 76 mm wide. The gap widens along its length, from about 0.3 mm to 0.85 mm.
 
 Same model and same view with the command line. Before (`6c81b1375c`), two edges cannot be compared, `inspect.compare` takes bodies only:
 
@@ -71,7 +71,25 @@ After (`"map": true`): the colour follows the distance along the edge. The short
 
 ![After: the edge runs from dark, where the gap is small, to yellow at its widest](compare-curves/after.png)
 
-The pictures of the window follow.
+In the window at 1280 × 720. Both edges selected, **Inspect → Check → Compare Bodies**. The tooltip still speaks of material and volume; it is left as #40235 leaves it:
+
+![The Check menu with Compare Bodies, both edges selected](compare-curves/1-menu.png)
+
+The first edge in its colours, with the largest and the mean distance at the widest place. The white line is the sketch the surface was made from:
+
+![The coloured edge with the label Largest 0.85 mm, Mean 0.47 mm](compare-curves/2-colours.png)
+
+The card with the key. "Not compared" is there because the first edge reaches past the end of the second:
+
+![The card names both edges and has the key with the row Not compared](compare-curves/3-key.png)
+
+**Limit** at 0.5 mm: past it the edge is not compared and has the body colour:
+
+![The colours end at 0.50 mm, where the label is](compare-curves/4-limit.png)
+
+Small window, 900 × 620:
+
+![The colours and the label in a small window](compare-curves/5-small-window.png)
 
 <details><summary>The model</summary>
 
