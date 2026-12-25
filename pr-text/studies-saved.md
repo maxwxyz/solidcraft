@@ -1,6 +1,7 @@
 > **Working note, not for the PR.** Validated so far: only the parts of 0210832810 named below, not the engine.
 > Still running or to do for 0210832810: the engine tests of tolerance studies, `hostile_params_never_panic` and clippy.
 > The example below is from the earlier head f18d9f7165 and its `evaluate` replies are shortened; a full one from the new head follows. Please wait for the engine tests of this head.
+> `inspect` and `list` read on a copy (`READ_ON_A_COPY` in `control_job.rs`), not on the window, because `inspect` with a case builds another state of the design. The app crate's audit tests for that list have not been run here; they are left to CI.
 
 ## Validation
 

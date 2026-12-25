@@ -1,6 +1,7 @@
 > **Working note, not for the PR.** The engine tests of tolerance studies pass on 34cb24d55c (that is the merge of 0210832810).
 > Running now: the engine's library tests with `hostile_params_never_panic`.
 > To do: clippy, and the example of a lid that clears its housing closed and touches it open.
+> New since the last review: a drawing dimension fixed to another position is refused when the case is created, not only when it is evaluated. `list` counts cases it cannot judge as `unchecked_cases`.
 
 ## Validation
 
