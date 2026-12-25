@@ -22,12 +22,16 @@ Den Bytevergleich habe ich nach dem Zusammenlegen von Streuungsformel und Zufall
 
 `tolerance.study.evaluate` zählt seit `89cf03b4c2` als lesend und läuft auf einer Kopie. Der Befund stimmte.
 
-## Läuft noch
+## Hier nicht gelaufen, bitte in der CI ansehen
 
-- `copy_read_audit` in `solidcraft-ui-egui`
-- `control_pending` und `hostile_params_never_panic` in der Engine
+Der Bau dieser Tests braucht auch allein und mit `-j1` mehr als die 16 GB dieser Maschine und wurde vom System beendet. Es gibt also kein Ergebnis, weder gut noch schlecht:
 
-Clippy für die Engine und der wasm-Bau sind nicht gelaufen.
+- `copy_read_audit` in `solidcraft-ui-egui`, die Prüfung zu dem behobenen Befund
+- `control_pending` und `hostile_params_never_panic` in den Unit-Tests der Engine
+
+Clippy für die Engine lief nicht durch, der wasm-Bau lief nicht.
+
+Alle Ergebnisse oben gelten für die genannten Commits, nicht für spätere auf denselben Branches.
 
 ## Dateien
 

@@ -39,7 +39,7 @@ Changes a default: no
 
 Expected values are worked out by hand in the tests. For the sum there is also a check of 5,000 random chains against the same sums in whole numbers: every end lies within the stated rounding bound.
 
-Not run here: Clippy for the engine and the wasm build.
+Not run here: Clippy for the engine, the wasm build, the engine's own unit tests (`control_pending`, `hostile_params_never_panic`) and the UI crate's `copy_read_audit` test. The last three need more memory to build than the machine had.
 
 ## Screenshots of the behavior (when observable)
 
