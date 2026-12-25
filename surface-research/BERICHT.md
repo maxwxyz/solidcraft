@@ -73,7 +73,7 @@ Priorität: **1** bricht den durchgängigen Ablauf, **2** spart viel Umweg, **3*
 | Teilaufgabe | Andere Programme | SolidCraft auf `main` | Issue oder PR | Lücke | Prio | Wo |
 |---|---|---|---|---|---|---|
 | Zusammenfügen, Trennen, Trimmen | alle belegten | vorhanden, auch gegenseitig | #37083 (PR #37571) | 3D-Kurven als Schnitt, in Arbeit | 2 | App |
-| Heilen kleiner Lücken und Winkel | [CATIA V5][cheal] | teilweise: Toleranz in Stitch, `inspect.repair` für importierte Teile nicht vertieft | keins | kleine Winkelfehler glätten | 3 | Kern, erst nach neu-01 |
+| Heilen kleiner Lücken und Winkel | [CATIA V5][cheal] | teilweise: Toleranz in Stitch, `body.repair` (Repair Part) nicht vertieft | keins | kleine Winkelfehler glätten | 3 | Kern, erst nach neu-01 |
 | Rand verschieben | [Onshape][omove] | vorhanden: Extend mit natürlich, tangential, Krümmung, bis Ziel | keins nötig | keine | | |
 | Kontrollpunkte | Onshape nur für [Kurven][oedit] geprüft | vorhanden: `surface.edit_face` mit Zeile, Spalte, Bereich, Ausdruck (`edit_face.rs:36`) | #37423, PR #33044 | Abfall im Befehl, gespiegelte Züge | 2 | App, Kommentar zu #37423 |
 | Grad, Knoten, Neuaufbau | [Alias][arebs]: Grad 1 bis 9, Spannen | vorhanden: `surface.rebuild` ohne Fenster | #40083, #34063 | Fenster, Knoten einfügen als eigener Schritt | 2 | App |
