@@ -32,13 +32,14 @@ Changes a default: no
 
 ## Validation
 
-On commit 2cca329883:
+On commit 2b1fb2ae99:
 
 - `cad-geom`, `spread_sum`: 5 passed.
-- `solidcraft-feature-tolerance`: 12 passed.
-- Engine, `tolerance_study` (command and schema tests): 13 passed.
+- `solidcraft-feature-tolerance`: 13 passed.
+- Engine, `tolerance_study` (command and schema tests): 14 passed.
+- Engine, `tolerance_stack`: 26 passed. Schema coverage: 11 passed, including `a_number_a_mode_ignores_is_not_bounded_in_the_schema`.
 
-The engine tests were built without the geometry kernel (`--no-default-features`, `ci` profile). In that build, 8 of the 26 `tolerance_stack` tests fail with "this build has no geometry kernel", as they measure a real body; the other 18 pass. This change does not touch that command's code.
+The engine tests were built with the geometry kernel, in the `ci` profile without optimisation.
 
 Expected and measured for 30 ±0.3 less 29.6 ±0.4 mm: √(0.1² + (0.4/3)²) = 0.166667, measured 0.16666666666666666; 0.4 ± 0.5 = -0.1 to 0.9; shares 0.01 / 0.027778 = 36 % and 64 %. ±0.3 mm at Cp 1 gives 0.1 mm. Uniform over [-1, 1] has variance 1/3, the triangle 1/6.
 
@@ -130,4 +131,4 @@ None: a read-only command without a window. Its reply to the example, shortened,
 
 ## Integration status
 
-Stacked on #40281 (which includes #40280 and #40179), merged at cbb357cc2f. The simulation (#36593) builds on this pull request.
+Stacked on #40281 (which includes #40280 and #40179), merged at 602d1721e1. The simulation in #40296 builds on this pull request.

@@ -30,14 +30,15 @@ Changes a default: no
 
 ## Validation
 
-On commit 055a95ae86:
+On commit fb37040efb:
 
 - `cad-geom`, `spread_sum` and `trial_counts`: 8 passed.
-- `solidcraft-feature-tolerance`: 24 passed.
-- Engine, `tolerance_simulation` (command and schema tests): 6 passed; `tolerance_study`: 13 passed.
+- `solidcraft-feature-tolerance`: 25 passed.
+- Engine, `tolerance_simulation` (command and schema tests): 6 passed; `tolerance_study`: 14 passed.
+- Engine, `tolerance_stack`: 26 passed. Schema coverage: 11 passed, including `a_number_a_mode_ignores_is_not_bounded_in_the_schema`.
 - Clippy with `-D warnings` for `solidcraft-feature-tolerance` and `cad-geom`, tests included, and `cargo fmt --check` for both and the engine: clean.
 
-The engine tests were built without the geometry kernel (`--no-default-features`, `ci` profile). In that build, 8 of the 26 `tolerance_stack` tests fail with "this build has no geometry kernel", as they measure a real body; the other 18 pass. This change does not touch that command's code.
+The engine tests were built with the geometry kernel, in the `ci` profile without optimisation.
 
 Expected and measured:
 
@@ -142,4 +143,4 @@ None: a read-only command without a window. Its reply to the example, with the d
 
 ## Integration status
 
-Stacked on "Tolerance studies: each size says how its production spreads, and the reply predicts the gap" (#36588), which is stacked on #40281 (including #40280 and #40179), merged at cbb357cc2f.
+Stacked on #40295 (#36588), which is stacked on #40281 (including #40280 and #40179), merged at 602d1721e1.
