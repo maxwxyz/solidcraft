@@ -23,6 +23,8 @@ The archive standard of the aircraft industry is [LOTAR](https://lotar-internati
 
 ### How you imagine it working
 
+SolidCraft already has `file.verify_export`. It answers whether a file was made from exactly this state of the design, with the help of a stamp. It doesn't look at the shape in the file. This proposal adds that part.
+
 `file.check_step {path, against?: "design"}` opens a STEP file, changes nothing and returns a report. The export dialog has a button **Check after export** that calls the same command.
 
 | Row of the report | Result |
@@ -65,7 +67,7 @@ The archive standard of the aircraft industry is [LOTAR](https://lotar-internati
 
 **Questions for the maintainers**
 
-1. **A new command, or an option on `file.export_step`?** I recommend a command. It also works for files from others.
+1. **A new command, or more rows in `file.verify_export`?** I recommend a new command. It also works for files from others, which have no stamp. Both can show their result in one window.
 2. **Should a failed check delete the exported file?** I recommend no. The report is enough, and the user decides.
 
 ### Related work

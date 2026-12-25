@@ -376,7 +376,65 @@ scx at `3e3dc89396`: the reader is in `crates/scx-p21/src/product.rs` and `crate
 
 ## Files in this folder
 
-The texts follow in the next commits.
+Placeholders in double braces, for example `{{new-step-part-states}}`, stand for the number of a new issue. Publish the new issues first, then fill in the numbers in all files.
+
+**New issues in `tangency-labs/solidcraft`**
+
+| File | Subject |
+|---|---|
+| `new-step-coverage-table.md` | list of all records with a state, checked by a test |
+| `new-step-handling-notices.md` | show export control, usage rights and signatures from a file |
+| `new-step-appearance.md` | colour of one placed part, order of styles, hidden bodies on export |
+| `new-step-part-states.md` | folded and flat, cast and machined, exploded |
+| `new-step-constructed-solids.md` | primitives, swept solids, Boolean trees |
+| `new-step-archive-check.md` | one report that says whether a file can be checked again later |
+
+**Comments in `tangency-labs/solidcraft`**
+
+| File | Target | Subject |
+|---|---|---|
+| `comment-13736.md` | #13736, instead of a new main issue | the whole picture, numbers, order |
+| `comment-39233.md` | #39233, claimed (#40678) | a plain word for every area |
+| `comment-39234.md` | #39234, claimed by another contributor | more losses on export |
+| `comment-39239.md` | #39239 | how to find what belongs to a kept record |
+| `comment-36635.md` | #36635 | configurations, spare parts, quantities, several numbers |
+| `comment-36633.md` | #36633, claimed | quality and comparison reports |
+| `comment-36644.md` | #36644, claimed | curves, scans, curved triangles, reference geometry |
+| `comment-36637.md` | #36637 | use case for materials, classes of standard parts |
+| `comment-36636.md` | #36636 | assembly constraints, saved positions |
+| `comment-36642.md` | #36642 | holes in test rounds, other features, tasks |
+| `comment-36643.md` | #36643 | designed and planned structure, observations, risks |
+| `comment-36640.md` | #36640 | areas and points with special rules |
+| `comment-36634.md` | #36634 | formulas |
+| `comment-36561.md` | #36561, claimed (#39072) | words of Edition 4, hint when PMI is off |
+| `comment-36560.md` | #36560 | surface texture and hardness as data |
+| `comment-36564.md` | #36564, claimed | exploded views, symbols and pictures |
+| `comment-23752.md` | #23752 | welds: what STEP can hold |
+| `comment-24248.md` | #24248 | stated mass and inertia |
+| `comment-24799.md` | #24799 | input for RFC 0022 |
+
+**Edits of own texts**
+
+| File | Target |
+|---|---|
+| `edit-13736.md` | two comments on #13736: table rows, one table with product names |
+| `edit-36633.md` | the concept on #36633, one sentence |
+| `scx-edits.md` | scx 420, 423, 424, 425, 435, 436 |
+
+**For `tangency-labs/scx`**
+
+| File | Target | Subject |
+|---|---|---|
+| `scx-new-unused-records.md` | new issue | hand over unused records and take them back |
+| `scx-new-constructed-solids.md` | new issue | primitives, swept solids, Boolean trees |
+| `scx-comment-436.md` | scx 436 | where the remaining areas belong |
+| `scx-comment-427.md` | scx 427 | kinds without a group in the report |
+| `scx-comment-423.md` | scx 423 | words of Edition 4 |
+| `scx-comment-419.md` | scx 419, closed | curved triangles. Optional |
+
+The texts of #23752, #24248 and #24799 were not among the copied issues. I know only their titles. Read the issue before posting there.
+
+`entities.tsv` has one line for each record type: first and last edition, area, and which reader and writer names it.
 
 ## Search for duplicates before proposing a new issue
 
