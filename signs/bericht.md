@@ -16,7 +16,7 @@ Pfade sind gekürzt: `ui-egui/` steht für `crates/ui-egui/src/`, `ui-kit/` für
 
 | Zeichen | Fundstellen |
 |---|---|
-| Minus, Anzeige | 75 Zeilen, 86 Codestellen, dazu 3 bei Zeichnung und Skizzentoleranz (Abschnitt 2.2) |
+| Minus, Anzeige | 75 Zeilen, 86 Codestellen, dazu 4 bei Zeichnung und Skizzentoleranz (Abschnitt 2.2) |
 | Minus, Eingabefelder | 102 Zeilen, 140 Codestellen |
 | Minus, Meldungen | 83 Zeilen im Fenster, 13 nur über API oder MCP |
 | Minus in Katalogen | 37 Texte (3 Schlüssel und ihre Übersetzungen) |
@@ -59,6 +59,7 @@ Diese wenigen Funktionen erzeugen den größten Teil der Fundstellen:
 | `doc/drawing/dimension.rs:141-151 rounded_as_asked` | Anzeige | `-20.00` bei Profil Vorgabe und bei ASME in Zoll, `−20,00` bei ISO 129-1, `−20` bei ASME in mm | immer `−` | Koordinatenmaß, dessen Ziel vor dem Ursprung liegt. Dafür gibt es in der Zeichnung kein Werkzeug, nur `drawing.dimension.add` mit `ordinate` (Skript, MCP, Assistent) | mittel |
 | `doc/drawing/length_format.rs:59 fractional_inches` | Anzeige | `-1 3/8` | `−1 3/8` | dasselbe in Zoll mit Brüchen | gering |
 | `sketch/src/tolerance.rs:125-147 suffix` | Anzeige | `25 +0.1/-0.05`, Grenzmaße `(20.1/-0.1)` | `25 +0.1/−0.05` | Skizzenmaß mit ungleichen Abmaßen, in der Skizze, in der 3D-Ansicht und im Browser (`ui-egui/browser.rs:6558`) | hoch |
+| `ui-egui/drawing_workspace/panels.rs:1038` | Anzeige | `-20.00`, ohne Einheit | `−20.00` | Zeichnung, Bedienfeld Maß: Liste der Maße auf dem Blatt, wenn ein Koordinatenmaß darunter ist (unsicher) | gering |
 | `engine/cmd/annotation.rs:809-823 dimension_text` | JSON | `"text": "25 +0.1/-0.05"` | folgt `suffix`. Zahl und Toleranz müssen dasselbe Zeichen haben | `annotation.list` | gering |
 
 Richtig sind dort heute schon: Abmaße der Zeichnung (`20 +0.20/−0.05`), `±`, `⌀`, `S⌀`, `SR`, `R`, `°`, Senkungen `⌴ ⌵`, Tiefe `↧`, Anzahl `4×`. Negative Zahlen können in Bohrungsangaben, Schweißangaben, Oberflächenangaben, Form- und Lagetoleranzen, Stücklisten und Schriftfeldern nach dem Code nicht vorkommen, dort sind nur Werte ab 0 erlaubt. Der Winkel einer gedrehten Ansicht wird auf 0° bis 360° gebracht (`doc/drawing/view.rs:674`), also auch dort kein Fund.
@@ -96,12 +97,12 @@ Nicht im Code vorhanden sind Bogenlänge, Neigung und Konizität als Zeichen. `�
 | `ui-kit/fields.rs:3274-3285` | Feld | `-12.50 mm` | `−12.50 mm` | Referenzbild (Mitte X und Y), Kalibrierpunkte, Schnittkarte (Abstand) | hoch |
 | `ui-egui/value_step.rs:294-318` | Feld | schaltet `-10 mm` | muss auch schalten: `−10 mm` | Pfeiltasten, Mausrad oder Schrittpfeile in jedem Wertfeld | hoch |
 | `ui-egui/value_step.rs:344-353` | Feld | `-1 mm` | `−1 mm` | Wertfeld unter null schalten | hoch |
-| `ui-kit/fields.rs:2734` | Feld | -45° ; -0.10 ; -1.5 EV | −45° ; −0.10 ; −1.5 EV | Jeder Schieber mit negativem Bereich, zum Beispiel Drehung und Belichtung beim Rendern | hoch |
-| `ui-kit/fields.rs:3093-3102` | Feld | -1.500e6 ; mit Fokus -1500000 | −1.500 × 10⁶ ; −1500000 | Licht beim Rendern mit sehr großen Koordinaten | gering |
-| `ui-kit/fields.rs:464-474` | Feld | -5 mm | −5 mm | Beschriftung eines Formelfelds seitlich unter null ziehen | hoch |
-| `ui-kit/fields.rs:393-429` | Feld | -1 ; n - 1 | −1 ; n − 1 | Schrittknöpfe eines Zähl- oder Formelfelds | gering |
-| `ui-kit/intent/values.rs:26-28` | Feld | -12 ; -45 | −12 ; −45 | Zahlenzeilen aus dem Absichtsmodell, wenn sie den Fokus bekommen | mittel |
-| `ui-kit/number_pad.rs:34` | Feld | deg | ° | Zahlenfeld auf dem Bildschirm: Taste `deg` | gering |
+| `ui-kit/fields.rs:2734` | Feld | `-45°`; `-0.10`; `-1.5 EV` | `−45°`; `−0.10`; `−1.5 EV` | Jeder Schieber mit negativem Bereich, zum Beispiel Drehung und Belichtung beim Rendern | hoch |
+| `ui-kit/fields.rs:3093-3102` | Feld | -1.500e6 ; mit Fokus `-1500000` | `−1.500 × 10⁶`; `−1500000` | Licht beim Rendern mit sehr großen Koordinaten | gering |
+| `ui-kit/fields.rs:464-474` | Feld | `-5 mm` | `−5 mm` | Beschriftung eines Formelfelds seitlich unter null ziehen | hoch |
+| `ui-kit/fields.rs:393-429` | Feld | `-1`; `n - 1` | `−1`; `n − 1` | Schrittknöpfe eines Zähl- oder Formelfelds | gering |
+| `ui-kit/intent/values.rs:26-28` | Feld | `-12`; `-45` | `−12`; `−45` | Zahlenzeilen aus dem Absichtsmodell, wenn sie den Fokus bekommen | mittel |
+| `ui-kit/number_pad.rs:34` | Feld | `deg` | `°` | Zahlenfeld auf dem Bildschirm: Taste `deg` | gering |
 
 ### 2.4 Messen, Eigenschaften, Analysen, Statuszeile, Verlauf (20 Zeilen)
 
@@ -123,10 +124,10 @@ Nicht im Code vorhanden sind Bogenlänge, Neigung und Konizität als Zeichen. `�
 | `ui-egui/surface_types_view.rs:182-186,249` | Anzeige | `u -3.1416 to 3.1416` | `u −3.1416 to 3.1416` | Ansicht der Flächentypen: Zeiger auf eine Fläche halten (Parameterbereich) | gering |
 | `ui-egui/surface_types_view.rs:245` | Anzeige | `1.0e-6 mm` | `1.0e−6 mm` oder `1.0 × 10⁻⁶ mm` | Ansicht der Flächentypen: Zeiger auf eine Fläche halten (Toleranz) | gering |
 | `ui-egui/timeline.rs:1080-1081` | Anzeige | `… -3.5 mm …` | `… −3.5 mm …` | Verlauf: Zeiger auf eine Bohrung halten, deren Anfang verschoben wurde (unsicher) | gering |
-| `ui-egui/viewport_status.rs:71,73` | Anzeige | Z · -20.00 mm · -15° / 30° | Z · −20.00 mm · −15° / 30° | Schnittanalyse unterhalb des Ursprungs oder gedreht: Statuszeile der Ansicht | hoch |
-| `ui-egui/viewport_status.rs:136` | Anzeige | (-0.71, 0.00, 0.71) | (−0.71, 0.00, 0.71) | Formschräge oder Zugänglichkeit mit schräger Richtung: Statuszeile. Dieselbe Funktion schreibt Achsen schon als `−X` | mittel |
-| `ui-egui/viewport_details.rs:31-38` | Anzeige | (-0.707, 0.707, 0) | (−0.707, 0.707, 0) | Dieselben Analysen: Detailkarte | mittel |
-| `ui-egui/viewport.rs:9602` | Anzeige | Pull direction (-0.71, 0.00, 0.71) | (−0.71, 0.00, 0.71) | Formschräge, Überhang, Zugänglichkeit: Farbskala. Die Zeilen der Skala nutzen schon `−`, die Richtung darüber nicht | mittel |
+| `ui-egui/viewport_status.rs:71,73` | Anzeige | `Z · -20.00 mm · -15° / 30°` | `Z · −20.00 mm · −15° / 30°` | Schnittanalyse unterhalb des Ursprungs oder gedreht: Statuszeile der Ansicht | hoch |
+| `ui-egui/viewport_status.rs:136` | Anzeige | `(-0.71, 0.00, 0.71)` | `(−0.71, 0.00, 0.71)` | Formschräge oder Zugänglichkeit mit schräger Richtung: Statuszeile. Dieselbe Funktion schreibt Achsen schon als `−X` | mittel |
+| `ui-egui/viewport_details.rs:31-38` | Anzeige | `(-0.707, 0.707, 0)` | `(−0.707, 0.707, 0)` | Dieselben Analysen: Detailkarte | mittel |
+| `ui-egui/viewport.rs:9602` | Anzeige | `Pull direction (-0.71, 0.00, 0.71)` | `(−0.71, 0.00, 0.71)` | Formschräge, Überhang, Zugänglichkeit: Farbskala. Die Zeilen der Skala nutzen schon `−`, die Richtung darüber nicht | mittel |
 
 ### 2.5 Skizze, Maße am Modell und Text (22 Zeilen)
 
@@ -152,8 +153,8 @@ Nicht im Code vorhanden sind Bogenlänge, Neigung und Konizität als Zeichen. `�
 | `ui-egui/feature_dims.rs:303-317` | Anzeige | `-10.00 mm`, `-5.0°` | `−10.00 mm`, `−5.0°` | Maße eines Features in der Ansicht bearbeiten (Tiefe, Schräge) | hoch |
 | `ui-egui/dialogs_helix.rs:158` | Feld | liest `-30 deg` | muss auch gelten: `−30°` | Wendel in der 3D-Skizze: Anfangs- oder Endwinkel | gering |
 | `ui-egui/dialogs_helix.rs:245` | Feld | `-30 deg` | `−30°` | Wendel mit negativem Anfangs- oder Endwinkel bearbeiten | mittel |
-| `doc/text_params.rs:319-356` | Anzeige | STRIP-5 mm aus 'STRIP' + k mit k = -5 mm | bleibt vorerst, siehe 4.3 | Parameterliste: Textparameter aus einer negativen Zahl | gering |
-| `ui-egui/sketch_modify_ui.rs:600` | Feld | -5 mm | −5 mm (gesendet wird `-`) | Skizzenmuster: Abstand (unsicher) | mittel |
+| `doc/text_params.rs:319-356` | Anzeige | `STRIP-5 mm` aus `'STRIP' + k` mit k = `-5 mm` | bleibt vorerst, siehe 4.3 | Parameterliste: Textparameter aus einer negativen Zahl | gering |
+| `ui-egui/sketch_modify_ui.rs:600` | Feld | `-5 mm` | −5 mm (gesendet wird `-`) | Skizzenmuster: Abstand (unsicher) | mittel |
 
 ### 2.6 Parameter und Formeln (5 Zeilen)
 
@@ -163,7 +164,7 @@ Nicht im Code vorhanden sind Bogenlänge, Neigung und Konizität als Zeichen. `�
 | `ui-egui/params_dialog.rs:783-795` | Anzeige | `-12.5000 mm` | `−12.5000 mm` | Parameterfenster: Ergebnis während der Eingabe | hoch |
 | `ui-egui/params_dialog.rs:335` | Anzeige | `-45 deg`, `-12.5 mm` | `−45°`, `−12.5 mm` | Parameterfenster: Zeilen von Referenzmaßen, Tooltip eines Referenzmaßes | mittel |
 | `ui-egui/params_named.rs:1309-1323` | Feld | `-12.5` | `−12.5` | Schmales Parameterfenster: Schieber unter einem Favoriten | gering |
-| `doc/params.rs:717-742` | Anzeige | -5 mm | −5 mm | Parameterfenster: Zeile eines Referenzmaßes, das negativ misst (unsicher) | gering |
+| `doc/params.rs:717-742` | Anzeige | `-5 mm` | `−5 mm` | Parameterfenster: Zeile eines Referenzmaßes, das negativ misst (unsicher) | gering |
 
 ### 2.7 Dialoge und Griffe der Modellierung (53 Zeilen)
 
@@ -207,21 +208,21 @@ Nicht im Code vorhanden sind Bogenlänge, Neigung und Konizität als Zeichen. `�
 | `ui-egui/forms_prototype/transform_feedback.rs:86-95` | Anzeige | `Move … X -5.00 mm`, `Rotate about Z -30.0°`, `-0.0°` möglich | `X −5.00 mm`, `−30.0°` | Freiformen: Auswahl verschieben oder drehen | hoch |
 | `ui-egui/forms_prototype/controls.rs:376` | Anzeige | `X -5 mm` | `X −5 mm` | Freiformen, Fläche bearbeiten: als Ausdruck behaltene Wege | gering |
 | `ui-egui/prefs/pen.rs:410-411` | Anzeige | `x -12°, y 30°`, `x -0°` möglich | `x −12°, y 30°` | Einstellungen, Stift: laufende Neigungsanzeige | gering |
-| `ui-egui/place_gizmo/look.rs:373` | Anzeige | -45° | −45° | Drehring einer gesetzten Bohrung oder Prägung, Teil in der Baugruppe drehen | hoch |
-| `ui-egui/place_gizmo/emboss.rs:348` | Feld | -45 deg | −45° | Prägung: Drehring ziehen | mittel |
-| `ui-egui/place_gizmo/emboss.rs:379,381` | Feld | -12.5 mm | −12.5 mm | Prägung: Text oder Bild ziehen | hoch |
-| `ui-egui/place_gizmo/frame_anchor.rs:346,705` | Feld | -21.3 mm | −21.3 mm | Rahmenträger: Versatzpfeil ziehen (Feld) | mittel |
-| `ui-egui/place_gizmo/frame_anchor.rs:376` | Anzeige | A -5.0 mm | A −5.0 mm | Rahmenträger: Versatzpfeil ziehen (Beschriftung) | mittel |
-| `ui-egui/place_gizmo/frame_anchor.rs:745` | Feld | -22 deg | −22° | Rahmenträger: Winkelbogen ziehen | mittel |
-| `ui-egui/drag_extrude.rs:245,247` | Feld | -12.5 mm | −12.5 mm | Extrusion: Pfeil gegen die Skizzennormale ziehen | hoch |
-| `ui-egui/primitive_placement.rs:122-127` | Feld | -20 mm | −20 mm | Quader, Zylinder, Kugel: Punkt wählen, Felder X, Y, Z | hoch |
-| `ui-egui/primitive_placement.rs:195-197` | Feld | -20 mm - (Width) / 2 | −20 mm − (Width) / 2 | Quader mit Formel als Breite auf einen Punkt setzen | gering |
-| `ui-egui/agent_chat/summary.rs:216,232` | Anzeige | Extrude by -5 mm ; (-45°) | Extrude by −5 mm ; (−45°) | Assistent: Schrittzeile eines abgeschlossenen Aufrufs | mittel |
-| `ui-egui/panel_runtime/plugin.rs:560-562,565-567` | Anzeige | -5.000 mm ; -45° ; -3 | −5.000 mm ; −45° ; −3 | Plugin-Fenster mit Tabelle oder Wertzeile. Der Text wird auch als Zeilenkennung benutzt | gering |
-| `ui-egui/material_card_review.rs:130,200,315` | Anzeige | 1.17e-5 | 1.17 × 10⁻⁵ | Materialkarte prüfen: Ausdehnungskoeffizient und andere kleine Werte | mittel |
-| `ui-egui/agent_chat/hole_review.rs:47` | Feld | -12.5 | −12.5 | Assistent schlägt eine Bohrung vor: Prüfkarte, Position | mittel |
-| `ui-egui/plugin_menu.rs:2168,2179` | Feld | -5 | −5 | Plugin-Feature mit gespeichertem Wert außerhalb des Bereichs bearbeiten | gering |
-| `ui-kit/plugin_ui/mod.rs:395` | Anzeige | -3 | −3 | Plugin-Fenster, das eine Zahl als Text zeigt | gering |
+| `ui-egui/place_gizmo/look.rs:373` | Anzeige | `-45°` | `−45°` | Drehring einer gesetzten Bohrung oder Prägung, Teil in der Baugruppe drehen | hoch |
+| `ui-egui/place_gizmo/emboss.rs:348` | Feld | `-45 deg` | `−45°` | Prägung: Drehring ziehen | mittel |
+| `ui-egui/place_gizmo/emboss.rs:379,381` | Feld | `-12.5 mm` | `−12.5 mm` | Prägung: Text oder Bild ziehen | hoch |
+| `ui-egui/place_gizmo/frame_anchor.rs:346,705` | Feld | `-21.3 mm` | `−21.3 mm` | Rahmenträger: Versatzpfeil ziehen (Feld) | mittel |
+| `ui-egui/place_gizmo/frame_anchor.rs:376` | Anzeige | `A -5.0 mm` | `A −5.0 mm` | Rahmenträger: Versatzpfeil ziehen (Beschriftung) | mittel |
+| `ui-egui/place_gizmo/frame_anchor.rs:745` | Feld | `-22 deg` | `−22°` | Rahmenträger: Winkelbogen ziehen | mittel |
+| `ui-egui/drag_extrude.rs:245,247` | Feld | `-12.5 mm` | `−12.5 mm` | Extrusion: Pfeil gegen die Skizzennormale ziehen | hoch |
+| `ui-egui/primitive_placement.rs:122-127` | Feld | `-20 mm` | `−20 mm` | Quader, Zylinder, Kugel: Punkt wählen, Felder X, Y, Z | hoch |
+| `ui-egui/primitive_placement.rs:195-197` | Feld | `-20 mm - (Width) / 2` | `−20 mm − (Width) / 2` | Quader mit Formel als Breite auf einen Punkt setzen | gering |
+| `ui-egui/agent_chat/summary.rs:216,232` | Anzeige | `Extrude by -5 mm`; `(-45°)` | `Extrude by −5 mm`; `(−45°)` | Assistent: Schrittzeile eines abgeschlossenen Aufrufs | mittel |
+| `ui-egui/panel_runtime/plugin.rs:560-562,565-567` | Anzeige | `-5.000 mm`; `-45°`; `-3` | `−5.000 mm`; `−45°`; `−3` | Plugin-Fenster mit Tabelle oder Wertzeile. Der Text wird auch als Zeilenkennung benutzt | gering |
+| `ui-egui/material_card_review.rs:130,200,315` | Anzeige | `1.17e-5` | `1.17 × 10⁻⁵` | Materialkarte prüfen: Ausdehnungskoeffizient und andere kleine Werte | mittel |
+| `ui-egui/agent_chat/hole_review.rs:47` | Feld | `-12.5` | `−12.5` | Assistent schlägt eine Bohrung vor: Prüfkarte, Position | mittel |
+| `ui-egui/plugin_menu.rs:2168,2179` | Feld | `-5` | `−5` | Plugin-Feature mit gespeichertem Wert außerhalb des Bereichs bearbeiten | gering |
+| `ui-kit/plugin_ui/mod.rs:395` | Anzeige | `-3` | `−3` | Plugin-Fenster, das eine Zahl als Text zeigt | gering |
 
 ### 2.8 Baugruppe, Gelenke, Bewegung (24 Zeilen)
 
@@ -249,8 +250,8 @@ Nicht im Code vorhanden sind Bogenlänge, Neigung und Konizität als Zeichen. `�
 | `ui-egui/dialogs_capture.rs:185` | Anzeige | `0.0000, -1.0000, 0.0000`, `-0.0000` möglich | `0.0000, −1.0000, 0.0000` | Erfasste Position bearbeiten: Achse einer gedrehten Komponente | mittel |
 | `ui-egui/dialogs_trace.rs:107-114` | Feld | `-45 deg`, `-12 mm` | `−45°`, `−12 mm` | Bahn eines Gelenks: Von und Bis | mittel |
 | `ui-egui/tool_form/motion_controls.rs:7-16,55-58` | Anzeige | `-45.0 deg`, `-0.000 mm` möglich | `−45.0°`, `−0.123 mm` | Bewegungsstudie: Diagramm eines Gelenkwerts mit kleinstem, größtem und aktuellem Wert | hoch |
-| `ui-egui/joint_handles.rs:916-918` | Anzeige | -12.5° | −12.5° | Teil mit Gelenk bewegen: Drehgriff rückwärts ziehen | hoch |
-| `ui-egui/joint_handles.rs:930` | Anzeige | -5.00 mm | −5.00 mm | Teil auf einem Schiebegelenk rückwärts ziehen | hoch |
+| `ui-egui/joint_handles.rs:916-918` | Anzeige | `-12.5°` | `−12.5°` | Teil mit Gelenk bewegen: Drehgriff rückwärts ziehen | hoch |
+| `ui-egui/joint_handles.rs:930` | Anzeige | `-5.00 mm` | `−5.00 mm` | Teil auf einem Schiebegelenk rückwärts ziehen | hoch |
 
 Toleranzstapel: `inspect.tolerance_stack` ist nur über API und MCP erreichbar, ein Fenster dafür habe ich nicht gefunden. Animation und Simulation zeigen ihre Werte in den Zeilen zur Bewegungsstudie.
 
@@ -258,33 +259,33 @@ Toleranzstapel: `inspect.tolerance_stack` ist nur über API und MCP erreichbar, 
 
 | Datei und Zeile | Art | heute | soll | Auslöser | Schwere |
 |---|---|---|---|---|---|
-| `ui-egui/drawing_workspace/panels.rs:739-744` | Feld | -0.1 | −0.1 | Zeichnung, Maß bearbeiten: beide Abmaße auf einer Seite oder Grenzmaße | mittel |
-| `ui-egui/drawing_workspace/panels.rs:868` | Feld | -8 mm | −8 mm | Zeichnung, Maß bearbeiten: Versatz, wenn die Maßlinie auf der anderen Seite liegt | hoch |
-| `ui-egui/drawing_workspace/panels.rs:1022` | Anzeige | -8 mm | −8 mm | Zeichnung, Maß wählen: Zeile Versatz | mittel |
-| `ui-egui/drawing_workspace/breaks.rs:223` | Feld | -90° | −90° | Zeichnung, Ansicht unterbrechen: Winkel. Vorgabe ist −90°, sofort sichtbar | hoch |
-| `ui-egui/drawing_sheet_page/view_tools.rs:917` | Anzeige | X +12.0 mm, Y -8.5 mm | X +12.0 mm, Y −8.5 mm | Zeichnung: Ansicht nach unten oder links ziehen. Das `+` ist gesetzt, das Minus nicht | hoch |
-| `ui-egui/drawing_workspace/detail.rs:235` | Feld | -12.5 | −12.5 | Zeichnung, Detailansicht bearbeiten: Mitte X und Y links oder unterhalb der Mitte | hoch |
+| `ui-egui/drawing_workspace/panels.rs:739-744` | Feld | `-0.1` | `−0.1` | Zeichnung, Maß bearbeiten: beide Abmaße auf einer Seite oder Grenzmaße | mittel |
+| `ui-egui/drawing_workspace/panels.rs:868` | Feld | `-8 mm` | `−8 mm` | Zeichnung, Maß bearbeiten: Versatz, wenn die Maßlinie auf der anderen Seite liegt | hoch |
+| `ui-egui/drawing_workspace/panels.rs:1022` | Anzeige | `-8 mm` | `−8 mm` | Zeichnung, Maß wählen: Zeile Versatz | mittel |
+| `ui-egui/drawing_workspace/breaks.rs:223` | Feld | `-90°` | `−90°` | Zeichnung, Ansicht unterbrechen: Winkel. Vorgabe ist −90°, sofort sichtbar | hoch |
+| `ui-egui/drawing_sheet_page/view_tools.rs:917` | Anzeige | `X +12.0 mm, Y -8.5 mm` | `X +12.0 mm, Y −8.5 mm` | Zeichnung: Ansicht nach unten oder links ziehen. Das `+` ist gesetzt, das Minus nicht | hoch |
+| `ui-egui/drawing_workspace/detail.rs:235` | Feld | `-12.5` | `−12.5` | Zeichnung, Detailansicht bearbeiten: Mitte X und Y links oder unterhalb der Mitte | hoch |
 
 ### 2.10 Rendern (16 Zeilen)
 
 | Datei und Zeile | Art | heute | soll | Auslöser | Schwere |
 |---|---|---|---|---|---|
-| `ui-egui/render_ui/scene.rs:173` | Anzeige | -45° · 1.00× | −45° · 1.00× | Rendern: Szenenbaum, Zeile Umgebung | mittel |
-| `ui-egui/render_workspace_environment.rs:212` | Anzeige | -45° | −45° | Rendern, Umgebung: Ring im Bild drehen | mittel |
-| `ui-egui/render_workspace_environment.rs:232` | Feld | -45° | −45° | Rendern, Umgebung: Drehung | hoch |
-| `ui-egui/render_workspace_light.rs:1019` | Feld | -2.0 EV | −2.0 EV | Rendern, Licht: Stärke | hoch |
-| `ui-egui/render_workspace_light.rs:1057,1058` | Feld | -30° | −30° | Rendern, Licht: Winkel | mittel |
-| `ui-egui/render_workspace_light.rs:1102,1154,1155` | Feld | -120 mm | −120 mm | Rendern, Licht: Zielpunkt und Kanten | mittel |
-| `ui-egui/render_workspace_shot.rs:502` | Feld | -1.5 EV | −1.5 EV | Rendern, Aufnahme: Belichtung | hoch |
-| `ui-egui/render_workspace_shot.rs:339,344` | Feld | -12.5 ; -35° | −12.5 ; −35° | Rendern, Aufnahme: Kamera | hoch |
-| `ui-egui/render_workspace_cpu.rs:832` | Anzeige | Rotation: -45.0° | Rotation: −45.0° | Rendern: Angaben zur Umgebung eines fertigen Bilds | gering |
-| `ui-egui/render_workspace_hdr.rs:226,227` | Anzeige | CIE xy · B (0.000100, -0.077000) | (0.000100, −0.077000) | Rendern: Angaben zu einer HDR-Quelle mit großem Farbraum | gering |
-| `ui-egui/render_workspace_library.rs:980` | Feld | -45° | −45° | Rendern, Materialbibliothek: Winkel der Abbildung | mittel |
-| `ui-egui/render_workspace_surface_import.rs:267` | Feld | -45° | −45° | Rendern: Oberflächentexturen einlesen, Winkel | gering |
-| `ui-egui/render_workspace_library_review.rs:244` | Feld | -12.5 mm | −12.5 mm | Rendern, Materialbibliothek prüfen: Koordinaten | gering |
-| `ui-egui/render_workspace_environment.rs:1061,1121` | Feld | -100 ; -0.5 | −100 ; −0.5 | Rendern, Umgebung: Nebelvolumen, Anisotropie | gering |
-| `ui-egui/render_workspace_materials.rs:630,843` | Feld | -0.5 | −0.5 | Rendern, Materialien: Lage der Abbildung, Anisotropie | gering |
-| `ui-egui/render_workspace_effects.rs:43` | Feld | -0.10 | −0.10 | Rendern, Objektiv: Verzeichnung | mittel |
+| `ui-egui/render_ui/scene.rs:173` | Anzeige | `-45° · 1.00×` | `−45° · 1.00×` | Rendern: Szenenbaum, Zeile Umgebung | mittel |
+| `ui-egui/render_workspace_environment.rs:212` | Anzeige | `-45°` | `−45°` | Rendern, Umgebung: Ring im Bild drehen | mittel |
+| `ui-egui/render_workspace_environment.rs:232` | Feld | `-45°` | `−45°` | Rendern, Umgebung: Drehung | hoch |
+| `ui-egui/render_workspace_light.rs:1019` | Feld | `-2.0 EV` | `−2.0 EV` | Rendern, Licht: Stärke | hoch |
+| `ui-egui/render_workspace_light.rs:1057,1058` | Feld | `-30°` | `−30°` | Rendern, Licht: Winkel | mittel |
+| `ui-egui/render_workspace_light.rs:1102,1154,1155` | Feld | `-120 mm` | `−120 mm` | Rendern, Licht: Zielpunkt und Kanten | mittel |
+| `ui-egui/render_workspace_shot.rs:502` | Feld | `-1.5 EV` | `−1.5 EV` | Rendern, Aufnahme: Belichtung | hoch |
+| `ui-egui/render_workspace_shot.rs:339,344` | Feld | `-12.5`; `-35°` | `−12.5`; `−35°` | Rendern, Aufnahme: Kamera | hoch |
+| `ui-egui/render_workspace_cpu.rs:832` | Anzeige | `Rotation: -45.0°` | `Rotation: −45.0°` | Rendern: Angaben zur Umgebung eines fertigen Bilds | gering |
+| `ui-egui/render_workspace_hdr.rs:226,227` | Anzeige | `CIE xy · B (0.000100, -0.077000)` | `(0.000100, −0.077000)` | Rendern: Angaben zu einer HDR-Quelle mit großem Farbraum | gering |
+| `ui-egui/render_workspace_library.rs:980` | Feld | `-45°` | `−45°` | Rendern, Materialbibliothek: Winkel der Abbildung | mittel |
+| `ui-egui/render_workspace_surface_import.rs:267` | Feld | `-45°` | `−45°` | Rendern: Oberflächentexturen einlesen, Winkel | gering |
+| `ui-egui/render_workspace_library_review.rs:244` | Feld | `-12.5 mm` | `−12.5 mm` | Rendern, Materialbibliothek prüfen: Koordinaten | gering |
+| `ui-egui/render_workspace_environment.rs:1061,1121` | Feld | `-100`; `-0.5` | `−100`; `−0.5` | Rendern, Umgebung: Nebelvolumen, Anisotropie | gering |
+| `ui-egui/render_workspace_materials.rs:630,843` | Feld | `-0.5` | `−0.5` | Rendern, Materialien: Lage der Abbildung, Anisotropie | gering |
+| `ui-egui/render_workspace_effects.rs:43` | Feld | `-0.10` | `−0.10` | Rendern, Objektiv: Verzeichnung | mittel |
 
 ### 2.11 Meldungen und Fehlertexte (83 Zeilen)
 
@@ -335,37 +336,37 @@ Diese Sätze entstehen in den tieferen Crates und stehen genauso in der JSON-Ant
 | `engine/params.rs:166` | Meldung | `must be a number between -1e9 and 1e9` | `between −1e9 and 1e9` | Beliebiger Befehl mit riesiger Zahl | gering |
 | `engine/cmd/surface.rs:319,355,732` | Meldung | „each `crown` entry must be between -0.9 (flattest) and 3 (fullest)“ | `−0.9` | Flächenübergang oder Ausformung mit Wölbung unter −0.9 | gering |
 | `doc/eval.rs:1978-1994` | Meldung | `… touches no other curve, at (-12.5, 4) in the sketch` | `… at (−12.5, 4) in the sketch` | Offene Skizze links oder unterhalb des Ursprungs extrudieren | mittel |
-| `doc/eval.rs:1573,1601` | Meldung | Punkt in der Meldung: (-12.5, 0, 3) | (−12.5, 0, 3) | Mehrere Kanten verrunden, eine läuft über oder ist schon glatt | gering |
-| `doc/eval.rs:1869,15623,18628,19676,20247,20426,20514,27583,27670` | Meldung | Punkt in der Meldung: (-12.5, 0, 3) | (−12.5, 0, 3) | Verrundung, Fase, Schräge, Eckfase, gemusterte Verrundung oder Fläche versetzen an negativer Koordinate | gering |
-| `doc/eval.rs:20265-20334` | Meldung | Punkt in der Meldung: (-12.5, 0, 3) | (−12.5, 0, 3) | Fehlgeschlagene Verrundung mehrerer Kanten (liest den Punkt aus der Kernmeldung zurück, beide Seiten zusammen ändern) | mittel |
+| `doc/eval.rs:1573,1601` | Meldung | Punkt in der Meldung: `(-12.5, 0, 3)` | `(−12.5, 0, 3)` | Mehrere Kanten verrunden, eine läuft über oder ist schon glatt | gering |
+| `doc/eval.rs:1869,15623,18628,19676,20247,20426,20514,27583,27670` | Meldung | Punkt in der Meldung: `(-12.5, 0, 3)` | `(−12.5, 0, 3)` | Verrundung, Fase, Schräge, Eckfase, gemusterte Verrundung oder Fläche versetzen an negativer Koordinate | gering |
+| `doc/eval.rs:20265-20334` | Meldung | Punkt in der Meldung: `(-12.5, 0, 3)` | `(−12.5, 0, 3)` | Fehlgeschlagene Verrundung mehrerer Kanten (liest den Punkt aus der Kernmeldung zurück, beide Seiten zusammen ändern) | mittel |
 | `doc/eval.rs:27684,27699` | Meldung | „the -2 mm round offset of `Body1` gives an invalid body“ | `the −2 mm …` | Fläche versetzen mit negativem Abstand, der scheitert | mittel |
-| `doc/eval.rs:31042,31046,31071,36108,37092,37410,39108,44138` | Meldung | Punkt in der Meldung: (-12.5, 0, 3) | (−12.5, 0, 3) | Bohrung mit geänderter Fläche, bis zum Nächsten, geteilte Fläche | gering |
+| `doc/eval.rs:31042,31046,31071,36108,37092,37410,39108,44138` | Meldung | Punkt in der Meldung: `(-12.5, 0, 3)` | `(−12.5, 0, 3)` | Bohrung mit geänderter Fläche, bis zum Nächsten, geteilte Fläche | gering |
 | `doc/eval.rs:36700`, `kernel-api/src/error.rs:117-123` | Meldung | `… reaches 5 mm past it, near (-5, 10)` | `… near (−5, 10)` | Profil kreuzt die Drehachse | mittel |
-| `kernel-api/src/error.rs:137`, `kernel-api/src/modelling.rs:289-294`, `kernel-api/src/validation.rs:119` | Meldung | Punkt in der Meldung: (-12.5, 0, 3) | (−12.5, 0, 3) | Wandung oder Versatz zu dick, Gültigkeitsprüfung | gering |
-| `doc/eval_more.rs:1494,2086,2418,2908,3102,4214` | Meldung | Punkt in der Meldung: (-12.5, 0, 3) | (−12.5, 0, 3) | Lasche oder Umschlag im Blech | gering |
-| `doc/eval_surface.rs:2487,3476` | Meldung | Punkt in der Meldung: (-12.5, 0, 3) | (−12.5, 0, 3) | Hinweis zur Flächenfase oder Verlängerung | gering |
-| `doc/appearance.rs:886,889`, `doc/dogbone.rs:257`, `doc/frame_corners.rs:432`, `doc/hole_reference.rs:194,285`, `doc/joints_face.rs:121`, `doc/parting_draft.rs:1193` | Meldung | Punkt in der Meldung: (-12.5, 0, 3) | (−12.5, 0, 3) | Fläche oder Kante fehlt, Eckfreistich, Rahmenecke | gering |
-| `doc/midsurface.rs:1051,1173,1320,2581,2757,3131,3193` | Meldung | Punkt in der Meldung: (-12.5, 0, 3) | (−12.5, 0, 3) | Mittelfläche eines Körpers links vom Ursprung | gering |
+| `kernel-api/src/error.rs:137`, `kernel-api/src/modelling.rs:289-294`, `kernel-api/src/validation.rs:119` | Meldung | Punkt in der Meldung: `(-12.5, 0, 3)` | `(−12.5, 0, 3)` | Wandung oder Versatz zu dick, Gültigkeitsprüfung | gering |
+| `doc/eval_more.rs:1494,2086,2418,2908,3102,4214` | Meldung | Punkt in der Meldung: `(-12.5, 0, 3)` | `(−12.5, 0, 3)` | Lasche oder Umschlag im Blech | gering |
+| `doc/eval_surface.rs:2487,3476` | Meldung | Punkt in der Meldung: `(-12.5, 0, 3)` | `(−12.5, 0, 3)` | Hinweis zur Flächenfase oder Verlängerung | gering |
+| `doc/appearance.rs:886,889`, `doc/dogbone.rs:257`, `doc/frame_corners.rs:432`, `doc/hole_reference.rs:194,285`, `doc/joints_face.rs:121`, `doc/parting_draft.rs:1193` | Meldung | Punkt in der Meldung: `(-12.5, 0, 3)` | `(−12.5, 0, 3)` | Fläche oder Kante fehlt, Eckfreistich, Rahmenecke | gering |
+| `doc/midsurface.rs:1051,1173,1320,2581,2757,3131,3193` | Meldung | Punkt in der Meldung: `(-12.5, 0, 3)` | `(−12.5, 0, 3)` | Mittelfläche eines Körpers links vom Ursprung | gering |
 | `doc/sheet_hardware.rs:33-57,206` | Meldung | `The hole at (-12.5, -0) is …` | `The hole at (−12.5, 0) is …` | Einpresselement im ebenen Blech. Zeigt für ein Loch bei y = 0 heute `-0` | mittel |
-| `doc/sheet_surface_convert.rs:202`, `doc/sheet_surface_features.rs:2745,2751,2796`, `doc/sheet_surface_profile.rs:169,303`, `doc/sheet_surface_cuts.rs:222` | Meldung | Punkt in der Meldung: (-12.5, 0, 3) | (−12.5, 0, 3) | In Blech umwandeln, biegen, Lasche aus Profil | gering |
-| `doc/tspline_surface.rs:1595,1613,2412` | Meldung | Punkt in der Meldung: (-12.5, 0, 3) | (−12.5, 0, 3) | T-Spline-Fläche füllen oder bearbeiten | gering |
+| `doc/sheet_surface_convert.rs:202`, `doc/sheet_surface_features.rs:2745,2751,2796`, `doc/sheet_surface_profile.rs:169,303`, `doc/sheet_surface_cuts.rs:222` | Meldung | Punkt in der Meldung: `(-12.5, 0, 3)` | `(−12.5, 0, 3)` | In Blech umwandeln, biegen, Lasche aus Profil | gering |
+| `doc/tspline_surface.rs:1595,1613,2412` | Meldung | Punkt in der Meldung: `(-12.5, 0, 3)` | `(−12.5, 0, 3)` | T-Spline-Fläche füllen oder bearbeiten | gering |
 | `doc/sketch_equation.rs:169,175,257` | Meldung | `at t = -1.5: …` | `at t = −1.5: …` | Gleichungskurve, die an einer Stelle scheitert | mittel |
-| `doc/eval_tab_slot.rs:290,337` | Meldung | Punkt in der Meldung: (-12.5, 0, 3) | (−12.5, 0, 3) | Zapfen und Schlitz auf einem Abschnitt ausgelassen (unsicher) | gering |
-| `feature-fabrication/src/dogbone_body.rs:36`, `feature-mesh-fit/src/untessellator/brep.rs:260`, `feature-weld/src/weld_build.rs:688`, `feature-weld/src/weld_touch.rs:222` | Meldung | Punkt in der Meldung: (-12.5, 0, 3) | (−12.5, 0, 3) | Eckfreistich, Netzumwandlung, Schweißnaht stößt an | gering |
+| `doc/eval_tab_slot.rs:290,337` | Meldung | Punkt in der Meldung: `(-12.5, 0, 3)` | `(−12.5, 0, 3)` | Zapfen und Schlitz auf einem Abschnitt ausgelassen (unsicher) | gering |
+| `feature-fabrication/src/dogbone_body.rs:36`, `feature-mesh-fit/src/untessellator/brep.rs:260`, `feature-weld/src/weld_build.rs:688`, `feature-weld/src/weld_touch.rs:222` | Meldung | Punkt in der Meldung: `(-12.5, 0, 3)` | `(−12.5, 0, 3)` | Eckfreistich, Netzumwandlung, Schweißnaht stößt an | gering |
 | `feature-cell-grid/src/lib.rs:317`, `feature-cell-grid/src/sketch.rs:394,400,408,610`, `feature-cell-grid/src/voronoi.rs:671,718,732` | Meldung | `cell (-3, 2) could not be trimmed`, `lattice offset (-1, 0)` | `cell (−3, 2) …` | Zellgitter um den Ursprung (unsicher) | gering |
-| `io/src/kicad_in.rs:3142,4731`, `io/src/svg.rs:354`, `io/src/lib.rs:1509` | Meldung | Punkt in der Meldung: (-12.5, 0, 3) | (−12.5, 0, 3) | Leiterplatte oder SVG einlesen, offenes Netz schreiben | gering |
-| `kernel-solidcore/src/blend.rs:1223,1250,2917`, `kernel-solidcore/src/blend_smlib.rs:289,731,844,944,952,963,971,980,985,989,1014,1022`, `smlib/src/lib.rs:260,265,268,289,309,314,325,335,342,362` | Meldung | Punkt in der Meldung: (-12.5, 0, 3) | (−12.5, 0, 3) | Verrundung, Fase oder Schräge scheitert im Kern | mittel |
-| `kernel-solidcore/src/boundary_network.rs:177,278,805`, `kernel-solidcore/src/continuity.rs:161,247`, `kernel-solidcore/src/fill.rs:318`, `kernel-solidcore/src/offset_backend.rs:57,65`, `kernel-solidcore/src/smlib_boolean.rs:255`, `kernel-solidcore/src/smlib_sweeps.rs:1352`, `kernel-solidcore/src/surfaces.rs:1695,2158`, `kernel-solidcore/src/sweep_path.rs:343,345`, `kernel-solidcore/src/text.rs:9`, `kernel-solidcore/src/vertex_chamfer.rs:41,97`, `kernel-solidcore/src/iges_in.rs:1246` | Meldung | Punkt in der Meldung: (-12.5, 0, 3) | (−12.5, 0, 3) | Fläche, Sweep oder Boolesche Operation scheitert im Kern | gering |
+| `io/src/kicad_in.rs:3142,4731`, `io/src/svg.rs:354`, `io/src/lib.rs:1509` | Meldung | Punkt in der Meldung: `(-12.5, 0, 3)` | `(−12.5, 0, 3)` | Leiterplatte oder SVG einlesen, offenes Netz schreiben | gering |
+| `kernel-solidcore/src/blend.rs:1223,1250,2917`, `kernel-solidcore/src/blend_smlib.rs:289,731,844,944,952,963,971,980,985,989,1014,1022`, `smlib/src/lib.rs:260,265,268,289,309,314,325,335,342,362` | Meldung | Punkt in der Meldung: `(-12.5, 0, 3)` | `(−12.5, 0, 3)` | Verrundung, Fase oder Schräge scheitert im Kern | mittel |
+| `kernel-solidcore/src/boundary_network.rs:177,278,805`, `kernel-solidcore/src/continuity.rs:161,247`, `kernel-solidcore/src/fill.rs:318`, `kernel-solidcore/src/offset_backend.rs:57,65`, `kernel-solidcore/src/smlib_boolean.rs:255`, `kernel-solidcore/src/smlib_sweeps.rs:1352`, `kernel-solidcore/src/surfaces.rs:1695,2158`, `kernel-solidcore/src/sweep_path.rs:343,345`, `kernel-solidcore/src/text.rs:9`, `kernel-solidcore/src/vertex_chamfer.rs:41,97`, `kernel-solidcore/src/iges_in.rs:1246` | Meldung | Punkt in der Meldung: `(-12.5, 0, 3)` | `(−12.5, 0, 3)` | Fläche, Sweep oder Boolesche Operation scheitert im Kern | gering |
 | `kernel-solidcore/src/delete_face.rs:178-202` | Meldung | `the flat face facing -X at (-12.5, 0, 3)` | `the flat face facing −X at (−12.5, 0, 3)` | Fläche löschen, Rest ohne Kanten | gering |
-| `sketch/src/freeform_offset/trim.rs:985,1788` | Meldung | Punkt in der Meldung: (-12.5, 0, 3) | (−12.5, 0, 3) | Spline zu weit versetzen | gering |
-| `sketch/src/model.rs:1480,1943,3177` | Meldung | `(+-1000000 mm)`, `dimension value -5` | `(±1000000 mm)`, `dimension value −5` | Außerhalb des Skizzenbereichs zeichnen, negatives Maß | gering |
+| `sketch/src/freeform_offset/trim.rs:985,1788` | Meldung | Punkt in der Meldung: `(-12.5, 0, 3)` | `(−12.5, 0, 3)` | Spline zu weit versetzen | gering |
+| `sketch/src/model.rs:1480,1943,3177` | Meldung | `(+-1000000000 mm)`, `dimension value -5` | `(±1000000000 mm)`, `dimension value −5` | Außerhalb des Skizzenbereichs zeichnen, negatives Maß | gering |
 | `doc/eval.rs:22626,22955,22996,23192` | Meldung | `the hole diameter must be more than 0.000002 mm, not -5 mm`; `… not -10°` | `… not −5 mm`; `… not −10°` | Bohrung: negativer Durchmesser, Tiefe oder Winkel | mittel |
 | `doc/eval.rs:23606` | Meldung | `its end is -20000000 mm from the sketch plane` | `… −20000000 mm …` | Extrusion weiter als 10 km unter die Ebene | gering |
 | `doc/eval_cell_grid.rs:97,131,143,216`, `doc/eval_net_edit.rs:75`, `doc/eval_surface.rs:1570`, `doc/eval_tab_slot.rs:75,77,87,109,119`, `doc/eval_more.rs:3033,4408`, `doc/frame.rs:646,656,662,675,848`, `doc/frame_corners.rs:145`, `doc/joints.rs:1538`, `doc/construct.rs:370`, `doc/sheet_surface_bead.rs:96,100`, `doc/expr.rs:1687` | Meldung | `must be positive (got -3)` | `… (got −3)` | Negativer Wert, wo nur positive gelten | gering |
 | `doc/sheet.rs:649-655` | Meldung | `gives a K-factor of -0.1200` | `… −0.1200` | Biegeabzug, der nicht passt | gering |
 | `doc/shaft_spline.rs:162,234,238,240,263,270,272,278,294,301`, `feature-shaft-spline/src/teeth_error.rs:345,804,808,810,842,853,854,863,879,886,932,947` | Meldung | `must be from -360 to 360 (degrees), not -400` | `… −360 to 360 (degrees), not −400` | Keilwellenprofil außerhalb des Bereichs | gering |
 | `doc/document.rs:11292` | Meldung | `-1.000e8 deg` | `−1.000e8°` | Ebene im Winkel mit riesigem Winkel | gering |
-| `doc/drawing_view.rs:76` | Meldung | „`direction[0]` is -1e40“ | `… −1e40` | ? (unsicher) | gering |
+| `doc/drawing_view.rs:76` | Meldung | „`direction[0]` is -1e40“ | `… −1e40` | Zeichnungsansicht mit eigener Richtung und riesiger Zahl (nur per Befehl) (unsicher) | gering |
 | `feature-cam/src/lib.rs:104,107,122,139,149,159,165,175,183,194,210` | Meldung | `(got -3)`, `within +/-1000 mm`, `360 deg` | `(got −3)`, `within ±1000 mm`, `360°` | Kurvenscheibe mit ungültigen Werten | gering |
 | `feature-cell-grid/src/lib.rs:110-143`, `feature-cell-grid/src/sketch.rs:90,96,99,440` | Meldung | `must be positive (got -3)` | `… (got −3)` | Zellgitter mit negativer Größe | gering |
 | `kernel-solidcore/src/point_path.rs:201`, `kernel-solidcore/src/helix.rs:117` | Meldung | `t is -0.2: …` | `t is −0.2: …` | Punkt auf Pfad mit t = −0.2 | gering |
@@ -391,7 +392,7 @@ Nur über API oder MCP erreichbar, bleiben unverändert (13 Zeilen):
 | `engine/cmd/sketch_create.rs:1314` | Meldung | „`knots` must not decrease, but -1 follows 0“ | `−1` | API oder MCP | gering |
 | `engine/cmd/edit.rs:1580` | Meldung | „`position` -1 is negative: it counts the features to keep active“ | `−1` | API oder MCP | gering |
 | `engine/cmd/component.rs:1975` | Meldung | `angle -1.57 was read as radians (-89.9544 deg): write `-1.57 deg` for degrees` | `−1.57`, `(−89.9544°)` | API oder MCP | gering |
-| `engine/cmd/component_link.rs:5322` | Meldung | wie `component.rs:1975` | same | API oder MCP | gering |
+| `engine/cmd/component_link.rs:5322` | Meldung | wie `component.rs:1975` | ebenso | API oder MCP | gering |
 | `engine/cmd/tolerance_stack.rs:316` | Meldung | „`minus` (0.1) must be <= `plus` (-0.2)“ | `≤`, `(−0.2)` | API oder MCP | gering |
 
 ### 2.12 Kataloge
@@ -455,7 +456,7 @@ Beides verschwindet, wenn der Puffer immer `-` enthält und nur die gemalten Zei
 
 ### 3.4 Halbgeviertstrich und andere Striche
 
-`–` (U+2013) wird heute überall abgelehnt, `－` (U+FF0D) nur in Formeln angenommen, `﹣` (U+FE63) nirgends. Word und viele Mailprogramme machen aus `-5` nach einem Leerzeichen gern `–5`, deshalb kommt `–` beim Einfügen vor.
+`–` (U+2013) wird heute überall abgelehnt, `－` (U+FF0D) nur in Formeln angenommen, `﹣` (U+FE63) nirgends. Die Autokorrektur von Textprogrammen ersetzt einen Bindestrich beim Tippen oft durch `–`, deshalb kommt das Zeichen beim Einfügen vor.
 
 Vorgeschlagene Regel:
 
@@ -553,7 +554,7 @@ Bleiben: Gewinde `M5x0.5`, Rohrnamen, Teilenamen (`engine/cmd/parts.rs:1152`). I
 
 ### 5.3 Plusminus
 
-`doc/frame_cope.rs:228`, `doc/render_job.rs:425`, `doc/render_resources.rs:592`, `engine-cam/src/lib.rs:165`, `feature-cam/src/lib.rs:139`, `engine/cmd/render/environment.rs:24`, `engine/cmd/render.rs:84` (Beschreibung, kann bleiben), `render/src/lighting/environment.rs:151`, `render/src/job/cpu_sky.rs:26`, `volume.rs:36`, `aging.rs:187`, `render/src/mapping.rs:28, 31` mit `+/-`. `sketch/src/model.rs:1480, 3177` mit `+-1000000000 mm`: Diese Meldung sieht jeder, der zu weit außen zeichnet. Kataloge: zwei Texte in `vi.json` (`Signed axes`, `ui.navigator.cube_removed`).
+`doc/frame_cope.rs:228`, `doc/render_job.rs:425`, `doc/render_resources.rs:592`, `engine-cam/src/lib.rs:165`, `feature-cam/src/lib.rs:139`, `engine/cmd/render/environment.rs:24`, `engine/cmd/render.rs:84` (Beschreibung, kann bleiben), `render/src/lighting/environment.rs:151`, `render/src/job/cpu_sky.rs:26`, `volume.rs:36`, `aging.rs:187`, `render/src/mapping.rs:28, 31` mit `+/-`. `sketch/src/model.rs:1480, 3177` mit `+-` vor der Grenze in mm: Diese Meldung sieht jeder, der zu weit außen zeichnet. Kataloge: zwei Texte in `vi.json` (`Signed axes`, `ui.navigator.cube_removed`).
 
 ### 5.4 Auslassungspunkte
 
