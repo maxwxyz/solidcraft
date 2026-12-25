@@ -135,12 +135,16 @@ pub mod sketch;
 pub mod symbol;
 pub use marks::CENTRE_MARK_OVERSHOOT_MM;
 use marks::Mark;
+#[path = "drawing_scene_edge_indication.rs"]
+pub mod edge_indication;
 #[path = "drawing_scene_gdt.rs"]
 pub mod gdt;
 #[path = "drawing_scene_manual_weld.rs"]
 pub mod manual_weld;
 #[path = "drawing_scene_marks.rs"]
 mod marks;
+#[path = "drawing_scene_symbol_text.rs"]
+mod symbol_text;
 
 /// Eligible automatic marks and centre lines on one view, before exclusions.
 pub(crate) fn automatic_mark_candidates(
@@ -1227,6 +1231,7 @@ fn built_sheet(
     let mut marks = gdt::groups(s, drawing, &mark_frames, &datum_lines);
     marks.extend(centre_marks);
     marks.extend(manual_weld::groups(s, drawing, &mark_frames, true));
+    marks.extend(edge_indication::groups(s, drawing, &mark_frames, true));
     for state in &assembly.states {
         if !assembly.placed.contains_key(&state.view) {
             marks.extend(marks::unframed(drawing, state.view, &state.status));
@@ -1852,8 +1857,7 @@ fn with_sessions<'a>(sessions: &'a ViewSessions, overlays: Vec<(Choice, std::res
 /// row fails to build `failing` features the design builds: its lines, the hidden ones too
 /// when its style draws them, sampled at
 /// [`CHORD_MM`] on paper, or coarser past 100:1, where that would ask the mesh for chords finer than
-/// [`MIN_MODEL_CHORD_MM`]; centred on the view ([`assemble`] moves them to its centre). A section of its
-/// cut faces alone draws their outlines instead ([`crate::drawing_view::cut_face_lines`]). Then each of
+/// [`MIN_MODEL_CHORD_MM`]; centred on the view ([`assemble`] moves them to its centre). Then each of
 /// its `overlays`' visible lines through the same frame, as phantom lines over its own
 /// ([`crate::drawing_view::phantom_items`]); its boundary holds them. Lines past
 /// the paper scene's [`MAX_RECORDS`] are refused here, so no view holds more than a scene takes.
@@ -1954,48 +1958,26 @@ fn draw(
     // A detail view shows only its region: its boundary is the region's.
     let around = view.detail.map_or(around, |region| region.shape().bounds());
     let lines = frame.boundary(&around).map_err(|e| bad(CMD, e.to_string())).and_then(|rect| {
-        // A section of its cut faces alone draws their outlines and nothing behind them.
-        let alone = view.cut.as_ref().filter(|cut| cut.faces_only.is_some());
-        let (mut lines, merged, left_out) = match alone {
-            Some(cut) => {
-                let faces = crate::drawing_view::cut_face_lines(&set, cut, &frame, chord_mm);
-                (faces.lines, faces.merged, faces.refused)
-            }
-            None => (crate::drawing_view::lines(s, &set, &frame, &request, prepared, CMD)?, Vec::new(), Vec::new()),
-        };
+        let mut lines = crate::drawing_view::lines(s, &set, &frame, &request, prepared, CMD)?;
         styles.leave_shaded_to_pictures(&mut lines);
         let phantom = drawn_overlays().filter(|(_, set)| !set.bodies.is_empty()).map(overlaid).collect::<Result<Vec<_>>>()?;
-        let mut hatched = match &view.cut {
+        let hatched = match &view.cut {
             Some(cut) => crate::drawing_view::hatches(&set, cut, &frame, view.line_group.value),
             None => crate::drawing_view::Hatching::default(),
         };
-        // A body whose cut faces draw nothing isn't also said to have no hatching.
-        hatched.refused.retain(|(at, _)| !left_out.iter().any(|(out, _)| out == at));
         let outlines = if styles.display == VisualStyle::Shaded {
             Vec::new()
         } else {
-            // The outlines of merged cut faces hold their walls' joins already.
-            let edges = if alone.is_some() { &merged } else { &hatched.wall_edges };
-            wall_outlines(s, &set, &frame, &request, edges, view.line_group.value)?
+            wall_outlines(s, &set, &frame, &request, &hatched.wall_edges, view.line_group.value)?
         };
-        Ok((lines, rect, hatched, phantom, outlines, left_out))
+        Ok((lines, rect, hatched, phantom, outlines))
     });
     match lines {
-        Ok((lines, rect, hatched, phantom, outlines, left_out)) => {
+        Ok((lines, rect, hatched, phantom, outlines)) => {
             let (mut group, mut drew) = paper_lines(&lines, id, view.line_group.value);
             // These edges bound the hatched material but have no surviving model edge to pick.
             drew.extend(std::iter::repeat_n(None, outlines.len()));
             group.items.extend(outlines);
-            // Turned into its parent view, a section is outlined thin, so the view's own lines still read
-            // as the part's (ISO 128). A detail of one stands on its own.
-            if view.detail.is_none() && view.cut.as_ref().is_some_and(Cut::revolved) {
-                let thin = LineKind::Thin.width_mm(view.line_group.value);
-                for item in &mut group.items {
-                    if let Item::Stroke { width_mm, .. } = item {
-                        *width_mm = thin;
-                    }
-                }
-            }
             // The overlays' strokes go over the view's own, and name no body to pick.
             for item in phantom.into_iter().flatten() {
                 group.items.push(item);
@@ -2060,11 +2042,7 @@ fn draw(
                 let name = set.bodies.get(*at).map_or("a body", |b| b.body.as_str());
                 format!("{name}: {why}")
             });
-            let left_out = left_out.iter().map(|(at, why)| {
-                let name = set.bodies.get(*at).map_or("a body", |b| b.body.as_str());
-                format!("{name} isn't drawn: {why}")
-            });
-            let says = why.clone().into_iter().chain(left_out).chain(refused).chain(doubted).reduce(|a, b| format!("{a}; {b}"));
+            let says = why.clone().into_iter().chain(refused).chain(doubted).reduce(|a, b| format!("{a}; {b}"));
             let hatches = hatched
                 .bodies
                 .iter()
@@ -3082,7 +3060,7 @@ pub(crate) fn label_box(s: &Session, sessions: &mut ViewSessions, d: &Drawing, i
     let wanted = if label.offset.is_none() { dimensions_on(d, std::iter::once(id)) } else { Vec::new() };
     let beside = match d.resolve_view(id) {
         Ok(view) if !wanted.is_empty() => {
-            let frame = crate::drawing_view::view_frame(&view, &placed.extents, Vec2::ZERO, CMD).ok();
+            let frame = crate::drawing_view::view_frame(&view, &placed.extents.model, Vec2::ZERO, CMD).ok();
             // The view's lines, as on the sheet: read only for a dimension laid out from them.
             let reads = |a: &Annotation| matches!(a, Annotation::Dimension(r) if crate::drawing_dimension_paper::reads_view_lines(&r.kind));
             let lines = if wanted.iter().any(reads) { view_shape_now(s, d, id) } else { None };
@@ -3284,8 +3262,9 @@ impl Assembly {
         let ends = marks::ends(&mark);
         let mut why = mark.why;
         if let Some(group) = mark.group {
-            // A frame, a datum box or a weld symbol is never cut: its lines cross nothing it must clear.
-            let never_cut = matches!(mark.kind, ObjectKind::FeatureFrame | ObjectKind::DatumFeature | ObjectKind::WeldAnnotation);
+            // A frame, a datum box, a weld symbol or an edge indication is never cut: its lines cross nothing it must clear.
+            let never_cut =
+                matches!(mark.kind, ObjectKind::FeatureFrame | ObjectKind::DatumFeature | ObjectKind::WeldAnnotation | ObjectKind::EdgeIndication);
             let group = match if never_cut { Ok(group) } else { marks::cut_gaps(group, gaps) } {
                 Ok(group) => group,
                 Err(reason) => {
@@ -4464,6 +4443,8 @@ struct Inputs {
     welds: Vec<Arc<solidcraft_doc::drawing::weld::WeldAnnotation>>,
     /// The drafting profile id and length decimals when the sheet has weld annotations.
     weld_profile: Option<(String, u8)>,
+    /// The edge indications in the views, written in the drawing's lettering ([`Lettering`]).
+    edges: Vec<Arc<solidcraft_doc::drawing::edge_indication::EdgeIndication>>,
     gdt_standard: solidcraft_geom::gdt::Standard,
     /// Views whose centre references cannot be read from the host design.
     centre_foreign_views: Vec<u64>,
@@ -4693,6 +4674,7 @@ impl Cache {
             let profile = d.drafting_profile();
             (profile.id.clone(), profile.length_decimals)
         });
+        let edges = d.edge_indications.iter().filter(|e| ids.contains(&e.view)).cloned().collect();
         let automatic =
             d.views.iter().filter(|view| ids.contains(&view.id)).filter_map(|view| view.centre_marks.clone().map(|rule| (view.id, rule))).collect();
         let images = crate::drawing_pictures::groups(d, record.id);
@@ -4722,6 +4704,7 @@ impl Cache {
             datums,
             welds,
             weld_profile,
+            edges,
             gdt_standard: d.gdt_standard_in_use(),
             centre_foreign_views,
             centre_flat_views,
@@ -4935,6 +4918,7 @@ pub fn extract(s: &mut Session, sheet: u64) -> Result<SheetView> {
         || !d.feature_frames.is_empty()
         || !d.datum_features.is_empty()
         || !d.weld_annotations.is_empty()
+        || !d.edge_indications.is_empty()
         || d.views.iter().any(|v| v.centre_marks.is_some());
     let reference_statuses: Vec<_> =
         if has_marks { s.model.results.iter().map(|r| (r.id, r.skipped, r.error.clone())).collect() } else { Vec::new() };
@@ -5005,7 +4989,7 @@ pub fn extract(s: &mut Session, sheet: u64) -> Result<SheetView> {
         Some(last)
             if !last.pending
                 && !pending
-                && (inputs.welds.is_empty() || last.lettering == lettering)
+                && ((inputs.welds.is_empty() && inputs.edges.is_empty()) || last.lettering == lettering)
                 && last.inputs == inputs
                 && last.cells == cells
                 && last.text.faces() == text.faces()
@@ -5018,6 +5002,7 @@ pub fn extract(s: &mut Session, sheet: u64) -> Result<SheetView> {
                     && inputs.frames.is_empty()
                     && inputs.datums.is_empty()
                     && inputs.welds.is_empty()
+                    && inputs.edges.is_empty()
                     && inputs.automatic.is_empty())
                     || Arc::ptr_eq(&last.state, &state)) =>
         {
@@ -5179,6 +5164,7 @@ fn provider_marks(
             .or_else(|| d.feature_frame(object).map(|f| f.view))
             .or_else(|| d.datum_feature(object).map(|x| x.view))
             .or_else(|| d.weld_annotation(object).map(|w| w.view))
+            .or_else(|| d.edge_indication(object).map(|e| e.view))
             .or_else(|| d.view(object).map(|view| view.id))
     };
     let mut by_view: BTreeMap<u64, Vec<Mark>> = BTreeMap::new();
@@ -5220,25 +5206,21 @@ fn provider_marks(
     }
     // A retained host-model group must not survive if its view now names another design.
     for group in &mut groups {
-        let weld = group.kind == ObjectKind::WeldAnnotation;
-        let why = if crate::drawing_view::centre_on_another_design(d, group.view) {
-            Some(if weld {
-                "weld annotations on a view of another design are not supported yet"
-            } else {
-                "centre annotations on a view of another design are not supported yet"
-            })
+        let what = match group.kind {
+            ObjectKind::WeldAnnotation => "weld annotations",
+            ObjectKind::EdgeIndication => "edge indications",
+            _ => "centre annotations",
+        };
+        let on = if crate::drawing_view::centre_on_another_design(d, group.view) {
+            Some("a view of another design")
         } else if d.view(group.view).and_then(crate::drawing_view::no_model_edges).is_some() {
-            Some(if weld {
-                "weld annotations on a flat pattern view are not supported yet"
-            } else {
-                "centre annotations on a flat pattern view are not supported yet"
-            })
+            Some("a flat pattern view")
         } else {
             None
         };
-        if let Some(why) = why {
+        if let Some(on) = on {
             group.group = None;
-            group.why = Some(why.into());
+            group.why = Some(format!("{what} on {on} are not supported yet"));
         }
     }
     groups.sort_by_key(|group| (matches!(group.kind, ObjectKind::CentreLine), group.object));
@@ -5575,6 +5557,7 @@ impl ViewJob {
             let mut all = gdt::groups(from, &drawing, &frames, &dimension_lines(lines.iter()));
             all.extend(centre_marks);
             all.extend(manual_weld::groups(from, &drawing, &frames, false));
+            all.extend(edge_indication::groups(from, &drawing, &frames, false));
             all
         } else {
             marks::unframed(&drawing, ticket.view, &drawn.status)

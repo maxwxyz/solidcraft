@@ -440,6 +440,21 @@ corner it bites that wall only; at a sharper corner it also bites the other wall
 - **For translators:** not a fillet or a round (those add material or round an edge off); the
   relief removes material beyond the corner.
 
+### edge indication
+
+What a drawing asks of an edge it gives no shape: how much material may stand past the sharp edge,
+or has to be taken off it.
+
+Material past an outside edge is a *burr*, and past an inside edge a *passing*. Material taken off
+either is an *undercut*. The limits are signed: plus for a burr or a passing, minus for an undercut.
+
+- **In SolidCraft:** the Edge Indication tool on the Annotate tab; the `drawing.edge_indication.*`
+  commands; the `edge_indications` design-file key; [scope and limits](../../../edge-indication.md).
+- **Don't use:** edge break, deburr note; chamfer or fillet (a modelled shape with its own dimension).
+- **Elsewhere:** edge condition, edge of undefined shape, ISO 13715 symbol.
+- **For translators:** the terms of ISO 13715 in your language: German *Kantenangabe*, with *Grat*,
+  *Übergang* and *Abtragung* for burr, passing and undercut.
+
 ### end cap
 
 A plate that closes the open end of a frame member, shaped like the member profile's outer outline
@@ -1138,19 +1153,6 @@ the feature follows its edges when the part changes.
 - **For translators:** an edge of a body, not a construction axis or a reference plane; the
   distance is a length, not a reference value for light or material.
 
-### removed section
-
-The cut face of a cutting line drawn alone, at a place of its own on the drawing sheet.
-
-It keeps the letter of its cutting line and may have a scale of its own. Nothing of the part behind
-the cut is drawn.
-
-- **In SolidCraft:** `drawing.view.section` with `cut_only: "removed"`; the Section View panel's Removed;
-  the drawing's `cut_only_sections` file key.
-- **Don't use:** detached section, moved section.
-- **Elsewhere:** removed section, removed cross-section.
-- **For translators:** "removed" is moved out of the view, not deleted.
-
 ### restore state
 
 The unsuppress mode in which unsuppressing a feature in the 2D Timeline leaves suppressed the
@@ -1177,19 +1179,6 @@ showing the text it showed: the row's revision, or the text typed over it.
 - **Don't use:** revision symbol, revision flag, delta (for this drawing annotation).
 - **Elsewhere:** revision triangle, revision balloon.
 - **For translators:** not a version of the design and not a label in the Browser.
-
-### revolved section
-
-The cut face of a cutting line drawn alone, turned about that line into the view it cuts.
-
-It has a thin outline and no letter, and stays at its cutting line as the view moves and the part
-changes. Nothing of the part behind the cut is drawn.
-
-- **In SolidCraft:** `drawing.view.section` with `cut_only: "revolved"`; the Section View panel's Revolved;
-  the drawing's `cut_only_sections` file key.
-- **Don't use:** rotated section, turned section.
-- **Elsewhere:** revolved section, rotated cross-section.
-- **For translators:** not a section of a Revolve feature, and not a view turned on its sheet.
 
 ### rigid occurrence
 

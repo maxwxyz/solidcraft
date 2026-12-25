@@ -345,6 +345,7 @@ pub(super) fn groups(
     let mut out = super::gdt::groups(s, drawing, frames, dimensions);
     out.extend(centre_groups(s, drawing, frames, shown));
     out.extend(super::manual_weld::groups(s, drawing, frames, wait));
+    out.extend(super::edge_indication::groups(s, drawing, frames, wait));
     out
 }
 
@@ -449,6 +450,16 @@ pub(super) fn unframed(drawing: &Drawing, id: u64, status: &super::Status) -> Ve
         pending: false,
         rim: None,
     }));
+    marks.extend(drawing.edge_indications.iter().filter(|edge| edge.view == id).map(|edge| Mark {
+        object: edge.id,
+        view: id,
+        kind: ObjectKind::EdgeIndication,
+        group: None,
+        why: Some("its view has no frame".into()),
+        fonts: Vec::new(),
+        pending: false,
+        rim: None,
+    }));
     if drawing.view(id).is_some_and(|view| view.centre_marks.is_some()) {
         let reason = if let Some(apart) = apart {
             apart_why(apart)
@@ -489,9 +500,7 @@ fn scan(shown: &ShownSet, view: &ResolvedView) -> Result<(Vec<CircularEdge>, Vec
     let mut lines = Vec::new();
     for item in &shown.bodies {
         let Some(body) = shown.body(item) else { return Err(bad(CMD, "a shown body no longer exists")) };
-        // A section of its cut faces alone leaves out reference parts, as they aren't cut.
-        let alone = view.cut.as_ref().is_some_and(|cut| cut.faces_only.is_some());
-        if body.body.is_mesh() || (alone && item.reference) {
+        if body.body.is_mesh() {
             continue;
         }
         // A section view marks only what its cut keeps. A part drawn uncut keeps all of it.
@@ -514,17 +523,10 @@ fn scan(shown: &ShownSet, view: &ResolvedView) -> Result<(Vec<CircularEdge>, Vec
 const ON_CUT_MM: f64 = 1e-6;
 
 /// Whether a section view's `cut` keeps the model point `at`: it lies on the arrows' side of the
-/// cutting line, or on the line. A section of its cut faces alone keeps only what lies on the line, for
-/// nothing behind it is drawn. Without a cut everything is kept.
+/// cutting line, or on the line. Without a cut everything is kept.
 fn cut_keeps(cut: Option<&Cut>, at: Vec3) -> bool {
     let Some(cut) = cut else { return true };
     let p = cut.parent.to_local(at);
-    if cut.faces_only.is_some() {
-        return match cut.line.points() {
-            &[a, b, ..] => cad_geom::loop_lines::foot(p, [a, b]).is_some_and(|on_line| on_line.dist(p) <= ON_CUT_MM),
-            _ => false,
-        };
-    }
     let mut around = Aabb2::EMPTY;
     around.add(p);
     let Ok(region) = cut.line.kept(around) else { return true };
