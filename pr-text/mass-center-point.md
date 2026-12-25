@@ -20,8 +20,9 @@ How it decides:
 - It takes the bodies as they are at its step. A change to their shape, their material or Include in Mass moves it. A cut made after it does not.
 - One later step does move it: a Move of all its bodies takes the point along, as it does for any construction built on bodies ([#10127](https://github.com/tangency-labs/solidcraft/issues/10127)). The `leave` list of the Move keeps it in place.
 - Bodies left out of the mass do not count. A surface body does not count either, and the step says so.
-- A renamed body is still found. A body joined into another by Combine counts as the body it is part of now, and the step says so.
-- If a body is gone, or none of them has a mass, the step fails with the reason. It never falls back to the origin or to the bodies that are left.
+- A renamed body is still found, also at a further placement of its component. The point also stays on its body when the component or its features move to another component, when a link changes, and when a linked file is updated after a part was moved or renamed in it.
+- A body joined into another by Combine counts as the body it is part of now, at the placement that was picked, and the step says so.
+- If a body is gone, or none of them has a mass, the step fails with the reason. It never falls back to the origin, to the bodies that are left or to another placement of the same part.
 - In a component the point is in that component's coordinates, so it moves with the component.
 - A step inside a component sees each of its bodies once. Two placements of the same body are refused there, and the message says to activate the root, where both can be weighed.
 - A design without such a step does no extra mass calculation.
@@ -50,17 +51,21 @@ Also tested: undo of a material change, a renamed body, a body joined into anoth
 
 A cost test counts the bodies that are weighed: 0 in a design without the step, 2 for a point on two bodies, 0 when only another body's material changes or a later feature is added.
 
-Tests run at `e145cef7f8`, all passed. Those of `solidcraft-doc` and the 858 ran at `aef22e61e2`, which has the same engine and document code:
+Placements of one 20 mm cube, 200 mm apart, with a point on each. The points have to stay in place and on their bodies, and each design is also opened again: a placement moved into another component and out again with undo and redo, a pattern of components moved the same way, the body or its component renamed, its features moved to another component, one placement linked, extracted or replaced, and a linked design or STEP file updated after a part was moved in it. When the first placement is deleted, the step fails and names the body.
 
-- `solidcraft-engine`: 210 integration tests (construction geometry, mass and measuring), 858 for schemas and command contracts, and 548 library tests chosen by name (construction, mass, inertia, command contracts).
-- `solidcraft-ui-egui`: 643 library tests chosen by name (dialogs, Point window, timeline, icons, command help).
-- `solidcraft-doc`: 90 tests on construction geometry, references and pending formats, and 364 on evaluation cost and reuse.
+Tests run at the last commit, `a51377e822`, all passed:
 
-At the last commit, `e0a67abbed`, which only changes a test in `solidcore/crates/cad-geom`: the 4 mass tests of `cad-geom`.
+- `solidcraft-engine`: 459 integration tests chosen by name (construction geometry, mass and measuring, components, placements, links, patterns, Combine, deleting) and 765 library tests (construction, mass, inertia, command contracts). Two of the 459 first stopped for lack of memory beside a build, and passed when run again.
+- `solidcraft-doc`: 160 library tests chosen by name (construction geometry, assemblies, placements, renames, pending formats, and the two cost tests of this step).
+- `solidcraft-ui-egui`: 659 library tests chosen by name (dialogs, Point window, timeline, icons, command help).
+- `cargo check --profile ci --all-targets` for these three crates.
+- `cargo xtask` `lists`, `assets`, `icons`, `licences --check`, `skills`, `layers`, `ui-containers`, `ui-modules`, `mesh-decisions`, `app-geometry`, `maths-copies`, `raw-files`, `ui-text-ids`, `package-includes` and `i18n --check --no-registry`, `rustfmt --check` on the changed files and `scripts/test-format-pending.sh`.
 
-Also at `e0a67abbed`: `cargo xtask` `lists`, `assets`, `icons`, `licences --check`, `skills`, `layers`, `ui-containers`, `ui-modules`, `mesh-decisions`, `app-geometry`, `maths-copies`, `raw-files`, `ui-text-ids`, `package-includes` and `i18n --check --no-registry`, `rustfmt --check` on the changed files and `scripts/test-format-pending.sh`: passed.
+Run earlier, at `aef22e61e2`: 858 tests for schemas and command contracts, and 364 of `solidcraft-doc` on evaluation cost and reuse. At `e0a67abbed`: the 4 mass tests of `cad-geom`, which has not changed since.
 
 Not run here: the full test suites, clippy, the wasm check and `cargo xtask kernel-cases --coverage`. They are left to CI.
+
+Not tested: a design saved without the bodies of its links, whose linked file changes while the design is closed.
 
 ## Screenshots of the behavior (when observable)
 
