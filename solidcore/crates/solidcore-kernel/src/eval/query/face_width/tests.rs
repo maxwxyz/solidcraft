@@ -1,6 +1,6 @@
 //! Faces whose largest circle is known in closed form.
 
-use super::super::{Edge, Face, FaceWidth, Loop, Query, Record, Use};
+use super::super::{strip_length, Edge, Face, FaceWidth, Loop, Query, Record, Use};
 use crate::error::SolidError;
 use crate::eval::{Curve2, Frame, Surface};
 use crate::math::det;
@@ -120,6 +120,15 @@ fn a_long_strip_is_as_wide_as_its_short_side() {
     assert_eq!(q.face_narrower_than(0, 0.05).unwrap(), None);
 }
 
+/// A strip of 1 mm² that is 0.01 wide is 100 long; without a width there is no length.
+#[test]
+fn a_strips_length_is_its_area_over_its_width() {
+    assert_near(strip_length(1.0, 0.01).unwrap(), 100.0);
+    for (area, width) in [(1.0, 0.0), (0.0, 0.0), (-1.0, 1.0), (f64::NAN, 1.0)] {
+        assert_eq!(strip_length(area, width), None);
+    }
+}
+
 /// Narrower than the limit is below it: a 0.9 mm square is not narrow at 0.9 and is at 1.
 #[test]
 fn the_limit_itself_is_not_narrow() {
@@ -217,6 +226,40 @@ fn a_long_strip_as_wide_as_the_limit_but_for_a_hair_is_measured() {
     assert!((got.width - (0.05 - 1e-6)).abs() < 1e-8, "{}", got.width);
     let wider = ring(0.05 + 1e-6).face_narrower_than(0, 0.05);
     assert_eq!(wider.unwrap(), None);
+}
+
+/// A band between an S and the same S 0.01 higher is nowhere wider than that, and as wide where the
+/// S runs level, though both edges meet their chords in the middle, running as at their ends. Three
+/// of them in a row are one trim with knots.
+#[test]
+fn a_band_along_an_s_is_measured() {
+    for count in [1, 3] {
+        let far = 10.0 * f64::from(count);
+        let mut s = vec![[0., 0.]];
+        // The knot at each end of a cubic span three times, the first and the last once more.
+        let mut knots = vec![0.0; 4];
+        for i in 0..count {
+            let x = 10.0 * f64::from(i);
+            s.extend([[x + 10. / 3., 6.], [x + 20. / 3., -6.], [x + 10., 0.]]);
+            knots.extend([f64::from(i + 1); 3]);
+        }
+        knots.push(f64::from(count));
+        let back = s.iter().rev().map(|p| [p[0], p[1] + 0.01]).collect();
+        let band = vec![
+            Curve2::Spline {
+                knots: knots.clone(),
+                points: s,
+            },
+            line([far, 0.], [far, 0.01]),
+            Curve2::Spline {
+                knots,
+                points: back,
+            },
+            line([0., 0.01], [0., 0.]),
+        ];
+        let got = width(&face(plane(), vec![band], None), 0.05).width;
+        assert!((0.0095..=0.01 + 1e-9).contains(&got), "{got}");
+    }
 }
 
 /// A strip with a round place in it is as wide as that place: not narrow when it is wider than
