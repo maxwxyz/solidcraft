@@ -1,6 +1,6 @@
 # Measure: click a circle's diameter or radius to see it drawn on the circle
 
-Branch: `claude/measure-circle-leader`, tested at `b14cab0dac`
+Branch: `claude/measure-circle-leader`, tested at `9f5e7b323c`
 
 ---
 
@@ -24,7 +24,8 @@ Details:
 - It works for one whole circle: a round edge of a body or a circle in a sketch. A pair of items, an arc and the wall of a hole are listed and drawn as before.
 - The value, the centre and the axis come from the measurement, which reads the exact edge and not the display mesh. The ends are two fixed points of that circle.
 - The ends lie at 45° between the axes of the circle's plane. That way none of the standard views looks straight along the line.
-- The label sits just outside the rim, so the hole stays clear. If the rim is near the edge of the view, the label moves back inside.
+- The label sits just outside the rim, so the hole stays clear. If the rim is near the edge of the view, the label moves back inside, and you can drag it from there.
+- The ⌀ and the R line keep their text to mark and copy, like the other lines in the panel. A drag marks the text, a click shows the value in the view.
 - The choice stays when you pick another circle, so you can compare several holes without clicking the line each time.
 - For scripts, the two lines are `dialog:list:diameter` and `dialog:list:radius`. For a whole circle they take the place of the first two `dialog:report:measure_item_0_…` lines.
 
@@ -34,7 +35,7 @@ Changes a default: no
 
 ## Validation
 
-All of this ran on `b14cab0dac`, on Linux.
+Tested on Linux. The last commits (`9f5e7b323c`) followed the review; the test runs below say what ran on them.
 
 New tests, in the existing file `crates/ui-egui/src/measurement_ui_tests.rs`. The part is a plate of 20 × 10 × 5 mm with a ⌀4 mm hole in the middle.
 
@@ -45,19 +46,31 @@ New tests, in the existing file `crates/ui-egui/src/measurement_ui_tests.rs`. Th
 | The ⌀8 mm rim about the same axis | `⌀8.00 mm` and `R4.00 mm` on that rim, 1 mm higher | within 1e-12 mm |
 | Part moved by (30, 20, 10) and turned 90° about X | circle about (40, 15, 15), axis along Y | within 1e-9 mm |
 | Label dragged by 150 × 110 points, then five views | the line's ends are where the two model points are on the screen | within 0.1 point |
+| The label dragged away, in the same five views | its thin line joins the rim to the label | within 0.1 point |
+| A rim 5 points from the edge of a view 800 points wide, label dragged 50 to the left | the label moves by 50, its thin line still starts at the rim | within 0.01 point |
+| A drag over the ⌀ line and the R line in the panel, then copy | the whole text is copied, nothing is drawn | as expected |
 | Dual units, and a design in inches | `⌀4.00 mm [0.1575 in]`, `R0.0787 in [2.00 mm]` | as expected |
 | Nothing clicked, or the line clicked again | no line and no label in the view | as expected |
 | Two circles, an arc | nothing new to click, values as before | as expected |
 
 Test runs:
 
-- `solidcraft-ui-kit`, all library tests: 842 passed, 0 failed. The new control is in the kit's gallery test, in the light and the dark theme.
-- `solidcraft-ui-egui`, the tests for Measure, the tool panels, the message catalogs and the UI rules: 399 passed, 0 failed, 6 ignored. These six are marked as ignored in the source already.
-- `cargo fmt --all --check` and `cargo xtask` with `app-geometry`, `assets`, `i18n`, `layers`, `lists`, `maths-copies`, `mesh-decisions`, `raw-files`, `skills`, `ui-containers` and `ui-text-ids`: all passed.
+On `9f5e7b323c`:
 
-In the running app, a screenshot of the unchanged app and one of this branch are the same in every pixel as long as no line is clicked (same part, same view, 1280 × 720).
+- `solidcraft-ui-egui`, the tests for Measure, the view and the tool panels: 289 passed, 0 failed, 6 ignored. These six are marked as ignored in the source already.
+- `solidcraft-ui-kit`, the tests for the choice controls and the gallery: 54 passed, 0 failed. The new control is in the gallery test, in the light and the dark theme.
+- `cargo clippy` with `-D warnings` for `solidcraft-ui-kit`, `solidcraft-ui-egui` and `solidcraft`, all targets: no warnings.
+- `cargo fmt --all --check` and `cargo xtask` with `app-geometry`, `assets`, `layers`, `lists`, `maths-copies`, `mesh-decisions`, `raw-files`, `skills`, `ui-containers` and `ui-text-ids`: all passed.
 
-Not run here: the complete test suites, clippy and the wasm build. CI covers them.
+On `b14cab0dac`, before the review:
+
+- `solidcraft-ui-kit`, all library tests: 842 passed, 0 failed.
+- `solidcraft-ui-egui`, also the tests for the message catalogs and the UI rules: 399 passed, 0 failed, 6 ignored.
+- `cargo xtask i18n`: passed. No text changed since.
+
+In the running app, a screenshot of the unchanged app and one of `b14cab0dac` are the same in every pixel as long as no line is clicked (same part, same view, 1280 × 720).
+
+Not run here: the complete test suites and the wasm build. CI covers them.
 
 ## Screenshots of the behavior
 
@@ -119,7 +132,7 @@ After: the ⌀ line is clicked.
 
 ## Integration status
 
-Based on `main` at `47d91ba1d8`. That was still the newest commit of `main` on 25 December 2026, so there was nothing to merge.
+Based on `main` at `47d91ba1d8`. It merges without conflicts into `main` at `a72450a30b`, the newest commit on 25 December 2026.
 
 Three open pull requests touch the same area. They were checked with `git merge-tree`, as text only; the merged code was not built.
 
