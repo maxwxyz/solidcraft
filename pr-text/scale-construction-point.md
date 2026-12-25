@@ -13,7 +13,7 @@ Now the field takes both, besides everything it took before:
 
 A click on a face still takes the face.
 
-The construction point or the edge can belong to another part. The Scale is then about the point where it is shown, and stays about it when either part is moved. For this the Scale saves one new value, `placed` (`crates/doc/src/format/pending/scale-about-placed-point.rs`). A design saved earlier does not have it and keeps its result, also when its Scale is edited without picking another point.
+The construction point or the edge can belong to another part. The Scale is then about the point where it is shown, and stays about it when either part is moved. For this the Scale saves one new value, `placed`, with a construction point and with the middle of an edge (`crates/doc/src/format/pending/scale-about-placed-point.rs`). A design saved earlier does not have it and keeps its result, also when its Scale is edited without picking another point.
 
 Not changed here: a corner or a face of another part that is placed apart is still read as if it were on the scaled part, so the Scale is about the wrong place. That was so before this change.
 
@@ -25,9 +25,18 @@ Changes a default: no
 
 ## Validation
 
-Commit `549c692fb5`. Formatting of the changed files, `git diff --check` and `scripts/test-format-pending.sh` are clean. **Not compiled and not tested yet**: the first build is still running. The results go here once they are in.
+Commit `03532a00e9`:
 
-New or extended tests, in `dialogs_all_tests.rs`, `frames_tests.rs` and `schema/tests.rs`: Scale takes and follows a construction point, the middle of an edge and a round edge; a face stays a pick of its own; a construction point of another part is used where it is shown, also after either part moves and after saving and opening; and an older Scale keeps its result.
+- `cargo fmt --all -- --check`, `git diff --check` and `scripts/test-format-pending.sh`: clean.
+- The app crate's tests filtered to `scale`, `only_scale`, `fields_of_one_purpose`, `round_pick_tests`, `snap_wake` and `clipboard`: 72 passed, 0 failed. The test program was built without optimisation (`opt-level=0`) and run with a 32 MB thread stack.
+- The engine's tests filtered to `scale`, `schema::tests` and `references_match`: 179 passed, 0 failed. They ran on the engine code of this commit, before the last commit changed the app crate alone.
+- On `6572c42758`, where this branch starts, the new and extended tests fail in the versions of the first commit. The scene of two of them was corrected afterwards and not tried there again.
+
+Not run: the whole test suite, Clippy, the tests of the `doc` crate and the other tests; CI does that.
+
+New: Scale takes and follows a construction point, the middle of an edge and a round edge; a face stays a pick of its own, and a sketch point on another copy of its part is not taken; a construction point or the middle of an edge of another part is used where it is shown, also after either part moves and after saving and opening; an older Scale keeps its result.
+
+Test change: `scale_about_a_pick_on_a_moved_and_turned_part_is_about_that_pick` has the middle of an edge as another case, `hovering_a_round_pick_draws_its_axis_or_centre` has Scale's Base point as another field, and the schema tests list the new form of a reference. No existing expectation changes.
 
 ## Screenshots of the behavior (when observable)
 
@@ -43,7 +52,7 @@ After: Pin is the base point, and the box shrinks towards it.
 
 ## Integration status
 
-Starts at `6572c42758`, the head of #39692. Checked for text conflicts on `549c692fb5`: none with `main` at `47d91ba1d8`, with #40141 at `22ff61326b` or with #40221 at `95d0a75984`.
+Starts at `6572c42758`, the head of #39692. Checked for text conflicts on `03532a00e9`: none with `main` at `47d91ba1d8`, with #40141 at `22ff61326b`, with #40221 at `95d0a75984` or with `codex/edge-middle-point-fields` at `9e0271c4d2`.
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
 
