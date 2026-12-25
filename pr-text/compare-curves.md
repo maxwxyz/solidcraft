@@ -14,6 +14,7 @@ Now select two edges, or curves of a sketch or a 3D sketch, in any mix, and star
 - A ring and a label at the largest distance show it and the mean, for example "Largest 0.85 mm, Mean 0.47 mm".
 - The colour key, the range to type, **Limit** and the × that turns the colours off are the ones two bodies have.
 - What lies past an end of the second curve, or further away than the limit, is "Not compared": it is drawn in the plain body colour and counts neither in the largest distance nor in the mean.
+- Esc stops the measuring until the two are compared again. Each view of the design keeps the two curves compared there, also when their bodies are renamed, and undo brings back what was measured before.
 - It is a view only: the design stays as it is and there is no undo step.
 
 A command takes the same as `a` and `b`:
@@ -34,6 +35,7 @@ The reply has `curves`: `largest` (the distance, its point and the nearest point
 - An edge that only exists as a traced line between two free-form faces has no exact curve and is refused with that reason. The same goes for a sketch curve known only as points.
 - The coloured curve is drawn over the model and the sketches, 4 pixels wide, so that it can be read where a body or its own sketch line lies in front. While the colours show, the two curves stay selected but are drawn without the selection's blue: they lie close together, and it would cover the colours.
 - An edge is found again after its body has moved or changed, by its name.
+- The coloured curve is drawn while its body or its sketch is shown, so not on a body that is hidden or at 0 %.
 
 **Not in this change:** comparing a curve with a surface, which would give the distance a side.
 
@@ -111,8 +113,8 @@ Small window, 900 × 620:
 
 ## Integration status
 
-Builds on [Compare Bodies: colours show the distance at every point](https://github.com/tangency-labs/solidcraft/pull/40235) at `6c81b1375c`, which is based on `757210624b`. Merged as text and not built, with `git merge-tree`:
+Builds on [Compare Bodies: colours show the distance at every point](https://github.com/tangency-labs/solidcraft/pull/40235) at `89cb14d00a`, merged as `62b67f7aae`. Checked against, as text and without a build (`git merge-tree`):
 
 - `main` at `47d91ba1d8` (25 December 2026): no conflict.
-- [Compare Bodies: find deviations and regions on the exact faces, not mesh triangles](https://github.com/tangency-labs/solidcraft/pull/36346) at `37f3d7ff9b`: no conflict. It changes how two bodies are measured; two curves have their own kernel query and do not use it.
-- [Compare Bodies: review added and removed material in 3D and export the results](https://github.com/tangency-labs/solidcraft/pull/36514) at `ce0b9162b4`: the one conflict of a few lines in `crates/engine/src/cmd/compare.rs` that #40235 has with it already. This change adds none. When its review window opens from the same ribbon entry, two selected edges or curves should keep starting the colours, as that window compares material.
+- [Compare Bodies: find deviations and regions on the exact faces, not mesh triangles](https://github.com/tangency-labs/solidcraft/pull/36346) at `0510811fbb`: no conflict. It changes how two bodies are measured; two curves have their own kernel query and do not use it.
+- [Compare Bodies: review added and removed material in 3D and export the results](https://github.com/tangency-labs/solidcraft/pull/36514) at `ce0b9162b4`: one conflict of 26 lines in `crates/engine/src/cmd/compare.rs`, the one that #40235 has with it already. This change adds none. When its review window opens from the same ribbon entry, two selected edges or curves should keep starting the colours, as that window compares material.
