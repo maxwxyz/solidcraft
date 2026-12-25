@@ -75,7 +75,26 @@ The second placement of a component, turned and moved as above, comes out identi
 - `crates/engine/tests/unit/schema/compare_tests.rs`: `align_is_checked_at_every_level`
 - `solidcore/crates/cad-geom/src/affine.rs`: `points_onto_tests`, five tests
 
-The test runs at the final head are still going and follow here.
+Run on Linux at `bf66451fcf`, the head of this change:
+
+| Run | Result |
+|---|---|
+| engine unit tests, `compare` | 82 passed |
+| engine integration tests, `schema` (with `align_is_checked_at_every_level`) | 844 passed |
+| engine unit tests, `schema::` | 410 passed |
+| `solidcraft-mcp` unit tests (the agent skills are checked there) | 325 passed |
+| `cargo xtask kernel-stub` | builds without solidcore |
+| `cargo xtask wasm` | 61 crates build |
+| `cargo xtask` `lists`, `layers`, `app-geometry`, `mesh-decisions`, `maths-copies`, `skills`, `ui-text-ids`, `ui-containers` | passed |
+
+Run at `26920729b8`, whose code is the same but for the texts and the list named above:
+
+| Run | Result |
+|---|---|
+| `cad-geom`, all tests | 642 passed, 2 ignored |
+| Clippy with `-D warnings`, all targets: `solidcraft-engine`, `solidcraft-kernel`, `solidcraft-kernel-api`, `cad-geom` | no findings |
+
+Not run: the whole `cargo xtask ci`, the handbook build, Windows and macOS. A run of all engine unit tests in one process was ended after 4,534 of 13,883 passed. One failed in it, `a_join_right_after_the_first_open_of_a_step_file_works_on_the_part_its_check_healed`; alone it passed three times of three. It uses a check of imported files that the tests of one process share, and does not reach this change.
 
 ## Screenshots of the behavior (when observable)
 
@@ -114,7 +133,7 @@ What is refused:
 
 ## Integration status
 
-Builds on `158481478a` of #40235. The merge base with `main` is `bbf3c1b300`; today's `main` is not merged in.
+Builds on `158481478a`, the head of #40235, and needs it merged first. The merge base with `main` is `bbf3c1b300`; today's `main` is not merged in, and conflicts with it were not checked. #40421 changes the same command (`a` and `b` may be edges or curves) and also builds on #40235, so whichever lands second has to be brought together with the other in `crates/engine/src/cmd/compare.rs` and `crates/engine/src/schema/compare.rs`. CI has not been looked at.
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
 
