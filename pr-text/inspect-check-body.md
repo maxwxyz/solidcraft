@@ -42,7 +42,7 @@ Changes a default: no
 
 ## Validation
 
-Every expected value is worked out by hand from the sizes given. Measured with `solidcraft-cli`. The tests assert the same results.
+The expected numbers are worked out by hand from the sizes. The loft is compared with `diagnostics.validation` instead. Measured with `solidcraft-cli`. The tests assert the same results.
 
 | Case | Expected | Measured |
 |---|---|---|
@@ -67,13 +67,13 @@ More tests:
 Runs:
 
 - bb5cf87033 (the head): `cargo fmt --check`, `git diff --check`, clippy with `-D warnings` on `solidcraft-ui-egui`, the tests that a reading runs on a copy of the design (33 passed, 2 ignored), and `cargo xtask lists`, `mesh-decisions`, `app-geometry`, `layers`, `maths-copies`, `skills`, `i18n`, `ui-containers`, `raw-files` and `ui-text-ids`. All passed.
-- 6bd56508b1 (the head without one line in a test of `solidcraft-ui-egui`): the 13 tests for this command, 1279 schema, contract and hostile input tests of `solidcraft-engine` with `hostile_params_never_panic`, none failed. Clippy with `-D warnings` and all targets on `solidcraft-doc`, `solidcraft-engine` and `solidcraft-ui-egui`: no findings.
+- 6bd56508b1 (the head without one line in a test of `solidcraft-ui-egui`): the 13 tests that cover this command and 1279 schema, contract and hostile input tests of `solidcraft-engine` with `hostile_params_never_panic` (12 of the 13 are among them). None failed. Clippy with `-D warnings` and all targets on `solidcraft-doc`, `solidcraft-engine` and `solidcraft-ui-egui`: no findings.
 
 Not run: the full test suite and the browser build.
 
 A call that is cancelled through the session is answered with the usual "cancelled" error, like every command. `complete: false` with "the check was cancelled" is what the command itself returns. The test calls it directly.
 
-No command makes an edge with three faces, so that test builds the body by hand.
+I found no command that makes an edge with three faces, so that test builds the body by hand.
 
 ## Screenshots of the behavior (when observable)
 
