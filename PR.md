@@ -68,4 +68,4 @@ The pictures come from the app's own interface, drawn without a window or graphi
 
 ## Integration status
 
-The branch starts from `main` at `0b976da3bc`, where all checks above ran. On 25 December 2026 it also merged without conflicts with the newer `main` at `757210624b`; the checks were not run again on that merge. It merges cleanly with draft #39934 at `2fbcd1680d`; only the line in its test named above has to go.
+The branch starts from `main` at `0b976da3bc`; all checks above ran on the branch commit. On 25 December 2026 it also merged without conflicts with the newer `main` at `757210624b`; the checks were not run again on that merge. It merges cleanly with draft #39934 at `2fbcd1680d`; only the line in its test named above has to go.
