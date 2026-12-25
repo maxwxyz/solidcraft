@@ -15,9 +15,9 @@ Read on `main` at `0b976da3bc`, not run:
 ### How you imagine it working
 
 - Both tools take 3D lines, arcs, splines and linked 3D curves, alone or together with flat curves and edges.
-- The teeth of a 3D curve point away from its centre of curvature, as they do on a body edge.
+- The teeth of a 3D curve stand on the same side as they do on a body edge with the same shape.
 - Where two picked curves meet, the reply gives the angle and the curvature jump at that point. A designer sees at once whether the join is only tangent.
-- While a 3D point is dragged, the comb follows, as it does in a flat sketch.
+- After a 3D point is moved, the comb shows the new curve.
 
 ### How to check
 
