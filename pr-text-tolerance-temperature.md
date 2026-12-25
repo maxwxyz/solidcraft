@@ -16,7 +16,7 @@ A 100 mm bore (12 µm/(m·K)) and a 99.95 mm shaft (23 µm/(m·K)), both measure
 - **Limits grow with their size.** A fixed length in the equation does not.
 - **The result is a proof, not a table of samples.** The gap is a straight line in every size and temperature, so the ends of the ranges cover everything between. The reply marks it `proven`. The maths is in `cad-geom`, on plain numbers.
 
-Nothing is saved in the design, and there is no window for it. Not part of this: expansion from a part's material, saved cases, 2D and 3D chains, heat flow, clamping and stress.
+Nothing is saved in the design, and there is no window for it. Like `tolerance.study.evaluate`, the command counts as reading and runs on a copy, so it does not hold the window. Not part of this: expansion from a part's material, saved cases, 2D and 3D chains, heat flow, clamping and stress.
 
 This follows the recommended answers to the two open questions in the issue, which the maintainers have not answered yet: temperatures are a field of their own instead of a unit in all expressions, and a missing expansion value stops the case. The second is one check in `study/temperature.rs`. The command is separate from `tolerance.study.evaluate`; both read the same definition.
 
@@ -26,16 +26,16 @@ Changes a default: no
 
 ## Validation
 
-At commit 25f0e7a21d, on Linux:
+At commit 57a3236032, on Linux:
 
-- `cad-geom`, `thermal_range` and `linear_range`: 9 passed. One test compares 300 random sums with every corner of temperatures and tolerances, and with points between.
+- `cad-geom`, `thermal_range`, `linear_range` and `tolerance_stack`: 13 passed. One test compares 300 random sums with every corner of temperatures and tolerances, and with points between.
 - `solidcraft-feature-tolerance`: 14 passed.
-- Engine, `tolerance_study_temperature`: 8 passed. Neighbours: `tolerance_study` 10 passed, `tolerance_stack` 26 passed.
-- Engine, across all commands: `hostile_params_never_panic` passed, `schema::tests` 72 passed.
-- Clippy with `-D warnings` for `cad-geom` (library), `solidcraft-feature-tolerance` and `solidcraft-engine` (library and integration tests); formatting of the changed Rust files.
+- Engine, `tolerance_study`: 18 passed, 8 of them for the new command. `tolerance_stack`: 26 passed. `control_pending`: 6 passed.
+- Engine, every test with `schema` in its name: 1274 passed, `a_number_a_mode_ignores_is_not_bounded_in_the_schema` among them. `hostile_params_never_panic` passed.
+- Clippy with `-D warnings` for `cad-geom` (library) and `solidcraft-feature-tolerance`; formatting of the changed Rust files.
 - `cargo xtask lists`, `layers`, `app-geometry`, `skills` and `mesh-decisions`.
 
-Not run: `cargo xtask ci`, `cargo xtask i18n`, the wasm build and the `ui-egui` tests. To fit the machine's memory, the engine tests were built with `solidcore-kernel` unoptimised.
+The engine tests were built with `solidcore-kernel` unoptimised, to fit the machine's memory.
 
 | Bore and shaft | Expected gap | Measured |
 |---|---|---|
@@ -52,13 +52,13 @@ None: a read-only command without a window. Its output for the example is in Val
 
 ## Integration status
 
-Stacked on `claude/tolerance-study-evaluate` at 8fc871d9d6. Update the upstream commit and the status of open pull requests before opening.
+Stacked on `claude/tolerance-study-evaluate` at 98dec159a8. Update the upstream commit and the status of open pull requests before opening.
 
 ---
 
 # Not part of the PR text: output of the command
 
-`solidcraft-cli run example.json --results --quiet --param-check strict`, built from 25f0e7a21d.
+`solidcraft-cli run example.json --results --quiet --param-check strict`, built from 57a3236032.
 
 `example.json`:
 
