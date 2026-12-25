@@ -2,7 +2,7 @@
 
 ### Holes
 
-The concept says that no practice covers hole records. A public one is still missing. But the forum has tested holes with their own test cases in the [test rounds](https://www.mbx-if.org/home/cax/testrounds/) 54 to 57, and lists a member draft on hole information from 2021. NIST has [public test models](https://www.nist.gov/document/nist-pmi-step-files) with holes from 2024. So question 1 of the concept has an answer: the record is worth writing, because there are partners to test with. It stays an extra next to the dimension on the face.
+The concept says that no practice covers hole records. A public one is still missing. But the forum has tested holes with their own test cases in the [test rounds](https://www.mbx-if.org/home/cax/testrounds/) 54 to 57, and lists a member draft on hole information from 2021. NIST has [public test models](https://www.nist.gov/ctl/smart-connected-systems-division/smart-connected-manufacturing-systems-group/mbe-pmi-0) with holes from 2024. So question 1 of the concept has an answer: the record is worth writing, because there are partners to test with. It stays an extra next to the dimension on the face.
 
 Two details for the reader:
 

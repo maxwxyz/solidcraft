@@ -19,7 +19,7 @@ The free practice [Alternative Shapes 1.0](https://www.mbx-if.org/home/wp-conten
 
 In a STEP file both states belong to the same part number and revision. The second state has its own view with the mark `alternative shape representation`. If the two are steps of making the part, a relation says which comes first. For sheet metal that is the flat one, because the shop cuts first and bends then.
 
-@@STATES_MEASURED@@
+**What happens today.** I wrote a file with a folded and a flat shape of one part number, following chapter 6 of the practice, and read it with `main` at `47d91ba1d8`. It gives two bodies, "Folded" and "Flat", in two parts with the same name and number. So the parts list has two parts and the mass is counted twice. There is no message.
 
 ### How you imagine it working
 

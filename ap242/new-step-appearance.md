@@ -11,7 +11,7 @@ Read in the source at `47d91ba1d8`:
 | Case | Import | Export |
 |---|---|---|
 | Colour and transparency of a body or a face | yes | yes |
-| A second style that overrides the first on the same item | the first in the file wins | - |
+| A second style that overrides the first on the same item | the one with the lower record number wins, which is mostly the overridden one | - |
 | Colour of **one placed part** | dropped without a message | not possible, a look is saved per body, face and component |
 | One placed part hidden | dropped without a message | not possible |
 | Hidden body | comes in hidden | **goes out visible, without a message**, unless `visible_only` leaves it out |
@@ -19,7 +19,12 @@ Read in the source at `47d91ba1d8`:
 | Colour of edges, line styles, point symbols | dropped without a message | not written |
 | Pictures on a face, roughness, metal look | no | not written, no message |
 
-@@COLOUR_MEASURED@@
+I checked the import with small files written by hand:
+
+| File | Expected | Result |
+|---|---|---|
+| Box in red, overridden by blue | blue | **red**, no message |
+| Two equal plates in grey, the second one with its own red | grey and red | **both grey**, no message |
 
 The free practice [Model Styling and Organization 1.10](https://www.mbx-if.org/home/wp-content/uploads/2026/08/rec_prac_styling_org_v1.10.pdf) describes all of this except pictures. Chapter 5 is about one placed part. The colour points to the placed part through the list of placements from the top of the assembly down to it. It works the same in all four editions, in AP214 and in the second edition of AP203.
 
@@ -32,7 +37,7 @@ The free practice [Model Styling and Organization 1.10](https://www.mbx-if.org/h
 
 ### Acceptance tests
 
-- [ ] A body with a blue style and a red style that overrides it is red, in both orders of the records.
+- [ ] A body with a blue style and a red style that overrides it is red, whatever the record numbers are.
 - [ ] A design with a visible and a hidden body goes out and comes back with one visible and one hidden body. The mass is the same.
 - [ ] Two equal parts, one with its own red colour: only that one is red after import. Until this works, the message names one case.
 - [ ] The same in a nested assembly that is used twice: only one of the four parts is red.

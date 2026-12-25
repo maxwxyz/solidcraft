@@ -8,7 +8,7 @@ Checked on 2026-12-25. Working paper for a coverage study, not an issue text. On
 
 | What | State |
 |---|---|
-| SolidCraft | `main` at [`47d91ba1d8`](https://github.com/tangency-labs/solidcraft/commit/47d91ba1d84e0b78e2f288ce1e6621805e85f92a) (2026-12-25), read in the source. Own test files are being measured, results follow below |
+| SolidCraft | `main` at [`47d91ba1d8`](https://github.com/tangency-labs/solidcraft/commit/47d91ba1d84e0b78e2f288ce1e6621805e85f92a) (2026-12-25), read in the source. 21 small STEP files of our own were read with a build of this commit (results below) |
 | scx | clone of the fork at `3e3dc89396`, plus the branches of the open and landed pull requests. Read, not built |
 | Issues | the copies on the branch `claude/brief-issues`, with all comments, of 2026-12-25 |
 | Schema | the free long form EXPRESS files of Editions 1 to 4, counted by script |
@@ -63,7 +63,7 @@ Entities are counted per edition. "Reads", "writes" and "round trip" are SolidCr
 | A07 | Curved triangles and Edition 4 mesh topology | 0 / 3 / 3 / 17 | none | no: named as unsupported | no | no | refused by name | no change |
 | A08 | Point clouds and scans | 0 / 11 / 11 / 11 | none | no, silent | no | no | not named | no change |
 | A09 | Construction geometry | 2 / 2 / 2 / 2 | Supplemental Geometry 1.3 | no: comes in as bodies or not at all | part: only an axis for a dimension | no | comes in as bodies | + own list per part, read (#494) |
-| A10 | Alternative and representative shapes | 5 / 5 / 5 / 5 | Alternative Shapes 1.0 | no: every shape becomes a body | no | no | read; names landed | no change |
+| A10 | Alternative and representative shapes | 5 / 5 / 5 / 5 | Alternative Shapes 1.0 | no: every shape becomes a body, or a part of its own (measured below) | no | no | read; names landed | no change |
 | A11 | Units, measures, contexts, text, Part 21 sections | 115 / 118 / 118 / 118 | General Testing Instructions 2.1 | yes; anchor, reference and signature sections skipped | yes, always mm | yes | yes | + short parameters, inch as a simple unit (#537) |
 | A12 | Shape quality and equivalence results | 180 / 271 / 273 / 358 | none | no, silent | no | no | no | no |
 
@@ -101,7 +101,7 @@ Entities are counted per edition. "Reads", "writes" and "round trip" are SolidCr
 
 | ID | Area | Records in Ed. 1 / 2 / 3 / 4 | Public practice | SolidCraft reads | SolidCraft writes | Round trip | scx main | scx open PRs |
 |---|---|---|---|---|---|---|---|---|
-| D01 | Colours, styles, rendering, textures | 61 / 65 / 65 / 65 | Styling and Organization 1.10 | part: body and face colour; first style wins | part: body and face colour, opacity | yes for bodies and faces | part | + mesh and drawing colours |
+| D01 | Colours, styles, rendering, textures | 61 / 65 / 65 / 65 | Styling and Organization 1.10 | part: body and face colour; an overriding style is ignored | part: body and face colour, opacity | yes for bodies and faces | part | + mesh and drawing colours |
 | D02 | Layers and visibility | 4 / 4 / 4 / 4 | Styling and Organization 1.10 | yes: first layer as folder, hidden bodies hidden | part: folder as layer; hidden bodies go out visible | part | part | no change |
 
 ### E. Check values
@@ -205,7 +205,7 @@ Covered: **full** means that a concept handles reading, writing and what is repo
 | ID | Issues and PRs | Covered | Missing in the issues | Needs a new feature first | Next small step | Size | Text here |
 |---|---|---|---|---|---|---|---|
 | B01 | #36637, scx 420 | part | names in several languages, second part numbers, categories | no | fill number and revision on a normal insert (planned in #36637) | S | [comment-36635](comment-36635.md) |
-| B02 | #36635, #31156, #36565, scx 420 | part | quantity, alternates, substitutes, made-from; two usage kinds read wrongly | no | read usage kinds correctly (measured below) | S | [comment-36635](comment-36635.md) |
+| B02 | #36635, #31156, #36565, scx 420 | part | quantity, alternates, substitutes, made-from; three usage kinds read wrongly (measured below) | no | read the usage kinds correctly | S | [new-step-usage-kinds](new-step-usage-kinds.md), [scx-new-usage-kinds](scx-new-usage-kinds.md), [comment-36635](comment-36635.md) |
 | B03 | #36635 (postponed), #24799 | part | a mapping at all; the practice was missed so far | no, configurations exist | name the configuration a file was filtered for | M | [comment-36635](comment-36635.md), [comment-24799](comment-24799.md) |
 | B04 | #36635, #39272, scx 430 | full | nothing without a text | no, linked parts exist | first PR of #36635 | S | - |
 | B05 | #24799 (requirements), #36635 (named) | part | what STEP can hold and what a CAD program should show | yes, data management | name approvals and changes; feed RFC 0022 | S | [comment-24799](comment-24799.md), [comment-39233](comment-39233.md) |
@@ -344,7 +344,7 @@ flowchart LR
 |---|---|---|---|
 | 1 | Say what was not used and not written | #39233, #39234, `comment-39233.md`, `comment-39234.md`, `scx-comment-427.md` | ends silent loss for all 59 areas at once |
 | 2 | Coverage table and test | `new-step-coverage-table.md` | keeps step 1 true for every later change |
-| 3 | Wrong results first | assembly links that are read wrongly, see below | these change mass, count or position without a message |
+| 3 | Wrong results first | `new-step-usage-kinds.md`, `scx-new-usage-kinds.md`, first steps of `new-step-appearance.md` and `new-step-part-states.md` | these change mass, count or position without a message |
 | 4 | Part number, revision, attributes on a normal insert | #36637, `comment-36635.md` | small, and most files have them |
 | 5 | PMI and views, IDs, check values | #36561, #36562, #36564, #36632, #36633 | under way |
 | 6 | Notices on export control, usage rights, signatures | `new-step-handling-notices.md` | small, no new feature needed |
@@ -368,11 +368,36 @@ SolidCraft at `47d91ba1d8`:
 | Unknown shape items are skipped without a word | [`step_in/mod.rs:1290`](https://github.com/tangency-labs/solidcraft/blob/47d91ba1d84e0b78e2f288ce1e6621805e85f92a/crates/kernel-solidcore/src/step_in/mod.rs#L1290) |
 | Only `PRODUCT_DEFINITION` counts as the root of an assembly | [`step_in/mod.rs:2660`](https://github.com/tangency-labs/solidcraft/blob/47d91ba1d84e0b78e2f288ce1e6621805e85f92a/crates/kernel-solidcore/src/step_in/mod.rs#L2660) |
 | `SPECIFIED_HIGHER_USAGE_OCCURRENCE` is read like a normal placement | [`step_in/mod.rs:640`](https://github.com/tangency-labs/solidcraft/blob/47d91ba1d84e0b78e2f288ce1e6621805e85f92a/crates/kernel-solidcore/src/step_in/mod.rs#L640) |
-| The first style of an item wins, also over an overriding one | [`step_in/mod.rs:652`](https://github.com/tangency-labs/solidcraft/blob/47d91ba1d84e0b78e2f288ce1e6621805e85f92a/crates/kernel-solidcore/src/step_in/mod.rs#L652) |
+| The style with the lower record number wins, also over an overriding one | [`step_in/mod.rs:652`](https://github.com/tangency-labs/solidcraft/blob/47d91ba1d84e0b78e2f288ce1e6621805e85f92a/crates/kernel-solidcore/src/step_in/mod.rs#L652) |
 | Anchor, reference and signature sections are skipped | [`p21.rs:1370`](https://github.com/tangency-labs/solidcraft/blob/47d91ba1d84e0b78e2f288ce1e6621805e85f92a/solidcore/crates/solidcore-record/src/step/p21.rs#L1370) |
 | Dimensions are read and then not kept | [`annotation_import.rs:75`](https://github.com/tangency-labs/solidcraft/blob/47d91ba1d84e0b78e2f288ce1e6621805e85f92a/crates/engine/src/cmd/annotation_import.rs#L75) |
 
 scx at `3e3dc89396`: the reader is in `crates/scx-p21/src/product.rs` and `crates/scx-step/src/`, the report of unused records in `crates/scx-step/src/unused.rs` on the landed branches.
+
+### Measured with own files
+
+The files are in `testfiles/`. I wrote them by hand from the schema, and they were not checked with a schema checker. SolidCraft was the function `step_import` of the default reader at `47d91ba1d8`, on Linux. That is the reader behind `file.insert_step`. The app itself was not started, so a message that the app adds later would not show here.
+
+| File | Content | Result in SolidCraft |
+|---|---|---|
+| `00_control_assembly` | two placed plates | right |
+| `01_root_with_documents` | the same, top part with a document | **1 plate at the origin**, assembly lost, message about an unreachable part |
+| `02_specified_higher_usage` | one plate in a subassembly, named once more from the top | **2 plates**, no message |
+| `03_quantified_usage` | 4 screws as a quantity, at x = 50 mm | **1 screw at the origin**, no assembly, no message |
+| `06_csg_only`, `08_swept_disk_only`, `12_face_based_surface` | one shape of a kind that isn't read | refused: "the file has no solids" |
+| `07_csg_beside_brep` | a box, and a Boolean tree beside it | the box, no message |
+| `09_point_cloud_beside_brep` | a box and a point cloud | the box, no message |
+| `10_construction_plane` | a box and a reference plane | the box, no message |
+| `11_anchor_signature` | a plate, with a signature section | the plate, no message |
+| `13_overriding_colour` | red, overridden by blue | **red**, no message |
+| `14_rights_beside_brep` | a plate with a security class and a usage right | the plate, no message |
+| `15_tessellated_solid` | a tetrahedron as triangles | right, one closed mesh body |
+| `16_curved_triangles` | the same as curved triangles | refused, the message names the record |
+| `17_states_by_practice` | folded and flat shape of one part | **2 parts**, no message |
+| `19_quality_report` | a box with a failed quality result | the box, no message |
+| `20_colour_of_one_placement` | two grey plates, one with its own red | **both grey**, no message |
+
+The structure reader of scx at `3e3dc89396` (`scx-p21`) with the same files: 01 is right. 02 has the extra plate. 03 loses the usage and lists it as refused. 17 gives two parts.
 
 ## Files in this folder
 
@@ -382,6 +407,7 @@ Placeholders in double braces, for example `{{new-step-part-states}}`, stand for
 
 | File | Subject |
 |---|---|
+| `new-step-usage-kinds.md` | **bug**: an extra part, a lost assembly, a lost position |
 | `new-step-coverage-table.md` | list of all records with a state, checked by a test |
 | `new-step-handling-notices.md` | show export control, usage rights and signatures from a file |
 | `new-step-appearance.md` | colour of one placed part, order of styles, hidden bodies on export |
@@ -425,6 +451,7 @@ Placeholders in double braces, for example `{{new-step-part-states}}`, stand for
 
 | File | Target | Subject |
 |---|---|---|
+| `scx-new-usage-kinds.md` | new issue | **bug**: an extra part, a refused usage |
 | `scx-new-unused-records.md` | new issue | hand over unused records and take them back |
 | `scx-new-constructed-solids.md` | new issue | primitives, swept solids, Boolean trees |
 | `scx-comment-436.md` | scx 436 | where the remaining areas belong |
@@ -435,6 +462,8 @@ Placeholders in double braces, for example `{{new-step-part-states}}`, stand for
 The texts of #23752, #24248 and #24799 were not among the copied issues. I know only their titles. Read the issue before posting there.
 
 `entities.tsv` has one line for each record type: first and last edition, area, and which reader and writer names it.
+
+`testfiles/` has the STEP files of the table above. They are written by hand for this check and can be used as a start for regression tests.
 
 ## Search for duplicates before proposing a new issue
 
@@ -447,8 +476,9 @@ Searched in the list of all open titles (`issues/open-titles.tsv`) and in the co
 | `new-step-appearance.md` | occurrence colour, instance colour, hidden, invisibility, texture, line style | #33468 is about a material hiding a colour. Hidden bodies on import are done. Nothing on export or on one placed part |
 | `new-step-handling-notices.md` | signature, signed, classification, export control, confidential, usage right | none about STEP. #39239 only says that signatures are never carried along |
 | `new-step-archive-check.md` | archive, LOTAR, long term | none. #36562 has a loss report, #36633 has check values. Neither gives one verdict for a file |
+| `new-step-usage-kinds.md` | duplicate, twice, quantity, usage, occurrence, position, placement, the three record names | none in the titles or the copied texts. #36635 is about linked files, #36565 about PMI on placements |
 | `new-step-coverage-table.md` | coverage, schema check, conformance, express | #2664 is about mutation testing of STEP code. #13736 has a table by hand, without a test |
-
+| `scx-new-usage-kinds.md` | usage, occurrence, quantified, higher usage | no copied scx issue names these records. None of the 114 branches of the scx fork changes this code |
 | `scx-new-unused-records.md` | unused, unread, records, extra data | scx 427 names unused records and doesn't hand them over. The general way to carry extra data from decision 6 in scx 436 has no issue in our copies |
 | `scx-new-constructed-solids.md` | CSG, primitive, swept | scx 427 names them as "constructed solids" and stops there |
 

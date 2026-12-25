@@ -5,6 +5,7 @@ I went through all record types of the four free schemas and matched them with t
 | Area | Where |
 |---|---|
 | Records no reader uses, handed over and written back | {{scx-new-unused-records}} |
+| Usage records that give a wrong tree (bug) | {{scx-new-usage-kinds}} |
 | Solids by construction: primitives, swept solids, Boolean trees | {{scx-new-constructed-solids}} |
 | Point clouds, groups of the report | [427](https://github.com/tangency-labs/scx/issues/427), see the comment there |
 | Curved triangles, hybrid solids | noted at [419](https://github.com/tangency-labs/scx/issues/419), no issue until a file exists |

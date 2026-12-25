@@ -4,7 +4,15 @@ STEP import: read solids given as blocks, cylinders, Boolean trees and swept pro
 
 Not every STEP file holds a finished shape with faces and edges. Some describe a solid by how it is made: a block minus a cylinder, a profile moved along a line, a disk swept along a curve for a wire or a pipe. Such files come from calculation tools, plant design and scripts.
 
-@@CSG_MEASURED@@
+**What happens today.** I wrote small files by hand and read them with `main` at [`47d91ba1d8`](https://github.com/tangency-labs/solidcraft/commit/47d91ba1d84e0b78e2f288ce1e6621805e85f92a):
+
+| In the file | Result |
+|---|---|
+| Only a block minus a cylinder, as a Boolean tree | refused: "no bodies (the file has no solids)" |
+| Only a wire as a disk swept along a line | refused with the same text |
+| A normal box, and the Boolean tree beside it | the box comes in. **Nothing says that the second solid is missing** |
+
+The text is wrong for the user. The file does have a solid, SolidCraft just can't read this kind.
 
 ### What the schema has
 

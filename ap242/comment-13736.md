@@ -36,6 +36,7 @@ Level 3 for all records would be complete only on paper. SolidCraft doesn't need
 | Security class, export licence, usage rights, signatures | {{new-step-handling-notices}} |
 | One verdict on whether a file is fit for an archive | {{new-step-archive-check}} |
 | A table that a test keeps true | {{new-step-coverage-table}} |
+| **Bug:** an extra part, a lost assembly or a lost position with some assembly records | {{new-step-usage-kinds}} |
 
 The rest went as comments to existing issues, among them variants, spare parts and quantities #36635, quality reports on shapes #36633, curves and scans #36644, mates and motion states #36636, limits for composite plies #36640, tasks and work orders #36642.
 
@@ -57,7 +58,7 @@ flowchart LR
 ```
 
 1. #39233 with a plain word for every area. This alone gives level 1 on import.
-2. Small fixes that need no design: order of styles, hidden bodies on export, the usage kinds in #36635.
+2. Fixes that need no design: wrong assemblies ({{new-step-usage-kinds}}), overriding styles and hidden bodies on export ({{new-step-appearance}}).
 3. The coverage table, so that this comment doesn't get old.
 4. PMI, IDs and check values as planned.
 5. The rest as in the picture.
