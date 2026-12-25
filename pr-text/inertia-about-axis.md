@@ -51,19 +51,21 @@ The block of the issue: 40 × 20 × 10 mm, one corner at the origin, default mat
 | line through the center of mass along Z | 1720 g·mm² | the same |
 | corner at 40, 20, 10 | m (a² + b²) / 3 on the diagonal, −m·a·b / 4 beside it | the same, and equal to `about: [40, 20, 10]` |
 
-- `cargo test -p solidcraft-engine --lib component::properties::tests`: 48 passed. Five are new:
+- `cargo test -p solidcraft-engine --lib -- component::properties::tests`: 48 passed. Five are new:
   - the block's values above;
   - a cylinder about its round face, its circular edge, its origin axis, a construction axis and point and a sketch line (m·r²/2 about its own axis);
   - a part moved, turned, with moves not captured and in an exploded view keeps 1720 g·mm² about its own edge;
   - an edge of the second placement is that placement's, also where edges of both cross;
   - 16 refusals with their reasons: an edge or vertex rounded away (picked by name, and by a point 0.3 mm from the new edges), an ellipse edge, a flat face, a body, axis or point that does not exist, and malformed input.
 - The existing test of a body with unknown inertia also checks that the moment about an axis is `null` and that the body is named.
-- `cargo test -p solidcraft-engine --test integration schema::component`: 24 passed (what `about` accepts and refuses, and the reply against its schema).
-- `cargo test -p solidcraft-engine --lib schema::tests:: hostile_params_never cmd::mass_properties cmd::construct crash_share::tests::every_commands script_api::tests recipe`: all passed.
-- `cargo test -p cad-geom --lib mass` in `solidcore/`: 6 passed, 3 of them new (the closed forms, a block 3.7 km from the world origin still gives 1720 g·mm², and no mass or no direction gives no value).
+- `cargo test -p solidcraft-engine --test integration -- schema::component`: 24 passed (what `about` accepts and refuses, and the reply against its schema).
+- `cargo test -p solidcraft-engine --lib -- schema::tests:: hostile_params_never cmd::mass_properties cmd::construct crash_share::tests::every_commands script_api::tests recipe`: 123 passed.
+- `cargo test -p cad-geom --lib -- mass` in `solidcore/`: 6 passed, 3 of them new (the closed forms, a block 3.7 km from the world origin still gives 1720 g·mm², and no mass or no direction gives no value).
 - `cargo xtask lists`, `app-geometry`, `layers`, `mesh-decisions` and `skills`: no findings.
 
-Not run here: clippy, the wasm build and the full test suites. CI runs them.
+The app crates were built without optimisation to fit the machine's memory; that changes speed, not results.
+
+Not run here: clippy, the wasm build, `cargo xtask i18n` and the full test suites. CI runs them.
 
 Test change: `tests/units/length_fields.txt` lists every point and length field of every command by its path. `about` now has its own schema type, so its two old lines are replaced by the new paths; the test that owns the list wrote it (`LENGTH_FIELDS_BLESS=1`). No expected value changed.
 
@@ -73,4 +75,4 @@ Nothing to see in this step: it adds command input and output. The window comes 
 
 ## Integration status
 
-Built on upstream `main` at 0b976da3bc. A trial merge with `main` at 757210624b had no conflicts. No open pull request does the same (checked on 25 December 2026). [#39806, a mass of its own for a body](https://github.com/tangency-labs/solidcraft/pull/39806), touches the same totals and may need a look when both are in.
+Built on upstream `main` at 0b976da3bc. A trial merge with `main` at df6894798a had no conflicts. No open pull request does the same (checked on 25 December 2026). [#39806, a mass of its own for a body](https://github.com/tangency-labs/solidcraft/pull/39806), touches the same totals and may need a look when both are in.
