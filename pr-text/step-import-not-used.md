@@ -87,6 +87,14 @@ Before, with the published release 0.72.1: the status line and Messages say only
 
 ![Release 0.72.1 after opening hinge-plate.step: the status line and the Messages list say only "Opened hinge-plate"](images/step-import-not-used-before.png)
 
+After: the status line names the first four kinds, and Messages lists all of them with the STEP records they are written as.
+
+![After opening hinge-plate.step: the status line names joints, hole features, wire harness segments, additive manufacturing setups and two further kinds, and the Messages list gives the STEP records of all six](images/step-import-not-used-after.png)
+
+![The same window without the Messages list](images/step-import-not-used-after-status.png)
+
+The pictures after come from a window test build of `a6aacf11fc`. Its code is `db3f00a035` plus the command of #39239, which changes nothing in what an import says. It draws with a software renderer. A test build has no window buttons and shows the version of the source tree, 0.71.0.
+
 The command line, `solidcraft-cli eval hinge-plate.step`, prints nothing on stderr with release 0.72.1. Built from `db3f00a035` it prints:
 
 ```text
