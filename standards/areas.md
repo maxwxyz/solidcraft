@@ -126,4 +126,4 @@ Catalogues read on 25 December 2026. They confirm number, edition and status, no
 - GOST: [Russian Institute of Standardization](https://nd.gostinfo.ru/search.aspx), also for the drawing standards that change on 1 October 2027
 - EN and DIN: [EVS](https://www.evs.ee/en), [DIN Media](https://www.dinmedia.de/en), for example [DIN 824](https://www.dinmedia.de/en/standard/din-824/891673) and [DIN 2769](https://www.dinmedia.de/de/norm/din-2769/364625893)
 
-Not confirmed in a catalogue: the present editions of ASME B4.1, DIN 509, ANSI B92.1, AGMA, AISC 360, NFPA 79, SAE J429, SAE ports, ASTM A6, ASME B36.10M and IEC 60617. They are named without a year.
+Not confirmed in a catalogue: the present editions of ASME B4.1, DIN 509, ANSI B92.1, AGMA, AISC 360, NFPA 79, SAE J429, SAE ports, ASTM A6, ASME B36.10M, IPC-2221C, IEC 60617 and the US federal rules (29 CFR 1910). Most of them are named without a year.

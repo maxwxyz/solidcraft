@@ -13,3 +13,5 @@ Two ways to avoid this, both small:
 I would take the first one here. A place that shows all standards of a design is a separate proposal (collecting issue: "Standards").
 
 One more check that is worth a test: a drawing with a profile of its own, for example from a template, should show its own name in the row. It shouldn't be replaced by a built-in profile when only the number of decimals is changed.
+
+Read in `main` at `47d91ba1d8` and in the description here, not tried in the app.

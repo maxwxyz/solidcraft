@@ -9,3 +9,5 @@ For an inch bolt the window offers the metric list and starts with "8.8" ([`part
 3. Strength values only from a checked source. The name alone already makes the parts list right.
 
 Stainless classes for metric screws are #24215 and don't overlap with this.
+
+Read in `main` at `47d91ba1d8`, not tried in the app.
