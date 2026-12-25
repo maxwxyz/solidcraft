@@ -46,31 +46,20 @@ In `dialogs_weld_tests.rs` a pick is taken out with the panel's own event, which
 
 ## Validation
 
-On Linux, on commit a4ac1e409b:
+On Linux, on commit 3a16f01044:
 
 | Crate | Tests | Result |
 |---|---|---|
-| `display-units` | all | 10 passed |
-| `ui-kit` | all unit tests | 854 passed |
-| `ui-egui` | all unit tests | 12569 passed, 61 ignored |
-| `ui-egui` | `scenarios` | 217 passed, 1 ignored |
-| `ui-egui` | `integration` | 133 passed, 4 ignored |
-| `ui-egui` | `icon_audit`, `broken_view_preview` | 6 passed, 1 ignored |
-
-- `cargo clippy --all-targets -- -D warnings` for `solidcraft-ui-egui`, `solidcraft-ui-kit` and `solidcraft-display-units`: clean.
-- `cargo xtask fmt --check`, `lists`, `ui-containers`, `ui-modules`, `layers` and `skills`: pass.
-
-After that the last two commits of #40339 were merged in 6ee23608ea. On that commit:
-
-| Crate | Tests | Result |
-|---|---|---|
+| `display-units` | all | 11 passed |
+| `ui-kit` | all unit tests | 855 passed |
+| `ui-egui` | all unit tests | 12573 passed, 61 ignored |
+| `solidcraft-doc` | all unit tests | 3123 passed, 41 ignored |
 | `solidcraft-engine` | `integration`, filter `generator` | 70 passed |
-| `ui-egui` | unit tests, filter `dialogs_assembly` | 281 passed, 3 ignored |
-| `ui-kit` | all unit tests | 854 passed |
 
-- They include the three tests #40339 extends there: `a_table_number_with_a_real_minus_is_a_number`, `offsets_typed_as_expressions_stay_expressions_on_a_turned_part` and `a_minus_in_a_value_cell_is_written_as_typed_and_words_keep_theirs`.
-- `cargo check --locked -p solidcraft-sketch`: passes.
-- `cargo xtask lists`, `ui-containers`, `ui-modules`, `layers` and `skills`: pass.
+- `cargo clippy --all-targets -- -D warnings` for `solidcraft-ui-egui`, `solidcraft-ui-kit`, `solidcraft-display-units` and `solidcraft-doc`: clean.
+- `cargo xtask fmt --check`, `lists`, `ui-containers`, `ui-modules`, `layers`, `skills`, `app-geometry` and `mesh-decisions`: pass.
+
+The integration tests of `ui-egui` ran on the earlier commit a4ac1e409b, not again after the last fixes: `scenarios` 217 passed, 1 ignored; `integration` 133 passed, 4 ignored; `icon_audit` and `broken_view_preview` 6 passed, 1 ignored. `cargo check --locked -p solidcraft-sketch` passed on 6ee23608ea.
 
 The unit tests were built with the `ci` profile, `ui-egui` itself without optimisation and debug information, and ran in separate processes.
 

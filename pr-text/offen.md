@@ -2,8 +2,26 @@
 
 - Head of 40366: `3a16f01044e480fae2cf28c1715327ca29ed2c03`, pushed.
 - 40339 stays on `328b2074ab835f6fc95192242a41c1554348cb4d`. Nothing was pushed to `claude/signs-1-input`; the fixes to its files are part of 40366.
-- Done on 3a16f01044, no failure so far: `display-units` 11 passed, `ui-kit` 855 passed, `solidcraft-doc` filters `expr::` and `config::rules` 61 passed, `ui-egui` filters `dim_view`, `params_`, `dialogs_weld`, `weld_panel`, `transform_feedback`, `design_properties` and `a_reported_status` 325 passed. Clippy for `ui-egui`, `ui-kit`, `display-units` and `solidcraft-doc`: clean. `cargo xtask fmt --check`, `lists`, `ui-containers`, `ui-modules`, `layers`, `skills`, `app-geometry` and `mesh-decisions`: pass.
-- Still running: all unit tests of `ui-egui` and `solidcraft-doc`, and the `generator` tests of the engine.
+
+## Tests
+
+40366, commit 3a16f01044, no failure:
+
+| Crate | Tests | Result |
+|---|---|---|
+| `display-units` | all | 11 passed |
+| `ui-kit` | all unit tests | 855 passed |
+| `ui-egui` | all unit tests | 12573 passed, 61 ignored |
+| `solidcraft-doc` | all unit tests | 3123 passed, 41 ignored |
+| `solidcraft-engine` | `integration`, filter `generator` | 70 passed |
+
+The three tests 40339 extends (generator, joint offsets, grid) are among them. Clippy with `-D warnings` for `ui-egui`, `ui-kit`, `display-units` and `solidcraft-doc`: clean. `cargo xtask fmt --check`, `lists`, `ui-containers`, `ui-modules`, `layers`, `skills`, `app-geometry`, `mesh-decisions`: pass. Not run again on this commit: `scenarios`, `integration`, `icon_audit` and `broken_view_preview` of `ui-egui` (green on a4ac1e409b).
+
+40339, commit 328b2074ab: no run of its own here. Its merge into 40366, commit 6ee23608ea: engine `generator` 70 passed, `ui-egui` filter `dialogs_assembly` 281 passed and 3 ignored, `ui-kit` 854 passed, `cargo check --locked -p solidcraft-sketch` passes.
+
+## Text of 40366
+
+`signs-readouts.md` has the additions: weld picks (under Change), `dialogs_weld_tests.rs` (under Test change), the new Validation and the new Integration status.
 
 ## Findings in the files of 40339, fixed in 40366
 
