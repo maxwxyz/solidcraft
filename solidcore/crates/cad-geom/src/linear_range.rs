@@ -2,7 +2,10 @@
 //! each input adds to either end and a bound on what rounding may have moved.
 //!
 //! An input named by several terms is one quantity: its coefficients are added first, so
-//! `x - x` is 0 and not twice the width of `x`.
+//! `x - x` is 0 and not twice the width of `x`. They are rounded only at the end, so coefficients
+//! that cancel leave 0 in whatever order they come.
+
+use crate::correlation::exact_sum;
 
 /// One input: a nominal value and its lowest and highest deviation from it (`lower <= upper`).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -32,6 +35,9 @@ pub struct Share {
     /// All of its coefficients added up. Above 0 the sum is lowest at the input's lower limit,
     /// below 0 at its upper one.
     pub coefficient: f64,
+    /// The absolute values of its coefficients added up, which the rounding of `coefficient` grows
+    /// with.
+    pub weight: f64,
     /// How far the input moves the sum from its nominal value to its minimum.
     pub to_min: f64,
     /// How far the input moves the sum from its nominal value to its maximum.
@@ -71,19 +77,23 @@ pub struct LinearRange {
 pub fn linear_range(constant: f64, inputs: &[Input], terms: &[Term]) -> Option<LinearRange> {
     let mut place: Vec<Option<usize>> = vec![None; inputs.len()];
     let mut shares: Vec<Share> = Vec::new();
+    // The coefficients of each share, in the order of the terms.
+    let mut coefficients: Vec<Vec<f64>> = Vec::new();
     let mut weight = constant.abs();
     for term in terms {
         let input = inputs.get(term.input)?;
         let deviation = input.lower.abs().max(input.upper.abs());
         weight += term.coefficient.abs() * (input.nominal.abs() + deviation);
         let slot = place.get_mut(term.input)?;
-        if let Some(share) = slot.and_then(|at| shares.get_mut(at)) {
-            share.coefficient += term.coefficient;
+        if let Some(own) = slot.and_then(|at| coefficients.get_mut(at)) {
+            own.push(term.coefficient);
         } else {
             *slot = Some(shares.len());
+            coefficients.push(vec![term.coefficient]);
             shares.push(Share {
                 input: term.input,
-                coefficient: term.coefficient,
+                coefficient: 0.0,
+                weight: 0.0,
                 to_min: 0.0,
                 to_max: 0.0,
             });
@@ -91,8 +101,10 @@ pub fn linear_range(constant: f64, inputs: &[Input], terms: &[Term]) -> Option<L
     }
 
     let (mut nominal, mut to_min, mut to_max) = (constant, 0.0, 0.0);
-    for share in &mut shares {
+    for (share, own) in shares.iter_mut().zip(&coefficients) {
         let input = inputs.get(share.input)?;
+        share.coefficient = exact_sum(own.iter().copied());
+        share.weight = own.iter().map(|c| c.abs()).sum();
         let c = share.coefficient;
         let (low, high) = if c < 0.0 {
             (input.upper, input.lower)
@@ -169,6 +181,32 @@ mod tests {
         let r = linear_range(0.0, &inputs, &[term(0, 1.0), term(1, 1.0), term(0, -1.0)]).unwrap();
         assert_eq!((r.nominal, r.min, r.max), (2.0, 1.5, 2.5));
         assert_eq!(r.shares.len(), 2);
+    }
+
+    /// `1 + 0.1 - 1 - 0.1` leaves 8.3e-17 when added up from the left, and 0 in the other order.
+    /// `0.1 + 0.2 - 0.3` is no such case: the nearest doubles of the three really add up to
+    /// `2^-55`, whatever the order.
+    #[test]
+    fn coefficients_cancel_in_any_order() {
+        let inputs = [input(30.0, -0.3, 0.3), input(2.0, -0.5, 0.5)];
+        let of = |coefficients: &[f64]| {
+            let own = coefficients.iter().map(|&c| term(0, c));
+            let terms: Vec<Term> = own.chain([term(1, 1.0)]).collect();
+            linear_range(0.0, &inputs, &terms).unwrap()
+        };
+        for coefficients in [[1.0, 0.1, -1.0, -0.1], [0.1, 1.0, -0.1, -1.0]] {
+            let r = of(&coefficients);
+            let share = r.shares[0];
+            assert_eq!(
+                (share.coefficient, share.to_min, share.to_max),
+                (0.0, 0.0, 0.0)
+            );
+            assert_eq!(share.weight, 2.2);
+            assert_eq!((r.nominal, r.min, r.max), (2.0, 1.5, 2.5));
+        }
+        for coefficients in [[0.1, 0.2, -0.3], [-0.3, 0.2, 0.1], [0.2, -0.3, 0.1]] {
+            assert_eq!(of(&coefficients).shares[0].coefficient, f64::EPSILON / 8.0);
+        }
     }
 
     /// 1e-200 times 1e-124 is above 0 and no double: the bound says that the end may be off.

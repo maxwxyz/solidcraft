@@ -152,7 +152,7 @@ impl Correlation {
 /// The sum of `terms`, rounded only at its end: large ones that cancel leave the small ones, in
 /// whatever order they come. The parts kept do not overlap (J. R. Shewchuk, "Adaptive Precision
 /// Floating-Point Arithmetic and Fast Robust Geometric Predicates", 1997).
-fn exact_sum(terms: impl Iterator<Item = f64>) -> f64 {
+pub(crate) fn exact_sum(terms: impl Iterator<Item = f64>) -> f64 {
     let mut parts: Vec<f64> = Vec::new();
     for term in terms {
         let mut sum = term;

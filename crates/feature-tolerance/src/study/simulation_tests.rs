@@ -267,6 +267,83 @@ fn a_variable_that_cancels_is_not_drawn() {
     assert_eq!(run(&study), Err(SimulationRefusal::NoProcess { index: 0, name: "Housing".into() }));
 }
 
+/// `x + 0.1 x - x - 0.1 x + y` is `y` to the last bit, in either order. `x` needs no process and may
+/// drift; where it moves another dimension it is drawn, and still has no part in this one.
+#[test]
+fn factors_that_cancel_leave_nothing_of_a_variable() {
+    let equation = |terms: &[(usize, f64)]| {
+        let terms = terms.iter().map(|&(variable, coefficient)| Term { variable, coefficient }).collect();
+        Equation::Linear(Linear { terms, constant: 0.0 })
+    };
+    let with = |terms: &[(usize, f64)]| {
+        let mut study = gap(Requirement { min: Some(29.4), max: Some(29.8) });
+        study.closing_dimensions[0].equation = equation(terms);
+        study
+    };
+    let run = |study: &Study| simulate(study, &Plan { trials: 2_000, ..Plan::new(7) }, NEVER);
+    let alone = run(&with(&[(1, 1.0)])).unwrap();
+    for [a, b, c, d] in [[1.0, 0.1, -1.0, -0.1], [0.1, 1.0, -0.1, -1.0]] {
+        let cancelling = with(&[(0, a), (0, b), (0, c), (0, d), (1, 1.0)]);
+        let mut unknown = cancelling.clone();
+        unknown.variables[0].process = Process::LimitsOnly;
+        assert_eq!(run(&unknown).unwrap(), alone, "{a} {b}");
+        let mut drifting = cancelling.clone();
+        drifting.variables[0].drift = Drift::Limit(0.1);
+        assert_eq!(run(&drifting).unwrap(), alone, "{a} {b}");
+
+        let mut drawn = cancelling;
+        drawn.closing_dimensions.push(ClosingDimension { name: "Bore".into(), equation: equation(&[(0, 1.0)]), requirement: None });
+        let r = run(&drawn).unwrap();
+        assert_eq!(r.closing_dimensions[0], alone.closing_dimensions[0], "{a} {b}");
+        assert!(r.closing_dimensions[1].values.unwrap().sigma > 0.0, "the case no longer draws the housing");
+    }
+}
+
+/// Parts made at 30 and 29.6 for nominal sizes of 0 ±0.1, which say nothing of how large they are.
+fn far_from_nominal(insert: f64, width: f64, requirement: Requirement) -> Study {
+    let made_at = |mean_offset| Process::Normal { mean_offset, width: NormalWidth::StdDev(width) };
+    let mut study = gap(requirement);
+    study.variables = vec![made("Housing", 0.0, 0.1, made_at(30.0)), made("Insert", 0.0, 0.1, made_at(insert))];
+    study
+}
+
+/// 30 less 29.6 is 0.4 on paper and 1.4e-15 less in doubles, which meets a limit of 0.4. An insert larger
+/// by 1e-13 does not: it is past the `11 * 2^-53 * 59.6`, 7.3e-14, that rounding may do.
+#[test]
+fn a_limit_is_reached_by_the_parts_as_they_are_made() {
+    let at = |min, max| Requirement { min, max };
+    let run = |study: &Study| simulate(study, &Plan { trials: 100, ..Plan::new(1) }, NEVER).unwrap();
+    let r = run(&far_from_nominal(29.6, 0.0, at(Some(0.4), None)));
+    assert!(r.closing_dimensions[0].values.unwrap().seen.max < 0.4, "the case no longer tests rounding");
+    assert_eq!(r.assembly.good, 100);
+    let short = run(&far_from_nominal(29.6 + 1e-13, 0.0, at(Some(0.4), None)));
+    assert_eq!((short.assembly.outside, short.closing_dimensions[0].below), (100, 100));
+    let long = run(&far_from_nominal(29.6 - 1e-13, 0.0, at(None, Some(0.4))));
+    assert_eq!((long.assembly.outside, long.closing_dimensions[0].above), (100, 100));
+}
+
+/// Factors of 10.1 and -10 are 0.1 on paper and 3.6e-16 less in doubles, as either is rounded at its own
+/// size: 30 mm come to 3 less 1.1e-14.
+#[test]
+fn factors_that_nearly_cancel_keep_their_rounding() {
+    let mut study = far_from_nominal(29.6, 0.0, Requirement { min: Some(3.0), max: None });
+    let terms = [10.1, -10.0].map(|coefficient| Term { variable: 0, coefficient }).to_vec();
+    study.closing_dimensions[0].equation = Equation::Linear(Linear { terms, constant: 0.0 });
+    let r = simulate(&study, &Plan { trials: 100, ..Plan::new(1) }, NEVER).unwrap();
+    assert!(r.closing_dimensions[0].values.unwrap().seen.max < 3.0, "the case no longer tests rounding");
+    assert_eq!(r.assembly.good, 100);
+}
+
+/// Both parts take all of their spread from one cause, so the gap is 0.4 in every attempt. Some draws
+/// bring both near 0, where their own size no longer says what rounding did at 30.
+#[test]
+fn a_small_part_keeps_the_rounding_of_what_it_is_added_up_from() {
+    let mut study = far_from_nominal(29.6, 10.0, Requirement { min: Some(0.4), max: Some(0.4) });
+    study.shared_effects = vec![cause(10.0, &[(0, 1.0), (1, 1.0)])];
+    let r = simulate(&study, &Plan { trials: 100_000, ..Plan::new(1) }, NEVER).unwrap();
+    assert_eq!(r.assembly.good, 100_000);
+}
+
 fn cause(sigma: f64, acts_on: &[(usize, f64)]) -> SharedEffect {
     let acts_on = acts_on.iter().map(|&(variable, factor)| ActsOn { variable, factor }).collect();
     SharedEffect { name: format!("Cause {sigma}"), std_dev: sigma, acts_on }
