@@ -56,7 +56,7 @@ On Linux, on commit 3a16f01044:
 | `solidcraft-doc` | all unit tests | 3123 passed, 41 ignored |
 | `solidcraft-engine` | `integration`, filter `generator` | 70 passed |
 
-- `cargo clippy --all-targets -- -D warnings` for `solidcraft-ui-egui`, `solidcraft-ui-kit`, `solidcraft-display-units` and `solidcraft-doc`: clean.
+- `cargo clippy --all-targets -- -D warnings` for `solidcraft-ui-egui`, `solidcraft-ui-kit`, `solidcraft-display-units` and `solidcraft-doc`: clean. For `solidcraft-engine` the library and the `integration` tests: clean.
 - `cargo xtask fmt --check`, `lists`, `ui-containers`, `ui-modules`, `layers`, `skills`, `app-geometry` and `mesh-decisions`: pass.
 
 The integration tests of `ui-egui` ran on the earlier commit a4ac1e409b, not again after the last fixes: `scenarios` 217 passed, 1 ignored; `integration` 133 passed, 4 ignored; `icon_audit` and `broken_view_preview` 6 passed, 1 ignored. `cargo check --locked -p solidcraft-sketch` passed on 6ee23608ea.

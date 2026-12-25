@@ -15,7 +15,7 @@
 | `solidcraft-doc` | all unit tests | 3123 passed, 41 ignored |
 | `solidcraft-engine` | `integration`, filter `generator` | 70 passed |
 
-The three tests 40339 extends (generator, joint offsets, grid) are among them. Clippy with `-D warnings` for `ui-egui`, `ui-kit`, `display-units` and `solidcraft-doc`: clean. `cargo xtask fmt --check`, `lists`, `ui-containers`, `ui-modules`, `layers`, `skills`, `app-geometry`, `mesh-decisions`: pass. Not run again on this commit: `scenarios`, `integration`, `icon_audit` and `broken_view_preview` of `ui-egui` (green on a4ac1e409b).
+The three tests 40339 extends (generator, joint offsets, grid) are among them. Clippy with `-D warnings` for `ui-egui`, `ui-kit`, `display-units` and `solidcraft-doc`: clean. For the engine its library and `integration` tests: clean; its own unit tests need more memory than this machine has. `cargo xtask fmt --check`, `lists`, `ui-containers`, `ui-modules`, `layers`, `skills`, `app-geometry`, `mesh-decisions`: pass. Not run again on this commit: `scenarios`, `integration`, `icon_audit` and `broken_view_preview` of `ui-egui` (green on a4ac1e409b).
 
 40339, commit 328b2074ab: no run of its own here. Its merge into 40366, commit 6ee23608ea: engine `generator` 70 passed, `ui-egui` filter `dialogs_assembly` 281 passed and 3 ignored, `ui-kit` 854 passed, `cargo check --locked -p solidcraft-sketch` passes.
 
