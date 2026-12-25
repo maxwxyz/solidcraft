@@ -20,30 +20,30 @@ Read on `main` at `0b976da3bc`, not run:
 - Other edges keep their own setting.
 
 ```json
-{"command": "surface.patch", "params": {
-  "edges": [[14.142, 0, 14.142], [0, 0, 20], [7.071, -15, 17.071], [7.071, 15, 17.071]],
-  "continuity": [{"edge": [14.142, 0, 14.142], "g": "g1"},
-                 {"edge": [0, 0, 20], "g": "mirror", "plane": "YZ"}]}}
+{"command": "surface.boundary", "params": {
+  "u": [{"body": "Side", "edges": [[14.142, 0, 14.142]], "continuity": "g1"},
+        {"sketch": "Middle", "curves": ["l0"], "continuity": "mirror", "plane": "YZ"}]}}
 ```
 
 The names of the values are a proposal.
 
 ### How to check
 
-A cylinder surface with radius 20 mm around Y, 30 mm long, from 0° (x = 20) to 45° (x = 14.142, z = 14.142). The patch goes from there to the line x = 0, z = 20 on the plane YZ, and is then mirrored at YZ and stitched.
+A cylinder surface with radius 20 mm around Y, 30 mm long, from 0° (x = 20) to 45° (x = 14.142, z = 14.142). A Boundary Surface goes from that edge to the straight line x = 0, z = 20 on the plane YZ. It has no curves in the other direction. The result is mirrored at YZ and stitched.
 
 | Setting | Angle at the middle seam after mirroring |
 |---|---:|
-| today without a helper strip, Position on both edges: a flat face | 45° |
-| new, Tangent below and Mirror plane above | 0° |
+| without a helper strip, Position on both edges: a flat face | 45° |
+| new, Tangent on the side and Mirror plane in the middle | 0° |
 
 The flat face rises by 5.858 mm over 14.142 mm, that is 22.5° on each side.
 
 - [ ] The table is right in `inspect.continuity`. For the new setting the angle is below 0.01° and the curvature jump below the default tolerance of 0.01 1/mm.
 - [ ] The result with a helper strip and the result with the new setting lie within 0.001 mm of each other.
+- [ ] Patch with a loop whose other edges also reach the mirror plane at a right angle: same check, same limits. If one of them reaches it at another angle, both conditions can't hold, and the message names that corner.
 - [ ] An edge that doesn't lie in the picked plane is refused, and the message says how far it is off.
-- [ ] Moving the edge in its sketch rebuilds the patch and keeps the right angle.
-- [ ] Existing patches without the new choice don't change.
+- [ ] Moving the edge in its sketch rebuilds the surface and keeps the right angle.
+- [ ] Existing features without the new choice don't change.
 
 ### Where the work goes
 
