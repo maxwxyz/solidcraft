@@ -35,7 +35,7 @@ Changes a default: no
 
 ## Validation
 
-On `f641c70f55ac898b58105c458dfbf74f3dbcaa93`, on Linux. The last commit changes only the maths helpers of the new export tests, so everything but those tests was built from the commit before it, `bb8b846e2e`.
+The last commit is `11668e5a47844da3fb2489949daa364ac771967b`. It touches only how `file.export` reads `sketch_curves_only`, in `solidcraft-engine`. What was run again on it is marked **last commit**. The rest ran on `bb8b846e2e` or `f641c70f55`, the two commits before it, which differ in the new export tests alone. All on Linux.
 
 The example sketch below, exported by the command-line program and read back by a small script of its own, against the values in the issue. The new tests check the same with a small reader in the test file:
 
@@ -48,20 +48,22 @@ The example sketch below, exported by the command-line program and read back by 
 | Component moved by (100, 0, 0) | 100 mm along X | the product is placed at (100, 0, 0) | every point has X + 100 |
 | Volume of the solid beside it, read back in SolidCraft | 40 × 30 × 5 = 6000 mm³ | 6000 mm³ within 0.000001 | 6000 mm³ within 0.000001 |
 
-- `cargo test -p solidcraft-engine --test step_export_regressions`: 10 passed, 7 of them new. They cover the table, a design with only a 3D sketch, one sketch without the bodies beside it, construction curves left out, a sketch without curves, planar sketches with an ellipse and a circle, and every refusal.
-- `solidcraft-engine --lib`, the file commands and their schemas: 342 passed.
+- **Last commit:** `cargo test -p solidcraft-engine --test step_export_regressions`: 10 passed, 7 of them new. They cover the table, a design with only a 3D sketch, one sketch without the bodies beside it, construction curves left out, a sketch without curves, planar sketches with an ellipse and a circle, and every refusal.
+- **Last commit:** `solidcraft-engine --test integration`, every schema test and those with export in the name: 850 passed. One is new: the type, the schema and the command read the new parameters the same. The key lists of the two export commands have the new names.
+- `solidcraft-engine --lib`, the file commands: 342 passed.
 - `solidcraft-kernel-solidcore`: `step_export_bytes` 2 passed, which compares STEP files byte for byte with the stored ones, `--lib step_` 387 passed, `--lib iges` 50 passed.
 - `solidcraft-io --lib`, STEP, export, assembly and format tests: 83 and 44 passed. `solidcraft-kernel --lib`: 66 passed. `solidcraft-kernel-api --lib`: 46 passed. `solidcraft-doc --lib project`: 100 passed, and the new `export_curves` test.
-- `solidcraft-mcp --lib`: the export tool 5 passed, tools, schemas and docs 43 passed.
+- `solidcraft-mcp --lib`: 326 passed, all of them.
 - `solidcraft-ui-egui --lib`: File menu, STEP and IGES options and the Browser row 35 passed, also at 640 × 480 in German. Context menus, file picker, dialogs and translations: 413 passed.
 - In `solidcore/`: `cad-geom` 628, `solidcore-record` 101 and `solidcore-step` 453 passed, clippy with `-D warnings` clean.
-- `cargo clippy --all-targets -- -D warnings` on the eight changed app crates: clean.
+- **Last commit:** `cargo clippy --all-targets -- -D warnings` on the eight changed app crates: clean.
 - `cargo xtask wasm` passed, 61 crates. `cargo xtask web-offline-test` passed.
-- `cargo fmt --all --check` and `cargo xtask` `assets`, `icons`, `licences --check`, `lists`, `skills`, `layers`, `ui-containers`, `ui-modules`, `mesh-decisions`, `app-geometry`, `maths-copies`, `raw-files`, `ui-text-ids`, `i18n --check` and `kernel-cases --coverage`: passed.
+- **Last commit:** `cargo fmt --all --check` and `cargo xtask` `assets`, `icons`, `licences --check`, `lists`, `skills`, `layers`, `ui-containers`, `ui-modules`, `mesh-decisions`, `app-geometry`, `maths-copies`, `raw-files` and `ui-text-ids`: passed.
+- `cargo xtask i18n --check` and `kernel-cases --coverage`: passed.
 - `cargo xtask shared` passed: 24 shared crates build and test on their own.
 - The same three designs exported by the command-line program before and after: without the option, the STEP and the IGES file of the sketch beside the plate and of the moved component are the same byte for byte.
 
-The `solidcraft-ui-egui` tests ran without optimisation to fit the memory of the machine. The full test suite did not run here and is left to CI.
+The `solidcraft-ui-egui` tests ran without optimisation to fit the memory of the machine.
 
 ## Screenshots of the behavior
 
@@ -131,7 +133,7 @@ The menu fits. The STEP options are higher than the space there is, so the card 
 
 ## Integration status
 
-Checked against `main` at `47d91ba1d8` (25 December 2026): merges without conflicts. `main` is not merged in, and nothing was built or tested on the merged state. Both sides change `dialogs.rs`, `dialogs_dense.rs`, `cmd/file.rs`, `cmd/mod.rs`, `eval.rs` and `docs/mcp.md`, in different places.
+Checked against `main` at `47d91ba1d8` (25 December 2026): merges without conflicts, not merged in. Both sides change `dialogs.rs`, `dialogs_dense.rs`, `cmd/file.rs`, `cmd/mod.rs`, `eval.rs` and `docs/mcp.md`, in different places.
 
 - The STEP writer is in `solidcore/crates/solidcore-step`. The IGES writer stays where it was, in the adapter `crates/kernel-solidcore`, and takes the ends of each curve from the same solidcore function as the STEP writer. Moving the whole IGES writer into `solidcore/` would be a change of its own.
 - The first commit does not build by itself. The third one completes it.
