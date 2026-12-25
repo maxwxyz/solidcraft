@@ -3,7 +3,7 @@ One part has changed since the report: the import now says that it leaves free c
 A proposal for how they could come in, so that they can be used right away:
 
 - Each curve set becomes one 3D sketch in its component, with the name from the file. Its curves are fixed.
-- No new kind of object is needed. Sweep, Loft, Boundary and Project already take 3D sketch curves.
+- No new kind of object is needed. Sweep, Loft and Boundary already take 3D sketch curves.
 - Lines, circles, ellipses and B-splines stay exact. 3D control-point splines in a sketch have no own knots today (#34997), so a B-spline with uneven knots needs that first, or a fixed curve that keeps its exact form, as linked curves do.
 - Points in a set become 3D points.
 - Curves that merely repeat the edges of a body in the same file are left out, and the message says how many.

@@ -6,6 +6,7 @@ An update on the list above, read on `main` at `0b976da3bc`. I didn't run anythi
 | #758, #760, #761, #762, #763, #764, #765, #766, #768, #769 | closed, with commands on `main` |
 | #759 Patch | Tangent and Curvature per edge and points inside are there. Curves inside are missing |
 | #767 Trim | done as far as listed. 3D curves as the cutting line are left, see #37083 |
+| #771 Sweep options | rails, orientation, twist and scale are there |
 | #770 Continuity Analysis | done for one body. Two separate bodies are left, see NEW-01 |
 
 So the question has moved from "which tools are missing" to "do they work together". Three things decide that, in my view:

@@ -10,4 +10,4 @@ Some new choices for these windows are proposed in other issues. They all fit yo
 
 On your first question: "Fullness" says what it does, better than "Crown" or "Bulge". The help text of the row could name the parameter `crown`, so that someone who reads a script finds it.
 
-On the third: I'd let the search find Convert to Freeform under "Edit Face" and "control points". #37423 uses the first name, and people who know NURBS surfaces look for the second.
+On the third: I'd let the search find Convert to Freeform under "Edit Face" and "control points". #37423 uses the first name, and someone who knows control points from other tools may type the second.
