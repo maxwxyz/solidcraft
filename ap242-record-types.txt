@@ -1,0 +1,2418 @@
+record_type	first_edition	last_edition	area
+a3m_data_quality_criteria_representation	4	4	Shape quality and equivalence results
+a3m_data_quality_criterion	4	4	Shape quality and equivalence results
+a3m_data_quality_criterion_specific_applied_value	4	4	Shape quality and equivalence results
+a3m_data_quality_inspected_model_and_the_result	4	4	Shape quality and equivalence results
+a3m_data_quality_inspection_criterion_report_item	4	4	Shape quality and equivalence results
+a3m_data_quality_inspection_instance_report_item	4	4	Shape quality and equivalence results
+a3m_data_quality_inspection_result	4	4	Shape quality and equivalence results
+a3m_data_quality_inspection_result_representation	4	4	Shape quality and equivalence results
+a3m_data_quality_target_accuracy_association	4	4	Shape quality and equivalence results
+a3m_detailed_report_request	4	4	Shape quality and equivalence results
+a3m_equivalence_accuracy_association	2	4	Shape quality and equivalence results
+a3m_equivalence_assessment_by_logical_test	2	4	Shape quality and equivalence results
+a3m_equivalence_assessment_by_numerical_test	2	4	Shape quality and equivalence results
+a3m_equivalence_criteria_representation	2	4	Shape quality and equivalence results
+a3m_equivalence_criterion	2	4	Shape quality and equivalence results
+a3m_equivalence_criterion_for_assembly	2	4	Shape quality and equivalence results
+a3m_equivalence_criterion_for_shape	2	4	Shape quality and equivalence results
+a3m_equivalence_criterion_of_assembly_data_structure	2	4	Shape quality and equivalence results
+a3m_equivalence_criterion_of_component_property_difference	2	4	Shape quality and equivalence results
+a3m_equivalence_criterion_of_detailed_assembly_data_content	2	4	Shape quality and equivalence results
+a3m_equivalence_criterion_of_detailed_shape_data_content	2	4	Shape quality and equivalence results
+a3m_equivalence_criterion_of_representative_assembly_property_value	2	4	Shape quality and equivalence results
+a3m_equivalence_criterion_of_representative_shape_property_value	2	4	Shape quality and equivalence results
+a3m_equivalence_criterion_of_shape_data_structure	2	4	Shape quality and equivalence results
+a3m_equivalence_criterion_report_item_with_measured_value	2	4	Shape quality and equivalence results
+a3m_equivalence_criterion_with_specified_elements	2	4	Shape quality and equivalence results
+a3m_equivalence_inspection_instance_report_item	2	4	Shape quality and equivalence results
+a3m_equivalence_inspection_requirement_with_values	2	4	Shape quality and equivalence results
+a3m_equivalence_inspection_result_representation	2	4	Shape quality and equivalence results
+a3m_equivalence_inspection_result_representation_for_assembly	2	4	Shape quality and equivalence results
+a3m_equivalence_inspection_result_representation_for_shape	2	4	Shape quality and equivalence results
+a3m_equivalence_summary_report_request_with_representative_value	2	4	Shape quality and equivalence results
+a3m_erroneous_pmi_data	4	4	Shape quality and equivalence results
+a3m_erroneous_triangulated_shape_data	4	4	Shape quality and equivalence results
+a3m_extreme_instance	4	4	Shape quality and equivalence results
+a3m_inapt_pmi_data	4	4	Shape quality and equivalence results
+a3m_inapt_triangulated_shape_data	4	4	Shape quality and equivalence results
+a3m_inspected_model_and_inspection_result_relationship	2	4	Shape quality and equivalence results
+a3m_instance_report_item_with_extreme_instances	4	4	Shape quality and equivalence results
+a3m_pmi_data_quality_criterion	4	4	Shape quality and equivalence results
+a3m_pmi_data_quality_inspection_result	4	4	Shape quality and equivalence results
+a3m_summary_report_request_with_representative_value	4	4	Shape quality and equivalence results
+a3m_triangulated_shape_data_quality_criterion	4	4	Shape quality and equivalence results
+a3m_triangulated_shape_data_quality_inspection_result	4	4	Shape quality and equivalence results
+a3ma_assembly_and_shape_criteria_relationship	2	4	Shape quality and equivalence results
+a3ma_equivalence_criterion_assessment_threshold_relationship	2	4	Shape quality and equivalence results
+a3ma_equivalence_inspection_result	2	4	Shape quality and equivalence results
+a3ma_length_measure_and_context_dependent_measure_pair	2	4	Shape quality and equivalence results
+a3ms_equivalence_criterion_with_specified_elements	2	4	Shape quality and equivalence results
+a3ms_equivalence_inspection_result	2	4	Shape quality and equivalence results
+abrupt_change_of_surface_normal	1	4	Shape quality and equivalence results
+abrupt_normal_change_of_adjacent_faces	4	4	Shape quality and equivalence results
+abrupt_normal_change_of_adjacent_triangles	4	4	Shape quality and equivalence results
+abs_function	1	4	Expressions and mathematics
+absorbed_dose_measure_with_unit	1	4	Units, measures, contexts, text, Part 21 sections
+absorbed_dose_unit	1	4	Units, measures, contexts, text, Part 21 sections
+abstract_variable	1	4	Rules, messages, information rights, retention
+abstracted_expression_function	1	4	Expressions and mathematics
+acceleration_measure_with_unit	1	4	Units, measures, contexts, text, Part 21 sections
+acceleration_unit	1	4	Units, measures, contexts, text, Part 21 sections
+acos_function	1	4	Expressions and mathematics
+action	1	4	People, approvals, contracts, changes, projects
+action_actual	2	4	People, approvals, contracts, changes, projects
+action_assignment	1	4	People, approvals, contracts, changes, projects
+action_directive	1	4	People, approvals, contracts, changes, projects
+action_directive_relationship	2	4	People, approvals, contracts, changes, projects
+action_happening	2	4	People, approvals, contracts, changes, projects
+action_method	1	4	Machining, process planning and tasks
+action_method_assignment	1	4	Machining, process planning and tasks
+action_method_relationship	1	4	Machining, process planning and tasks
+action_method_role	1	4	Machining, process planning and tasks
+action_method_to_select_from	4	4	Machining, process planning and tasks
+action_method_with_associated_documents	4	4	Machining, process planning and tasks
+action_method_with_associated_documents_constrained	4	4	Machining, process planning and tasks
+action_property	1	4	Machining, process planning and tasks
+action_property_representation	1	4	Machining, process planning and tasks
+action_relationship	1	4	People, approvals, contracts, changes, projects
+action_request_assignment	1	4	People, approvals, contracts, changes, projects
+action_request_solution	1	4	People, approvals, contracts, changes, projects
+action_request_status	1	4	People, approvals, contracts, changes, projects
+action_resource	1	4	Machining, process planning and tasks
+action_resource_relationship	2	4	Machining, process planning and tasks
+action_resource_requirement	1	4	Machining, process planning and tasks
+action_resource_requirement_relationship	4	4	Machining, process planning and tasks
+action_resource_type	1	4	Machining, process planning and tasks
+action_status	1	4	People, approvals, contracts, changes, projects
+actuated_kinematic_pair	1	4	Mechanisms, links and pairs
+add_element	1	4	People, approvals, contracts, changes, projects
+additive_manufacturing_build_plate_relationship	2	4	Additive manufacturing setup
+additive_manufacturing_setup	2	4	Additive manufacturing setup
+additive_manufacturing_setup_relationship	2	4	Additive manufacturing setup
+additive_manufacturing_setup_workpiece_relationship	2	4	Additive manufacturing setup
+additive_manufacturing_support_structure_geometry_relationship	2	4	Additive manufacturing setup
+address	1	4	People, approvals, contracts, changes, projects
+adjacent_triangle_pair	4	4	Shape quality and equivalence results
+adjacent_triangulated_face_pair	4	4	Shape quality and equivalence results
+advanced_brep_shape_representation	1	4	Exact and faceted solids
+advanced_face	1	4	Exact and faceted solids
+advisory_task_step	4	4	Machining, process planning and tasks
+agc_with_dimension	1	4	Assembly constraints
+aggregate_id_attribute	2	4	Persistent identifiers
+all_around_shape_aspect	1	4	Geometric tolerances and zones
+alternate_product_relationship	1	4	Assembly structure and usage
+alternative_solution_relationship	2	4	Requirements, verification, analysis
+amount_of_substance_measure_with_unit	1	4	Units, measures, contexts, text, Part 21 sections
+amount_of_substance_unit	1	4	Units, measures, contexts, text, Part 21 sections
+analysis_assignment	2	4	Requirements, verification, analysis
+analysis_item	2	4	Requirements, verification, analysis
+analysis_model	2	4	Requirements, verification, analysis
+analysis_representation_context	2	4	Units, measures, contexts, text, Part 21 sections
+and_expression	1	4	Expressions and mathematics
+angle_assembly_constraint_with_dimension	1	4	Assembly constraints
+angle_direction_reference	1	4	Composite plies, laminates, materials
+angle_geometric_constraint	1	4	Sketches, parameters and constraints
+angular_dimension	1	4	2D drawings and draughting symbols
+angular_location	1	4	Dimensions and limits
+angular_size	1	4	Dimensions and limits
+angularity_tolerance	1	4	Geometric tolerances and zones
+annotation_curve_occurrence	1	4	Drawn PMI: annotations, text, leaders
+annotation_fill_area	1	4	Drawn PMI: annotations, text, leaders
+annotation_fill_area_occurrence	1	4	Drawn PMI: annotations, text, leaders
+annotation_occurrence	1	4	Drawn PMI: annotations, text, leaders
+annotation_occurrence_associativity	1	4	Drawn PMI: annotations, text, leaders
+annotation_occurrence_relationship	1	4	Drawn PMI: annotations, text, leaders
+annotation_placeholder_leader_line	3	4	Drawn PMI: annotations, text, leaders
+annotation_placeholder_occurrence	2	4	Drawn PMI: annotations, text, leaders
+annotation_placeholder_occurrence_with_leader_line	3	4	Drawn PMI: annotations, text, leaders
+annotation_plane	1	4	Drawn PMI: annotations, text, leaders
+annotation_point_occurrence	2	4	Drawn PMI: annotations, text, leaders
+annotation_subfigure_occurrence	1	4	Drawn PMI: annotations, text, leaders
+annotation_symbol	1	4	Drawn PMI: annotations, text, leaders
+annotation_symbol_occurrence	1	4	Drawn PMI: annotations, text, leaders
+annotation_text	1	4	Drawn PMI: annotations, text, leaders
+annotation_text_character	1	4	Drawn PMI: annotations, text, leaders
+annotation_text_occurrence	1	4	Drawn PMI: annotations, text, leaders
+annotation_to_annotation_leader_line	3	4	Drawn PMI: annotations, text, leaders
+annotation_to_model_leader_line	3	4	Drawn PMI: annotations, text, leaders
+ap242_assignment_object_relationship	2	4	Classification, collections and groups
+apex	1	4	Shape aspects
+apll_point	3	4	Curve and surface kinds
+apll_point_with_surface	3	4	Curve and surface kinds
+application_context	1	4	Products, versions, names, descriptions
+application_context_element	1	4	Products, versions, names, descriptions
+application_defined_function	1	4	Expressions and mathematics
+application_protocol_definition	1	4	Products, versions, names, descriptions
+applied_action_assignment	1	4	People, approvals, contracts, changes, projects
+applied_action_method_assignment	1	4	Machining, process planning and tasks
+applied_action_request_assignment	1	4	People, approvals, contracts, changes, projects
+applied_approval_assignment	1	4	People, approvals, contracts, changes, projects
+applied_approval_scope	4	4	People, approvals, contracts, changes, projects
+applied_area	1	4	Holes and form features
+applied_attribute_classification_assignment	1	4	Classification, collections and groups
+applied_certification_assignment	1	4	People, approvals, contracts, changes, projects
+applied_classification_assignment	1	4	Classification, collections and groups
+applied_classification_assignment_relationship	2	4	Classification, collections and groups
+applied_contract_assignment	1	4	People, approvals, contracts, changes, projects
+applied_date_and_time_assignment	1	4	People, approvals, contracts, changes, projects
+applied_date_assignment	1	4	People, approvals, contracts, changes, projects
+applied_description_text_assignment	2	4	Products, versions, names, descriptions
+applied_description_text_assignment_relationship	2	4	Products, versions, names, descriptions
+applied_directed_action_assignment	2	4	People, approvals, contracts, changes, projects
+applied_document_reference	1	4	Documents and external references
+applied_document_usage_constraint_assignment	1	4	Documents and external references
+applied_effectivity_assignment	1	4	Configurations, options, effectivity
+applied_event_occurrence_assignment	1	4	People, approvals, contracts, changes, projects
+applied_experience_assignment	4	4	Risk, experience, person types, positions
+applied_experience_type_assignment	4	4	Risk, experience, person types, positions
+applied_external_identification_assignment	1	4	Documents and external references
+applied_external_identification_assignment_relationship	2	4	Documents and external references
+applied_group_assignment	1	4	Classification, collections and groups
+applied_identification_assignment	1	4	Products, versions, names, descriptions
+applied_ineffectivity_assignment	1	4	Configurations, options, effectivity
+applied_location_assignment	2	4	People, approvals, contracts, changes, projects
+applied_location_representation_assignment	2	4	People, approvals, contracts, changes, projects
+applied_name_assignment	1	4	Products, versions, names, descriptions
+applied_organization_assignment	1	4	People, approvals, contracts, changes, projects
+applied_organization_type_assignment	2	4	People, approvals, contracts, changes, projects
+applied_organizational_project_assignment	1	4	People, approvals, contracts, changes, projects
+applied_person_and_organization_assignment	1	4	People, approvals, contracts, changes, projects
+applied_person_type_assignment	4	4	Risk, experience, person types, positions
+applied_person_type_definition_assignment	4	4	Risk, experience, person types, positions
+applied_position_in_organization_assignment	4	4	Risk, experience, person types, positions
+applied_position_in_organization_assignment_group_assignment	4	4	Risk, experience, person types, positions
+applied_position_in_organization_group_assignment	4	4	Risk, experience, person types, positions
+applied_position_in_organization_type_assignment	4	4	Risk, experience, person types, positions
+applied_presented_item	1	4	Saved views, cameras, sections
+applied_project_group_name_assignment	4	4	People, approvals, contracts, changes, projects
+applied_qualification_type_assignment	4	4	Risk, experience, person types, positions
+applied_security_classification_assignment	1	4	People, approvals, contracts, changes, projects
+applied_state_observed_assignment	2	4	As-built items, observations, states
+applied_state_type_assignment	2	4	As-built items, observations, states
+applied_time_interval_assignment	1	4	People, approvals, contracts, changes, projects
+applied_usage_right	1	4	Rules, messages, information rights, retention
+approval	1	4	People, approvals, contracts, changes, projects
+approval_assignment	1	4	People, approvals, contracts, changes, projects
+approval_date_time	1	4	People, approvals, contracts, changes, projects
+approval_person_organization	1	4	People, approvals, contracts, changes, projects
+approval_relationship	1	4	People, approvals, contracts, changes, projects
+approval_role	1	4	People, approvals, contracts, changes, projects
+approval_status	1	4	People, approvals, contracts, changes, projects
+area_based_llai	4	4	Composite length and area indicators, layup allowances
+area_in_set	1	4	Saved views, cameras, sections
+area_measure_with_unit	1	4	Units, measures, contexts, text, Part 21 sections
+area_unit	1	4	Units, measures, contexts, text, Part 21 sections
+area_with_outer_boundary	1	4	CSG, primitives, swept solids, volumes
+array_placement_group	1	4	Assembly structure and usage
+ascribable_state	2	4	As-built items, observations, states
+ascribable_state_relationship	2	4	As-built items, observations, states
+asin_function	1	4	Expressions and mathematics
+assembly_bond_definition	1	4	Joining, bonds and welds
+assembly_component	1	4	Assembly structure and usage
+assembly_component_usage	1	4	Assembly structure and usage
+assembly_component_usage_substitute	1	4	Assembly structure and usage
+assembly_geometric_constraint	1	4	Sketches, parameters and constraints
+assembly_group_component	1	4	Assembly structure and usage
+assembly_group_component_definition_placement_link	1	4	Assembly structure and usage
+assembly_joint	1	4	Joining, bonds and welds
+assembly_shape_constraint	2	4	Assembly constraints
+assembly_shape_constraint_item_relationship	2	4	Assembly constraints
+assembly_shape_joint	2	4	Assembly constraints
+assembly_shape_joint_item_relationship	2	4	Assembly constraints
+assigned_analysis	2	4	Requirements, verification, analysis
+assigned_requirement	1	4	Requirements, verification, analysis
+assignment_object_relationship	2	4	Classification, collections and groups
+atan_function	1	4	Expressions and mathematics
+atom_based_literal	1	4	Expressions and mathematics
+atomic_formula	1	4	Rules, messages, information rights, retention
+attachment_slot_as_planned	2	4	Breakdowns and interfaces
+attachment_slot_as_realized	2	4	Breakdowns and interfaces
+attachment_slot_design	2	4	Breakdowns and interfaces
+attachment_slot_design_to_planned	2	4	Breakdowns and interfaces
+attachment_slot_design_to_realized	2	4	Breakdowns and interfaces
+attachment_slot_on_product	2	4	Breakdowns and interfaces
+attachment_slot_planned_to_realized	2	4	Breakdowns and interfaces
+attribute_assertion	1	4	Rules, messages, information rights, retention
+attribute_classification_assignment	1	4	Classification, collections and groups
+attribute_language_assignment	1	4	Products, versions, names, descriptions
+attribute_value_assignment	1	4	Products, versions, names, descriptions
+attribute_value_role	1	4	People, approvals, contracts, changes, projects
+auxiliary_geometric_representation_item	1	4	Sketches, parameters and constraints
+auxiliary_leader_line	3	4	Drawn PMI: annotations, text, leaders
+axis1_placement	1	4	Curve and surface kinds
+axis2_placement_2d	1	4	Curve and surface kinds
+axis2_placement_3d	1	4	Curve and surface kinds
+b_spline_basis	1	4	Expressions and mathematics
+b_spline_curve	1	4	Curve and surface kinds
+b_spline_curve_knot_locator	1	4	Curve and surface kinds
+b_spline_curve_segment	1	4	Curve and surface kinds
+b_spline_curve_with_knots	1	4	Curve and surface kinds
+b_spline_function	1	4	Expressions and mathematics
+b_spline_surface	1	4	Curve and surface kinds
+b_spline_surface_knot_locator	1	4	Curve and surface kinds
+b_spline_surface_patch	1	4	Curve and surface kinds
+b_spline_surface_strip	1	4	Curve and surface kinds
+b_spline_surface_with_knots	1	4	Curve and surface kinds
+b_spline_volume	2	4	CSG, primitives, swept solids, volumes
+b_spline_volume_with_knots	2	4	CSG, primitives, swept solids, volumes
+back_chaining_rule	1	4	Rules, messages, information rights, retention
+back_chaining_rule_body	1	4	Rules, messages, information rights, retention
+background_colour	1	4	Colours, styles, rendering, textures
+banded_matrix	2	4	Expressions and mathematics
+barring_hole	1	4	Holes and form features
+basic_round_hole	3	4	Holes and form features
+basic_round_hole_occurrence	3	4	Holes and form features
+basic_round_hole_occurrence_in_assembly	3	4	Holes and form features
+basic_sparse_matrix	1	4	Expressions and mathematics
+bead	1	4	Holes and form features
+bead_end	1	4	Holes and form features
+between_shape_aspect	1	4	Geometric tolerances and zones
+beveled_sheet_representation	1	4	Composite plies, laminates, materials
+bezier_curve	1	4	Curve and surface kinds
+bezier_surface	1	4	Curve and surface kinds
+bezier_volume	2	4	CSG, primitives, swept solids, volumes
+binary_assembly_constraint	1	4	Assembly constraints
+binary_boolean_expression	1	4	Expressions and mathematics
+binary_function_call	1	4	Expressions and mathematics
+binary_generic_expression	1	4	Expressions and mathematics
+binary_literal	1	4	Expressions and mathematics
+binary_numeric_expression	1	4	Expressions and mathematics
+binary_representation_item	1	4	Properties and user attributes
+block	1	4	CSG, primitives, swept solids, volumes
+block_volume	2	4	CSG, primitives, swept solids, volumes
+boolean_defined_function	1	4	Expressions and mathematics
+boolean_expression	1	4	Expressions and mathematics
+boolean_literal	1	4	Expressions and mathematics
+boolean_representation_item	1	4	Properties and user attributes
+boolean_result	1	4	CSG, primitives, swept solids, volumes
+boolean_result_2d	1	4	CSG, primitives, swept solids, volumes
+boolean_variable	1	4	Expressions and mathematics
+boss	1	4	Holes and form features
+boss_top	1	4	Holes and form features
+bound_parameter_environment	1	4	Expressions and mathematics
+bound_variable_semantics	2	4	Expressions and mathematics
+bound_variational_parameter	1	4	Sketches, parameters and constraints
+boundary_curve	1	4	Curve and surface kinds
+boundary_curve_of_b_spline_or_rectangular_composite_surface	1	4	Curve and surface kinds
+bounded_curve	1	4	Curve and surface kinds
+bounded_curve_with_length	3	4	Sketches, parameters and constraints
+bounded_pcurve	1	4	Curve and surface kinds
+bounded_surface	1	4	Curve and surface kinds
+bounded_surface_curve	1	4	Curve and surface kinds
+box_domain	1	4	Curve and surface kinds
+boxed_half_space	1	4	CSG, primitives, swept solids, volumes
+breakdown_context	1	4	Breakdowns and interfaces
+breakdown_element_group_assignment	1	4	Breakdowns and interfaces
+breakdown_element_realization	1	4	Breakdowns and interfaces
+breakdown_element_usage	1	4	Breakdowns and interfaces
+breakdown_of	1	4	Breakdowns and interfaces
+brep_with_voids	1	4	Exact and faceted solids
+butt_splice_area	4	4	Composite length and area indicators, layup allowances
+butt_splice_area_llai_specification	4	4	Composite length and area indicators, layup allowances
+bytes_representation_item	1	4	Properties and user attributes
+calendar_date	1	4	People, approvals, contracts, changes, projects
+camera_image	1	4	Saved views, cameras, sections
+camera_image_2d_with_scale	1	4	2D drawings and draughting symbols
+camera_image_3d_with_scale	1	4	Saved views, cameras, sections
+camera_model	1	4	Saved views, cameras, sections
+camera_model_d2	1	4	2D drawings and draughting symbols
+camera_model_d3	1	4	Saved views, cameras, sections
+camera_model_d3_multi_clipping	1	4	Saved views, cameras, sections
+camera_model_d3_multi_clipping_intersection	1	4	Saved views, cameras, sections
+camera_model_d3_multi_clipping_union	1	4	Saved views, cameras, sections
+camera_model_d3_with_hlhsr	1	4	Saved views, cameras, sections
+camera_model_with_light_sources	1	4	Saved views, cameras, sections
+camera_usage	1	4	Saved views, cameras, sections
+capacitance_measure_with_unit	1	4	Units, measures, contexts, text, Part 21 sections
+capacitance_unit	1	4	Units, measures, contexts, text, Part 21 sections
+cartesian_11	2	4	Curve and surface kinds
+cartesian_complex_number_region	1	4	Expressions and mathematics
+cartesian_point	1	4	Curve and surface kinds
+cartesian_transformation_operator	1	4	Curve and surface kinds
+cartesian_transformation_operator_2d	1	4	Curve and surface kinds
+cartesian_transformation_operator_3d	1	4	Curve and surface kinds
+causal_consequence	4	4	Risk, experience, person types, positions
+cc_design_approval	1	4	People, approvals, contracts, changes, projects
+cc_design_certification	1	4	People, approvals, contracts, changes, projects
+cc_design_contract	1	4	People, approvals, contracts, changes, projects
+cc_design_date_and_time_assignment	1	4	People, approvals, contracts, changes, projects
+cc_design_person_and_organization_assignment	1	4	People, approvals, contracts, changes, projects
+cc_design_security_classification	1	4	People, approvals, contracts, changes, projects
+cc_design_specification_reference	1	4	Documents and external references
+cdgc_with_dimension	1	4	Sketches, parameters and constraints
+celsius_temperature_measure_with_unit	1	4	Units, measures, contexts, text, Part 21 sections
+centre_of_symmetry	1	4	Shape aspects
+certification	1	4	People, approvals, contracts, changes, projects
+certification_assignment	1	4	People, approvals, contracts, changes, projects
+certification_type	1	4	People, approvals, contracts, changes, projects
+chain_based_geometric_item_specific_usage	1	4	Assembly structure and usage
+chain_based_item_identified_representation_usage	1	4	Assembly structure and usage
+chamfer	1	4	Holes and form features
+chamfer_offset	1	4	Holes and form features
+change	1	4	People, approvals, contracts, changes, projects
+change_composition_relationship	1	4	People, approvals, contracts, changes, projects
+change_element	1	4	People, approvals, contracts, changes, projects
+change_element_sequence	1	4	People, approvals, contracts, changes, projects
+change_group	1	4	People, approvals, contracts, changes, projects
+change_group_assignment	1	4	People, approvals, contracts, changes, projects
+change_request	1	4	People, approvals, contracts, changes, projects
+character_glyph_font_usage	1	4	Drawn PMI: annotations, text, leaders
+character_glyph_style_outline	1	4	Drawn PMI: annotations, text, leaders
+character_glyph_style_stroke	1	4	Drawn PMI: annotations, text, leaders
+character_glyph_symbol	1	4	Drawn PMI: annotations, text, leaders
+character_glyph_symbol_outline	1	4	Drawn PMI: annotations, text, leaders
+character_glyph_symbol_stroke	1	4	Drawn PMI: annotations, text, leaders
+characteristic_data_column_header	1	4	Classification, collections and groups
+characteristic_data_column_header_link	1	4	Classification, collections and groups
+characteristic_data_table_header	1	4	Classification, collections and groups
+characteristic_data_table_header_decomposition	1	4	Classification, collections and groups
+characteristic_type	1	4	Classification, collections and groups
+characterized_chain_based_item_within_representation	1	4	Properties and user attributes
+characterized_class	1	4	Classification, collections and groups
+characterized_experience	4	4	Risk, experience, person types, positions
+characterized_item_within_representation	1	4	Properties and user attributes
+characterized_location_object	2	4	Properties and user attributes
+characterized_object	1	4	Properties and user attributes
+characterized_object_relationship	2	4	Properties and user attributes
+characterized_person_type_definition	4	4	Risk, experience, person types, positions
+characterized_product_concept_feature	2	4	Configurations, options, effectivity
+characterized_product_concept_feature_category	2	4	Configurations, options, effectivity
+characterized_representation	1	4	Properties and user attributes
+circle	1	4	Curve and surface kinds
+circular_area	1	4	CSG, primitives, swept solids, volumes
+circular_closed_profile	1	4	Holes and form features
+circular_involute	2	4	Curve and surface kinds
+circular_path	1	4	Motion paths, results, states
+circular_pattern	1	4	Holes and form features
+circular_runout_tolerance	1	4	Geometric tolerances and zones
+class	1	4	Classification, collections and groups
+class_by_extension	1	4	Classification, collections and groups
+class_by_intension	1	4	Classification, collections and groups
+class_system	1	4	Classification, collections and groups
+class_usage_effectivity_context_assignment	1	4	Configurations, options, effectivity
+classification_assignment	1	4	Classification, collections and groups
+classification_assignment_relationship	2	4	Classification, collections and groups
+classification_role	1	4	Classification, collections and groups
+clgc_with_dimension	1	4	Sketches, parameters and constraints
+closed_curve_style_parameters	1	4	Colours, styles, rendering, textures
+closed_path_profile	1	4	Holes and form features
+closed_shell	1	4	Exact and faceted solids
+clothoid	2	4	Curve and surface kinds
+coaxial_assembly_constraint	1	4	Assembly constraints
+coaxial_geometric_constraint	1	4	Sketches, parameters and constraints
+coaxiality_tolerance	1	4	Geometric tolerances and zones
+collection	2	4	Classification, collections and groups
+collection_assignment	2	4	Classification, collections and groups
+collection_membership	2	4	Classification, collections and groups
+collection_relationship	2	4	Classification, collections and groups
+collection_version	2	4	Classification, collections and groups
+collection_version_relationship	2	4	Classification, collections and groups
+collection_version_sequence_relationship	2	4	Classification, collections and groups
+collection_view_definition	2	4	Classification, collections and groups
+colour	1	4	Colours, styles, rendering, textures
+colour_rgb	1	4	Colours, styles, rendering, textures
+colour_specification	1	4	Colours, styles, rendering, textures
+common_datum	1	4	Datums and datum systems
+comparison_equal	1	4	Expressions and mathematics
+comparison_expression	1	4	Expressions and mathematics
+comparison_greater	1	4	Expressions and mathematics
+comparison_greater_equal	1	4	Expressions and mathematics
+comparison_less	1	4	Expressions and mathematics
+comparison_less_equal	1	4	Expressions and mathematics
+comparison_not_equal	1	4	Expressions and mathematics
+complex_area	1	4	CSG, primitives, swept solids, volumes
+complex_clause	1	4	Rules, messages, information rights, retention
+complex_conjunctive_clause	1	4	Rules, messages, information rights, retention
+complex_disjunctive_clause	1	4	Rules, messages, information rights, retention
+complex_number_literal	1	4	Expressions and mathematics
+complex_number_literal_polar	1	4	Expressions and mathematics
+complex_shelled_solid	1	4	Construction history and solid features
+complex_triangulated_face	1	4	Tessellated geometry
+complex_triangulated_surface_set	1	4	Tessellated geometry
+component_definition	1	4	Assembly structure and usage
+component_feature	1	4	Wiring harness and cable cross-sections
+component_feature_joint	1	4	Joining, bonds and welds
+component_feature_relationship	1	4	Wiring harness and cable cross-sections
+component_mating_constraint_condition	1	4	Assembly constraints
+component_path_shape_aspect	1	4	Wiring harness and cable cross-sections
+component_terminal	1	4	Wiring harness and cable cross-sections
+composite_assembly_sequence_definition	1	4	Composite plies, laminates, materials
+composite_assembly_table	1	4	Composite plies, laminates, materials
+composite_curve	1	4	Curve and surface kinds
+composite_curve_on_surface	1	4	Curve and surface kinds
+composite_curve_segment	1	4	Curve and surface kinds
+composite_curve_transition_locator	1	4	Curve and surface kinds
+composite_group_shape_aspect	1	4	Geometric tolerances and zones
+composite_hole	1	4	Holes and form features
+composite_material_designation	1	4	Composite plies, laminates, materials
+composite_shape_aspect	1	4	Shape aspects
+composite_sheet_representation	1	4	Composite plies, laminates, materials
+composite_text	1	4	Drawn PMI: annotations, text, leaders
+composite_text_with_associated_curves	1	4	Drawn PMI: annotations, text, leaders
+composite_text_with_blanking_box	1	4	Drawn PMI: annotations, text, leaders
+composite_text_with_delineation	1	4	Drawn PMI: annotations, text, leaders
+composite_text_with_extent	1	4	Drawn PMI: annotations, text, leaders
+composite_unit_shape_aspect	1	4	Shape aspects
+compound_feature	1	4	Holes and form features
+compound_representation_item	1	4	Properties and user attributes
+compound_shape_representation	1	4	Alternative and representative shapes
+concat_expression	1	4	Expressions and mathematics
+concentricity_tolerance	1	4	Geometric tolerances and zones
+concept_feature_operator	1	4	Configurations, options, effectivity
+concept_feature_relationship	1	4	Configurations, options, effectivity
+concept_feature_relationship_with_condition	1	4	Configurations, options, effectivity
+concurrent_action_method	4	4	Machining, process planning and tasks
+concurrent_task_element	4	4	Machining, process planning and tasks
+condition	2	4	Configurations, options, effectivity
+conditional_concept_feature	1	4	Configurations, options, effectivity
+conditional_configuration	4	4	Configurations, options, effectivity
+conditional_effectivity	2	4	Configurations, options, effectivity
+conductance_measure_with_unit	1	4	Units, measures, contexts, text, Part 21 sections
+conductance_unit	1	4	Units, measures, contexts, text, Part 21 sections
+configurable_item	1	4	Configurations, options, effectivity
+configuration_design	1	4	Configurations, options, effectivity
+configuration_effectivity	1	4	Configurations, options, effectivity
+configuration_item	1	4	Configurations, options, effectivity
+configuration_item_hierarchical_relationship	1	4	Configurations, options, effectivity
+configuration_item_relationship	1	4	Configurations, options, effectivity
+configuration_item_revision_sequence	1	4	Configurations, options, effectivity
+configured_effectivity_assignment	1	4	Configurations, options, effectivity
+configured_effectivity_context_assignment	1	4	Configurations, options, effectivity
+conic	1	4	Curve and surface kinds
+conical_stepped_hole_transition	1	4	Holes and form features
+conical_surface	1	4	Curve and surface kinds
+connected_edge_set	1	4	Wireframe, paths and 2D shape
+connected_edge_sub_set	3	4	Wireframe, paths and 2D shape
+connected_edge_with_length_set_representation	2	2	Wireframe, paths and 2D shape
+connected_face_set	1	4	Exact and faceted solids
+connected_face_sub_set	1	4	Surface models and shells
+connected_volume_set	2	3	CSG, primitives, swept solids, volumes
+connected_volume_sub_set	2	3	CSG, primitives, swept solids, volumes
+connection_definition_to_connection	4	4	Breakdowns and interfaces
+connection_zone_based_assembly_joint	1	4	Joining, bonds and welds
+connection_zone_interface_plane_relationship	1	4	Wiring harness and cable cross-sections
+connectivity_definition	2	4	Wiring harness and cable cross-sections
+connectivity_definition_item_relationship	2	4	Wiring harness and cable cross-sections
+constant_function	1	4	Expressions and mathematics
+constituent_shape_aspect	2	4	Shape aspects
+constrained_kinematic_motion_representation	1	4	Motion paths, results, states
+constructive_geometry_representation	1	4	Construction geometry
+constructive_geometry_representation_relationship	1	4	Construction geometry
+contact_feature	2	4	Wiring harness and cable cross-sections
+contact_feature_definition	2	4	Wiring harness and cable cross-sections
+contact_feature_definition_fit_relationship	2	4	Wiring harness and cable cross-sections
+contact_feature_fit_relationship	2	4	Wiring harness and cable cross-sections
+contact_ratio_representation	1	4	Motion paths, results, states
+contacting_feature	1	4	Wiring harness and cable cross-sections
+contained_acceptance	4	4	Risk, experience, person types, positions
+contained_analysis	4	4	Risk, experience, person types, positions
+contained_communication	4	4	Risk, experience, person types, positions
+contained_estimation	4	4	Risk, experience, person types, positions
+contained_evaluation	4	4	Risk, experience, person types, positions
+contained_identification	4	4	Risk, experience, person types, positions
+contained_treatments	4	4	Risk, experience, person types, positions
+containing_message	2	4	Rules, messages, information rights, retention
+context_dependent_action_method_relationship	4	4	Machining, process planning and tasks
+context_dependent_action_relationship	4	4	People, approvals, contracts, changes, projects
+context_dependent_invisibility	1	4	Layers and visibility
+context_dependent_kinematic_link_representation	1	4	Mechanisms, links and pairs
+context_dependent_over_riding_styled_item	1	4	Colours, styles, rendering, textures
+context_dependent_shape_representation	1	4	Assembly structure and usage
+context_dependent_unit	1	4	Units, measures, contexts, text, Part 21 sections
+continuous_shape_aspect	1	4	Geometric tolerances and zones
+contract	1	4	People, approvals, contracts, changes, projects
+contract_assignment	1	4	People, approvals, contracts, changes, projects
+contract_relationship	1	4	People, approvals, contracts, changes, projects
+contract_type	1	4	People, approvals, contracts, changes, projects
+conversion_based_unit	1	4	Units, measures, contexts, text, Part 21 sections
+convex_hexahedron	1	4	CSG, primitives, swept solids, volumes
+coordinated_universal_time_offset	1	4	People, approvals, contracts, changes, projects
+coordinates_list	1	4	Tessellated geometry
+core_sample	4	4	Composite length and area indicators, layup allowances
+core_sample_llai_specification	4	4	Composite length and area indicators, layup allowances
+cos_function	1	4	Expressions and mathematics
+counterbore_hole_definition	2	4	Holes and form features
+counterbore_hole_occurrence	2	4	Holes and form features
+counterbore_hole_occurrence_in_assembly	2	4	Holes and form features
+counterdrill_hole_definition	2	4	Holes and form features
+counterdrill_hole_occurrence	2	4	Holes and form features
+counterdrill_hole_occurrence_in_assembly	2	4	Holes and form features
+countersink_hole_definition	2	4	Holes and form features
+countersink_hole_occurrence	2	4	Holes and form features
+countersink_hole_occurrence_in_assembly	2	4	Holes and form features
+criterion_report_item_with_number_of_instances	2	4	Shape quality and equivalence results
+criterion_report_item_with_value	2	4	Shape quality and equivalence results
+cross_sectional_alternative_shape_element	2	4	Wiring harness and cable cross-sections
+cross_sectional_group_shape_element	2	4	Wiring harness and cable cross-sections
+cross_sectional_group_shape_element_with_lacing	2	4	Wiring harness and cable cross-sections
+cross_sectional_group_shape_element_with_tubular_cover	2	4	Wiring harness and cable cross-sections
+cross_sectional_occurrence_shape_element	2	4	Wiring harness and cable cross-sections
+cross_sectional_part_shape_element	2	4	Wiring harness and cable cross-sections
+csg_2d_shape_representation	1	4	CSG, primitives, swept solids, volumes
+csg_primitive_solid_2d	1	4	CSG, primitives, swept solids, volumes
+csg_shape_representation	1	4	CSG, primitives, swept solids, volumes
+csg_solid	1	4	CSG, primitives, swept solids, volumes
+csg_solid_2d	1	4	CSG, primitives, swept solids, volumes
+cubic_bezier_tessellated_edge	2	4	Curved triangles and Edition 4 mesh topology
+cubic_bezier_triangulated_face	2	4	Curved triangles and Edition 4 mesh topology
+cubic_tessellated_connecting_edge	2	4	Curved triangles and Edition 4 mesh topology
+currency	1	4	Units, measures, contexts, text, Part 21 sections
+currency_measure_with_unit	1	4	Units, measures, contexts, text, Part 21 sections
+current_change_element_assignment	1	4	People, approvals, contracts, changes, projects
+curve	1	4	Curve and surface kinds
+curve_11	2	4	Curve and surface kinds
+curve_based_path	1	4	Motion paths, results, states
+curve_based_path_with_orientation	1	4	Motion paths, results, states
+curve_based_path_with_orientation_and_parameters	1	4	Motion paths, results, states
+curve_bounded_surface	1	4	Curve and surface kinds
+curve_dimension	1	4	2D drawings and draughting symbols
+curve_distance_geometric_constraint	1	4	Sketches, parameters and constraints
+curve_length_geometric_constraint	1	4	Sketches, parameters and constraints
+curve_replica	1	4	Curve and surface kinds
+curve_segment_set	1	4	Wireframe, paths and 2D shape
+curve_smoothness_geometric_constraint	1	4	Sketches, parameters and constraints
+curve_style	1	4	Colours, styles, rendering, textures
+curve_style_font	1	4	Colours, styles, rendering, textures
+curve_style_font_and_scaling	1	4	Colours, styles, rendering, textures
+curve_style_font_pattern	1	4	Colours, styles, rendering, textures
+curve_style_parameters_representation	1	4	Colours, styles, rendering, textures
+curve_style_parameters_with_ends	1	4	Colours, styles, rendering, textures
+curve_style_rendering	1	4	Colours, styles, rendering, textures
+curve_swept_solid_shape_representation	1	4	Wireframe, paths and 2D shape
+curve_with_excessive_segments	1	4	Shape quality and equivalence results
+curve_with_small_curvature_radius	1	4	Shape quality and equivalence results
+cyclide_segment_solid	1	4	CSG, primitives, swept solids, volumes
+cylindrical_11	2	4	Curve and surface kinds
+cylindrical_pair	1	4	Mechanisms, links and pairs
+cylindrical_pair_value	1	4	Motion paths, results, states
+cylindrical_pair_with_range	1	4	Mechanisms, links and pairs
+cylindrical_point	2	4	Curve and surface kinds
+cylindrical_surface	1	4	Curve and surface kinds
+cylindrical_volume	2	4	CSG, primitives, swept solids, volumes
+cylindricity_tolerance	1	4	Geometric tolerances and zones
+darting_area	4	4	Composite length and area indicators, layup allowances
+darting_area_llai_specification	4	4	Composite length and area indicators, layup allowances
+data_environment	1	4	Material designation and properties
+data_equivalence_assessment_specification	2	4	Shape quality and equivalence results
+data_equivalence_criteria_representation	2	4	Shape quality and equivalence results
+data_equivalence_criterion	2	4	Shape quality and equivalence results
+data_equivalence_criterion_assessment_association	3	4	Shape quality and equivalence results
+data_equivalence_criterion_inspection_association	3	4	Shape quality and equivalence results
+data_equivalence_definition	2	4	Shape quality and equivalence results
+data_equivalence_definition_relationship	2	4	Shape quality and equivalence results
+data_equivalence_definition_representation_relationship	2	4	Shape quality and equivalence results
+data_equivalence_inspected_element_pair	2	4	Shape quality and equivalence results
+data_equivalence_inspection_criterion_report	2	4	Shape quality and equivalence results
+data_equivalence_inspection_criterion_report_item	2	4	Shape quality and equivalence results
+data_equivalence_inspection_instance_report	2	4	Shape quality and equivalence results
+data_equivalence_inspection_instance_report_item	2	4	Shape quality and equivalence results
+data_equivalence_inspection_report	2	4	Shape quality and equivalence results
+data_equivalence_inspection_requirement	2	4	Shape quality and equivalence results
+data_equivalence_inspection_result	2	4	Shape quality and equivalence results
+data_equivalence_inspection_result_representation	2	4	Shape quality and equivalence results
+data_equivalence_inspection_result_with_judgement	2	4	Shape quality and equivalence results
+data_equivalence_report_request	2	4	Shape quality and equivalence results
+data_quality_assessment_measurement_association	1	4	Shape quality and equivalence results
+data_quality_assessment_specification	1	4	Shape quality and equivalence results
+data_quality_criteria_representation	1	4	Shape quality and equivalence results
+data_quality_criterion	1	4	Shape quality and equivalence results
+data_quality_criterion_assessment_association	1	4	Shape quality and equivalence results
+data_quality_criterion_measurement_association	1	4	Shape quality and equivalence results
+data_quality_definition	1	4	Shape quality and equivalence results
+data_quality_definition_relationship	1	4	Shape quality and equivalence results
+data_quality_definition_representation_relationship	1	4	Shape quality and equivalence results
+data_quality_inspection_criterion_report	1	4	Shape quality and equivalence results
+data_quality_inspection_criterion_report_item	1	4	Shape quality and equivalence results
+data_quality_inspection_instance_report	1	4	Shape quality and equivalence results
+data_quality_inspection_instance_report_item	1	4	Shape quality and equivalence results
+data_quality_inspection_report	1	4	Shape quality and equivalence results
+data_quality_inspection_result	1	4	Shape quality and equivalence results
+data_quality_inspection_result_representation	1	4	Shape quality and equivalence results
+data_quality_inspection_result_with_judgement	1	4	Shape quality and equivalence results
+data_quality_measurement_requirement	1	4	Shape quality and equivalence results
+data_quality_report_measurement_association	1	4	Shape quality and equivalence results
+data_quality_report_request	1	4	Shape quality and equivalence results
+date	1	4	People, approvals, contracts, changes, projects
+date_and_time	1	4	People, approvals, contracts, changes, projects
+date_and_time_assignment	1	4	People, approvals, contracts, changes, projects
+date_assignment	1	4	People, approvals, contracts, changes, projects
+date_representation_item	1	4	People, approvals, contracts, changes, projects
+date_role	1	4	People, approvals, contracts, changes, projects
+date_time_representation_item	1	4	People, approvals, contracts, changes, projects
+date_time_role	1	4	People, approvals, contracts, changes, projects
+dated_effectivity	1	4	Configurations, options, effectivity
+datum	1	4	Datums and datum systems
+datum_feature	1	4	Datums and datum systems
+datum_feature_callout	1	4	2D drawings and draughting symbols
+datum_reference	1	4	Datums and datum systems
+datum_reference_compartment	1	4	Datums and datum systems
+datum_reference_element	1	4	Datums and datum systems
+datum_reference_modifier_with_value	1	4	Datums and datum systems
+datum_system	1	4	Datums and datum systems
+datum_system_for_composite_group_element	4	4	Datums and datum systems
+datum_target	1	4	Datums and datum systems
+datum_target_callout	1	4	2D drawings and draughting symbols
+decision_point	4	4	Machining, process planning and tasks
+default_model_geometric_view	2	4	Saved views, cameras, sections
+default_tolerance_table	1	4	Notes, tables, default tolerances
+default_tolerance_table_cell	1	4	Notes, tables, default tolerances
+defined_character_glyph	1	4	Drawn PMI: annotations, text, leaders
+defined_constraint	1	4	Sketches, parameters and constraints
+defined_function	1	4	Expressions and mathematics
+defined_symbol	1	4	Drawn PMI: annotations, text, leaders
+definite_integral_expression	1	4	Expressions and mathematics
+definite_integral_function	1	4	Expressions and mathematics
+definitional_product_definition_usage	2	4	Assembly structure and usage
+definitional_representation	1	4	Properties and user attributes
+definitional_representation_relationship	1	4	Properties and user attributes
+definitional_representation_relationship_with_same_context	1	4	Drawn PMI: annotations, text, leaders
+degenerate_pcurve	1	4	Curve and surface kinds
+degenerate_toroidal_surface	1	4	Curve and surface kinds
+delete_element	1	4	People, approvals, contracts, changes, projects
+dependent_product_definition_exchange_context	4	4	Products, versions, names, descriptions
+dependent_variable_definition	2	4	Expressions and mathematics
+derived_shape_aspect	1	4	Shape aspects
+derived_unit	1	4	Units, measures, contexts, text, Part 21 sections
+derived_unit_element	1	4	Units, measures, contexts, text, Part 21 sections
+description_attribute	1	4	Products, versions, names, descriptions
+description_text	2	4	Products, versions, names, descriptions
+description_text_assignment	2	4	Products, versions, names, descriptions
+description_text_assignment_relationship	2	4	Products, versions, names, descriptions
+descriptive_representation_item	1	4	Properties and user attributes
+design_context	1	4	Products, versions, names, descriptions
+design_make_from_relationship	1	4	Assembly structure and usage
+detailed_equivalence_report_request	2	4	Shape quality and equivalence results
+detailed_equivalence_report_request_with_number_of_instances	2	4	Shape quality and equivalence results
+detailed_report_request	1	4	Shape quality and equivalence results
+detailed_report_request_with_number_of_data	1	4	Shape quality and equivalence results
+diameter_dimension	1	4	2D drawings and draughting symbols
+dielectric_constant_measure_with_unit	1	4	Units, measures, contexts, text, Part 21 sections
+different_angle_of_assembly_constraint	2	4	Shape quality and equivalence results
+different_assembly_centroid	2	4	Shape quality and equivalence results
+different_assembly_centroid_using_notional_solid	2	4	Shape quality and equivalence results
+different_assembly_constraint_type	2	4	Shape quality and equivalence results
+different_assembly_volume	2	4	Shape quality and equivalence results
+different_bounding_box	2	4	Shape quality and equivalence results
+different_centroid	2	4	Shape quality and equivalence results
+different_component_identification_via_multi_level_reference	2	4	Shape quality and equivalence results
+different_component_shape	2	4	Shape quality and equivalence results
+different_component_type	2	4	Shape quality and equivalence results
+different_curve_length	2	4	Shape quality and equivalence results
+different_length_of_assembly_constraint	2	4	Shape quality and equivalence results
+different_number_of_closed_shell	2	4	Shape quality and equivalence results
+different_number_of_components	2	4	Shape quality and equivalence results
+different_number_of_geometric_elements	2	4	Shape quality and equivalence results
+different_number_of_geometric_elements_wireframe_model	2	4	Shape quality and equivalence results
+different_number_of_topological_elements	2	4	Shape quality and equivalence results
+different_number_of_topological_elements_wireframe_model	2	4	Shape quality and equivalence results
+different_placement_of_component	2	4	Shape quality and equivalence results
+different_surface_area	2	4	Shape quality and equivalence results
+different_surface_normal	2	4	Shape quality and equivalence results
+different_volume	2	4	Shape quality and equivalence results
+dimension_callout	1	4	2D drawings and draughting symbols
+dimension_callout_component_relationship	1	4	2D drawings and draughting symbols
+dimension_callout_relationship	1	4	2D drawings and draughting symbols
+dimension_curve	1	4	2D drawings and draughting symbols
+dimension_curve_directed_callout	1	4	2D drawings and draughting symbols
+dimension_curve_terminator	1	4	2D drawings and draughting symbols
+dimension_curve_terminator_to_projection_curve_associativity	1	4	2D drawings and draughting symbols
+dimension_pair	1	4	Mechanisms, links and pairs
+dimension_related_tolerance_zone_element	1	4	Dimensions and limits
+dimension_text_associativity	1	4	2D drawings and draughting symbols
+dimensional_characteristic_representation	1	4	Dimensions and limits
+dimensional_exponents	1	4	Units, measures, contexts, text, Part 21 sections
+dimensional_location	1	4	Dimensions and limits
+dimensional_location_with_datum_feature	1	4	Datums and datum systems
+dimensional_location_with_normal_constraint	4	4	Dimensions and limits
+dimensional_location_with_path	1	4	Dimensions and limits
+dimensional_size	1	4	Dimensions and limits
+dimensional_size_with_datum_feature	1	4	Datums and datum systems
+dimensional_size_with_path	1	4	Dimensions and limits
+directed_action	1	4	People, approvals, contracts, changes, projects
+directed_action_assignment	2	4	People, approvals, contracts, changes, projects
+directed_angle	1	4	Dimensions and limits
+directed_dimensional_location	1	4	Dimensions and limits
+directed_tolerance_zone	2	4	Geometric tolerances and zones
+direction	1	4	Curve and surface kinds
+direction_feature_tolerance_zone	4	4	Geometric tolerances and zones
+direction_shape_representation	1	4	Wireframe, paths and 2D shape
+disallowed_assembly_relationship_usage	1	4	Shape quality and equivalence results
+disconnected_face_set	1	4	Shape quality and equivalence results
+discontinuous_geometry	1	4	Shape quality and equivalence results
+div_expression	1	4	Expressions and mathematics
+document	1	4	Documents and external references
+document_file	1	4	Documents and external references
+document_identifier	1	4	Documents and external references
+document_identifier_assignment	1	4	Documents and external references
+document_product_association	1	4	Documents and external references
+document_product_equivalence	1	4	Documents and external references
+document_reference	1	4	Documents and external references
+document_relationship	1	4	Documents and external references
+document_representation_type	1	4	Documents and external references
+document_type	1	4	Documents and external references
+document_usage_constraint	1	4	Documents and external references
+document_usage_constraint_assignment	1	4	Documents and external references
+document_usage_role	1	4	Documents and external references
+dose_equivalent_measure_with_unit	1	4	Units, measures, contexts, text, Part 21 sections
+dose_equivalent_unit	1	4	Units, measures, contexts, text, Part 21 sections
+double_offset_shelled_solid	1	4	Construction history and solid features
+draped_defined_transformation	1	4	Composite plies, laminates, materials
+draped_orientation_angle	2	4	Composite plies, laminates, materials
+draughting_annotation_occurrence	1	4	Drawn PMI: annotations, text, leaders
+draughting_callout	1	4	Drawn PMI: annotations, text, leaders
+draughting_callout_relationship	1	4	Drawn PMI: annotations, text, leaders
+draughting_elements	1	4	2D drawings and draughting symbols
+draughting_model	1	4	Saved views, cameras, sections
+draughting_model_item_association	1	4	Drawn PMI: annotations, text, leaders
+draughting_model_item_association_with_external_image_placement	4	4	Drawn PMI: annotations, text, leaders
+draughting_model_item_association_with_placeholder	2	4	Drawn PMI: annotations, text, leaders
+draughting_pre_defined_colour	1	4	Colours, styles, rendering, textures
+draughting_pre_defined_curve_font	1	4	Colours, styles, rendering, textures
+draughting_pre_defined_text_font	1	4	Drawn PMI: annotations, text, leaders
+draughting_specification_reference	2	4	Documents and external references
+draughting_subfigure_representation	1	4	2D drawings and draughting symbols
+draughting_symbol_representation	1	4	2D drawings and draughting symbols
+draughting_text_literal_with_delineation	1	4	Drawn PMI: annotations, text, leaders
+draughting_title	1	4	2D drawings and draughting symbols
+drawing_definition	1	4	2D drawings and draughting symbols
+drawing_revision	1	4	2D drawings and draughting symbols
+drawing_revision_sequence	1	4	2D drawings and draughting symbols
+drawing_sheet_layout	1	4	2D drawings and draughting symbols
+drawing_sheet_revision	1	4	2D drawings and draughting symbols
+drawing_sheet_revision_sequence	1	4	2D drawings and draughting symbols
+drawing_sheet_revision_usage	1	4	2D drawings and draughting symbols
+dupin_cyclide_surface	2	4	Curve and surface kinds
+duplicated_datum	4	4	Shape quality and equivalence results
+eccentric_cone	1	4	CSG, primitives, swept solids, volumes
+eccentric_conical_volume	2	4	CSG, primitives, swept solids, volumes
+edge	1	4	Exact and faceted solids
+edge_based_topological_representation_with_length_constraint	3	4	Wireframe, paths and 2D shape
+edge_based_wireframe_model	1	4	Wireframe, paths and 2D shape
+edge_based_wireframe_shape_representation	1	4	Wireframe, paths and 2D shape
+edge_blended_solid	1	4	Construction history and solid features
+edge_bounded_curve_with_length	3	4	Wireframe, paths and 2D shape
+edge_curve	1	4	Exact and faceted solids
+edge_loop	1	4	Exact and faceted solids
+edge_round	1	4	Holes and form features
+edge_sealing	4	4	Composite length and area indicators, layup allowances
+edge_sealing_llai_specification	4	4	Composite length and area indicators, layup allowances
+edge_with_excessive_segments	1	4	Shape quality and equivalence results
+edge_with_length	2	2	Wireframe, paths and 2D shape
+effectivity	1	4	Configurations, options, effectivity
+effectivity_assignment	1	4	Configurations, options, effectivity
+effectivity_context_assignment	1	4	Configurations, options, effectivity
+effectivity_context_role	1	4	Configurations, options, effectivity
+effectivity_relationship	1	4	Configurations, options, effectivity
+electric_charge_measure_with_unit	1	4	Units, measures, contexts, text, Part 21 sections
+electric_charge_unit	1	4	Units, measures, contexts, text, Part 21 sections
+electric_current_measure_with_unit	1	4	Units, measures, contexts, text, Part 21 sections
+electric_current_unit	1	4	Units, measures, contexts, text, Part 21 sections
+electric_potential_measure_with_unit	1	4	Units, measures, contexts, text, Part 21 sections
+electric_potential_unit	1	4	Units, measures, contexts, text, Part 21 sections
+elementary_brep_shape_representation	1	4	Exact and faceted solids
+elementary_function	1	4	Expressions and mathematics
+elementary_space	1	4	Expressions and mathematics
+elementary_surface	1	4	Curve and surface kinds
+ellipse	1	4	Curve and surface kinds
+ellipsoid	1	4	CSG, primitives, swept solids, volumes
+ellipsoid_volume	2	4	CSG, primitives, swept solids, volumes
+elliptic_area	1	4	CSG, primitives, swept solids, volumes
+end_task	4	4	Machining, process planning and tasks
+energy_measure_with_unit	1	4	Units, measures, contexts, text, Part 21 sections
+energy_unit	1	4	Units, measures, contexts, text, Part 21 sections
+entirely_narrow_face	1	4	Shape quality and equivalence results
+entirely_narrow_solid	1	4	Shape quality and equivalence results
+entirely_narrow_surface	1	4	Shape quality and equivalence results
+entity_assertion	1	4	Rules, messages, information rights, retention
+enum_reference_prefix	1	4	Properties and user attributes
+envelope	2	4	Rules, messages, information rights, retention
+envelope_relationship	2	4	Rules, messages, information rights, retention
+environment	1	4	Expressions and mathematics
+equal_parameter_constraint	1	4	Sketches, parameters and constraints
+equals_expression	1	4	Expressions and mathematics
+equivalence_instance_report_item_with_notable_instances	2	4	Shape quality and equivalence results
+equivalence_notable_instance	2	4	Shape quality and equivalence results
+erroneous_b_spline_curve_definition	1	4	Shape quality and equivalence results
+erroneous_b_spline_surface_definition	1	4	Shape quality and equivalence results
+erroneous_data	1	4	Shape quality and equivalence results
+erroneous_geometry	1	4	Shape quality and equivalence results
+erroneous_manifold_solid_brep	1	4	Shape quality and equivalence results
+erroneous_pmi_representation	4	4	Shape quality and equivalence results
+erroneous_relation_of_pmi_and_feature	4	4	Shape quality and equivalence results
+erroneous_topology	1	4	Shape quality and equivalence results
+erroneous_topology_and_geometry_relationship	1	4	Shape quality and equivalence results
+evaluated_characteristic	1	4	As-built items, observations, states
+evaluated_characteristic_of_product_as_individual_test_result	1	4	As-built items, observations, states
+evaluated_degenerate_pcurve	1	4	Curve and surface kinds
+evaluation_product_definition	1	4	Requirements, verification, analysis
+event_occurrence	1	4	People, approvals, contracts, changes, projects
+event_occurrence_assignment	1	4	People, approvals, contracts, changes, projects
+event_occurrence_characterized_object	4	4	People, approvals, contracts, changes, projects
+event_occurrence_relationship	1	4	People, approvals, contracts, changes, projects
+event_occurrence_role	1	4	People, approvals, contracts, changes, projects
+event_probability	4	4	Risk, experience, person types, positions
+evidence	2	4	Requirements, verification, analysis
+excessive_use_of_groups	1	4	Shape quality and equivalence results
+excessive_use_of_layers	1	4	Shape quality and equivalence results
+excessively_high_degree_curve	1	4	Shape quality and equivalence results
+excessively_high_degree_surface	1	4	Shape quality and equivalence results
+exclusive_product_concept_feature_category	1	4	Configurations, options, effectivity
+executed_action	1	4	People, approvals, contracts, changes, projects
+exit_loop	4	4	Machining, process planning and tasks
+exp_function	1	4	Expressions and mathematics
+expanded_uncertainty	1	4	Units, measures, contexts, text, Part 21 sections
+experience	4	4	Risk, experience, person types, positions
+experience_assignment	4	4	Risk, experience, person types, positions
+experience_role	4	4	Risk, experience, person types, positions
+experience_type	4	4	Risk, experience, person types, positions
+experience_type_assignment	4	4	Risk, experience, person types, positions
+experience_type_relationship	4	4	Risk, experience, person types, positions
+experience_type_role	4	4	Risk, experience, person types, positions
+explicit_composite_hole	2	4	Holes and form features
+explicit_constraint	1	4	Sketches, parameters and constraints
+explicit_geometric_constraint	1	4	Sketches, parameters and constraints
+explicit_procedural_geometric_representation_item_relationship	1	4	Construction history and solid features
+explicit_procedural_representation_item_relationship	1	4	Construction history and solid features
+explicit_procedural_representation_relationship	1	4	Construction history and solid features
+explicit_procedural_shape_representation_relationship	1	4	Construction history and solid features
+explicit_round_hole	2	4	Holes and form features
+explicit_table_function	1	4	Expressions and mathematics
+expression	1	4	Expressions and mathematics
+expression_conversion_based_unit	1	4	Units, measures, contexts, text, Part 21 sections
+expression_denoted_function	1	4	Expressions and mathematics
+expression_extension_numeric	1	4	Expressions and mathematics
+expression_extension_string	1	4	Expressions and mathematics
+expression_extension_to_select	1	4	Expressions and mathematics
+extended_tuple_space	1	4	Expressions and mathematics
+extension	1	4	Shape aspects
+extent	1	4	Holes and form features
+external_class_library	1	4	Classification, collections and groups
+external_identification_assignment	1	4	Documents and external references
+external_identification_assignment_relationship	2	4	Documents and external references
+external_image_placement_in_callout	4	4	Drawn PMI: annotations, text, leaders
+external_source	1	4	Documents and external references
+external_source_relationship	1	4	Documents and external references
+externally_conditioned_data_quality_criteria_representation	1	4	Shape quality and equivalence results
+externally_conditioned_data_quality_criterion	1	4	Shape quality and equivalence results
+externally_conditioned_data_quality_inspection_instance_report_item	1	4	Shape quality and equivalence results
+externally_conditioned_data_quality_inspection_result	1	4	Shape quality and equivalence results
+externally_conditioned_data_quality_inspection_result_representation	1	4	Shape quality and equivalence results
+externally_defined_character_glyph	1	4	Drawn PMI: annotations, text, leaders
+externally_defined_class	1	4	Classification, collections and groups
+externally_defined_colour	1	4	Colours, styles, rendering, textures
+externally_defined_context_dependent_unit	1	4	Units, measures, contexts, text, Part 21 sections
+externally_defined_conversion_based_unit	1	4	Units, measures, contexts, text, Part 21 sections
+externally_defined_currency	1	4	Units, measures, contexts, text, Part 21 sections
+externally_defined_curve_font	1	4	Colours, styles, rendering, textures
+externally_defined_dimension_definition	1	4	Dimensions and limits
+externally_defined_feature_definition	1	4	Holes and form features
+externally_defined_general_property	1	4	Documents and external references
+externally_defined_hatch_style	1	4	Colours, styles, rendering, textures
+externally_defined_item	1	4	Documents and external references
+externally_defined_item_relationship	1	4	Documents and external references
+externally_defined_item_with_multiple_references	1	4	Documents and external references
+externally_defined_marker	1	4	Colours, styles, rendering, textures
+externally_defined_picture_representation_item	1	4	Drawn PMI: annotations, text, leaders
+externally_defined_representation	1	4	Alternative and representative shapes
+externally_defined_representation_item	1	4	Alternative and representative shapes
+externally_defined_string	1	4	Documents and external references
+externally_defined_style	1	4	Colours, styles, rendering, textures
+externally_defined_symbol	1	4	Drawn PMI: annotations, text, leaders
+externally_defined_terminator_symbol	1	4	Drawn PMI: annotations, text, leaders
+externally_defined_text_font	1	4	Drawn PMI: annotations, text, leaders
+externally_defined_tile	1	4	Colours, styles, rendering, textures
+externally_defined_tile_style	1	4	Colours, styles, rendering, textures
+externally_listed_data	1	4	Expressions and mathematics
+extreme_instance	1	4	Shape quality and equivalence results
+extreme_patch_width_variation	1	4	Shape quality and equivalence results
+extruded_area_solid	1	4	CSG, primitives, swept solids, volumes
+extruded_face_solid	1	4	Construction history and solid features
+extruded_face_solid_with_draft_angle	1	4	Construction history and solid features
+extruded_face_solid_with_multiple_draft_angles	1	4	Construction history and solid features
+extruded_face_solid_with_trim_conditions	1	4	Construction history and solid features
+face	1	4	Exact and faceted solids
+face_based_surface_model	1	4	Surface models and shells
+face_bound	1	4	Exact and faceted solids
+face_outer_bound	1	4	Exact and faceted solids
+face_shape_representation	1	4	Wireframe, paths and 2D shape
+face_shape_representation_relationship	1	4	Wireframe, paths and 2D shape
+face_surface	1	4	Exact and faceted solids
+face_surface_shape_aspect	4	4	Exact and faceted solids
+face_surface_with_excessive_patches_in_one_direction	1	4	Shape quality and equivalence results
+faceted_brep	1	4	Exact and faceted solids
+faceted_brep_shape_representation	1	4	Exact and faceted solids
+faceted_primitive	1	4	CSG, primitives, swept solids, volumes
+fact_type	1	4	Rules, messages, information rights, retention
+feature_component_definition	1	4	Holes and form features
+feature_component_relationship	1	4	Holes and form features
+feature_definition	1	4	Holes and form features
+feature_definition_with_connection_area	1	4	Holes and form features
+feature_for_datum_target_relationship	1	4	Datums and datum systems
+feature_in_panel	1	4	Holes and form features
+feature_pattern	1	4	Holes and form features
+fiber_orientation_angle_tolerance_deviation_area	4	4	Composite length and area indicators, layup allowances
+fiber_orientation_angle_tolerance_deviation_area_llai_specification	4	4	Composite length and area indicators, layup allowances
+fill_area_style	1	4	Colours, styles, rendering, textures
+fill_area_style_colour	1	4	Colours, styles, rendering, textures
+fill_area_style_hatching	1	4	Colours, styles, rendering, textures
+fill_area_style_tile_coloured_region	1	4	Colours, styles, rendering, textures
+fill_area_style_tile_curve_with_style	1	4	Colours, styles, rendering, textures
+fill_area_style_tile_symbol_with_style	1	4	Drawn PMI: annotations, text, leaders
+fill_area_style_tiles	1	4	Colours, styles, rendering, textures
+fillet	1	4	Holes and form features
+final_solution	2	4	Requirements, verification, analysis
+finite_function	1	4	Expressions and mathematics
+finite_integer_interval	1	4	Expressions and mathematics
+finite_real_interval	1	4	Expressions and mathematics
+finite_space	1	4	Expressions and mathematics
+fixed_constituent_assembly_constraint	1	4	Assembly constraints
+fixed_element_geometric_constraint	1	4	Sketches, parameters and constraints
+fixed_instance_attribute_set	1	4	Sketches, parameters and constraints
+fixed_reference_swept_surface	2	4	Curve and surface kinds
+flat_face	1	4	Holes and form features
+flat_pattern_ply_representation_relationship	1	4	Composite plies, laminates, materials
+flatness_tolerance	1	4	Geometric tolerances and zones
+force_measure_with_unit	1	4	Units, measures, contexts, text, Part 21 sections
+force_unit	1	4	Units, measures, contexts, text, Part 21 sections
+format_function	1	4	Expressions and mathematics
+forward_chaining_rule	1	4	Rules, messages, information rights, retention
+forward_chaining_rule_premise	1	4	Rules, messages, information rights, retention
+founded_item	1	4	Units, measures, contexts, text, Part 21 sections
+free_edge	1	4	Shape quality and equivalence results
+free_form_assignment	1	4	Sketches, parameters and constraints
+free_form_constraint	1	4	Sketches, parameters and constraints
+free_form_relation	1	4	Expressions and mathematics
+free_kinematic_motion_representation	1	4	Motion paths, results, states
+free_variable_semantics	2	4	Expressions and mathematics
+frequency_measure_with_unit	1	4	Units, measures, contexts, text, Part 21 sections
+frequency_unit	1	4	Units, measures, contexts, text, Part 21 sections
+frozen_assignment	1	4	Sketches, parameters and constraints
+fully_constrained_pair	1	4	Mechanisms, links and pairs
+func	1	4	Rules, messages, information rights, retention
+function_application	1	4	Expressions and mathematics
+function_space	1	4	Expressions and mathematics
+functional_breakdown_context	1	4	Breakdowns and interfaces
+functional_element_usage	1	4	Breakdowns and interfaces
+functionally_defined_transformation	1	4	Assembly structure and usage
+g1_discontinuity_between_adjacent_faces	1	4	Shape quality and equivalence results
+g1_discontinuous_curve	1	4	Shape quality and equivalence results
+g1_discontinuous_surface	1	4	Shape quality and equivalence results
+g2_discontinuity_between_adjacent_faces	1	4	Shape quality and equivalence results
+g2_discontinuous_curve	1	4	Shape quality and equivalence results
+g2_discontinuous_surface	1	4	Shape quality and equivalence results
+gap_between_adjacent_edges_in_loop	1	4	Shape quality and equivalence results
+gap_between_edge_and_base_surface	1	4	Shape quality and equivalence results
+gap_between_faces_related_to_an_edge	1	4	Shape quality and equivalence results
+gap_between_pcurves_related_to_an_edge	1	4	Shape quality and equivalence results
+gap_between_vertex_and_base_surface	1	4	Shape quality and equivalence results
+gap_between_vertex_and_edge	1	4	Shape quality and equivalence results
+gap_in_triangulated_face	4	4	Shape quality and equivalence results
+gap_in_triangulated_shell_or_solid	4	4	Shape quality and equivalence results
+gear	1	4	Holes and form features
+gear_pair	1	4	Mechanisms, links and pairs
+gear_pair_value	1	4	Motion paths, results, states
+gear_pair_with_range	1	4	Mechanisms, links and pairs
+general_datum_reference	1	4	Datums and datum systems
+general_feature	1	4	Holes and form features
+general_linear_function	1	4	Expressions and mathematics
+general_material_property	1	4	Material designation and properties
+general_part_feature_without_pmi	4	4	Shape quality and equivalence results
+general_property	1	4	Classification, collections and groups
+general_property_association	1	4	Classification, collections and groups
+general_property_relationship	1	4	Classification, collections and groups
+generated_finite_numeric_space	1	4	Expressions and mathematics
+generic_character_glyph_symbol	1	4	Drawn PMI: annotations, text, leaders
+generic_expression	1	4	Expressions and mathematics
+generic_literal	1	4	Expressions and mathematics
+generic_product_definition_reference	1	4	Assembly structure and usage
+generic_property_relationship	2	4	Properties and user attributes
+generic_variable	1	4	Expressions and mathematics
+geometric_alignment	1	4	Shape aspects
+geometric_contact	1	4	Shape aspects
+geometric_curve_set	1	4	Wireframe, paths and 2D shape
+geometric_gap_in_topology	1	4	Shape quality and equivalence results
+geometric_intersection	1	4	Shape aspects
+geometric_item_specific_usage	1	4	Assembly structure and usage
+geometric_model_element_relationship	1	4	Wireframe, paths and 2D shape
+geometric_representation_context	1	4	Units, measures, contexts, text, Part 21 sections
+geometric_representation_context_with_parameter	1	4	Units, measures, contexts, text, Part 21 sections
+geometric_representation_item	1	4	Properties and user attributes
+geometric_set	1	4	Wireframe, paths and 2D shape
+geometric_tolerance	1	4	Geometric tolerances and zones
+geometric_tolerance_auxiliary_classification	2	4	Geometric tolerances and zones
+geometric_tolerance_related_to_edge	4	4	Shape quality and equivalence results
+geometric_tolerance_relationship	1	4	Geometric tolerances and zones
+geometric_tolerance_with_datum_reference	1	4	Geometric tolerances and zones
+geometric_tolerance_with_defined_area_unit	1	4	Geometric tolerances and zones
+geometric_tolerance_with_defined_unit	1	4	Geometric tolerances and zones
+geometric_tolerance_with_maximum_tolerance	1	4	Geometric tolerances and zones
+geometric_tolerance_with_modifiers	1	4	Geometric tolerances and zones
+geometrical_tolerance_callout	1	4	2D drawings and draughting symbols
+geometrically_bounded_2d_wireframe_representation	1	4	Wireframe, paths and 2D shape
+geometrically_bounded_surface_shape_representation	1	4	Surface models and shells
+geometrically_bounded_wireframe_shape_representation	1	4	Wireframe, paths and 2D shape
+geometry_to_topology_item_association	3	4	Exact and faceted solids
+geometry_to_topology_model_association	3	4	Exact and faceted solids
+geometry_with_local_irregularity	1	4	Shape quality and equivalence results
+geometry_with_local_near_degeneracy	1	4	Shape quality and equivalence results
+global_assignment	1	4	Sketches, parameters and constraints
+global_uncertainty_assigned_context	1	4	Units, measures, contexts, text, Part 21 sections
+global_unit_assigned_context	1	4	Units, measures, contexts, text, Part 21 sections
+gps_filter	2	4	Surface texture, hardness, filters
+gps_filtration_specification	2	4	Surface texture, hardness, filters
+ground_fact	1	4	Rules, messages, information rights, retention
+group	1	4	Classification, collections and groups
+group_assignment	1	4	Classification, collections and groups
+group_geometric_tolerance_with_datum_system_reference	4	4	Geometric tolerances and zones
+group_relationship	1	4	Classification, collections and groups
+guide_curve	4	4	Composite length and area indicators, layup allowances
+guide_curve_llai_specification	4	4	Composite length and area indicators, layup allowances
+half_space_2d	1	4	CSG, primitives, swept solids, volumes
+half_space_solid	1	4	CSG, primitives, swept solids, volumes
+hardness_representation	1	4	Surface texture, hardness, filters
+harness_node	2	4	Wiring harness and cable cross-sections
+harness_segment	2	4	Wiring harness and cable cross-sections
+hash_based_v5_uuid_attribute	4	4	Persistent identifiers
+hexahedron_volume	2	4	CSG, primitives, swept solids, volumes
+hidden_element_over_riding_styled_item	1	4	Colours, styles, rendering, textures
+hierarchical_interface_connection	2	4	Breakdowns and interfaces
+high_degree_axi_symmetric_surface	1	4	Shape quality and equivalence results
+high_degree_conic	1	4	Shape quality and equivalence results
+high_degree_linear_curve	1	4	Shape quality and equivalence results
+high_degree_planar_surface	1	4	Shape quality and equivalence results
+high_order_kinematic_pair	1	4	Mechanisms, links and pairs
+hole_bottom	1	4	Holes and form features
+hole_in_panel	1	4	Holes and form features
+homogeneous_linear_function	1	4	Expressions and mathematics
+homokinetic_pair	1	4	Mechanisms, links and pairs
+hybrid_brep_edge_assignment	4	4	Curved triangles and Edition 4 mesh topology
+hybrid_brep_face_assignment	4	4	Curved triangles and Edition 4 mesh topology
+hybrid_brep_shape_representation	4	4	Curved triangles and Edition 4 mesh topology
+hybrid_brep_vertex_assignment	4	4	Curved triangles and Edition 4 mesh topology
+hyperbola	1	4	Curve and surface kinds
+id_attribute	1	4	Persistent identifiers
+identification_assignment	1	4	Products, versions, names, descriptions
+identification_assignment_relationship	2	4	Products, versions, names, descriptions
+identification_dependent_product_definition_exchange_context	4	4	Products, versions, names, descriptions
+identification_role	1	4	Products, versions, names, descriptions
+idrm_classification_assignment	2	4	People, approvals, contracts, changes, projects
+illuminance_measure_with_unit	1	4	Units, measures, contexts, text, Part 21 sections
+illuminance_unit	1	4	Units, measures, contexts, text, Part 21 sections
+implicit_explicit_positioned_sketch_relationship	1	4	Sketches, parameters and constraints
+implicit_intersection_curve	1	4	Sketches, parameters and constraints
+implicit_model_intersection_curve	1	4	Sketches, parameters and constraints
+implicit_planar_curve	1	4	Sketches, parameters and constraints
+implicit_planar_intersection_point	1	4	Sketches, parameters and constraints
+implicit_planar_projection_point	1	4	Sketches, parameters and constraints
+implicit_point_on_plane	1	4	Sketches, parameters and constraints
+implicit_projected_curve	1	4	Sketches, parameters and constraints
+implicit_silhouette_curve	1	4	Sketches, parameters and constraints
+imported_curve_function	1	4	Expressions and mathematics
+imported_point_function	1	4	Expressions and mathematics
+imported_surface_function	1	4	Expressions and mathematics
+imported_volume_function	1	4	Expressions and mathematics
+in_zone	2	4	Composite plies, laminates, materials
+inappropriate_element_visibility	1	4	Shape quality and equivalence results
+inappropriate_use_of_layer	1	4	Shape quality and equivalence results
+inapt_data	1	4	Shape quality and equivalence results
+inapt_geometry	1	4	Shape quality and equivalence results
+inapt_manifold_solid_brep	1	4	Shape quality and equivalence results
+inapt_pmi_representation	4	4	Shape quality and equivalence results
+inapt_relation_of_pmi_and_feature	4	4	Shape quality and equivalence results
+inapt_topology	1	4	Shape quality and equivalence results
+inapt_topology_and_geometry_relationship	1	4	Shape quality and equivalence results
+incidence_assembly_constraint	1	4	Assembly constraints
+incidence_geometric_constraint	1	4	Sketches, parameters and constraints
+included_text_block	1	4	Drawn PMI: annotations, text, leaders
+inclusion_product_concept_feature	1	4	Configurations, options, effectivity
+inconsistent_adjacent_face_normals	1	4	Shape quality and equivalence results
+inconsistent_angle_between_annotation_value_and_shape	4	4	Shape quality and equivalence results
+inconsistent_curve_transition_code	1	4	Shape quality and equivalence results
+inconsistent_edge_and_curve_directions	1	4	Shape quality and equivalence results
+inconsistent_element_reference	1	4	Shape quality and equivalence results
+inconsistent_face_and_closed_shell_normals	1	4	Shape quality and equivalence results
+inconsistent_face_and_surface_normals	1	4	Shape quality and equivalence results
+inconsistent_feature_for_range_symbol	4	4	Shape quality and equivalence results
+inconsistent_length_between_annotation_value_and_shape	4	4	Shape quality and equivalence results
+inconsistent_normals_of_adjacent_faces	4	4	Shape quality and equivalence results
+inconsistent_normals_of_adjacent_triangles	4	4	Shape quality and equivalence results
+inconsistent_surface_transition_code	1	4	Shape quality and equivalence results
+inconsistent_triangle_normal_and_normal_at_vertex	4	4	Shape quality and equivalence results
+incorrect_datum_reference_by_datum_target	4	4	Shape quality and equivalence results
+incorrect_geometric_relation_of_datum_and_toleranced_feature	4	4	Shape quality and equivalence results
+incorrect_relation_of_geometric_tolerance_and_datum_feature	4	4	Shape quality and equivalence results
+incorrect_relation_of_geometric_tolerance_and_feature	4	4	Shape quality and equivalence results
+incorrect_relation_of_geometric_tolerance_modifier_to_feature	4	4	Shape quality and equivalence results
+incorrect_spatial_arrangement_of_datum_targets	4	4	Shape quality and equivalence results
+incorrect_unit_of_tolerance_value	4	4	Shape quality and equivalence results
+independent_limits_of_linear_dimensional_size_characteristic_representation	4	4	Dimensions and limits
+index_expression	1	4	Expressions and mathematics
+indirectly_selected_elements	1	4	Shape quality and equivalence results
+indirectly_selected_shape_elements	1	4	Shape quality and equivalence results
+indistinct_curve_knots	1	4	Shape quality and equivalence results
+indistinct_surface_knots	1	4	Shape quality and equivalence results
+inductance_measure_with_unit	1	4	Units, measures, contexts, text, Part 21 sections
+inductance_unit	1	4	Units, measures, contexts, text, Part 21 sections
+information_right	1	4	Rules, messages, information rights, retention
+information_usage_right	1	4	Rules, messages, information rights, retention
+inner_void_in_triangulated_solid	4	4	Shape quality and equivalence results
+instance_attribute_reference	1	4	Sketches, parameters and constraints
+instance_report_item_with_extreme_instances	1	4	Shape quality and equivalence results
+instance_usage_context_assignment	1	4	Assembly structure and usage
+instanced_feature	1	4	Holes and form features
+insufficiently_constrained_datum_system	4	4	Shape quality and equivalence results
+int_literal	1	4	Expressions and mathematics
+int_numeric_variable	1	4	Expressions and mathematics
+int_value_function	1	4	Expressions and mathematics
+integer_defined_function	1	4	Expressions and mathematics
+integer_interval_from_min	1	4	Expressions and mathematics
+integer_interval_to_max	1	4	Expressions and mathematics
+integer_representation_item	1	4	Properties and user attributes
+integer_tuple_literal	1	4	Expressions and mathematics
+interface_component	2	4	Breakdowns and interfaces
+interface_connection	2	4	Breakdowns and interfaces
+interface_connector_as_planned	2	4	Breakdowns and interfaces
+interface_connector_as_realized	2	4	Breakdowns and interfaces
+interface_connector_definition	2	4	Breakdowns and interfaces
+interface_connector_design	2	4	Breakdowns and interfaces
+interface_connector_design_to_planned	2	4	Breakdowns and interfaces
+interface_connector_design_to_realized	2	4	Breakdowns and interfaces
+interface_connector_occurrence	2	4	Breakdowns and interfaces
+interface_connector_planned_to_realized	2	4	Breakdowns and interfaces
+interface_connector_version	2	4	Breakdowns and interfaces
+interface_definition_connection	2	4	Breakdowns and interfaces
+interface_definition_for	2	4	Breakdowns and interfaces
+interface_specification_definition	2	4	Breakdowns and interfaces
+interface_specification_version	2	4	Breakdowns and interfaces
+interfaced_group_component	1	4	Breakdowns and interfaces
+interpolated_configuration_representation	1	4	Motion paths, results, states
+interpolated_configuration_segment	1	4	Motion paths, results, states
+interpolated_configuration_sequence	1	4	Motion paths, results, states
+intersecting_connected_face_sets	1	4	Shape quality and equivalence results
+intersecting_loops_in_face	1	4	Shape quality and equivalence results
+intersecting_shells_in_solid	1	4	Shape quality and equivalence results
+intersection_curve	1	4	Curve and surface kinds
+interval_expression	1	4	Expressions and mathematics
+invisibility	1	4	Layers and visibility
+iso4217_currency	1	4	Units, measures, contexts, text, Part 21 sections
+item_defined_transformation	1	4	Assembly structure and usage
+item_identified_representation_usage	1	4	Assembly structure and usage
+item_link_motion_relationship	1	4	Motion paths, results, states
+joggle	1	4	Holes and form features
+joggle_termination	1	4	Holes and form features
+kinematic_analysis_consistency	1	4	Motion paths, results, states
+kinematic_analysis_result	1	4	Motion paths, results, states
+kinematic_control	1	4	Motion paths, results, states
+kinematic_joint	1	4	Mechanisms, links and pairs
+kinematic_link	1	4	Mechanisms, links and pairs
+kinematic_link_representation	1	4	Mechanisms, links and pairs
+kinematic_link_representation_association	1	4	Mechanisms, links and pairs
+kinematic_loop	1	4	Mechanisms, links and pairs
+kinematic_pair	1	4	Mechanisms, links and pairs
+kinematic_path	1	4	Motion paths, results, states
+kinematic_path_defined_by_curves	1	4	Motion paths, results, states
+kinematic_path_defined_by_nodes	1	4	Motion paths, results, states
+kinematic_path_segment	1	4	Motion paths, results, states
+kinematic_property_definition_representation	1	4	Mechanisms, links and pairs
+kinematic_property_mechanism_representation	1	4	Mechanisms, links and pairs
+kinematic_property_topology_representation	1	4	Mechanisms, links and pairs
+kinematic_topology_directed_structure	1	4	Mechanisms, links and pairs
+kinematic_topology_network_structure	1	4	Mechanisms, links and pairs
+kinematic_topology_structure	1	4	Mechanisms, links and pairs
+kinematic_topology_substructure	1	4	Mechanisms, links and pairs
+kinematic_topology_tree_structure	1	4	Mechanisms, links and pairs
+known_source	1	4	Documents and external references
+laid_defined_transformation	1	4	Composite plies, laminates, materials
+laid_orientation_angle	2	4	Composite plies, laminates, materials
+laminate_table	1	4	Composite plies, laminates, materials
+language	1	4	Products, versions, names, descriptions
+language_dependent_product_definition_exchange_context	4	4	Products, versions, names, descriptions
+large_aspect_ratio_triangle	4	4	Shape quality and equivalence results
+large_number_of_triangles	4	4	Shape quality and equivalence results
+leader_curve	1	4	Drawn PMI: annotations, text, leaders
+leader_directed_callout	1	4	Drawn PMI: annotations, text, leaders
+leader_directed_dimension	1	4	2D drawings and draughting symbols
+leader_terminator	1	4	Drawn PMI: annotations, text, leaders
+length_function	1	4	Expressions and mathematics
+length_measure_with_unit	1	4	Units, measures, contexts, text, Part 21 sections
+length_unit	1	4	Units, measures, contexts, text, Part 21 sections
+light_source	1	4	Saved views, cameras, sections
+light_source_ambient	1	4	Saved views, cameras, sections
+light_source_directional	1	4	Saved views, cameras, sections
+light_source_positional	1	4	Saved views, cameras, sections
+light_source_spot	1	4	Saved views, cameras, sections
+like_expression	1	4	Expressions and mathematics
+limited_length_area_indicator	4	4	Composite length and area indicators, layup allowances
+limits_and_fits	1	4	Dimensions and limits
+line	1	4	Curve and surface kinds
+line_and_point_on_plane	4	4	Curve and surface kinds
+line_based_llai	4	4	Composite length and area indicators, layup allowances
+line_on_plane_pcurve	4	4	Curve and surface kinds
+line_profile_tolerance	1	4	Geometric tolerances and zones
+linear_array_component_definition_link	1	4	Assembly structure and usage
+linear_array_placement_group_component	1	4	Assembly structure and usage
+linear_dimension	1	4	2D drawings and draughting symbols
+linear_flexible_and_pinion_pair	1	4	Mechanisms, links and pairs
+linear_flexible_and_planar_curve_pair	1	4	Mechanisms, links and pairs
+linear_flexible_link_representation	1	4	Mechanisms, links and pairs
+linear_path	1	4	Motion paths, results, states
+linear_profile	1	4	Holes and form features
+linearized_table_function	1	4	Expressions and mathematics
+link_motion_relationship	1	4	Motion paths, results, states
+link_motion_representation_along_path	1	4	Motion paths, results, states
+link_motion_transformation	1	4	Motion paths, results, states
+listed_complex_number_data	2	4	Expressions and mathematics
+listed_data	1	4	Expressions and mathematics
+listed_integer_data	2	4	Expressions and mathematics
+listed_logical_data	2	4	Expressions and mathematics
+listed_product_space	1	4	Expressions and mathematics
+listed_real_data	2	4	Expressions and mathematics
+listed_string_data	2	4	Expressions and mathematics
+literal_conjunction	1	4	Rules, messages, information rights, retention
+literal_disjunction	1	4	Rules, messages, information rights, retention
+literal_number	1	4	Expressions and mathematics
+local_b_spline	2	4	Curve and surface kinds
+local_time	1	4	People, approvals, contracts, changes, projects
+locally_refined_spline_curve	2	4	Curve and surface kinds
+locally_refined_spline_surface	2	4	Curve and surface kinds
+locally_refined_spline_volume	2	4	CSG, primitives, swept solids, volumes
+location	2	4	People, approvals, contracts, changes, projects
+location_assignment	2	4	People, approvals, contracts, changes, projects
+location_in_aggregate_representation_item	1	4	People, approvals, contracts, changes, projects
+location_relationship	2	4	People, approvals, contracts, changes, projects
+location_representation_assignment	2	4	People, approvals, contracts, changes, projects
+location_representation_relationship	4	4	People, approvals, contracts, changes, projects
+location_representation_role	2	4	People, approvals, contracts, changes, projects
+location_role	2	4	People, approvals, contracts, changes, projects
+location_shape_representation	1	4	Wireframe, paths and 2D shape
+locator	1	4	Holes and form features
+log10_function	1	4	Expressions and mathematics
+log2_function	1	4	Expressions and mathematics
+log_function	1	4	Expressions and mathematics
+logical_literal	1	4	Expressions and mathematics
+logical_representation_item	1	4	Properties and user attributes
+loop	1	4	Exact and faceted solids
+looping_element	4	4	Machining, process planning and tasks
+loss_tangent_measure_with_unit	1	4	Units, measures, contexts, text, Part 21 sections
+lot_effectivity	1	4	Configurations, options, effectivity
+low_order_kinematic_pair	1	4	Mechanisms, links and pairs
+low_order_kinematic_pair_value	1	4	Motion paths, results, states
+low_order_kinematic_pair_with_motion_coupling	1	4	Motion paths, results, states
+low_order_kinematic_pair_with_range	1	4	Mechanisms, links and pairs
+luminous_flux_measure_with_unit	1	4	Units, measures, contexts, text, Part 21 sections
+luminous_flux_unit	1	4	Units, measures, contexts, text, Part 21 sections
+luminous_intensity_measure_with_unit	1	4	Units, measures, contexts, text, Part 21 sections
+luminous_intensity_unit	1	4	Units, measures, contexts, text, Part 21 sections
+machining_process_executable	2	4	Machining, process planning and tasks
+magnetic_flux_density_measure_with_unit	1	4	Units, measures, contexts, text, Part 21 sections
+magnetic_flux_density_unit	1	4	Units, measures, contexts, text, Part 21 sections
+magnetic_flux_measure_with_unit	1	4	Units, measures, contexts, text, Part 21 sections
+magnetic_flux_unit	1	4	Units, measures, contexts, text, Part 21 sections
+make_from_feature_relationship	1	4	Holes and form features
+make_from_usage_option	1	4	Assembly structure and usage
+manifold_solid_brep	1	4	Exact and faceted solids
+manifold_subsurface_shape_representation	1	4	Surface models and shells
+manifold_surface_shape_representation	1	4	Surface models and shells
+manufacturing_edge_of_part	4	4	Composite length and area indicators, layup allowances
+manufacturing_edge_of_part_llai_specification	4	4	Composite length and area indicators, layup allowances
+manufacturing_edge_of_ply	4	4	Composite length and area indicators, layup allowances
+manufacturing_edge_of_ply_llai_specification	4	4	Composite length and area indicators, layup allowances
+mapped_item	1	4	Assembly structure and usage
+marking	1	4	Holes and form features
+mass_measure_with_unit	1	4	Units, measures, contexts, text, Part 21 sections
+mass_unit	1	4	Units, measures, contexts, text, Part 21 sections
+mated_part_relationship	1	4	Assembly constraints
+material_designation	1	4	Material designation and properties
+material_designation_characterization	1	4	Material designation and properties
+material_property	1	4	Material designation and properties
+material_property_representation	1	4	Material designation and properties
+mathematical_description	2	4	Expressions and mathematics
+maths_boolean_variable	2	4	Expressions and mathematics
+maths_enum_literal	1	4	Expressions and mathematics
+maths_function	1	4	Expressions and mathematics
+maths_integer_variable	2	4	Expressions and mathematics
+maths_real_variable	2	4	Expressions and mathematics
+maths_space	1	4	Expressions and mathematics
+maths_string_variable	2	4	Expressions and mathematics
+maths_tuple_literal	1	4	Expressions and mathematics
+maths_value_precision_qualifier	2	4	Expressions and mathematics
+maths_variable	1	4	Expressions and mathematics
+mating_material	2	4	Assembly constraints
+mating_material_items	2	4	Assembly constraints
+maximum_function	1	4	Expressions and mathematics
+measure_qualification	1	4	Dimensions and limits
+measure_representation_item	1	4	Units, measures, contexts, text, Part 21 sections
+measure_with_unit	1	4	Units, measures, contexts, text, Part 21 sections
+mechanical_context	1	4	Products, versions, names, descriptions
+mechanical_design_and_draughting_relationship	1	4	Saved views, cameras, sections
+mechanical_design_geometric_presentation_area	1	4	Saved views, cameras, sections
+mechanical_design_geometric_presentation_representation	1	4	Colours, styles, rendering, textures
+mechanical_design_presentation_representation_with_draughting	1	4	Drawn PMI: annotations, text, leaders
+mechanical_design_requirement_item_association	2	4	Notes, tables, default tolerances
+mechanical_design_shaded_presentation_area	1	4	Saved views, cameras, sections
+mechanical_design_shaded_presentation_representation	1	4	Colours, styles, rendering, textures
+mechanism_representation	1	4	Mechanisms, links and pairs
+mechanism_state_representation	1	4	Motion paths, results, states
+message_contents_assignment	2	4	Rules, messages, information rights, retention
+message_contents_group	2	4	Rules, messages, information rights, retention
+message_relationship	2	4	Rules, messages, information rights, retention
+min_and_major_ply_orientation_basis	1	4	Composite plies, laminates, materials
+minimum_function	1	4	Expressions and mathematics
+minus_expression	1	4	Expressions and mathematics
+minus_function	1	4	Expressions and mathematics
+mismatch_of_arcwise_connected_curves	2	4	Shape quality and equivalence results
+mismatch_of_arcwise_connected_surfaces	2	4	Shape quality and equivalence results
+mismatch_of_arcwise_connected_surfaces_boundary	2	4	Shape quality and equivalence results
+mismatch_of_component	2	4	Shape quality and equivalence results
+mismatch_of_edges	2	4	Shape quality and equivalence results
+mismatch_of_faces	2	4	Shape quality and equivalence results
+mismatch_of_point_cloud_and_related_geometry	2	4	Shape quality and equivalence results
+mismatch_of_points	2	4	Shape quality and equivalence results
+mismatch_of_underlying_edge_geometry	2	4	Shape quality and equivalence results
+mismatch_of_underlying_face_geometry	2	4	Shape quality and equivalence results
+missing_assembly_constraint	2	4	Shape quality and equivalence results
+missing_component	2	4	Shape quality and equivalence results
+missing_edge	2	4	Shape quality and equivalence results
+missing_face	2	4	Shape quality and equivalence results
+mod_expression	1	4	Expressions and mathematics
+model_geometric_view	2	4	Saved views, cameras, sections
+modified_geometric_tolerance	1	4	Geometric tolerances and zones
+modified_pattern	1	4	Holes and form features
+modified_solid	1	4	Construction history and solid features
+modified_solid_with_placed_configuration	1	4	Construction history and solid features
+modify_element	1	4	People, approvals, contracts, changes, projects
+moments_of_inertia_representation	1	4	Mass, moments of inertia
+monitor	4	4	Risk, experience, person types, positions
+mult_expression	1	4	Expressions and mathematics
+multi_language_attribute_assignment	1	4	Products, versions, names, descriptions
+multi_level_reference_designator	1	4	Assembly structure and usage
+multiple_arity_boolean_expression	1	4	Expressions and mathematics
+multiple_arity_function_call	1	4	Expressions and mathematics
+multiple_arity_generic_expression	1	4	Expressions and mathematics
+multiple_arity_numeric_expression	1	4	Expressions and mathematics
+multiply_defined_cartesian_points	1	4	Shape quality and equivalence results
+multiply_defined_curves	1	4	Shape quality and equivalence results
+multiply_defined_directions	1	4	Shape quality and equivalence results
+multiply_defined_edges	1	4	Shape quality and equivalence results
+multiply_defined_faces	1	4	Shape quality and equivalence results
+multiply_defined_geometry	1	4	Shape quality and equivalence results
+multiply_defined_placements	1	4	Shape quality and equivalence results
+multiply_defined_solids	1	4	Shape quality and equivalence results
+multiply_defined_surfaces	1	4	Shape quality and equivalence results
+multiply_defined_vertices	1	4	Shape quality and equivalence results
+name_assignment	1	4	Products, versions, names, descriptions
+name_attribute	1	4	Products, versions, names, descriptions
+named_unit	1	4	Units, measures, contexts, text, Part 21 sections
+narrow_surface_patch	1	4	Shape quality and equivalence results
+near_point_relationship	1	4	Sketches, parameters and constraints
+nearly_degenerate_geometry	1	4	Shape quality and equivalence results
+nearly_degenerate_surface_boundary	1	4	Shape quality and equivalence results
+nearly_degenerate_surface_patch	1	4	Shape quality and equivalence results
+nearly_overlapping_triangles	4	4	Shape quality and equivalence results
+neutral_sketch_representation	1	4	Sketches, parameters and constraints
+next_assembly_usage_occurrence	1	4	Assembly structure and usage
+ngon_closed_profile	1	4	Holes and form features
+no_general_part_feature_association	4	4	Shape quality and equivalence results
+no_splice_area	4	4	Composite length and area indicators, layup allowances
+no_splice_area_llai_specification	4	4	Composite length and area indicators, layup allowances
+non_agreed_accuracy_parameter_usage	1	4	Shape quality and equivalence results
+non_agreed_scale_usage	1	4	Shape quality and equivalence results
+non_agreed_unit_usage	1	4	Shape quality and equivalence results
+non_homogeneous_triangle_size	4	4	Shape quality and equivalence results
+non_manifold_at_edge	1	4	Shape quality and equivalence results
+non_manifold_at_triangle_edge	4	4	Shape quality and equivalence results
+non_manifold_at_triangle_vertex	4	4	Shape quality and equivalence results
+non_manifold_at_vertex	1	4	Shape quality and equivalence results
+non_manifold_surface_shape_representation	1	4	Surface models and shells
+non_referenced_coordinate_system	1	4	Shape quality and equivalence results
+non_smooth_geometry_transition_across_edge	1	4	Shape quality and equivalence results
+non_uniform_zone_definition	1	4	Geometric tolerances and zones
+not_expression	1	4	Expressions and mathematics
+null_representation_item	1	4	Properties and user attributes
+numeric_defined_function	1	4	Expressions and mathematics
+numeric_expression	1	4	Expressions and mathematics
+numeric_variable	1	4	Expressions and mathematics
+object_role	1	4	People, approvals, contracts, changes, projects
+observation	4	4	As-built items, observations, states
+observation_consequence	4	4	Risk, experience, person types, positions
+observation_relationship	4	4	As-built items, observations, states
+odd_function	1	4	Expressions and mathematics
+offset_curve_2d	1	4	Curve and surface kinds
+offset_curve_3d	1	4	Curve and surface kinds
+offset_surface	1	4	Curve and surface kinds
+one_direction_repeat_factor	1	4	Holes and form features
+open_closed_shell	1	4	Shape quality and equivalence results
+open_edge_loop	1	4	Shape quality and equivalence results
+open_path	2	4	Wireframe, paths and 2D shape
+open_path_profile	1	4	Holes and form features
+open_shell	1	4	Exact and faceted solids
+or_expression	1	4	Expressions and mathematics
+ordinal_date	1	4	People, approvals, contracts, changes, projects
+ordinate_dimension	1	4	2D drawings and draughting symbols
+organization	1	4	People, approvals, contracts, changes, projects
+organization_assignment	1	4	People, approvals, contracts, changes, projects
+organization_relationship	1	4	People, approvals, contracts, changes, projects
+organization_role	1	4	People, approvals, contracts, changes, projects
+organization_type	2	4	People, approvals, contracts, changes, projects
+organization_type_assignment	2	4	People, approvals, contracts, changes, projects
+organization_type_role	2	4	People, approvals, contracts, changes, projects
+organizational_address	1	4	People, approvals, contracts, changes, projects
+organizational_project	1	4	People, approvals, contracts, changes, projects
+organizational_project_assignment	1	4	People, approvals, contracts, changes, projects
+organizational_project_relationship	1	4	People, approvals, contracts, changes, projects
+organizational_project_role	1	4	People, approvals, contracts, changes, projects
+oriented_closed_shell	1	4	Exact and faceted solids
+oriented_edge	1	4	Exact and faceted solids
+oriented_face	1	4	Exact and faceted solids
+oriented_joint	1	4	Mechanisms, links and pairs
+oriented_open_shell	1	4	Exact and faceted solids
+oriented_path	1	4	Wireframe, paths and 2D shape
+oriented_surface	1	4	Curve and surface kinds
+oriented_tolerance_zone	2	4	Geometric tolerances and zones
+outer_boundary_curve	1	4	Curve and surface kinds
+outer_round	1	4	Holes and form features
+outside_profile	1	4	Holes and form features
+over_riding_styled_item	1	4	Colours, styles, rendering, textures
+over_used_vertex	1	4	Shape quality and equivalence results
+overcomplex_geometry	1	4	Shape quality and equivalence results
+overcomplex_topology_and_geometry_relationship	1	4	Shape quality and equivalence results
+overlap_splice_area	4	4	Composite length and area indicators, layup allowances
+overlap_splice_area_llai_specification	4	4	Composite length and area indicators, layup allowances
+overlapping_geometry	1	4	Shape quality and equivalence results
+package_product_concept_feature	1	4	Configurations, options, effectivity
+pair_representation_relationship	1	4	Mechanisms, links and pairs
+pair_value	1	4	Motion paths, results, states
+parabola	1	4	Curve and surface kinds
+parallel_assembly_constraint	1	4	Assembly constraints
+parallel_assembly_constraint_with_dimension	1	4	Assembly constraints
+parallel_composed_function	1	4	Expressions and mathematics
+parallel_geometric_constraint	1	4	Sketches, parameters and constraints
+parallel_offset	1	4	Shape aspects
+parallel_offset_geometric_constraint	1	4	Sketches, parameters and constraints
+parallelism_tolerance	1	4	Geometric tolerances and zones
+parametric_representation_context	1	4	Units, measures, contexts, text, Part 21 sections
+part_laminate_table	1	4	Composite plies, laminates, materials
+partial_circular_profile	1	4	Holes and form features
+partial_derivative_expression	1	4	Expressions and mathematics
+partial_derivative_function	1	4	Expressions and mathematics
+partial_document_with_structured_text_representation_assignment	1	4	Notes, tables, default tolerances
+partly_overlapping_curves	1	4	Shape quality and equivalence results
+partly_overlapping_edges	1	4	Shape quality and equivalence results
+partly_overlapping_faces	1	4	Shape quality and equivalence results
+partly_overlapping_solids	1	4	Shape quality and equivalence results
+partly_overlapping_surfaces	1	4	Shape quality and equivalence results
+path	1	4	Wireframe, paths and 2D shape
+path_area_with_parameters	1	4	CSG, primitives, swept solids, volumes
+path_feature_component	1	4	Wiring harness and cable cross-sections
+path_node	1	4	Motion paths, results, states
+path_parameter_representation	1	4	Properties and user attributes
+path_parameter_representation_context	1	4	Units, measures, contexts, text, Part 21 sections
+path_shape_representation	1	4	Dimensions and limits
+pattern_offset_membership	1	4	Holes and form features
+pattern_omit_membership	1	4	Holes and form features
+pcurve	1	4	Curve and surface kinds
+pdgc_with_dimension	1	4	Sketches, parameters and constraints
+percentage_laminate_table	1	4	Composite plies, laminates, materials
+perpendicular_assembly_constraint	1	4	Assembly constraints
+perpendicular_geometric_constraint	1	4	Sketches, parameters and constraints
+perpendicular_to	1	4	Shape aspects
+perpendicularity_tolerance	1	4	Geometric tolerances and zones
+person	1	4	People, approvals, contracts, changes, projects
+person_and_organization	1	4	People, approvals, contracts, changes, projects
+person_and_organization_address	1	4	People, approvals, contracts, changes, projects
+person_and_organization_assignment	1	4	People, approvals, contracts, changes, projects
+person_and_organization_role	1	4	People, approvals, contracts, changes, projects
+person_type	4	4	Risk, experience, person types, positions
+person_type_assignment	4	4	Risk, experience, person types, positions
+person_type_definition	4	4	Risk, experience, person types, positions
+person_type_definition_assignment	4	4	Risk, experience, person types, positions
+person_type_definition_formation	4	4	Risk, experience, person types, positions
+person_type_definition_relationship	4	4	Risk, experience, person types, positions
+person_type_definition_role	4	4	Risk, experience, person types, positions
+person_type_role	4	4	Risk, experience, person types, positions
+personal_address	1	4	People, approvals, contracts, changes, projects
+pgc_with_dimension	1	4	Sketches, parameters and constraints
+physical_breakdown_context	1	4	Breakdowns and interfaces
+physical_component	1	4	Wiring harness and cable cross-sections
+physical_component_feature	1	4	Wiring harness and cable cross-sections
+physical_component_interface_terminal	2	4	Wiring harness and cable cross-sections
+physical_component_terminal	1	4	Wiring harness and cable cross-sections
+physical_element_usage	1	4	Breakdowns and interfaces
+picture_representation	1	4	Drawn PMI: annotations, text, leaders
+picture_representation_item	1	4	Drawn PMI: annotations, text, leaders
+placed_datum_target_feature	1	4	Datums and datum systems
+placed_feature	1	4	Holes and form features
+placement	1	4	Curve and surface kinds
+planar_box	1	4	Curve and surface kinds
+planar_curve_pair	1	4	Mechanisms, links and pairs
+planar_curve_pair_range	1	4	Mechanisms, links and pairs
+planar_extent	1	4	Holes and form features
+planar_pair	1	4	Mechanisms, links and pairs
+planar_pair_value	1	4	Motion paths, results, states
+planar_pair_with_range	1	4	Mechanisms, links and pairs
+planar_shape_representation	1	4	Wireframe, paths and 2D shape
+plane	1	4	Curve and surface kinds
+plane_angle_and_length_pair	1	4	Construction history and solid features
+plane_angle_and_ratio_pair	1	4	Construction history and solid features
+plane_angle_measure_with_unit	1	4	Units, measures, contexts, text, Part 21 sections
+plane_angle_unit	1	4	Units, measures, contexts, text, Part 21 sections
+plus_expression	1	4	Expressions and mathematics
+plus_minus_tolerance	1	4	Dimensions and limits
+ply_angle_representation	2	4	Composite plies, laminates, materials
+ply_drop_off_stay_out_area	4	4	Composite length and area indicators, layup allowances
+ply_drop_off_stay_out_area_llai_specification	4	4	Composite length and area indicators, layup allowances
+ply_laminate_sequence_definition	1	4	Composite plies, laminates, materials
+ply_laminate_table	1	4	Composite plies, laminates, materials
+ply_orientation_angle	2	4	Composite plies, laminates, materials
+ply_wrinkle_allowance_area	4	4	Composite length and area indicators, layup allowances
+ply_wrinkle_allowance_area_llai_specification	4	4	Composite length and area indicators, layup allowances
+pmi_requirement_item_association	2	4	Notes, tables, default tolerances
+pmidq_length_measure_for_incorrect_geometric_relation_of_datum_and_toleranced_feature	4	4	Shape quality and equivalence results
+pmidq_length_measure_for_incorrect_spatial_arrangement_of_datum_targets	4	4	Shape quality and equivalence results
+pmidq_length_measure_for_insufficiently_constrained_datum_system	4	4	Shape quality and equivalence results
+pocket	1	4	Holes and form features
+pocket_bottom	1	4	Holes and form features
+pogc_with_dimension	1	4	Sketches, parameters and constraints
+point	1	4	Curve and surface kinds
+point_and_vector	1	4	Curve and surface kinds
+point_array	2	4	Curve and surface kinds
+point_based_llai	4	4	Composite length and area indicators, layup allowances
+point_cloud_dataset	2	4	Point clouds and scans
+point_cloud_dataset_with_colours	2	4	Point clouds and scans
+point_cloud_dataset_with_intensities	2	4	Point clouds and scans
+point_cloud_dataset_with_normals	2	4	Point clouds and scans
+point_cloud_superdataset	2	4	Point clouds and scans
+point_distance_geometric_constraint	1	4	Sketches, parameters and constraints
+point_in_volume	2	4	CSG, primitives, swept solids, volumes
+point_on_curve	1	4	Curve and surface kinds
+point_on_edge_curve	1	4	Curve and surface kinds
+point_on_face_surface	1	4	Curve and surface kinds
+point_on_line	4	4	Curve and surface kinds
+point_on_planar_curve_pair	1	4	Mechanisms, links and pairs
+point_on_planar_curve_pair_value	1	4	Motion paths, results, states
+point_on_planar_curve_pair_with_range	1	4	Mechanisms, links and pairs
+point_on_plane	4	4	Curve and surface kinds
+point_on_surface	1	4	Curve and surface kinds
+point_on_surface_pair	1	4	Mechanisms, links and pairs
+point_on_surface_pair_value	1	4	Motion paths, results, states
+point_on_surface_pair_with_range	1	4	Mechanisms, links and pairs
+point_path	1	4	Motion paths, results, states
+point_placement_shape_representation	1	4	Wireframe, paths and 2D shape
+point_replica	1	4	Curve and surface kinds
+point_style	1	4	Colours, styles, rendering, textures
+point_to_point_path	1	4	Motion paths, results, states
+polar_11	2	4	Curve and surface kinds
+polar_complex_number_region	1	4	Expressions and mathematics
+polar_point	2	4	Curve and surface kinds
+poly_loop	1	4	Exact and faceted solids
+polygonal_area	1	4	CSG, primitives, swept solids, volumes
+polyline	1	4	Curve and surface kinds
+position_in_organization	4	4	Risk, experience, person types, positions
+position_in_organization_assignment	4	4	Risk, experience, person types, positions
+position_in_organization_relationship	4	4	Risk, experience, person types, positions
+position_in_organization_role	4	4	Risk, experience, person types, positions
+position_in_organization_type	4	4	Risk, experience, person types, positions
+position_in_organization_type_assignment	4	4	Risk, experience, person types, positions
+position_in_organization_type_role	4	4	Risk, experience, person types, positions
+position_tolerance	1	4	Geometric tolerances and zones
+positioned_sketch	1	4	Sketches, parameters and constraints
+positive_length_measure_with_unit	2	4	Units, measures, contexts, text, Part 21 sections
+positive_plane_angle_measure_with_unit	2	4	Units, measures, contexts, text, Part 21 sections
+potting_area	4	4	Composite length and area indicators, layup allowances
+potting_area_llai_specification	4	4	Composite length and area indicators, layup allowances
+power_expression	1	4	Expressions and mathematics
+power_measure_with_unit	1	4	Units, measures, contexts, text, Part 21 sections
+power_unit	1	4	Units, measures, contexts, text, Part 21 sections
+pre_defined_character_glyph	1	4	Drawn PMI: annotations, text, leaders
+pre_defined_colour	1	4	Colours, styles, rendering, textures
+pre_defined_curve_font	1	4	Colours, styles, rendering, textures
+pre_defined_dimension_symbol	1	4	Drawn PMI: annotations, text, leaders
+pre_defined_geometrical_tolerance_symbol	1	4	Drawn PMI: annotations, text, leaders
+pre_defined_item	1	4	Drawn PMI: annotations, text, leaders
+pre_defined_marker	1	4	Colours, styles, rendering, textures
+pre_defined_point_marker_symbol	1	4	Drawn PMI: annotations, text, leaders
+pre_defined_surface_condition_symbol	1	4	Drawn PMI: annotations, text, leaders
+pre_defined_surface_side_style	1	4	Colours, styles, rendering, textures
+pre_defined_symbol	1	4	Drawn PMI: annotations, text, leaders
+pre_defined_terminator_symbol	1	4	Drawn PMI: annotations, text, leaders
+pre_defined_text_font	1	4	Drawn PMI: annotations, text, leaders
+pre_defined_tile	1	4	Colours, styles, rendering, textures
+precision_qualifier	1	4	Dimensions and limits
+predefined_picture_representation_item	1	4	Drawn PMI: annotations, text, leaders
+prescribed_path	1	4	Motion paths, results, states
+presentation_area	1	4	Saved views, cameras, sections
+presentation_layer_assignment	1	4	Layers and visibility
+presentation_representation	1	4	Layers and visibility
+presentation_set	1	4	Saved views, cameras, sections
+presentation_size	1	4	Saved views, cameras, sections
+presentation_style_assignment	1	4	Colours, styles, rendering, textures
+presentation_style_by_context	1	4	Drawn PMI: annotations, text, leaders
+presentation_view	1	4	Saved views, cameras, sections
+presented_item	1	4	Saved views, cameras, sections
+presented_item_representation	1	4	Saved views, cameras, sections
+pressure_measure_with_unit	1	4	Units, measures, contexts, text, Part 21 sections
+pressure_unit	1	4	Units, measures, contexts, text, Part 21 sections
+previous_change_element_assignment	1	4	People, approvals, contracts, changes, projects
+primitive_2d	1	4	CSG, primitives, swept solids, volumes
+primitive_2d_with_inner_boundary	1	4	CSG, primitives, swept solids, volumes
+prismatic_pair	1	4	Mechanisms, links and pairs
+prismatic_pair_value	1	4	Motion paths, results, states
+prismatic_pair_with_range	1	4	Mechanisms, links and pairs
+probability_representation	4	4	Risk, experience, person types, positions
+procedural_representation	1	4	Construction history and solid features
+procedural_representation_sequence	1	4	Construction history and solid features
+procedural_shape_representation	1	4	Construction history and solid features
+procedural_shape_representation_sequence	1	4	Construction history and solid features
+procedural_solid_representation_sequence	2	4	Construction history and solid features
+process_operation	1	4	Machining, process planning and tasks
+process_or_process_relationship_effectivity	4	4	Machining, process planning and tasks
+process_plan	1	4	Machining, process planning and tasks
+process_product_association	1	4	Machining, process planning and tasks
+process_property_association	1	4	Machining, process planning and tasks
+product	1	4	Products, versions, names, descriptions
+product_as_planned	1	4	As-built items, observations, states
+product_category	1	4	Products, versions, names, descriptions
+product_category_relationship	1	4	Products, versions, names, descriptions
+product_class	1	4	Configurations, options, effectivity
+product_concept	1	4	Configurations, options, effectivity
+product_concept_context	1	4	Configurations, options, effectivity
+product_concept_feature	1	4	Configurations, options, effectivity
+product_concept_feature_association	1	4	Configurations, options, effectivity
+product_concept_feature_category	1	4	Configurations, options, effectivity
+product_concept_feature_category_usage	1	4	Configurations, options, effectivity
+product_concept_relationship	1	4	Configurations, options, effectivity
+product_context	1	4	Products, versions, names, descriptions
+product_data_and_data_equivalence_relationship	2	4	Shape quality and equivalence results
+product_data_and_data_quality_relationship	1	4	Shape quality and equivalence results
+product_definition	1	4	Products, versions, names, descriptions
+product_definition_context	1	4	Products, versions, names, descriptions
+product_definition_context_association	1	4	Products, versions, names, descriptions
+product_definition_context_role	1	4	Products, versions, names, descriptions
+product_definition_effectivity	1	4	Configurations, options, effectivity
+product_definition_element_relationship	1	4	Products, versions, names, descriptions
+product_definition_formation	1	4	Products, versions, names, descriptions
+product_definition_formation_relationship	1	4	Products, versions, names, descriptions
+product_definition_formation_resource	2	4	Machining, process planning and tasks
+product_definition_formation_with_specified_source	1	4	Documents and external references
+product_definition_group_assignment	1	4	Classification, collections and groups
+product_definition_kinematics	1	4	Mechanisms, links and pairs
+product_definition_occurrence	2	4	Assembly structure and usage
+product_definition_occurrence_reference	2	4	Assembly structure and usage
+product_definition_occurrence_reference_with_local_representation	2	4	Assembly structure and usage
+product_definition_occurrence_relationship	1	4	Assembly structure and usage
+product_definition_process	1	4	Machining, process planning and tasks
+product_definition_reference	1	4	Assembly structure and usage
+product_definition_reference_with_local_representation	1	4	Assembly structure and usage
+product_definition_relationship	1	4	Assembly structure and usage
+product_definition_relationship_kinematics	1	4	Mechanisms, links and pairs
+product_definition_relationship_relationship	2	4	Assembly structure and usage
+product_definition_resource	1	4	Machining, process planning and tasks
+product_definition_shape	1	4	Products, versions, names, descriptions
+product_definition_specified_occurrence	2	4	Assembly structure and usage
+product_definition_substitute	1	4	Assembly structure and usage
+product_definition_usage	1	4	Assembly structure and usage
+product_definition_usage_relationship	2	4	Assembly structure and usage
+product_definition_with_associated_documents	1	4	Documents and external references
+product_design_to_individual	1	4	As-built items, observations, states
+product_design_version_to_individual	1	4	As-built items, observations, states
+product_group	2	4	Configurations, options, effectivity
+product_group_attribute_assignment	2	4	Configurations, options, effectivity
+product_group_attribute_set	2	4	Configurations, options, effectivity
+product_group_attributes	2	4	Configurations, options, effectivity
+product_group_context	2	4	Configurations, options, effectivity
+product_group_membership	2	4	Configurations, options, effectivity
+product_group_membership_rules	2	4	Configurations, options, effectivity
+product_group_purpose	2	4	Configurations, options, effectivity
+product_group_relationship	2	4	Configurations, options, effectivity
+product_group_rule	2	4	Configurations, options, effectivity
+product_group_rule_assignment	2	4	Configurations, options, effectivity
+product_group_rules	2	4	Configurations, options, effectivity
+product_identification	1	4	Products, versions, names, descriptions
+product_in_attachment_slot	2	4	Breakdowns and interfaces
+product_material_composition_relationship	1	4	Material designation and properties
+product_planned_to_realized	1	4	As-built items, observations, states
+product_process_plan	1	4	Machining, process planning and tasks
+product_related_product_category	1	4	Products, versions, names, descriptions
+product_relationship	1	4	Products, versions, names, descriptions
+product_resource	2	4	Documents and external references
+product_specification	1	4	Products, versions, names, descriptions
+profile_floor	1	4	Holes and form features
+projected_zone_definition	1	4	Geometric tolerances and zones
+projected_zone_definition_with_offset	1	4	Geometric tolerances and zones
+projection_curve	1	4	2D drawings and draughting symbols
+projection_directed_callout	1	4	2D drawings and draughting symbols
+promissory_usage_occurrence	1	4	Assembly structure and usage
+property_definition	1	4	Properties and user attributes
+property_definition_relationship	1	4	Properties and user attributes
+property_definition_representation	1	4	Properties and user attributes
+property_process	1	4	Machining, process planning and tasks
+protrusion	1	4	Holes and form features
+pyramid_volume	2	4	CSG, primitives, swept solids, volumes
+qualification_type	4	4	Risk, experience, person types, positions
+qualification_type_assignment	4	4	Risk, experience, person types, positions
+qualification_type_relationship	4	4	Risk, experience, person types, positions
+qualification_type_role	4	4	Risk, experience, person types, positions
+qualified_representation_item	1	4	Properties and user attributes
+qualitative_uncertainty	1	4	Units, measures, contexts, text, Part 21 sections
+quantified_assembly_component_usage	1	4	Assembly structure and usage
+quantifier_expression	1	4	Expressions and mathematics
+quasi_uniform_curve	1	4	Curve and surface kinds
+quasi_uniform_surface	1	4	Curve and surface kinds
+quasi_uniform_volume	2	4	CSG, primitives, swept solids, volumes
+rack_and_pinion_pair	1	4	Mechanisms, links and pairs
+rack_and_pinion_pair_value	1	4	Motion paths, results, states
+rack_and_pinion_pair_with_range	1	4	Mechanisms, links and pairs
+radioactivity_measure_with_unit	1	4	Units, measures, contexts, text, Part 21 sections
+radioactivity_unit	1	4	Units, measures, contexts, text, Part 21 sections
+radius_dimension	1	4	2D drawings and draughting symbols
+radius_geometric_constraint	1	4	Sketches, parameters and constraints
+range_characteristic	1	4	Properties and user attributes
+ratio_measure_with_unit	1	4	Units, measures, contexts, text, Part 21 sections
+ratio_unit	1	4	Units, measures, contexts, text, Part 21 sections
+rational_b_spline_curve	1	4	Curve and surface kinds
+rational_b_spline_surface	1	4	Curve and surface kinds
+rational_b_spline_volume	2	4	CSG, primitives, swept solids, volumes
+rational_locally_refined_spline_curve	2	4	Curve and surface kinds
+rational_locally_refined_spline_surface	2	4	Curve and surface kinds
+rational_locally_refined_spline_volume	2	4	CSG, primitives, swept solids, volumes
+rational_representation_item	1	4	Properties and user attributes
+rationalize_function	1	4	Expressions and mathematics
+real_defined_function	1	4	Expressions and mathematics
+real_interval_from_min	1	4	Expressions and mathematics
+real_interval_to_max	1	4	Expressions and mathematics
+real_literal	1	4	Expressions and mathematics
+real_numeric_variable	1	4	Expressions and mathematics
+real_representation_item	1	4	Properties and user attributes
+real_tuple_literal	1	4	Expressions and mathematics
+rectangular_area	1	4	CSG, primitives, swept solids, volumes
+rectangular_array_placement_group_component	1	4	Assembly structure and usage
+rectangular_closed_profile	1	4	Holes and form features
+rectangular_composite_surface	1	4	Curve and surface kinds
+rectangular_composite_surface_transition_locator	1	4	Curve and surface kinds
+rectangular_pattern	1	4	Holes and form features
+rectangular_pyramid	1	4	CSG, primitives, swept solids, volumes
+rectangular_trimmed_surface	1	4	Curve and surface kinds
+referenced_modified_datum	1	4	Datums and datum systems
+regular_table_function	2	4	Expressions and mathematics
+reindexed_array_function	1	4	Expressions and mathematics
+reinforcement_orientation_basis	2	4	Composite plies, laminates, materials
+related_consequence	4	4	Risk, experience, person types, positions
+relationship_condition	4	4	Machining, process planning and tasks
+relative_event_occurrence	1	4	People, approvals, contracts, changes, projects
+removal_volume	1	4	Holes and form features
+rep_item_group	1	4	Classification, collections and groups
+repackaging_function	1	4	Expressions and mathematics
+reparametrised_composite_curve_segment	1	4	Curve and surface kinds
+replicate_feature	1	4	Holes and form features
+repositioned_neutral_sketch	1	4	Sketches, parameters and constraints
+repositioned_tessellated_item	1	4	Tessellated geometry
+representation	1	4	Properties and user attributes
+representation_context	1	4	Units, measures, contexts, text, Part 21 sections
+representation_context_reference	2	4	Properties and user attributes
+representation_item	1	4	Properties and user attributes
+representation_item_relationship	1	4	Properties and user attributes
+representation_map	1	4	Assembly structure and usage
+representation_proxy_item	1	4	Alternative and representative shapes
+representation_reference	2	4	Properties and user attributes
+representation_relationship	1	4	Properties and user attributes
+representation_relationship_with_transformation	1	4	Assembly structure and usage
+representative_shape_representation	1	4	Alternative and representative shapes
+representative_triangle	4	4	Shape quality and equivalence results
+requirement_assigned_object	1	4	Requirements, verification, analysis
+requirement_assignment	1	4	Requirements, verification, analysis
+requirement_for_action_resource	1	4	Machining, process planning and tasks
+requirement_source	1	4	Requirements, verification, analysis
+requirement_view_definition_relationship	1	4	Requirements, verification, analysis
+resistance_measure_with_unit	1	4	Units, measures, contexts, text, Part 21 sections
+resistance_unit	1	4	Units, measures, contexts, text, Part 21 sections
+resource_property	1	4	Machining, process planning and tasks
+resource_property_representation	1	4	Machining, process planning and tasks
+resource_requirement_type	1	4	Machining, process planning and tasks
+restriction_function	1	4	Expressions and mathematics
+resulting_path	1	4	Motion paths, results, states
+retention	1	4	Rules, messages, information rights, retention
+revolute_pair	1	4	Mechanisms, links and pairs
+revolute_pair_value	1	4	Motion paths, results, states
+revolute_pair_with_range	1	4	Mechanisms, links and pairs
+revolved_area_solid	1	4	CSG, primitives, swept solids, volumes
+revolved_face_solid	1	4	Construction history and solid features
+revolved_face_solid_with_trim_conditions	1	4	Construction history and solid features
+revolved_profile	1	4	Holes and form features
+rgc_with_dimension	1	4	Sketches, parameters and constraints
+rib_top	1	4	Holes and form features
+rib_top_floor	1	4	Holes and form features
+right_angular_wedge	1	4	CSG, primitives, swept solids, volumes
+right_circular_cone	1	4	CSG, primitives, swept solids, volumes
+right_circular_cylinder	1	4	CSG, primitives, swept solids, volumes
+right_to_usage_association	1	3	Rules, messages, information rights, retention
+rigid_link_representation	1	4	Mechanisms, links and pairs
+rigid_subsketch	1	4	Sketches, parameters and constraints
+risk	4	4	Risk, experience, person types, positions
+risk_acceptance	4	4	Risk, experience, person types, positions
+risk_activity_structure	4	4	Risk, experience, person types, positions
+risk_analysis	4	4	Risk, experience, person types, positions
+risk_assessment	4	4	Risk, experience, person types, positions
+risk_attitude	4	4	Risk, experience, person types, positions
+risk_communication	4	4	Risk, experience, person types, positions
+risk_consequence	4	4	Risk, experience, person types, positions
+risk_control	4	4	Risk, experience, person types, positions
+risk_estimation	4	4	Risk, experience, person types, positions
+risk_evaluation	4	4	Risk, experience, person types, positions
+risk_event	4	4	Risk, experience, person types, positions
+risk_identification	4	4	Risk, experience, person types, positions
+risk_impact_assignment	4	4	Risk, experience, person types, positions
+risk_level	4	4	Risk, experience, person types, positions
+risk_measure	4	4	Risk, experience, person types, positions
+risk_perception	4	4	Risk, experience, person types, positions
+risk_perception_characterized_object	4	4	Risk, experience, person types, positions
+risk_perception_context	4	4	Risk, experience, person types, positions
+risk_perception_formation	4	4	Risk, experience, person types, positions
+risk_perception_relationship	4	4	Risk, experience, person types, positions
+risk_perception_source_assignment	4	4	Risk, experience, person types, positions
+risk_relationship	4	4	Risk, experience, person types, positions
+risk_treatment	4	4	Risk, experience, person types, positions
+role_association	1	4	People, approvals, contracts, changes, projects
+rolling_curve_pair	1	4	Mechanisms, links and pairs
+rolling_curve_pair_value	1	4	Motion paths, results, states
+rolling_surface_pair	1	4	Mechanisms, links and pairs
+rolling_surface_pair_value	1	4	Motion paths, results, states
+rotation_about_direction	1	4	Mechanisms, links and pairs
+round_hole	1	4	Holes and form features
+round_hole_bottom_condition	4	4	Holes and form features
+rounded_end	1	4	Holes and form features
+rounded_u_profile	1	4	Holes and form features
+roundness_tolerance	1	4	Geometric tolerances and zones
+row_representation_item	1	4	Properties and user attributes
+row_value	1	4	Properties and user attributes
+row_variable	1	4	Rules, messages, information rights, retention
+rule_action	1	4	Rules, messages, information rights, retention
+rule_condition	1	4	Rules, messages, information rights, retention
+rule_definition	1	4	Rules, messages, information rights, retention
+rule_set	1	4	Rules, messages, information rights, retention
+rule_set_group	1	4	Rules, messages, information rights, retention
+rule_software_definition	1	4	Rules, messages, information rights, retention
+rule_superseded_assignment	1	4	Rules, messages, information rights, retention
+rule_supersedence	1	4	Rules, messages, information rights, retention
+ruled_surface_swept_area_solid	1	4	CSG, primitives, swept solids, volumes
+runout_zone_definition	1	4	Geometric tolerances and zones
+runout_zone_orientation	1	4	Geometric tolerances and zones
+runout_zone_orientation_reference_direction	1	4	Geometric tolerances and zones
+same_as_external_item_assignment	2	4	Documents and external references
+satisfied_requirement	1	4	Requirements, verification, analysis
+satisfies_requirement	1	4	Requirements, verification, analysis
+satisfying_item	1	4	Requirements, verification, analysis
+scalar_variable	1	4	Rules, messages, information rights, retention
+scan_3d_model	2	4	Point clouds and scans
+scan_data_shape_representation	2	4	Point clouds and scans
+scanned_data_item	2	4	Point clouds and scans
+scanner_basic_properties	2	4	Point clouds and scans
+scanner_property	2	4	Point clouds and scans
+screw_pair	1	4	Mechanisms, links and pairs
+screw_pair_value	1	4	Motion paths, results, states
+screw_pair_with_range	1	4	Mechanisms, links and pairs
+sculptured_solid	1	4	Construction history and solid features
+sdgc_with_dimension	1	4	Sketches, parameters and constraints
+seam_curve	1	4	Curve and surface kinds
+seam_edge	2	3	Surface models and shells
+security_classification	1	4	People, approvals, contracts, changes, projects
+security_classification_assignment	1	4	People, approvals, contracts, changes, projects
+security_classification_level	1	4	People, approvals, contracts, changes, projects
+selector_function	1	4	Expressions and mathematics
+self_intersecting_curve	1	4	Shape quality and equivalence results
+self_intersecting_geometry	1	4	Shape quality and equivalence results
+self_intersecting_loop	1	4	Shape quality and equivalence results
+self_intersecting_shell	1	4	Shape quality and equivalence results
+self_intersecting_surface	1	4	Shape quality and equivalence results
+self_intersecting_triangulated_face	4	4	Shape quality and equivalence results
+self_intersecting_triangulated_shell_or_solid	4	4	Shape quality and equivalence results
+semantic_pmi_without_presentation	4	4	Shape quality and equivalence results
+sequential_method	4	4	Machining, process planning and tasks
+serial_action_method	4	4	Machining, process planning and tasks
+serial_numbered_effectivity	1	4	Configurations, options, effectivity
+series_composed_function	1	4	Expressions and mathematics
+shape_aspect	1	4	Shape aspects
+shape_aspect_associativity	1	4	Shape aspects
+shape_aspect_deriving_relationship	1	4	Shape aspects
+shape_aspect_occurrence	2	4	Holes and form features
+shape_aspect_relationship	1	4	Shape aspects
+shape_aspect_relationship_representation_association	1	4	Properties and user attributes
+shape_criteria_representation_with_accuracy	1	4	Shape quality and equivalence results
+shape_data_quality_assessment_by_logical_test	1	4	Shape quality and equivalence results
+shape_data_quality_assessment_by_numerical_test	1	4	Shape quality and equivalence results
+shape_data_quality_criteria_representation	1	4	Shape quality and equivalence results
+shape_data_quality_criterion	1	4	Shape quality and equivalence results
+shape_data_quality_criterion_and_accuracy_association	1	4	Shape quality and equivalence results
+shape_data_quality_inspected_shape_and_result_relationship	1	4	Shape quality and equivalence results
+shape_data_quality_inspection_criterion_report	1	4	Shape quality and equivalence results
+shape_data_quality_inspection_instance_report	1	4	Shape quality and equivalence results
+shape_data_quality_inspection_instance_report_item	1	4	Shape quality and equivalence results
+shape_data_quality_inspection_result	1	4	Shape quality and equivalence results
+shape_data_quality_inspection_result_representation	1	4	Shape quality and equivalence results
+shape_data_quality_lower_value_limit	1	4	Shape quality and equivalence results
+shape_data_quality_upper_value_limit	1	4	Shape quality and equivalence results
+shape_data_quality_value_limit	1	4	Shape quality and equivalence results
+shape_data_quality_value_range	1	4	Shape quality and equivalence results
+shape_defining_relationship	1	4	Holes and form features
+shape_definition_representation	1	4	Properties and user attributes
+shape_dimension_representation	1	4	Dimensions and limits
+shape_feature_definition	1	4	Holes and form features
+shape_feature_definition_element_relationship	2	4	Holes and form features
+shape_feature_definition_fit_relationship	2	4	Holes and form features
+shape_feature_definition_relationship	2	4	Holes and form features
+shape_feature_fit_relationship	2	4	Holes and form features
+shape_inspection_result_accuracy_association	1	4	Shape quality and equivalence results
+shape_inspection_result_representation_with_accuracy	1	4	Shape quality and equivalence results
+shape_measurement_accuracy	1	4	Shape quality and equivalence results
+shape_representation	1	4	Exact and faceted solids
+shape_representation_reference	2	4	Properties and user attributes
+shape_representation_relationship	1	4	Properties and user attributes
+shape_representation_with_parameters	1	4	Properties and user attributes
+shape_summary_request_with_representative_value	1	4	Shape quality and equivalence results
+sharp_triangle_vertex	4	4	Shape quality and equivalence results
+shell_based_surface_model	1	4	Surface models and shells
+shell_based_wireframe_model	1	4	Wireframe, paths and 2D shape
+shell_based_wireframe_shape_representation	1	4	Wireframe, paths and 2D shape
+shelled_solid	1	4	Construction history and solid features
+short_height_triangle	4	4	Shape quality and equivalence results
+short_length_curve	1	4	Shape quality and equivalence results
+short_length_curve_segment	1	4	Shape quality and equivalence results
+short_length_edge	1	4	Shape quality and equivalence results
+short_triangle_edge	4	4	Shape quality and equivalence results
+si_absorbed_dose_unit	1	4	Units, measures, contexts, text, Part 21 sections
+si_capacitance_unit	1	4	Units, measures, contexts, text, Part 21 sections
+si_conductance_unit	1	4	Units, measures, contexts, text, Part 21 sections
+si_dose_equivalent_unit	1	4	Units, measures, contexts, text, Part 21 sections
+si_electric_charge_unit	1	4	Units, measures, contexts, text, Part 21 sections
+si_electric_potential_unit	1	4	Units, measures, contexts, text, Part 21 sections
+si_energy_unit	1	4	Units, measures, contexts, text, Part 21 sections
+si_force_unit	1	4	Units, measures, contexts, text, Part 21 sections
+si_frequency_unit	1	4	Units, measures, contexts, text, Part 21 sections
+si_illuminance_unit	1	4	Units, measures, contexts, text, Part 21 sections
+si_inductance_unit	1	4	Units, measures, contexts, text, Part 21 sections
+si_magnetic_flux_density_unit	1	4	Units, measures, contexts, text, Part 21 sections
+si_magnetic_flux_unit	1	4	Units, measures, contexts, text, Part 21 sections
+si_power_unit	1	4	Units, measures, contexts, text, Part 21 sections
+si_pressure_unit	1	4	Units, measures, contexts, text, Part 21 sections
+si_radioactivity_unit	1	4	Units, measures, contexts, text, Part 21 sections
+si_resistance_unit	1	4	Units, measures, contexts, text, Part 21 sections
+si_unit	1	4	Units, measures, contexts, text, Part 21 sections
+simple_boolean_expression	1	4	Expressions and mathematics
+simple_clause	1	4	Rules, messages, information rights, retention
+simple_generic_expression	1	4	Expressions and mathematics
+simple_numeric_expression	1	4	Expressions and mathematics
+simple_string_expression	1	4	Expressions and mathematics
+simplified_counterbore_hole_definition	2	4	Holes and form features
+simplified_counterdrill_hole_definition	2	4	Holes and form features
+simplified_countersink_hole_definition	2	4	Holes and form features
+simplified_spotface_hole_definition	2	4	Holes and form features
+simultaneous_constraint_group	1	4	Sketches, parameters and constraints
+simultaneous_task_element	4	4	Machining, process planning and tasks
+sin_function	1	4	Expressions and mathematics
+single_area_csg_2d_shape_representation	1	4	CSG, primitives, swept solids, volumes
+single_boundary_csg_2d_shape_representation	1	4	CSG, primitives, swept solids, volumes
+single_property_is_definition	1	4	Properties and user attributes
+single_texture_style_tessellation_specification	2	4	Colours, styles, rendering, textures
+skew_line_distance_geometric_constraint	1	4	Sketches, parameters and constraints
+slash_expression	1	4	Expressions and mathematics
+sliding_curve_pair	1	4	Mechanisms, links and pairs
+sliding_curve_pair_value	1	4	Motion paths, results, states
+sliding_surface_pair	1	4	Mechanisms, links and pairs
+sliding_surface_pair_value	1	4	Motion paths, results, states
+slot	1	4	Holes and form features
+slot_end	1	4	Holes and form features
+small_area_face	1	4	Shape quality and equivalence results
+small_area_surface	1	4	Shape quality and equivalence results
+small_area_surface_patch	1	4	Shape quality and equivalence results
+small_triangulated_shell	4	4	Shape quality and equivalence results
+small_volume_solid	1	4	Shape quality and equivalence results
+smeared_material_definition	1	4	Composite plies, laminates, materials
+software_for_data_quality_check	1	4	Shape quality and equivalence results
+solid_angle_measure_with_unit	1	4	Units, measures, contexts, text, Part 21 sections
+solid_angle_unit	1	4	Units, measures, contexts, text, Part 21 sections
+solid_curve_font	1	4	Colours, styles, rendering, textures
+solid_model	1	4	Exact and faceted solids
+solid_replica	1	4	CSG, primitives, swept solids, volumes
+solid_with_angle_based_chamfer	1	4	Construction history and solid features
+solid_with_chamfered_edges	1	4	Construction history and solid features
+solid_with_circular_pattern	1	4	Construction history and solid features
+solid_with_circular_pocket	1	4	Construction history and solid features
+solid_with_circular_protrusion	1	4	Construction history and solid features
+solid_with_conical_bottom_round_hole	1	4	Construction history and solid features
+solid_with_constant_radius_edge_blend	1	4	Construction history and solid features
+solid_with_curved_slot	1	4	Construction history and solid features
+solid_with_depression	1	4	Construction history and solid features
+solid_with_double_offset_chamfer	1	4	Construction history and solid features
+solid_with_excessive_number_of_voids	1	4	Shape quality and equivalence results
+solid_with_flat_bottom_round_hole	1	4	Construction history and solid features
+solid_with_general_pocket	1	4	Construction history and solid features
+solid_with_general_protrusion	1	4	Construction history and solid features
+solid_with_groove	1	4	Construction history and solid features
+solid_with_hole	1	4	Construction history and solid features
+solid_with_incomplete_circular_pattern	1	4	Construction history and solid features
+solid_with_incomplete_rectangular_pattern	1	4	Construction history and solid features
+solid_with_pocket	1	4	Construction history and solid features
+solid_with_protrusion	1	4	Construction history and solid features
+solid_with_rectangular_pattern	1	4	Construction history and solid features
+solid_with_rectangular_pocket	1	4	Construction history and solid features
+solid_with_rectangular_protrusion	1	4	Construction history and solid features
+solid_with_shape_element_pattern	1	4	Construction history and solid features
+solid_with_single_offset_chamfer	1	4	Construction history and solid features
+solid_with_slot	1	4	Construction history and solid features
+solid_with_spherical_bottom_round_hole	1	4	Construction history and solid features
+solid_with_stepped_round_hole	1	4	Construction history and solid features
+solid_with_stepped_round_hole_and_conical_transitions	1	4	Construction history and solid features
+solid_with_straight_slot	1	4	Construction history and solid features
+solid_with_tee_section_slot	1	4	Construction history and solid features
+solid_with_through_depression	1	4	Construction history and solid features
+solid_with_trapezoidal_section_slot	1	4	Construction history and solid features
+solid_with_variable_radius_edge_blend	1	4	Expressions and mathematics
+solid_with_wrong_number_of_voids	1	4	Shape quality and equivalence results
+source_for_requirement	1	4	Requirements, verification, analysis
+sourced_requirement	1	4	Requirements, verification, analysis
+specification_definition	1	4	Documents and external references
+specified_higher_usage_occurrence	1	4	Assembly structure and usage
+sphere	1	4	CSG, primitives, swept solids, volumes
+spherical_cap	1	4	Holes and form features
+spherical_pair	1	4	Mechanisms, links and pairs
+spherical_pair_value	1	4	Motion paths, results, states
+spherical_pair_with_pin	1	4	Mechanisms, links and pairs
+spherical_pair_with_pin_and_range	1	4	Mechanisms, links and pairs
+spherical_pair_with_range	1	4	Mechanisms, links and pairs
+spherical_point	2	4	Curve and surface kinds
+spherical_surface	1	4	Curve and surface kinds
+spherical_volume	2	4	CSG, primitives, swept solids, volumes
+spotface_definition	2	4	Holes and form features
+spotface_hole_definition	2	4	Holes and form features
+spotface_occurrence	2	4	Holes and form features
+spotface_occurrence_in_assembly	2	4	Holes and form features
+sql_mappable_defined_function	1	4	Expressions and mathematics
+square_root_function	1	4	Expressions and mathematics
+square_u_profile	1	4	Holes and form features
+standard_table_function	2	4	Expressions and mathematics
+standard_uncertainty	1	4	Units, measures, contexts, text, Part 21 sections
+start_request	1	4	People, approvals, contracts, changes, projects
+start_task	4	4	Machining, process planning and tasks
+start_work	1	4	People, approvals, contracts, changes, projects
+state_definition_to_state_assignment_relationship	2	4	As-built items, observations, states
+state_observed	2	4	As-built items, observations, states
+state_observed_assignment	2	4	As-built items, observations, states
+state_observed_relationship	2	4	As-built items, observations, states
+state_observed_role	2	4	As-built items, observations, states
+state_predicted	2	4	As-built items, observations, states
+state_type	2	4	As-built items, observations, states
+state_type_assignment	2	4	As-built items, observations, states
+state_type_relationship	2	4	As-built items, observations, states
+state_type_role	2	4	As-built items, observations, states
+statechar_applied_object	2	4	As-built items, observations, states
+statechar_object	2	4	As-built items, observations, states
+statechar_relationship_object	2	4	As-built items, observations, states
+statechar_type_applied_object	2	4	As-built items, observations, states
+statechar_type_object	2	4	As-built items, observations, states
+statechar_type_relationship_object	2	4	As-built items, observations, states
+steep_angle_between_adjacent_edges	1	4	Shape quality and equivalence results
+steep_angle_between_adjacent_faces	1	4	Shape quality and equivalence results
+steep_geometry_transition_across_edge	1	4	Shape quality and equivalence results
+step	1	4	Holes and form features
+stitching_area	4	4	Composite length and area indicators, layup allowances
+stitching_area_llai_specification	4	4	Composite length and area indicators, layup allowances
+straightness_tolerance	1	4	Geometric tolerances and zones
+strategy_point	4	4	Composite length and area indicators, layup allowances
+strategy_point_llai_specification	4	4	Composite length and area indicators, layup allowances
+strict_triangular_matrix	2	4	Expressions and mathematics
+string_defined_function	1	4	Expressions and mathematics
+string_expression	1	4	Expressions and mathematics
+string_literal	1	4	Expressions and mathematics
+string_variable	1	4	Expressions and mathematics
+structured_dimension_callout	1	4	2D drawings and draughting symbols
+structured_message	2	4	Rules, messages, information rights, retention
+structured_text_composition	1	4	Notes, tables, default tolerances
+structured_text_representation	1	4	Notes, tables, default tolerances
+styled_item	1	4	Colours, styles, rendering, textures
+styled_tessellated_item_with_colours	2	4	Colours, styles, rendering, textures
+su_parameters	1	4	Mechanisms, links and pairs
+subedge	1	4	Wireframe, paths and 2D shape
+subface	1	4	Surface models and shells
+subpath	3	4	Wireframe, paths and 2D shape
+subsketch	1	4	Sketches, parameters and constraints
+substring_expression	1	4	Expressions and mathematics
+summary_report_request	1	4	Shape quality and equivalence results
+summary_report_request_with_number_of_instances	2	4	Shape quality and equivalence results
+supplied_part_relationship	1	4	People, approvals, contracts, changes, projects
+surface	1	4	Curve and surface kinds
+surface_condition_callout	1	4	2D drawings and draughting symbols
+surface_curve	1	4	Curve and surface kinds
+surface_curve_swept_area_solid	1	4	CSG, primitives, swept solids, volumes
+surface_curve_swept_surface	2	4	Curve and surface kinds
+surface_distance_assembly_constraint_with_dimension	1	4	Assembly constraints
+surface_distance_geometric_constraint	1	4	Sketches, parameters and constraints
+surface_of_linear_extrusion	1	4	Curve and surface kinds
+surface_of_revolution	1	4	Curve and surface kinds
+surface_pair	1	4	Mechanisms, links and pairs
+surface_pair_with_range	1	4	Mechanisms, links and pairs
+surface_patch	1	4	Curve and surface kinds
+surface_patch_set	1	4	Surface models and shells
+surface_porosity_allowance_area	4	4	Composite length and area indicators, layup allowances
+surface_porosity_allowance_area_llai_specification	4	4	Composite length and area indicators, layup allowances
+surface_preparation_area	4	4	Composite length and area indicators, layup allowances
+surface_preparation_area_llai_specification	4	4	Composite length and area indicators, layup allowances
+surface_profile_tolerance	1	4	Geometric tolerances and zones
+surface_rendering_properties	1	4	Colours, styles, rendering, textures
+surface_replica	1	4	Curve and surface kinds
+surface_shape_aspect	4	4	Curve and surface kinds
+surface_side_style	1	4	Colours, styles, rendering, textures
+surface_smoothness_geometric_constraint	1	4	Sketches, parameters and constraints
+surface_style_boundary	1	4	Colours, styles, rendering, textures
+surface_style_control_grid	1	4	Colours, styles, rendering, textures
+surface_style_fill_area	1	4	Colours, styles, rendering, textures
+surface_style_parameter_line	1	4	Colours, styles, rendering, textures
+surface_style_reflectance_ambient	1	4	Colours, styles, rendering, textures
+surface_style_reflectance_ambient_diffuse	1	4	Colours, styles, rendering, textures
+surface_style_reflectance_ambient_diffuse_specular	1	4	Colours, styles, rendering, textures
+surface_style_rendering	1	4	Colours, styles, rendering, textures
+surface_style_rendering_with_properties	1	4	Colours, styles, rendering, textures
+surface_style_segmentation_curve	1	4	Colours, styles, rendering, textures
+surface_style_silhouette	1	4	Colours, styles, rendering, textures
+surface_style_transparent	1	4	Colours, styles, rendering, textures
+surface_style_usage	1	4	Colours, styles, rendering, textures
+surface_texture_representation	1	4	Surface texture, hardness, filters
+surface_with_excessive_patches_in_one_direction	1	4	Shape quality and equivalence results
+surface_with_small_curvature_radius	1	4	Shape quality and equivalence results
+surfaced_open_shell	1	4	Surface models and shells
+swept_area_solid	1	4	CSG, primitives, swept solids, volumes
+swept_curve_surface_geometric_constraint	1	4	Sketches, parameters and constraints
+swept_disk_solid	1	4	CSG, primitives, swept solids, volumes
+swept_face_solid	1	4	Construction history and solid features
+swept_point_curve_geometric_constraint	1	4	Sketches, parameters and constraints
+swept_surface	1	4	Curve and surface kinds
+symbol	1	4	Drawn PMI: annotations, text, leaders
+symbol_colour	1	4	Drawn PMI: annotations, text, leaders
+symbol_representation	1	4	Drawn PMI: annotations, text, leaders
+symbol_representation_map	1	4	Drawn PMI: annotations, text, leaders
+symbol_style	1	4	Drawn PMI: annotations, text, leaders
+symbol_target	1	4	Drawn PMI: annotations, text, leaders
+symmetric_banded_matrix	2	4	Expressions and mathematics
+symmetric_matrix	2	4	Expressions and mathematics
+symmetric_shape_aspect	1	4	Shape aspects
+symmetry_geometric_constraint	1	4	Sketches, parameters and constraints
+symmetry_tolerance	1	4	Geometric tolerances and zones
+system_breakdown_context	2	4	Breakdowns and interfaces
+system_element_usage	2	4	Breakdowns and interfaces
+table_representation_item	1	4	Notes, tables, default tolerances
+tactile_appearance_representation	1	4	Colours, styles, rendering, textures
+tagged_text_format	1	4	Notes, tables, default tolerances
+tagged_text_item	1	4	Notes, tables, default tolerances
+tan_function	1	4	Expressions and mathematics
+tangent	1	4	Shape aspects
+tangent_assembly_constraint	1	4	Assembly constraints
+tangent_geometric_constraint	1	4	Sketches, parameters and constraints
+taper	1	4	Holes and form features
+task_element	4	4	Machining, process planning and tasks
+task_element_relationship	4	4	Machining, process planning and tasks
+task_element_sequence	4	4	Machining, process planning and tasks
+task_invocation	4	4	Machining, process planning and tasks
+task_method	4	4	Machining, process planning and tasks
+task_method_relationship	4	4	Machining, process planning and tasks
+task_method_version	4	4	Machining, process planning and tasks
+task_method_version_relationship	4	4	Machining, process planning and tasks
+task_objective	4	4	Machining, process planning and tasks
+task_step	4	4	Machining, process planning and tasks
+tee_profile	1	4	Holes and form features
+terminal_feature	2	4	Wiring harness and cable cross-sections
+terminal_location_group	2	4	Wiring harness and cable cross-sections
+terminator_symbol	1	4	Drawn PMI: annotations, text, leaders
+tessellated_annotation_occurrence	1	4	Drawn PMI: annotations, text, leaders
+tessellated_brep_shape_representation	4	4	Curved triangles and Edition 4 mesh topology
+tessellated_closed_shell	4	4	Curved triangles and Edition 4 mesh topology
+tessellated_connecting_edge	1	4	Tessellated geometry
+tessellated_constructive_geometry_representation	4	4	Curved triangles and Edition 4 mesh topology
+tessellated_constructive_geometry_representation_relationship	4	4	Curved triangles and Edition 4 mesh topology
+tessellated_curve_set	1	4	Tessellated geometry
+tessellated_edge	1	4	Tessellated geometry
+tessellated_edge_curve	4	4	Curved triangles and Edition 4 mesh topology
+tessellated_face	1	4	Tessellated geometry
+tessellated_face_surface	4	4	Curved triangles and Edition 4 mesh topology
+tessellated_geometric_set	1	4	Tessellated geometry
+tessellated_item	1	4	Tessellated geometry
+tessellated_manifold_subsurface_shape_representation	4	4	Curved triangles and Edition 4 mesh topology
+tessellated_manifold_surface_shape_representation	4	4	Curved triangles and Edition 4 mesh topology
+tessellated_open_shell	4	4	Curved triangles and Edition 4 mesh topology
+tessellated_point_set	1	4	Tessellated geometry
+tessellated_shape_representation	1	4	Tessellated geometry
+tessellated_shape_representation_with_accuracy_parameters	2	4	Tessellated geometry
+tessellated_shell	1	4	Tessellated geometry
+tessellated_solid	1	4	Tessellated geometry
+tessellated_structured_item	1	4	Tessellated geometry
+tessellated_surface_set	1	4	Tessellated geometry
+tessellated_vertex	1	4	Tessellated geometry
+tessellated_vertex_point	4	4	Curved triangles and Edition 4 mesh topology
+tessellated_wire	1	4	Tessellated geometry
+tetrahedron	1	4	CSG, primitives, swept solids, volumes
+tetrahedron_volume	2	4	CSG, primitives, swept solids, volumes
+text_font	1	4	Drawn PMI: annotations, text, leaders
+text_font_family	1	4	Drawn PMI: annotations, text, leaders
+text_font_in_family	1	4	Drawn PMI: annotations, text, leaders
+text_literal	1	4	Drawn PMI: annotations, text, leaders
+text_literal_with_associated_curves	1	4	Drawn PMI: annotations, text, leaders
+text_literal_with_blanking_box	1	4	Drawn PMI: annotations, text, leaders
+text_literal_with_delineation	1	4	Drawn PMI: annotations, text, leaders
+text_literal_with_extent	1	4	Drawn PMI: annotations, text, leaders
+text_string_representation	1	4	Notes, tables, default tolerances
+text_style	1	4	Drawn PMI: annotations, text, leaders
+text_style_for_defined_font	1	4	Drawn PMI: annotations, text, leaders
+text_style_with_box_characteristics	1	4	Drawn PMI: annotations, text, leaders
+text_style_with_mirror	1	4	Drawn PMI: annotations, text, leaders
+text_style_with_spacing	1	4	Drawn PMI: annotations, text, leaders
+texture_style_specification	2	4	Colours, styles, rendering, textures
+texture_style_tessellation_specification	2	4	Colours, styles, rendering, textures
+thermal_component	1	4	Wiring harness and cable cross-sections
+thermal_resistance_measure_with_unit	1	4	Units, measures, contexts, text, Part 21 sections
+thermal_resistance_unit	1	4	Units, measures, contexts, text, Part 21 sections
+thermodynamic_temperature_measure_with_unit	1	4	Units, measures, contexts, text, Part 21 sections
+thermodynamic_temperature_unit	1	4	Units, measures, contexts, text, Part 21 sections
+thickened_face_solid	1	4	Construction history and solid features
+thickness_laminate_table	1	4	Composite plies, laminates, materials
+thin_slit_in_triangulated_shell_or_solid	4	4	Shape quality and equivalence results
+thin_thickness_of_triangulated_shell_or_solid	4	4	Shape quality and equivalence results
+thread	1	4	Holes and form features
+thread_runout	1	4	Holes and form features
+time_interval	1	4	People, approvals, contracts, changes, projects
+time_interval_assignment	1	4	People, approvals, contracts, changes, projects
+time_interval_based_effectivity	1	4	Configurations, options, effectivity
+time_interval_relationship	1	4	People, approvals, contracts, changes, projects
+time_interval_role	1	4	People, approvals, contracts, changes, projects
+time_interval_with_bounds	1	4	People, approvals, contracts, changes, projects
+time_measure_with_unit	1	4	Units, measures, contexts, text, Part 21 sections
+time_unit	1	4	Units, measures, contexts, text, Part 21 sections
+tolerance_value	1	4	Dimensions and limits
+tolerance_zone	1	4	Geometric tolerances and zones
+tolerance_zone_definition	1	4	Geometric tolerances and zones
+tolerance_zone_form	1	4	Geometric tolerances and zones
+tolerance_zone_with_datum	2	4	Geometric tolerances and zones
+topological_representation_item	1	4	Exact and faceted solids
+topology_related_to_multiply_defined_geometry	1	4	Shape quality and equivalence results
+topology_related_to_nearly_degenerate_geometry	1	4	Shape quality and equivalence results
+topology_related_to_overlapping_geometry	1	4	Shape quality and equivalence results
+topology_related_to_self_intersecting_geometry	1	4	Shape quality and equivalence results
+topology_to_geometry_item_association	3	4	Exact and faceted solids
+topology_to_geometry_model_association	3	4	Exact and faceted solids
+toroidal_surface	1	4	Curve and surface kinds
+toroidal_volume	2	4	CSG, primitives, swept solids, volumes
+torus	1	4	CSG, primitives, swept solids, volumes
+total_runout_tolerance	1	4	Geometric tolerances and zones
+track_blended_solid	1	4	Construction history and solid features
+track_blended_solid_with_end_conditions	1	4	Construction history and solid features
+transformation_with_derived_angle	1	4	Assembly structure and usage
+transition_feature	1	4	Holes and form features
+transport_feature	2	4	Wiring harness and cable cross-sections
+triangle_edge	4	4	Shape quality and equivalence results
+triangle_edge_in_free_edge_loop	4	4	Shape quality and equivalence results
+triangle_vertex	4	4	Shape quality and equivalence results
+triangular_matrix	2	4	Expressions and mathematics
+triangulated_face	1	4	Tessellated geometry
+triangulated_face_element	4	4	Shape quality and equivalence results
+triangulated_point_cloud_dataset	2	4	Point clouds and scans
+triangulated_surface_set	1	4	Tessellated geometry
+trimmed_curve	1	4	Curve and surface kinds
+tsdq_inspection_element	4	4	Shape quality and equivalence results
+tsdq_inspection_representation_item_relationship	4	4	Shape quality and equivalence results
+tsdq_location_of_extreme_value	4	4	Shape quality and equivalence results
+tsdq_location_of_extreme_value_representation_item_relationship	4	4	Shape quality and equivalence results
+tsdq_positive_length_measure_for_abrupt_normal_change_of_adjacent_faces	4	4	Shape quality and equivalence results
+tsdq_positive_length_measure_for_gap_in_triangulated_face	4	4	Shape quality and equivalence results
+tsdq_positive_length_measure_for_gap_in_triangulated_shell_or_solid	4	4	Shape quality and equivalence results
+tsdq_positive_length_measure_for_inconsistent_normals_of_adjacent_faces	4	4	Shape quality and equivalence results
+tsdq_positive_length_measure_for_non_manifold_at_triangle_edge	4	4	Shape quality and equivalence results
+tsdq_positive_length_measure_for_non_manifold_at_triangle_vertex	4	4	Shape quality and equivalence results
+tsdq_positive_length_measure_for_self_intersecting_triangulated_shell_or_solid	4	4	Shape quality and equivalence results
+tsdq_positive_length_measure_for_triangle_edge_in_free_edge_loop	4	4	Shape quality and equivalence results
+turned_knurl	1	4	Holes and form features
+twisted_cross_sectional_group_shape_element	2	4	Wiring harness and cable cross-sections
+two_direction_repeat_factor	1	4	Holes and form features
+type_qualifier	1	4	Dimensions and limits
+unary_boolean_expression	1	4	Expressions and mathematics
+unary_function_call	1	4	Expressions and mathematics
+unary_generic_expression	1	4	Expressions and mathematics
+unary_numeric_expression	1	4	Expressions and mathematics
+unbound_parameter_environment	1	4	Expressions and mathematics
+unbound_variational_parameter	1	4	Sketches, parameters and constraints
+unbound_variational_parameter_semantics	1	4	Sketches, parameters and constraints
+uncertainty_assigned_representation	1	4	Units, measures, contexts, text, Part 21 sections
+uncertainty_measure_with_unit	1	4	Units, measures, contexts, text, Part 21 sections
+uncertainty_qualifier	1	4	Dimensions and limits
+unconstrained_pair	1	4	Mechanisms, links and pairs
+unconstrained_pair_value	1	4	Motion paths, results, states
+unequally_disposed_geometric_tolerance	1	4	Geometric tolerances and zones
+uniform_curve	1	4	Curve and surface kinds
+uniform_product_space	1	4	Expressions and mathematics
+uniform_resource_identifier	1	4	Documents and external references
+uniform_surface	1	4	Curve and surface kinds
+uniform_volume	2	4	CSG, primitives, swept solids, volumes
+universal_pair	1	4	Mechanisms, links and pairs
+universal_pair_value	1	4	Motion paths, results, states
+universal_pair_with_range	1	4	Mechanisms, links and pairs
+unused_patches	1	4	Shape quality and equivalence results
+unused_shape_element	1	4	Shape quality and equivalence results
+usage_association	1	4	Assembly structure and usage
+user_defined_11	2	4	Drawn PMI: annotations, text, leaders
+user_defined_curve_font	1	4	Colours, styles, rendering, textures
+user_defined_llai	4	4	Composite length and area indicators, layup allowances
+user_defined_marker	1	4	Colours, styles, rendering, textures
+user_defined_terminator_symbol	1	4	Drawn PMI: annotations, text, leaders
+user_selected_elements	1	4	Shape quality and equivalence results
+user_selected_shape_elements	1	4	Shape quality and equivalence results
+uuid_attribute	4	4	Persistent identifiers
+uuid_attribute_with_approximate_location	4	4	Persistent identifiers
+uuid_context	4	4	Persistent identifiers
+uuid_provenance	4	4	Persistent identifiers
+uuid_relationship	4	4	Persistent identifiers
+v4_uuid_attribute	4	4	Persistent identifiers
+v5_uuid_attribute	4	4	Persistent identifiers
+validation	2	4	Requirements, verification, analysis
+validation_software_identification	2	4	Shape quality and equivalence results
+value_format_type_qualifier	1	4	Dimensions and limits
+value_function	1	4	Expressions and mathematics
+value_range	1	4	Dimensions and limits
+value_representation_item	1	4	Properties and user attributes
+variable	1	4	Expressions and mathematics
+variable_expression	1	4	Expressions and mathematics
+variable_semantics	1	4	Expressions and mathematics
+variational_current_representation_relationship	1	4	Sketches, parameters and constraints
+variational_parameter	1	4	Sketches, parameters and constraints
+variational_representation	1	4	Sketches, parameters and constraints
+variational_representation_item	1	4	Sketches, parameters and constraints
+vector	1	4	Curve and surface kinds
+vector_style	1	4	Colours, styles, rendering, textures
+vee_profile	1	4	Holes and form features
+velocity_measure_with_unit	1	4	Units, measures, contexts, text, Part 21 sections
+velocity_unit	1	4	Units, measures, contexts, text, Part 21 sections
+verification	2	4	Requirements, verification, analysis
+verification_relationship	2	4	Requirements, verification, analysis
+versioned_action_request	1	4	People, approvals, contracts, changes, projects
+versioned_action_request_relationship	1	4	People, approvals, contracts, changes, projects
+vertex	1	4	Exact and faceted solids
+vertex_loop	1	4	Exact and faceted solids
+vertex_on_edge	2	2	Wireframe, paths and 2D shape
+vertex_point	1	4	Exact and faceted solids
+vertex_shell	1	4	Wireframe, paths and 2D shape
+view_volume	1	4	Saved views, cameras, sections
+visual_appearance_representation	1	4	Colours, styles, rendering, textures
+volume	1	4	CSG, primitives, swept solids, volumes
+volume_measure_with_unit	1	4	Units, measures, contexts, text, Part 21 sections
+volume_unit	1	4	Units, measures, contexts, text, Part 21 sections
+volume_with_faces	2	3	CSG, primitives, swept solids, volumes
+volume_with_parametric_boundary	2	3	CSG, primitives, swept solids, volumes
+volume_with_shell	2	3	CSG, primitives, swept solids, volumes
+wedge_volume	2	4	CSG, primitives, swept solids, volumes
+week_of_year_and_day_date	1	4	People, approvals, contracts, changes, projects
+wire_shell	1	4	Wireframe, paths and 2D shape
+wrong_element_name	1	4	Shape quality and equivalence results
+wrongly_oriented_void	1	4	Shape quality and equivalence results
+wrongly_placed_loop	1	4	Shape quality and equivalence results
+wrongly_placed_void	1	4	Shape quality and equivalence results
+xor_expression	1	4	Expressions and mathematics
+year_month	1	4	People, approvals, contracts, changes, projects
+zero_surface_normal	1	4	Shape quality and equivalence results
+zone_breakdown_context	2	4	Breakdowns and interfaces
+zone_element_usage	2	4	Breakdowns and interfaces
+zone_structural_makeup	1	4	Composite plies, laminates, materials
