@@ -24,7 +24,7 @@ State of the code: `main` at [`47d91ba1d8`](https://github.com/tangency-labs/sol
 
 **Recommended: C, filled by A and B.** The program setting and the template only decide what a new design gets. After that the design is on its own. That is the rule for libraries too: a design holds everything it uses, and an update is an explicit step (#26314).
 
-**What speaks against it.** "ISO" is not one set of rules. A single name can give the impression that the whole design conforms. And a switch can't convert the meaning of tolerances. For that reason the window always shows the areas with their editions, says what isn't supported, and names what needs attention. If the maintainers don't want a saved standard at all, stages 1 to 3 below still stand on their own.
+**What speaks against it.** "ISO" is not one set of rules. A single name can give the impression that the whole design conforms. And a switch can't convert the meaning of tolerances. For that reason the window always shows the areas with their editions, says what isn't supported, and names what needs attention. If the maintainers don't want a saved standard at all, stages 1, 2, 3 and 5 below still stand on their own.
 
 ## Three kinds of areas
 
@@ -43,15 +43,20 @@ From strongest to weakest. The first one that says something wins.
 | | Level | Saved where | Today |
 |---|---|---|---|
 | 1 | **One item**: the thread of a hole, system B of one weld symbol, the decimals of one dimension | in the item | exists |
-| 2 | **Component** (model) or **drawing** (sheet) | in the design | exists: `annotation.standard`, `drawing.gdt.standard`, `drawing.set`, and `weld.standard` for all welds |
+| 2 | **Component** (model) or **drawing** | in the design | exists: `annotation.standard`, `drawing.gdt.standard`, `drawing.set` |
 | 3 | **Design** | in the design | **new** |
 | 4 | **Automatic**: from the units, for a drawing without a choice from its first sheet | not saved | exists |
 
 The program setting and a template are not levels. They are read once, when a design or drawing is made, and write a choice at level 2 or 3. If the program setting is "Automatic", nothing is written.
 
+**Welds have no level 2.** A design has one weld standard (#29347), so a switch writes that field directly. It is the only area where a switch writes a value instead of leaving it to level 3.
+
 A company policy acts on the program setting: recommended (start value) or mandatory (can't be changed). It doesn't rewrite files from customers or suppliers.
 
-**Automatic or chosen.** Automatic means that nothing is saved. It is always the first entry of the list and always available again. The program never saves a value just because it was worked out. The one exception exists already: a drawing that has dimensions keeps the standard it reads in when its paper changes (`keep_standard`, #33961).
+**Automatic or chosen.** Automatic means that nothing is saved. It is always the first entry of the list and always available again. The program doesn't save a value just because it was worked out. There are two exceptions, both to stop a drawing from changing its meaning unnoticed:
+
+- A drawing that has dimensions keeps the standard it reads in when its paper changes. This exists (`keep_standard`, #33961).
+- A new drawing saves the standard of its model when its paper alone would give another one (stage 3).
 
 **The source is always shown**, in the same words everywhere:
 
@@ -187,3 +192,36 @@ One column, the source under the value. The findings and the buttons stay in pla
 
 Every row is reachable with the keyboard. The state is written as text, not shown by colour alone.
 
+## Stages
+
+Each stage is useful without the next one. The full text of each is in its draft.
+
+| | Stage | Scope | Depends on | Saved | Commands | Default changes |
+|---|---|---|---|---|---|---|
+| 1 | [Overview](new-overview.md) | window and Browser row that show standard, edition and source, plus mismatches | nothing | nothing | `document.standards` (read) | no |
+| 2 | [One rule per drawing](new-drawing-one-rule.md) | centre lines and weld symbols follow the drawing's or the design's choice | nothing. The weld part should come before the next release | drawing format: one file for the old line pattern, weld field in the number profile | `drawing.set`, `drawing.check` | no, old drawings keep their look |
+| 3 | [New drawing follows the model](new-drawing-follows-design.md) | ISO or ASME of a new drawing comes from the model | a decision | `gdt_standard`, exists | `drawing.create` with `standard` and `source` | **yes**, inch designs |
+| 4 | [One standard per design](new-design-standard.md) | saved choice, preview, one undo | 1, better after 2, #39564 | design format: `design-standard.rs` | `document.standards` with `standard`, `keep`, `dry_run` | no, Automatic stays |
+| 5 | [First choice for inch designs](new-inch-first-choice.md) | hole, thread, plastic, sheet, later frame and gear | a decision, inch data for the last two | nothing new, a chosen series is written out | none, only what windows offer first | **yes**, inch designs |
+| 6 | [Start value](new-program-default.md) | preference, settings profile, company policy | 4. The missing weld lock can be fixed now | preferences only | `file.new` with `standard` | no |
+| 7 | Company standard | one library entry with a family, revision and update | 4, #26314 | the field from 4 | the library's commands | no |
+| 8 | JIS, GB, GOST | area by area, each with checked rules | someone with the standards | new values only | none new | no |
+
+Independent of the order: [weld limits](new-weld-limits.md) (design format: `weld-limits.rs`) and [ANSI sheets with the tolerance note](new-ansi-sheets.md).
+
+### When a stage is done
+
+| | Measured by |
+|---|---|
+| 1 | An inch design with one dimension and one default drawing gives exactly one finding, a millimetre design none. The saved file is the same byte for byte after opening the window. |
+| 2 | ISO chosen on an ANSI B sheet gives ISO centre lines. A copy of the ASME number profile under another id still draws AWS weld symbols. Drawings from the last release look the same. |
+| 3 | An inch design's first drawing reads by ASME on unchanged A3 paper. A millimetre design saves the same drawing as before. |
+| 4 | A design without a choice saves the same bytes as before. `dry_run` names the same items as the switch. One undo restores tolerances, drawings and welds. The file reads the same on a computer with other preferences. |
+| 5 | An inch design offers a Unified thread first. A millimetre design starts exactly as today. No saved feature changes. |
+| 6 | Changing the preference changes no saved design. Every lock that Preferences asks for exists, and a test proves it. |
+| 7 | A design made with revision 2 of a shop standard opens unchanged on a computer that has revision 3 or none, and says that there is a newer one. |
+| 8 | An area lists a new family only when its rules were checked against the present edition by someone who has the text. |
+
+### Why this order
+
+Stage 1 costs no format change and no decision, and it makes the present mismatches visible. That gives the maintainers real cases for the questions behind stages 3 to 5. Stage 2 repairs rules that a central choice would otherwise carry along: if weld symbols still follow a profile's name, no switch can be right. JIS, GB and GOST come last because they need sources that nobody has checked yet, not because they matter less.
