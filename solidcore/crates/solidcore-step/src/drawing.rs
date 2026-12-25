@@ -78,10 +78,15 @@ fn name_of(e: &Entity) -> &str {
     own(e, if e.has("REPRESENTATION") { "REPRESENTATION" } else { "REPRESENTATION_ITEM" }, 0).first().and_then(Param::as_str).unwrap_or("").trim()
 }
 
-/// The entities a reference or a list of references names.
+/// The entities a reference or a list of references names, a typed list
+/// (`SET_REPRESENTATION_ITEM((#1,#2))`) too.
 fn refs(p: Option<&Param>) -> impl Iterator<Item = u64> + '_ {
+    let list = match p {
+        Some(Param::Typed(_, v)) => v.first(),
+        _ => p,
+    };
     let one = p.and_then(Param::as_ref_id);
-    one.into_iter().chain(p.and_then(Param::as_list).unwrap_or(&[]).iter().filter_map(Param::as_ref_id))
+    one.into_iter().chain(list.and_then(Param::as_list).unwrap_or(&[]).iter().filter_map(Param::as_ref_id))
 }
 
 /// What a record of the file holds as data, `None` for anything that is no requirement.

@@ -3,7 +3,7 @@
 
 use solidcore_record::step::drawing::{DataKind, Drawing, DrawingData, Drawings};
 
-use super::{MAX_DEPTH, MAX_DRAWINGS, MAX_TEXT, read};
+use super::{MAX_DEPTH, MAX_DRAWINGS, MAX_LINES, MAX_TEXT, read};
 use crate::p21;
 
 /// One flatness frame (#10) and one datum (#20), both drawn, on one annotation plane at z = 5 whose
@@ -170,6 +170,9 @@ fn faces_are_found_through_groups_tolerances_and_datums() {
     let group = with("#42=GEOMETRIC_ITEM_SPECIFIC_USAGE('','',#31,#91,#50);\n",
         "#42=GEOMETRIC_ITEM_SPECIFIC_USAGE('','',#35,#91,#50);\n#35=SHAPE_ASPECT('','',#34,.T.);\n#36=SHAPE_ASPECT_RELATIONSHIP('','',#31,#35);\n#37=SHAPE_ASPECT_RELATIONSHIP('','',#31,#32);\n");
     assert_eq!(faces(&group), [vec![50, 51], vec![51]]);
+    // One usage may name several faces.
+    let set = with("#31,#91,#50)", "#31,#91,SET_REPRESENTATION_ITEM((#50,#51)))");
+    assert_eq!(faces(&set), [vec![50, 51], vec![51]]);
     // The datum the frame draws is A, of feature #32; the feature's own drawing does not point back.
     let datum = with("DRAUGHTING_MODEL_ITEM_ASSOCIATION('','',#30,", "DRAUGHTING_MODEL_ITEM_ASSOCIATION('','',#38,")
         + "#38=DATUM('A','',#34,.F.,'A');\n#39=SHAPE_ASPECT_RELATIONSHIP('','',#32,#38);\n";
@@ -235,20 +238,30 @@ fn every_limit_is_said_once() {
     let why = "drawing `Flatness.1` (#10): the file's drawings take too much work to read: this one and the 1 after it are left out";
     assert_eq!((items(&read), read.not_read), (vec![], vec![why.into()]));
 
+    let links: String = (0..MAX_LINES + 5).map(|i| format!("#{}=DRAUGHTING_MODEL_ITEM_ASSOCIATION('','',#30,#90,#99);\n", 1000 + i)).collect();
+    let read = drawings(&(DRAWN.to_owned() + &links));
+    assert_eq!((items(&read), read.not_read.len()), (vec![10, 20], MAX_LINES + 1));
+    assert_eq!(read.not_read.last().unwrap(), "5 more lines like these are not listed");
+
     let read = drawings(&with("'Flatness.1',(#11)", &format!("'{}',(#11)", "ä".repeat(MAX_TEXT + 1))));
     assert_eq!(read.drawings[0].name, "ä".repeat(MAX_TEXT));
     assert_eq!(read.not_read, [format!("drawing #10: a name longer than {MAX_TEXT} characters is cut")]);
 }
 
-/// Points are capped over all drawings together: 1,000,001 by three drawings of 400,000 leaves the
-/// third out, and a small one after it still comes in.
+/// Points are capped over all drawings together: of three drawings of 400,000 the third would make
+/// 1,200,000 and is left out, and the small ones after it still come in.
 #[test]
 fn points_are_capped_over_the_whole_file() {
-    let points = "(0.,0.,0.),".repeat(400_000);
-    let line: Vec<String> = (1..=400_000).map(|i| i.to_string()).collect();
-    let big = format!("#300=COORDINATES_LIST('',400000,({}));\n#301=TESSELLATED_CURVE_SET('',#300,(({})));\n", points.trim_end_matches(','), line.join(","));
+    let points = vec!["(0.000000,0.000000,0.000000)"; 10_000].join(",");
+    let line: Vec<String> = (1..=10_000).map(|i| i.to_string()).collect();
+    let big = format!(
+        "#300=COORDINATES_LIST('',10000,({points}));\n#301=TESSELLATED_CURVE_SET('',#300,(({})));\n#302=TESSELLATED_ANNOTATION_OCCURRENCE('',(),#303);\n\
+         #303=TESSELLATED_GEOMETRIC_SET('',({}));\n",
+        line.join(","),
+        vec!["#301"; 40].join(",")
+    );
     let calls: String = (1..4).map(|i| format!("#{i}=DRAUGHTING_CALLOUT('Big.{i}',(#302));\n")).collect();
-    let read = drawings(&(DRAWN.to_owned() + &big + "#302=TESSELLATED_ANNOTATION_OCCURRENCE('',(),#301);\n" + &calls));
+    let read = drawings(&(DRAWN.to_owned() + &big + &calls));
     assert_eq!(items(&read), [1, 2, 10, 20]);
     assert_eq!(read.not_read, ["drawing `Big.3` (#3): the file's drawings have more than 1000000 points"]);
 }
