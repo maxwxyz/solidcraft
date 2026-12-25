@@ -56,8 +56,16 @@ The whole window at 1280×720 after the change:
 
 (attach `window-light.png` and `window-dark.png`)
 
+A body's right-click menu after the change, with the same weight beside Properties:
+
+(attach `menu-light.png` and `menu-dark.png`)
+
+A small window, 800×600, after the change. The Measure group has no room for the Properties button there:
+
+(attach `small-window.png`)
+
 The pictures come from the app's own interface, drawn without a window or graphics card, so the 3D view in them is empty.
 
 ## Integration status
 
-Checked against `main` at `0b976da3bc` on 25 December 2026: the branch sits directly on it, with no conflicts. It also merges cleanly with draft #39934 at `2fbcd1680d`; only the line in its test named above has to go.
+The branch starts from `main` at `0b976da3bc`, where all checks above ran. On 25 December 2026 it also merged without conflicts with the newer `main` at `757210624b`; the checks were not run again on that merge. It merges cleanly with draft #39934 at `2fbcd1680d`; only the line in its test named above has to go.
