@@ -2410,9 +2410,19 @@ fn drawings_of_a_step_file_are_rows_whose_eyes_show_them_on_the_model() {
 
     // Nothing of the drawings is read, and none is shown, until its row is opened.
     let seen = |handle: &str| crate::scenario::handle_at(handle).is_some();
-    // The file's component is folded in the Browser: open it down to its Annotations folder.
-    h.app.run("browser.expand_all", json!({})).unwrap();
-    h.frames(3);
+    // The rows of the file's component down to its Annotations folder, and how many such folders show.
+    let (component, _) = h.app.session.drawn_imports()[0];
+    let folders = |h: &mut Harness| {
+        let doc = h.app.session.doc.clone();
+        for placed in doc.occurrences.iter().filter(|o| o.component == component) {
+            for key in [format!("o:{}", placed.id), format!("o:{}/annotations", placed.id)] {
+                crate::browser::set_open(&mut h.app, &key, true, true);
+            }
+        }
+        h.frames(3);
+        crate::browser::drawn_rows().iter().filter(|row| row.0 == "Annotations").count()
+    };
+    assert_eq!(folders(&mut h), 1, "{:?}", crate::browser::drawn_rows());
     assert!(seen("row:From drawn.step") && !seen("row:Top"), "{:?}", crate::browser::drawn_rows());
     assert!(matches!(h.app.session.drawn_known(import), solidcraft_engine::drawn_annotations::DrawnList::Unread));
     assert_eq!((on(&h), lines(&h)), ([false, false], 0));
@@ -2450,13 +2460,6 @@ fn drawings_of_a_step_file_are_rows_whose_eyes_show_them_on_the_model() {
     assert!(lit_faces(&h.app).is_empty());
 
     // Placed again, the part has its folder at both places and its drawings stand on both.
-    let (component, _) = h.app.session.drawn_imports()[0];
-    let folders = |h: &mut Harness| {
-        h.app.run("browser.expand_all", json!({})).unwrap();
-        h.frames(3);
-        crate::browser::drawn_rows().iter().filter(|row| row.0 == "Annotations").count()
-    };
-    assert_eq!(folders(&mut h), 1);
     h.app.run("occurrence.copy", json!({"component": component, "translate": [0, 0, -300]})).unwrap();
     assert_eq!((folders(&mut h), lines(&h)), (2, 6), "{:?}", crate::browser::drawn_rows());
 

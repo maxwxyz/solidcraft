@@ -1461,6 +1461,8 @@ fn drawn_annotations_stand_on_every_placement_of_their_part() {
             }
             // The assembly moves, then one plate is hidden, then the part is deleted.
             let top = s.doc.occurrences.iter().find(|o| o.parent == 0).unwrap().id;
+            let opened = run(&mut s, "browser.expand_all", json!({}))["open_by_default"].clone();
+            assert!(opened.as_array().unwrap().contains(&json!(format!("o:{top}/annotations"))), "{opened}");
             let by = rigid(Vec3::new(5.0, 6.0, 7.0), Vec3::ZERO, Vec3::Z, 0.5);
             let was = s.doc.occurrences.iter().find(|o| o.id == top).unwrap().transform;
             let to = mat_mul(&by, &was);
