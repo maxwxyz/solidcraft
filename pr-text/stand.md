@@ -1,11 +1,7 @@
 # Stand der Korrekturen zu den Hinweisen
 
-- #41203 (Hinweise 1 bis 3): Kopf `6f520b5f561fe1795fe000e5928808a0db1f7c03`, drei Commits auf `5f40407086`.
-- #41533 (Hinweise 4 bis 6 und der Alt-Satz im Bohrungsabschnitt): Kopf `6099234159316e3ffab221938f304a11528af363`, Fast-Forward von `593f49603c`, #41203 ist darin gemergt.
-
-Alle sechs Hinweise sind umgesetzt und auf beiden Köpfen geprüft. Am Kopf von #41203 bestanden: `primitive` 128, `undo_` 192, `escape` 134, `typing` 32, `canvas::tests` 152, `dialog_drag` 1, `size_arrows` 1.
-
-**Es fehlt nur noch der neue Hinweis zu #41533** (der gezogene Parameter verschiebt auch die Fläche der Bohrung): mit zwei Tests bestätigt, die am alten Stand scheitern. Die Lösung liegt auf dem Zweig (zwei Commits auf `6099234159`), Clippy für `solidcraft-engine` und `solidcraft-doc` ist sauber, die Tests mit der Lösung laufen noch.
+- #41203 (Hinweise 1 bis 3): Kopf `6f520b5f561fe1795fe000e5928808a0db1f7c03`, drei Commits auf `5f40407086`. **Es fehlt nichts.** Bestanden: `primitive` 128, `undo_` 192, `escape` 134, `typing` 32, `canvas::tests` 152, `dialog_drag` 1, `size_arrows` 1.
+- #41533 (Hinweise 4 bis 6, der Alt-Satz im Bohrungsabschnitt und der neue Hinweis zur verschobenen Fläche): Kopf `96e0717a6c252375395d215e2de4a874776c1927`, Fast-Forward von `593f49603c`, #41203 ist darin gemergt. **Es fehlen** die Aufnahme von `main` mit dem neuen Argument von `rotation_handle` und die Engine-Tests, die noch gebaut werden; die UI-Tests sind bestanden (`hole` 385, `place_gizmo` 169, `param` 251, `undo_` 192, `dialogs::` 529).
 
 ## Antwortsätze
 
