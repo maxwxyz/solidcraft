@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 400" width="960" height="400" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif">
+<rect x="0" y="0" width="960" height="400" rx="0" fill="#ffffff"/>
+<text x="20.0" y="30.0" font-size="18" fill="#24292f" text-anchor="start" font-weight="600">Hole: one arrow for each size (section through the hole)</text>
+<text x="940.0" y="386.0" font-size="12" fill="#6e7781" text-anchor="end" font-weight="400">Proposal, own drawing, not a screenshot</text>
+<path d="M40 110 H130 V170 H165 V310 H40 Z" fill="#d8dee4" stroke="#57606a" stroke-width="1.8"/>
+<path d="M440 110 H315 V170 H280 V310 H440 Z" fill="#d8dee4" stroke="#57606a" stroke-width="1.8"/>
+<line x1="222.0" y1="86.0" x2="222.0" y2="326.0" stroke="#6e7781" stroke-width="1" stroke-dasharray="12 4 3 4"/>
+<line x1="280.0" y1="240.0" x2="321.0" y2="240.0" stroke="#1f6feb" stroke-width="3"/>
+<path d="M336.0 240.0 L321.0 246.3 L321.0 233.7 Z" fill="#1f6feb"/>
+<rect x="344" y="230" width="132.0" height="22" rx="4" fill="#ffffff" stroke="#1f6feb" stroke-width="1.3"/>
+<text x="410.0" y="246.0" font-size="13" fill="#24292f" text-anchor="middle" font-weight="400">Diameter ⌀ 6 mm</text>
+<line x1="315.0" y1="134.0" x2="356.0" y2="134.0" stroke="#b35900" stroke-width="3"/>
+<path d="M371.0 134.0 L356.0 140.3 L356.0 127.7 Z" fill="#b35900"/>
+<rect x="336" y="85" width="162.4" height="22" rx="4" fill="#ffffff" stroke="#1f6feb" stroke-width="1.3"/>
+<text x="417.2" y="101.0" font-size="13" fill="#24292f" text-anchor="middle" font-weight="400">Counterbore ⌀ 11 mm</text>
+<line x1="147.0" y1="110.0" x2="147.0" y2="153.0" stroke="#b35900" stroke-width="3"/>
+<path d="M147.0 168.0 L140.7 153.0 L153.3 153.0 Z" fill="#b35900"/>
+<rect x="44" y="81" width="177.6" height="22" rx="4" fill="#ffffff" stroke="#1f6feb" stroke-width="1.3"/>
+<text x="132.8" y="97.0" font-size="13" fill="#24292f" text-anchor="middle" font-weight="400">Counterbore 4 mm deep</text>
+<line x1="195.0" y1="110.0" x2="195.0" y2="291.0" stroke="#1f6feb" stroke-width="3"/>
+<path d="M195.0 306.0 L188.7 291.0 L201.3 291.0 Z" fill="#1f6feb"/>
+<rect x="46" y="265" width="101.6" height="22" rx="4" fill="#ffffff" stroke="#1f6feb" stroke-width="1.3"/>
+<text x="96.8" y="281.0" font-size="13" fill="#24292f" text-anchor="middle" font-weight="400">Depth 12 mm</text>
+<text x="222.0" y="346.0" font-size="14" fill="#24292f" text-anchor="middle" font-weight="600">Counterbore</text>
+<path d="M520 110 H605 L655 160 V310 H520 Z" fill="#d8dee4" stroke="#57606a" stroke-width="1.8"/>
+<path d="M920 110 H805 L755 160 V310 H920 Z" fill="#d8dee4" stroke="#57606a" stroke-width="1.8"/>
+<line x1="705.0" y1="86.0" x2="705.0" y2="326.0" stroke="#6e7781" stroke-width="1" stroke-dasharray="12 4 3 4"/>
+<line x1="805.0" y1="120.0" x2="846.0" y2="120.0" stroke="#b35900" stroke-width="3"/>
+<path d="M861.0 120.0 L846.0 126.3 L846.0 113.7 Z" fill="#b35900"/>
+<rect x="820" y="81" width="109.19999999999999" height="22" rx="4" fill="#ffffff" stroke="#1f6feb" stroke-width="1.3"/>
+<text x="874.6" y="97.0" font-size="13" fill="#24292f" text-anchor="middle" font-weight="400">Sink ⌀ 12 mm</text>
+<line x1="755.0" y1="240.0" x2="796.0" y2="240.0" stroke="#1f6feb" stroke-width="3"/>
+<path d="M811.0 240.0 L796.0 246.3 L796.0 233.7 Z" fill="#1f6feb"/>
+<rect x="819" y="230" width="63.599999999999994" height="22" rx="4" fill="#ffffff" stroke="#1f6feb" stroke-width="1.3"/>
+<text x="850.8" y="246.0" font-size="13" fill="#24292f" text-anchor="middle" font-weight="400">⌀ 6 mm</text>
+<line x1="655.0" y1="160.0" x2="705.0" y2="210.0" stroke="#6e7781" stroke-width="1" stroke-dasharray="4 4"/>
+<line x1="755.0" y1="160.0" x2="705.0" y2="210.0" stroke="#6e7781" stroke-width="1" stroke-dasharray="4 4"/>
+<path d="M659.7 164.7 A64 64 0 0 1 750.3 164.7" fill="none" stroke="#1f6feb" stroke-width="2.5"/>
+<circle cx="750.3" cy="164.7" r="7" fill="#1f6feb" stroke="#ffffff" stroke-width="2"/>
+<rect x="672" y="117" width="63.599999999999994" height="22" rx="4" fill="#ffffff" stroke="#1f6feb" stroke-width="1.3"/>
+<text x="703.8" y="133.0" font-size="13" fill="#24292f" text-anchor="middle" font-weight="400">90 deg</text>
+<text x="705.0" y="346.0" font-size="14" fill="#24292f" text-anchor="middle" font-weight="600">Countersink</text>
+</svg>

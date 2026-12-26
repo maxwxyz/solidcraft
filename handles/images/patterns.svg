@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 400" width="960" height="400" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif">
+<rect x="0" y="0" width="960" height="400" rx="0" fill="#ffffff"/>
+<text x="20.0" y="30.0" font-size="18" fill="#24292f" text-anchor="start" font-weight="600">Patterns: distance or angle, and quantity</text>
+<text x="940.0" y="386.0" font-size="12" fill="#6e7781" text-anchor="end" font-weight="400">Proposal, own drawing, not a screenshot</text>
+<rect x="40" y="120" width="42" height="42" rx="0" fill="#d8dee4" stroke="#57606a" stroke-width="1.5"/>
+<rect x="120" y="120" width="42" height="42" rx="0" fill="#d8dee4" stroke="#57606a" stroke-width="1.5"/>
+<rect x="200" y="120" width="42" height="42" rx="0" fill="#d8dee4" stroke="#57606a" stroke-width="1.5"/>
+<rect x="280" y="120" width="42" height="42" rx="0" fill="#d8dee4" stroke="#57606a" stroke-width="1.5"/>
+<rect x="360" y="120" width="42" height="42" rx="0" fill="none" stroke="#1f6feb" stroke-width="1.3" stroke-dasharray="5 4"/>
+<line x1="61.0" y1="190.0" x2="126.0" y2="190.0" stroke="#1f6feb" stroke-width="3"/>
+<path d="M141.0 190.0 L126.0 196.3 L126.0 183.7 Z" fill="#1f6feb"/>
+<rect x="152" y="180" width="101.6" height="22" rx="4" fill="#ffffff" stroke="#1f6feb" stroke-width="1.3"/>
+<text x="202.8" y="196.0" font-size="13" fill="#24292f" text-anchor="middle" font-weight="400">Pitch 20 mm</text>
+<line x1="301.0" y1="98.0" x2="340.0" y2="98.0" stroke="#1f6feb" stroke-width="3"/>
+<line x1="340.0" y1="98.0" x2="377.0" y2="98.0" stroke="#1f6feb" stroke-width="3"/>
+<path d="M392.0 98.0 L377.0 104.3 L377.0 91.7 Z" fill="#1f6feb"/>
+<line x1="321.0" y1="90.0" x2="321.0" y2="106.0" stroke="#1f6feb" stroke-width="2"/>
+<line x1="343.0" y1="90.0" x2="343.0" y2="106.0" stroke="#1f6feb" stroke-width="2"/>
+<rect x="302" y="61" width="94.0" height="22" rx="4" fill="#ffffff" stroke="#1f6feb" stroke-width="1.3"/>
+<text x="349.0" y="77.0" font-size="13" fill="#24292f" text-anchor="middle" font-weight="400">Quantity 5</text>
+<text x="220.0" y="270.0" font-size="13" fill="#6e7781" text-anchor="middle" font-weight="400">Rectangular: pull the second arrow, one more copy per pitch</text>
+<circle cx="690.0" cy="110.0" r="14" fill="#d8dee4" stroke="#57606a" stroke-width="1.5"/>
+<circle cx="745.8" cy="128.1" r="14" fill="#d8dee4" stroke="#57606a" stroke-width="1.5"/>
+<circle cx="780.4" cy="175.6" r="14" fill="#d8dee4" stroke="#57606a" stroke-width="1.5"/>
+<circle cx="780.4" cy="234.4" r="14" fill="#d8dee4" stroke="#57606a" stroke-width="1.5"/>
+<circle cx="745.8" cy="281.9" r="14" fill="#d8dee4" stroke="#57606a" stroke-width="1.5"/>
+<circle cx="690.0" cy="300.0" r="14" fill="#d8dee4" stroke="#57606a" stroke-width="1.5"/>
+<circle cx="690.0" cy="205.0" r="95" fill="none" stroke="#afb8c1" stroke-width="1" stroke-dasharray="3 5"/>
+<circle cx="690.0" cy="205.0" r="3" fill="#57606a"/>
+<path d="M690.0 78.0 A127 127 0 0 1 690.0 332.0" fill="none" stroke="#1f6feb" stroke-width="2.5"/>
+<circle cx="690.0" cy="332.0" r="7" fill="#1f6feb" stroke="#ffffff" stroke-width="2"/>
+<rect x="714" y="329" width="116.8" height="22" rx="4" fill="#ffffff" stroke="#1f6feb" stroke-width="1.3"/>
+<text x="772.4" y="345.0" font-size="13" fill="#24292f" text-anchor="middle" font-weight="400">Angle 180 deg</text>
+<path d="M666 147 A62 62 0 0 1 748 183" fill="none" stroke="#b35900" stroke-width="2.5"/>
+<line x1="704.2" y1="151.9" x2="707.9" y2="138.4" stroke="#b35900" stroke-width="2"/>
+<line x1="725.4" y1="162.9" x2="734.4" y2="152.1" stroke="#b35900" stroke-width="2"/>
+<circle cx="748.0" cy="183.0" r="7" fill="#b35900" stroke="#ffffff" stroke-width="2"/>
+<rect x="840" y="170" width="94.0" height="22" rx="4" fill="#ffffff" stroke="#1f6feb" stroke-width="1.3"/>
+<text x="887.0" y="186.0" font-size="13" fill="#24292f" text-anchor="middle" font-weight="400">Quantity 6</text>
+<line x1="756.0" y1="183.0" x2="838.0" y2="181.0" stroke="#6e7781" stroke-width="1" stroke-dasharray="3 3"/>
+</svg>
