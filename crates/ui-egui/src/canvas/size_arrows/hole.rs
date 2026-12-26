@@ -30,8 +30,9 @@ const RECESS: [&str; 4] = [CB_DIAMETER, CB_DEPTH, CS_DIAMETER, CS_ANGLE];
 /// Grips nearer to each other than this (logical points) cannot be told apart.
 const APART: f32 = 24.0;
 
-/// How far past the upper edge of a countersink the grip of its angle is (logical points).
-const SIDES_OUT: f32 = 60.0;
+/// How far past the upper edge of a countersink the grip of its angle is (logical points): a step
+/// of 5° then moves it by four of them.
+const SIDES_OUT: f32 = 90.0;
 
 /// The name the grip of the angle is published under, as [`super::HANDLES`]' arrows are theirs.
 const SIDES: &str = "size:cs_angle";
@@ -47,6 +48,8 @@ pub(in crate::canvas) struct Drawn {
     /// What the handles and the recess's value box cover on the screen, for the other boxes to
     /// keep clear of.
     pub covered: Vec<egui::Rect>,
+    /// The tail and the tip of the Diameter arrow, where its value box hangs.
+    pub bore: Option<(Pos2, Pos2)>,
     /// The Depth arrow gives way to the handle of the value that has the keyboard.
     pub no_depth: bool,
     /// The diameter is being pulled: its value box keeps the keyboard.
@@ -107,6 +110,9 @@ pub(in crate::canvas) fn show(
             keep_parameter(app, d, size.key, ValueKind::Length, |d| pull(app, ui, painter, proj, d, size, stand, ink, grid_ctx))
         });
         drawn.covered.extend(line.map(|(tail, tip)| arrow_grab(tail, tip)));
+        if size.key == DIAMETER {
+            drawn.bore = line;
+        }
         if pulling(&ctx, d, arrow_id(size.key)) {
             pulled = Some(Pulled { opened: d.opened, key: size.key, held: true });
         }

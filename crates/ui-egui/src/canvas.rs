@@ -1758,6 +1758,7 @@ fn draw(app: &SolveApp, ui: &mut egui::Ui, painter: &egui::Painter, proj: &Proj,
     }
     // The Depth arrow stands, unless it gives way to the handle of the value being edited.
     let mut depth_shown = true;
+    let mut bore_arrow = None;
     if let (Kind::Hole { .. }, Some(n)) = (&d.kind, dir) {
         // The bore and its recess (#41261). The bore's value is the Diameter box's, which takes the
         // keyboard.
@@ -1765,7 +1766,7 @@ fn draw(app: &SolveApp, ui: &mut egui::Ui, painter: &egui::Painter, proj: &Proj,
         handles.extend(sizes.covered);
         box_takes_keyboard(ui.ctx(), d, sizes.held, sizes.released);
         focus |= sizes.held;
-        depth_shown = !sizes.no_depth;
+        (depth_shown, bore_arrow) = (!sizes.no_depth, sizes.bore);
     }
     if let (Kind::Hole { depth, opts, .. }, Some(n)) = (&mut d.kind, dir) {
         let l = if opts.all {
@@ -1954,13 +1955,15 @@ fn draw(app: &SolveApp, ui: &mut egui::Ui, painter: &egui::Painter, proj: &Proj,
     let before = value.clone();
     let mut box_at = bs + vec2(16.0, -30.0);
     // Where the box hangs from: the arrow's tip, or the base when there is no arrow.
-    let mut anchor = bs;
+    let mut anchor = bore_arrow.map_or(bs, |(_, tip)| tip);
     let mut reverse = false;
     // Extrude, and Section which already did this, put the box past the arrow's tip, along the
     // arrow. A fixed step up and to the right of the tip lands on the arrow or the taper handle
     // when the arrow does not point up, and clearing that overlap flung the box across the view
     // to the command window (#25902). Other tools keep that step: their box was not reported wrong.
-    let mut past_tip = None;
+    // A hole's Diameter box goes past the Diameter arrow, too: beside the hole it would lie on it,
+    // and step aside over the edges near the hole that are picked for its distances (#41261).
+    let mut past_tip = bore_arrow;
     let mut dot_drawn = false;
     if let (Some(n), Some(l)) = (dir, len.filter(|_| kind == ValueKind::Length)) {
         let n = n * sign;

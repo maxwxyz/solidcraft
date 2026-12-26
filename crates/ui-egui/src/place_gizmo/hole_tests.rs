@@ -594,10 +594,18 @@ fn holed(set: impl FnOnce(&mut Kind)) -> Harness {
 
 const MIDDLE: Vec3 = Vec3::new(20.0, 20.0, 10.0);
 
-/// The text of the size `key` in the open Hole window.
+/// A value without the zeros a pull writes behind the point: `10.00 mm` is `10 mm`.
+fn short(text: &str) -> String {
+    match text.rsplit_once(' ') {
+        Some((number, unit)) if number.contains('.') => format!("{} {unit}", number.trim_end_matches('0').trim_end_matches('.')),
+        _ => text.to_string(),
+    }
+}
+
+/// The text of the size `key` in the open Hole window, [`short`].
 fn size(h: &mut Harness, key: &str) -> String {
-    let d = h.app.dialog.as_mut().expect("the Hole window");
-    super::sizes::text_mut(&mut d.kind, key).unwrap_or_else(|| panic!("no field {key}")).clone()
+    let d = h.app.dialog.as_ref().expect("the Hole window");
+    short(super::sizes::text(&d.kind, key).unwrap_or_else(|| panic!("no field {key}")))
 }
 
 fn through_all(h: &Harness) -> bool {
@@ -606,6 +614,8 @@ fn through_all(h: &Harness) -> bool {
 
 /// The size handles drawn in the last frame, by name.
 fn handles(h: &mut Harness) -> Vec<String> {
+    // The names are the last frame's of any window, and a test may have two.
+    h.frames(1);
     let r = h.call("ui.handles", json!({"prefix": "size:"}));
     let mut names: Vec<String> =
         r["result"].as_array().into_iter().flatten().filter_map(|x| Some(x["name"].as_str()?.strip_prefix("size:")?.to_string())).collect();
@@ -787,7 +797,7 @@ fn several_holes_are_pulled_at_the_first() {
         *diameter = "4 mm".into();
         opts.all = true;
     }
-    h.settle();
+    zoom(&mut h, 11.0);
     assert_eq!(places(&h).len(), 2);
     assert_eq!(handles(&mut h), ["diameter"]);
     let tip = handle_at("size:diameter").expect("the arrow");
@@ -797,11 +807,14 @@ fn several_holes_are_pulled_at_the_first() {
     };
     assert!(near(&mut h, spots[0]) < near(&mut h, spots[1]), "at the first hole");
     let before = volume(&mut h);
+    // 1 mm the way the arrow points.
     let from = screen(&mut h, spots[0]);
     let out = right(&h);
     let to = screen(&mut h, spots[0] + out);
     let tip = [f64::from(tip.x), f64::from(tip.y)];
-    h.step(&json!({"drag": [tip, [tip[0] + to[0] - from[0], tip[1] + to[1] - from[1]]], "steps": 12})).unwrap();
+    let way = [tip[0] - from[0], tip[1] - from[1]];
+    let share = (to[0] - from[0]).det_hypot(to[1] - from[1]) / way[0].det_hypot(way[1]);
+    h.step(&json!({"drag": [tip, [tip[0] + way[0] * share, tip[1] + way[1] * share]], "steps": 12})).unwrap();
     h.settle();
     assert_eq!(size(&mut h, "diameter"), "6 mm");
     ok(&mut h);
@@ -826,6 +839,13 @@ fn countersunk() -> Harness {
     })
 }
 
+/// Looks at the middle of the plate from so near that `size` mm are a quarter of the view's height.
+fn zoom(h: &mut Harness, size: f64) {
+    h.app.cam.target = MIDDLE;
+    h.app.cam.distance *= size * 2.0 / h.app.cam.half_height();
+    h.settle();
+}
+
 /// The way the edge of a recess goes: up the view, along the face.
 fn up_the_face(h: &Harness) -> Vec3 {
     let (_, _, back) = h.app.cam.basis();
@@ -842,6 +862,8 @@ fn pulling_a_counterbores_wall_and_floor_leaves_the_hole_alone() {
     let left = |top: f64, deep: f64| 16_000.0 - 90.0 * PI - PI * 0.25 * (top * top - 36.0) * deep;
     let mut new = counterbored();
     let mut old = counterbored();
+    zoom(&mut new, 11.0);
+    zoom(&mut old, 11.0);
     ok(&mut old);
     assert!((volume(&mut old) - left(11.0, 4.0)).abs() < 0.05, "{}", volume(&mut old));
     edit(&mut old);
@@ -895,7 +917,7 @@ fn a_recess_stops_at_its_hole_and_its_floor_above_the_bottom() {
 fn angle_grip(h: &mut Harness, degrees: f64) -> [f64; 2] {
     let out = right(h) * -1.0;
     let rect = h.app.viewport.rect.expect("a view");
-    let past = 60.0 * 2.0 * h.app.cam.half_height() / f64::from(rect.height());
+    let past = 90.0 * 2.0 * h.app.cam.half_height() / f64::from(rect.height());
     let half = (degrees * 0.5).to_radians();
     screen(h, MIDDLE + out * 6.0 + (Vec3::new(0.0, 0.0, half.det_cos()) + out * half.det_sin()) * past)
 }
@@ -912,6 +934,8 @@ fn pulling_a_countersinks_angle_keeps_its_diameter_and_its_edge_the_angle() {
     };
     let mut new = countersunk();
     let mut old = countersunk();
+    zoom(&mut new, 11.0);
+    zoom(&mut old, 11.0);
     ok(&mut old);
     assert!((volume(&mut old) - left(12.0, 90.0)).abs() < 0.05, "{} {}", volume(&mut old), left(12.0, 90.0));
     edit(&mut old);
@@ -955,6 +979,7 @@ fn escape_while_a_recess_is_pulled_brings_its_size_back() {
 #[test]
 fn a_recess_pulled_shows_its_value_to_type_over() {
     let mut h = counterbored();
+    zoom(&mut h, 11.0);
     assert!(handle_at("canvas:Counterbore Ø").is_none());
     let out = up_the_face(&h);
     pull(&mut h, "cb_diameter", out);
@@ -966,20 +991,13 @@ fn a_recess_pulled_shows_its_value_to_type_over() {
     assert!(handle_at("canvas:Counterbore Ø").is_none() && handle_at("canvas:Counterbore depth").is_some(), "one box at a time");
 }
 
-/// The view's height (mm) set so that `size` mm take a quarter of it, about the hole.
-fn zoom(h: &mut Harness, size: f64) {
-    h.app.cam.target = MIDDLE;
-    h.app.cam.distance *= size * 2.0 / h.app.cam.half_height();
-    h.settle();
-}
-
 /// Where two grips would lie on each other only the value with the keyboard keeps its handle, or
 /// else Diameter and Depth; nearer, all are back.
 #[test]
 fn handles_that_would_meet_give_way_to_the_value_with_the_keyboard() {
     let depth = || handle_at("arrow2").is_some();
     let mut h = counterbored();
-    zoom(&mut h, 40.0);
+    zoom(&mut h, 80.0);
     assert_eq!(handles(&mut h), ["diameter"]);
     assert!(depth(), "and Depth");
     h.step(&json!({"click": {"handle": "dialog:Counterbore depth"}})).unwrap();
@@ -1035,7 +1053,7 @@ fn every_handle_of_a_counterbore_is_in_reach_in_a_small_window() {
 /// the name. A formula, and a parameter that is one, has no arrow.
 #[test]
 fn pulling_a_size_that_is_a_parameters_name_changes_the_parameter() {
-    let expression = |h: &Harness, name: &str| h.app.session.doc.param(name).map(|p| p.expr.clone()).unwrap_or_default();
+    let expression = |h: &Harness, name: &str| h.app.session.doc.param(name).map(|p| short(&p.expr)).unwrap_or_default();
     let mut h = holed(|_| ());
     h.app.dialog = None;
     for (name, value) in [("bore", "6 mm"), ("twice", "bore * 2")] {
@@ -1137,6 +1155,6 @@ fn a_recess_leaves_room_for_what_is_below_it_in_the_plate() {
     // Narrower, both cones go deeper.
     let into = right(&h) * -30.0;
     pull(&mut h, "diameter", into);
-    assert_eq!(size(&mut h, "diameter"), "6 mm");
+    assert_eq!(size(&mut h, "diameter"), "6.5 mm", "a step above the 5.5 mm where they meet");
     ok(&mut h);
 }
