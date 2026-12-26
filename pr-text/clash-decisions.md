@@ -21,13 +21,15 @@ Test change: `inspect.clearance` takes one more optional parameter, so the schem
 
 `set` and `save_check` are one undo step each.
 
-**When is a pair changed?** When the shared volume or the gap differs by more than 1 % and by more than the check's own `min_volume` or `tolerance`, when the overlap is at another place of one of the parts, or when the parts moved against each other, both by more than 0.1 mm. Two parts that move together have not changed, and neither has a shaft that turned in its bearing.
+**When is a pair changed?** When the shared volume or the gap differs by more than 1 % and by more than the check's own `min_volume` or `tolerance`, when the overlap is at another place of one of the parts, or when the parts moved against each other, both by more than 0.1 mm. Two parts that move together have not changed, and neither has a shaft that turned in its bearing. A bar that turned in its frame until it hits the two other sides has, although it shares the same volume around the same centre. A part that only got another shape, away from the clash, has not moved. One limit: when two parts share the same at three or more places evenly round an axis, a turn about that axis is not seen.
 
-**When is a pair fixed?** Only when this check measured it clear, looking at least as closely as the one that found it, or when one of the two parts is gone (the row names it). A suppressed part, a failed feature, another configuration, a smaller clearance, a pair left out of the call and a check that was stopped all give `not_checked`, with the reason.
+**When is a pair fixed?** Only when this check measured it clear, looking at least as closely as the one that found it, or when one of the two parts is gone (the row names it). A suppressed part, a failed feature, another configuration, a smaller clearance, a pair left out of the call and a check that was stopped all give `not_checked`, with the reason. So does a part whose exact extent the kernel could not work out.
+
+**Two decisions on one pair.** A decision for the two bodies counts over one for the whole component, and this now holds for two accepted ones too: `intended` shows the reason given for the two bodies. Until now it showed the one saved first.
 
 **Finding the parts again.** By the feature that made the body and the place of the component, as review markups do. A renamed part keeps its decision. Two copies of a part have separate decisions, also when the first copy is deleted and its name passes to the second.
 
-**The file.** The design gets one new, optional record (`crates/doc/src/format/pending/clash-review.rs`). A design without decisions or a saved check is written as before.
+**The file.** The design gets one new, optional record (`crates/doc/src/format/pending/clash-review.rs`). A design without decisions or a saved check is written as before. A design file takes no number with a fraction above 1e9, which is the volume of a cubic metre in mm³, so larger volumes are saved as whole numbers, up to a cubic kilometre. From the code, older versions read these too.
 
 **Left out, on purpose**
 
@@ -46,24 +48,27 @@ Test change: `inspect.clearance` takes one more optional parameter, so the schem
 
 ## Validation
 
-All of this ran on Linux at `9ee6a94097`, the last commit that changes code.
+All of this ran on Linux. The first version (`9ee6a94097`) was checked in full; after the review the changed parts were checked again at `a6b82ae518`, the last commit that changes code.
 
 New tests, all passing:
 
 - The example of the issue with its numbers: 500 mm³ before and after, `changed`, moved by 5.00 mm.
 - One test that takes a pair through every state, and others for a changed gap, a shaft that turns, and a finding that was not measured (it is never `fixed`).
 - Saving and opening again, undo and redo, renamed and deleted parts, two copies of one part, and wrong or damaged input. A refused call leaves the design as it was.
+- From the review: two boxes of 8 m³ that share 2 m³ are saved and opened again (before, saving was refused); a plate of 60 × 40 × 10 made one of 80 × 30 × 10 has not moved (before: moved by 11.18 mm); a bar turned by 90° in its frame is `changed` (before: `accepted`); a pair ruled out by a box that may be too small is `not_checked`; a contact of the two bodies counts over one of their component.
 - The answers match their schemas, and a check without `review` gives the reply of before.
 
-Existing tests:
+At `a6b82ae518`: 1,971 tests of `solidcraft-engine` (clearance, interference, contacts, reviews, schemas, measuring, assemblies, markups, motion and hostile parameters) passed, 0 failed. `solidcraft-doc`: 232 tests of the file format and the review passed; the whole crate passed at `a86f7899ea` (3,128 tests). `cad-geom`: 5 new tests passed. Formatting, Clippy with `-D warnings` for the changed crates with their tests, `layers`, `app-geometry`, `mesh-decisions`, `lists`, `skills`, `raw-files`, `licences`, `ui-text-ids`, `ui-containers`, `ui-modules`, `assets`, `icons`, `package-includes` and `scripts/test-format-pending.sh` passed.
+
+Existing tests, at `9ee6a94097`:
 
 - `solidcraft-doc` (saving, opening, contacts, renaming, joints): 464 passed.
 - `solidcraft-engine`, the parts around this change: 2,307 of 2,331 passed in one go and 24 failed. The integration tests of the commands and schemas: 2,164 of 2,197 passed and 33 failed. A build was running beside them. 54 of the 57 failures say "not enough available memory" and come from the memory guard of the clearance check. With free memory these 54 and two of the other three passed. The last one, `a_join_right_after_the_first_open_of_a_step_file_works_on_the_part_its_check_healed`, fails when many tests share one process and passes alone, 3 of 3 times. CI runs each test in a process of its own.
 - `hostile_params_never_panic`: passed.
 
-Checks: formatting, Clippy with `-D warnings` for `solidcraft-doc`, `solidcraft-engine` and `solidcraft-ui-egui` with all their tests, `cargo xtask wasm` (61 crates), `layers`, `app-geometry`, `mesh-decisions`, `maths-copies`, `lists`, `skills`, `i18n`, `ui-text-ids`, `raw-files`, `licences`, `assets`, `icons`, `ui-containers`, `ui-modules`, `package-includes`, `kernel-cases --coverage`, the panic site check of solidcore and `scripts/test-format-pending.sh`: all passed. `cargo xtask shared` was stopped after 25 minutes without a result.
+Checks at `9ee6a94097`: formatting, Clippy with `-D warnings` for `solidcraft-doc`, `solidcraft-engine` and `solidcraft-ui-egui` with all their tests, `cargo xtask wasm` (61 crates), `layers`, `app-geometry`, `mesh-decisions`, `maths-copies`, `lists`, `skills`, `i18n`, `ui-text-ids`, `raw-files`, `licences`, `assets`, `icons`, `ui-containers`, `ui-modules`, `package-includes`, `kernel-cases --coverage`, the panic site check of solidcore and `scripts/test-format-pending.sh`: all passed. `cargo xtask shared` was stopped after 25 minutes without a result.
 
-Time: with 600 boxes in a row and 599 overlaps, the first check took 2.0 s. After that, a check takes 4 to 9 ms without `review` and 10 to 18 ms with it (five of each, on 4 cores).
+Time, at `9ee6a94097`: with 600 boxes in a row and 599 overlaps, the first check took 2.0 s. After that, a check takes 4 to 9 ms without `review` and 10 to 18 ms with it (five of each, on 4 cores).
 
 Not run: the tests of the user interface (they compile; one list in `copy_read_audit_tests.rs` got a line), the whole test suite, macOS and Windows, and opening a reviewed design with an older release. From the code, an older release keeps the new record when it saves (`crates/doc/src/newer_file.rs`).
 
