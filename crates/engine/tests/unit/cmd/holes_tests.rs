@@ -1559,6 +1559,93 @@ fn a_copy_of_a_piece_has_the_file_hole_of_that_piece() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// A disc of 120 mm with a 100 mm bore, whose wall is `flats` flats and a sixth of a cylinder: its
+/// STEP file, `disc.step` in `dir`, with a hole that has them all.
+fn disc_with_a_flat_sided_bore(dir: &std::path::Path, flats: i32) -> String {
+    use cad_values::{Loop2, Plane, Region2, Seg2, Vec2};
+    use solidcraft_geom::Loop2Geom;
+    let (center, sixth) = (Vec2::new(0.0, 0.0), std::f64::consts::TAU / 6.0);
+    let corner = |i: i32| {
+        let angle = sixth * (1.0 + 5.0 * f64::from(i) / f64::from(flats));
+        Vec2::new(50.0 * angle.det_cos(), 50.0 * angle.det_sin())
+    };
+    let mut segs = vec![Seg2::Arc { center, radius: 50.0, start: 0.0, sweep: sixth }];
+    segs.extend((0..flats).map(|i| Seg2::Line { a: corner(i), b: corner(i + 1) }));
+    let region = Region2 { outer: Loop2::circle(center, 60.0), holes: vec![Loop2 { segs }.reversed()] };
+    let disc = solidcraft_kernel::extrude(&Plane::XY, &[region], 0.0, 3.0).unwrap().remove(0);
+    let text = solidcraft_kernel::step_export(&[&disc], "disc").unwrap();
+    let id = |line: &str| line.split('=').next().unwrap_or_default().to_string();
+    let one = |has: &[&str]| text.lines().find(|l| has.iter().all(|h| l.contains(h))).map(id).unwrap_or_else(|| panic!("no {has:?}"));
+    let (unit, part, shape) = (one(&["(LENGTH_UNIT()"]), one(&["=PRODUCT_DEFINITION_SHAPE("]), one(&["=ADVANCED_BREP_SHAPE_REPRESENTATION("]));
+    let mut records = format!(
+        "#900000=BASIC_ROUND_HOLE('','',$,$,#900002,$,$,.T.);\n#900001=BASIC_ROUND_HOLE_OCCURRENCE('Bore','',{part},.T.,#900000);\n\
+         #900002=LENGTH_MEASURE_WITH_UNIT(POSITIVE_LENGTH_MEASURE(100.),{unit});\n"
+    );
+    // The bore's faces are the ones with one bound that are not on the disc's own cylinder.
+    let rim = format!(",{},", one(&["=CYLINDRICAL_SURFACE(", ",60.0)"]));
+    let bounds = |l: &str| l.split("(#").nth(1).and_then(|l| l.split(')').next()).map_or(0, |ids| ids.split(',').count());
+    let walls: Vec<String> = text.lines().filter(|l| l.contains("=ADVANCED_FACE(") && !l.contains(&rim) && bounds(l) == 1).map(id).collect();
+    assert_eq!(walls.len() as i32, flats + 1);
+    for (i, face) in walls.into_iter().enumerate() {
+        records += &format!("#{}=GEOMETRIC_ITEM_SPECIFIC_USAGE('','',#900001,{shape},{face});\n", 900_010 + i);
+    }
+    let end = text.rfind("ENDSEC;").unwrap();
+    let path = dir.join("disc.step");
+    std::fs::write(&path, format!("{}{records}{}", &text[..end], &text[end..])).unwrap();
+    path.to_string_lossy().to_string()
+}
+
+/// How many faces each hole of the files has in the design, and what was not read.
+fn face_counts(s: &mut Session) -> (Vec<Value>, Vec<usize>, Vec<Value>) {
+    let r = run(s, "inspect.holes", json!({}));
+    let all: Vec<Value> = file_holes(&r).into_iter().map(|(_, hole)| hole).collect();
+    let counts = all.iter().map(|h| h["faces"].as_array().map_or(0, Vec::len)).collect();
+    (all, counts, r["file_holes"]["not_read"].as_array().cloned().unwrap_or_default())
+}
+
+/// The flat faces of a bore are those of the copy whose round wall they lead to, however many flats
+/// are between: neither copy has some of the other's.
+#[test]
+fn the_flat_faces_of_a_file_hole_go_with_their_own_copy() {
+    let dir = std::env::temp_dir().join(format!("solidcraft-file-holes-flats-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = disc_with_a_flat_sided_bore(&dir, 30);
+    let mut s = crate::session();
+    let disc = run(&mut s, "file.insert_step", json!({"path": path}))["bodies"][0].clone();
+    // The discs overlap clear of each other's bores.
+    run(&mut s, "solid.pattern.rectangular", json!({"bodies": [disc], "dir1": [1, 0, 0], "count1": 3, "spacing1": 110, "join": true}));
+    let (_, counts, not_read) = face_counts(&mut s);
+    assert_eq!((s.model.state().bodies.len(), counts, not_read), (1, vec![31; 3], vec![]));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A hole whose faces are too many to tell its copies apart by: that is said of each, and in
+/// `not_read`; none is said to have lost its faces, and none has the others'.
+#[test]
+fn a_file_hole_with_too_many_faces_to_tell_its_copies_apart_says_so() {
+    let dir = std::env::temp_dir().join(format!("solidcraft-file-holes-crowded-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = disc_with_a_flat_sided_bore(&dir, 650);
+    let mut s = crate::session();
+    let disc = run(&mut s, "file.insert_step", json!({"path": path}))["bodies"][0].clone();
+    // Two of them have 1302 faces of the hole, four have 2604.
+    run(&mut s, "solid.pattern.rectangular", json!({"bodies": [disc], "dir1": [1, 0, 0], "count1": 2, "spacing1": 110, "join": true}));
+    let (_, counts, not_read) = face_counts(&mut s);
+    assert_eq!((s.model.state().bodies.len(), counts, not_read), (1, vec![651; 2], vec![]));
+    run(&mut s, "solid.pattern.rectangular", json!({"bodies": [disc], "dir1": [0, 1, 0], "count1": 2, "spacing1": 110, "join": true}));
+    let (holes, counts, not_read) = face_counts(&mut s);
+    assert!(s.model.state().bodies.len() == 1 && !holes.is_empty() && counts.iter().all(|n| *n == 0), "{counts:?}");
+    for hole in holes {
+        let kinds = finding_kinds(&hole);
+        assert!(kinds.contains(&"not_read".to_string()) && !kinds.contains(&"face_gone".to_string()), "{kinds:?}");
+        assert_eq!((&hole["name"], &hole["diameter"]), (&json!("Bore"), &json!(100.0)));
+    }
+    assert!(matches!(&not_read[..], [line] if line.as_str().is_some_and(|l| l.contains("Bore") && l.contains("over 2000 faces"))), "{not_read:?}");
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 /// A blind hole a file states has one depth, the file's, which is the one measured on its faces. A
 /// thread the design puts on it says how far it goes on the measured hole alone, and the file's own
 /// thread is named as not read.
@@ -2010,6 +2097,48 @@ fn copied_holes_are_written_where_they_start() {
     let places: Vec<(Value, Value)> = read_back(&mut read).iter().map(|h| (h["center"].clone(), h["axis"].clone())).collect();
     let down = json!([0.0, 0.0, -1.0]);
     assert_eq!(places, [(json!([15.0, 20.0, 15.0]), down.clone()), (json!([45.0, 20.0, 15.0]), down)]);
+}
+
+/// A copy of a pattern with material inside that touches none of its walls is not a through hole:
+/// it is named with the reason its feature's own hole would be, and the others are written. A body
+/// of its own in it is no material of the plate.
+#[test]
+fn a_copy_with_material_inside_is_named_not_written() {
+    let inside = "a later feature puts material inside the hole";
+    // The holes are 6 mm wide at x = 15, 30 and 45, y = 20: a cube on the axis of the middle one,
+    // one beside its axis, and one in the space of its counterbore, 10 mm wide and 4 deep.
+    let bored = json!({"type": "counterbore", "cb_diameter": 10, "cb_depth": 4});
+    for (corner, size, more, joined, why) in [
+        ([29.0, 19.0, 4.0], 2.0, json!({}), true, Some(inside)),
+        ([31.0, 19.5, 4.0], 1.0, json!({}), true, Some(inside)),
+        ([31.0, 19.5, 4.0], 1.0, json!({"depth": 8}), true, Some(inside)),
+        ([33.3, 19.5, 7.5], 1.0, bored, true, Some(inside)),
+        ([31.0, 19.5, 9.5], 1.0, json!({}), true, Some("a later feature closes part of the hole's start")),
+        ([31.0, 19.5, -0.5], 1.0, json!({}), true, Some("a later feature closes part of the hole's exit")),
+        ([31.0, 19.5, 4.0], 1.0, json!({}), false, None),
+        ([31.0, 19.5, 12.0], 1.0, json!({}), true, None),
+    ] {
+        let mut s = crate::session();
+        plate(&mut s);
+        let mut hole = json!({"position": [15, 20, 10], "diameter": 6, "name": "Row"});
+        hole.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        run(&mut s, "solid.hole", hole);
+        run(&mut s, "solid.pattern.rectangular", json!({"features": ["Row"], "dir1": [1, 0, 0], "count1": 3, "spacing1": 15}));
+        let mut cube = json!({"corner": corner, "length": size, "width": size, "height": size});
+        cube["operation"] = json!(if joined { "join" } else { "new" });
+        run(&mut s, "solid.box", cube);
+        let (reply, _, mut read) = written(&mut s, "inside", json!({"ap242_edition": 4}));
+        let case = format!("{corner:?} {more}: {reply}");
+        let back: Vec<Value> = read_back(&mut read).iter().map(|h| h["center"][0].clone()).collect();
+        match why {
+            Some(why) => {
+                let named = format!("Row: 1 of its 3 holes: a copy of a pattern or mirror: {why}");
+                assert_eq!(reply["holes"], json!({"written": 2, "not_written": [named]}), "{case}");
+                assert_eq!(back, [json!(15.0), json!(45.0)], "{case}");
+            }
+            None => assert_eq!((&reply["holes"], back.len()), (&json!({"written": 3}), 3), "{case}"),
+        }
+    }
 }
 
 /// Tapped holes alike in all but how far they are threaded are different holes in a hole table.

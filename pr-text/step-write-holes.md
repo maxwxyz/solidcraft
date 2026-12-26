@@ -9,7 +9,7 @@ With the new option `holes: true`, `file.export_step` writes the holes of the de
 - **What:** simple holes, counterbores and countersinks, each with diameter, depth or through, bottom, recess, tolerance or fit, position, axis and its faces.
 - **Source:** the Hole feature, never a guess from the shape. A round pocket made with a sketch and a cut is not written as a hole.
 - **Tolerance:** that of a ⌀ dimension in the model annotations on the hole's wall, its counterbore or its countersink. With `pmi: true` the dimension on the face is written as well, as before.
-- **Nothing is dropped silently:** the reply has `holes: {written, not_written}`. Tapped holes, unsupported kinds, holes a later feature changed or closed, and what the chosen edition has no record for are named there with the reason.
+- **Nothing is dropped silently:** the reply has `holes: {written, not_written}`. Tapped holes, unsupported kinds, holes and copies of holes that a later feature changed, closed or put material in, and what the chosen edition has no record for are named there with the reason.
 - **Without the option nothing changes:** the file is the same as before, byte for byte.
 
 #40815, on which this builds, reads these records, so an exported hole comes back with the same diameter, depth, fit and faces.
@@ -38,20 +38,18 @@ Test change: `schemas_and_the_key_check_agree` lists the new option `holes`; the
 
 ## Validation
 
-At ea983a4410, which has `main` at d5e61c2e0b:
+At c342d36cc3, which has #40815 at a23a536bd5 and `main` at d5e61c2e0b:
 
-- `solidcraft-engine --test integration`, filters `cmd::holes`, `cmd::file`, `step_merge`, `schema`, `hole_callout` and `export_step`: 1003 passed.
-- `solidcraft-engine --lib`, filter `hostile_params_never_panic`: 5 passed.
-- Clippy with `-D warnings` and all targets: clean for `solidcraft-kernel-api`, `solidcraft-kernel-solidcore`, `solidcraft-kernel`, `solidcraft-doc`, `solidcraft-io` and `solidcraft-engine`.
-- The build with the stub kernel (`kernel-stub`) compiles for `solidcraft-kernel`, `solidcraft-doc`, `solidcraft-io`, `solidcraft-engine` and `solidcraft-cli`, tests included.
-- `cargo xtask lists`, `layers`, `app-geometry`, `mesh-decisions`, `skills`, `maths-copies`, `raw-files` and `licences --check`: passed.
-
-At fc532e794f, before the last merge of `main`:
-
-- `solidcore-step --lib`: 485 passed; `solidcore-record --lib`: 101 passed. Clippy is clean for both.
-- `solidcraft-kernel-solidcore --lib`, filters `step_in` and `step_out`: 372 passed.
+- `solidcraft-engine --test integration`, filters `cmd::holes`, `cmd::file`, `step_merge`, `schema`, `hole_callout` and `export_step`: 1006 passed.
+- `solidcraft-kernel-solidcore --lib`, filters `step_in` and `step_out`: 375 passed.
 - `solidcraft-io --lib`, filters `step`, `pmi`, `hole` and `assembly`: 93 passed.
 - `solidcraft-doc --lib`, filters `hole_callout`, `cost_tests`, `import` and `model_cache`: 444 passed.
+- `solidcore-step --lib`: 487 passed; `solidcore-record --lib`: 101 passed.
+- Clippy with `-D warnings`: clean for both of these, for `solidcraft-kernel-api`, `solidcraft-kernel-solidcore`, `solidcraft-kernel`, `solidcraft-doc` and `solidcraft-io` with all targets, and for `solidcraft-engine` with its library and its integration tests.
+- The build with the stub kernel (`kernel-stub`) compiles for `solidcraft-kernel`, `solidcraft-doc`, `solidcraft-io` and `solidcraft-cli` with their tests, and for `solidcraft-engine` with its integration tests.
+- `cargo xtask lists`, `layers`, `app-geometry`, `mesh-decisions`, `skills`, `maths-copies`, `raw-files` and `licences --check`: passed.
+
+The test build of `solidcraft-engine`'s own library needs more memory than the machine these ran on has, so CI covers it. Its `hostile_params_never_panic` tests last passed at ea983a4410 (5 passed).
 
 **Checked against the published schemas.** The 17 files the tests write (at c2fddb2d2a) were checked record by record, simple records only: each is an entity of the AP242 schema with as many attributes as it has there, with none wrong. The files of Edition 3 were checked against that edition's schema, the others against Edition 4's. The rules (`WHERE`) of the schema were read, not run.
 
@@ -81,9 +79,9 @@ A file's records and a command reply, no window. The records of the first hole a
 
 ## Integration status
 
-Built on #40815 and has it at 109f8ead0b; that one lands first. `main` at d5e61c2e0b is merged in, without conflicts in that last step. Earlier merges met #31156 (chosen bodies keep their components): that export takes the holes as well now, with a test of its own.
+Built on #40815 and has it at a23a536bd5; that one lands first. `main` at d5e61c2e0b is merged in, without conflicts in that last step. Earlier merges met #31156 (chosen bodies keep their components): that export takes the holes as well now, with a test of its own.
 
-- **#40761** (export with PMI) changes the same export functions. It conflicts in `crates/engine/src/cmd/file.rs`, `crates/io/src/lib.rs`, the kernel's `lib.rs`, `step_out.rs`, `stub/export.rs` and the STEP writer's `product.rs`. Whichever lands second passes both the PMI and the holes on.
+- **#40761** (export with PMI) changes the same export functions. It conflicts in seven files: `crates/engine/src/cmd/file.rs`, `crates/io/src/lib.rs`, the `lib.rs` of `crates/kernel` and of `crates/kernel-solidcore`, `step_out.rs`, `stub/export.rs` and the STEP writer's `product.rs`. Whichever lands second passes both the PMI and the holes on.
 - **#40949** (checks every written record): if it lands first, `crates/engine/src/cmd/step_written_records.txt` needs these lines and its test a design with a counterbore, a countersink and a blind hole, exported with `holes: true` in Edition 4:
 
 ```
