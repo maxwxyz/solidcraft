@@ -921,7 +921,7 @@ fn rename(s: &mut Session, p: &Value) -> Result<Value> {
         .filter(|n| !n.is_empty() && n.chars().count() <= 128)
         .ok_or_else(|| bad(cmd, "`name` must be 1…128 characters"))?;
     let st = s.model.state();
-    let placed = s.doc.body_frames_with_source(&st);
+    let placed = super::sketch_project::placed_bodies(&s.doc, &st);
     let d = s.doc_mut();
     if id == 0 {
         d.name = name.to_string();
@@ -1080,6 +1080,8 @@ pub(super) fn delete_components(s: &mut Session, ids: &[u64], cmd: &str) -> Resu
     // With the names each gone feature saved for its bodies, a suppressed one's included.
     let mut dead: std::collections::BTreeSet<String> = dead.chain(deleted).collect();
     dead.extend(s.placed_names_of_deleted((&placed_doc, &placed_state), &gone_bodies));
+    // A part placed outside them too stays, and can have lost its first placement here.
+    super::sketch_project::follow_removed_placements(s, (&placed_doc, &placed_state));
     // The names no body holds any more are looked for in the model as it is now.
     s.refresh();
     s.forget_deleted_bodies(dead);
@@ -1374,13 +1376,15 @@ pub(super) fn copy_occurrence(s: &mut Session, p: &Value) -> Result<Value> {
     let id = s.doc_mut().add_occurrence(comp, parent, m)?;
     // A copy of a flexible occurrence of a linked subassembly is flexible too, in the same pose.
     super::component_link::copied_occurrence(s, src.id, id)?;
+    let from = source_path.unwrap_or_else(|| [s.doc.first_path(src.parent), vec![src.id]].concat());
+    let to = [s.doc.first_path(parent), vec![id]].concat();
+    // The parts and folders hidden inside the source placement are hidden in the copy (#37526).
+    s.hide_copied_placements((&from, &to), true, Some);
     // What marks the source placement's bodies (hidden, locked, see-through), marks the copy's
     // (#25107). Naming every placed body is only worth it when something is marked; otherwise
     // every copy paid for the whole design.
     let marks = crate::occurrences::BodyMarks::of(&s.visibility);
     if !marks.is_empty() {
-        let from = source_path.unwrap_or_else(|| [s.doc.first_path(src.parent), vec![src.id]].concat());
-        let to = [s.doc.first_path(parent), vec![id]].concat();
         let before = s.placed_body_names();
         s.mark_copied_bodies(&before, &marks, (&from, &to), |b| Some(b.to_string()), Some);
     }

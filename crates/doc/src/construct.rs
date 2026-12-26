@@ -150,6 +150,9 @@ pub enum PointDef {
     /// At the average (the centroid) of two or more points (vertices, sketch points or points),
     /// whatever their order.
     Average { points: Vec<GeoRef> },
+    /// At the centre of mass of `bodies`, weighed together by the density of their materials as
+    /// they are at this step ([`crate::weigh`]). A body left out of the mass does not count.
+    MassCenter { bodies: Vec<crate::BodyName> },
 }
 
 /// Resolved construction geometry, kept in the model state by feature.
@@ -301,8 +304,9 @@ pub struct Construct {
     pub name: String,
     pub geom: ConstructGeom,
     /// The bodies it was built from, when every pick it reads lies on a body
-    /// ([`source_bodies`]): a later Move of all of them carries it along (#10127). Empty when
-    /// it also reads something fixed (a point, a plane, a sketch), which keeps it in place.
+    /// ([`source_bodies`]), or the bodies it was weighed from ([`crate::weigh`]): a later Move of
+    /// all of them carries it along (#10127). Empty when it also reads something fixed (a point,
+    /// a plane, a sketch), which keeps it in place.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub bodies: Vec<String>,
 }
@@ -401,6 +405,29 @@ fn worded(asked: Asked, e: kernel::KernelError) -> DocError {
         kernel::KernelError::Datum(r) => bad(words(asked, &r).unwrap_or_else(|| r.to_string())),
         other => DocError::from(other),
     }
+}
+
+/// The same read-only constructions and refusals for model features and inspection planes.
+pub fn through_lines(a: (Vec3, Vec3), b: (Vec3, Vec3)) -> Result<Plane> {
+    kernel::datum::plane_through_lines(a, b).map_err(|e| worded(Asked::PlaneTwoEdges, e))
+}
+
+/// A specific point, including a snapped centre, never falls back to a nearby rim.
+pub fn through_axis_point(axis: (Vec3, Vec3), point: Vec3) -> Result<Plane> {
+    through_axis_point_or_edge(axis, point, None)
+}
+
+fn through_axis_point_or_edge(axis: (Vec3, Vec3), point: Vec3, on_edge: Option<Vec3>) -> Result<Plane> {
+    let plane = match (kernel::datum::plane_through_line_and_point(axis, point), on_edge) {
+        (Err(kernel::KernelError::Datum(DatumRefusal::PointOnAxis)), Some(q)) => kernel::datum::plane_through_line_and_point(axis, q),
+        (through, _) => through,
+    };
+    plane.map_err(|e| worded(Asked::AxisPoint, e))
+}
+
+/// Three explicit points in pick order.
+pub fn through_points(a: Vec3, b: Vec3, c: Vec3) -> Result<Plane> {
+    kernel::datum::plane_through_points(a, b, c).map_err(|e| worded(Asked::ThreePoints, e))
 }
 
 fn bodies(st: &ModelState) -> impl Iterator<Item = &ModelBody> {
@@ -803,7 +830,7 @@ fn read_sketch_curve(ss: &crate::SolvedSketch, curve: &str) -> Result<(Vec<(Curv
 }
 
 /// A sketch curve that is a straight line, as it is drawn now: (a point on it, unit direction).
-fn sketch_line(st: &ModelState, sketch: u64, curve: &str) -> Result<(Vec3, Vec3)> {
+pub fn sketch_line(st: &ModelState, sketch: u64, curve: &str) -> Result<(Vec3, Vec3)> {
     match sketch_curves(st, sketch, curve)?.as_slice() {
         [(Curve::Line { start, end }, _)] => kernel::datum::line_through_points((*start).into(), (*end).into()).map_err(|e| match e {
             kernel::KernelError::Datum(DatumRefusal::CoincidentPoints) => bad(format!("sketch curve `{curve}` has no length")),
@@ -1041,7 +1068,7 @@ pub(crate) fn scale_point(ctx: &Ctx, g: &GeoRef) -> Result<Vec3> {
 
 /// An edge of the model as a line: along a straight edge, or through the centre of a circular
 /// edge along its normal. The edge's curve decides which.
-fn line_of_edge(body: &ModelBody, index: usize) -> Result<(Vec3, Vec3)> {
+pub fn line_of_edge(body: &ModelBody, index: usize) -> Result<(Vec3, Vec3)> {
     match kernel::datum::edge_line(&body.body, index) {
         Err(kernel::KernelError::Datum(DatumRefusal::NotStraight { .. })) => {
             kernel::datum::edge_circle(&body.body, index).map(|(c, axis, _)| (c, axis)).map_err(|e| worded(Asked::ModelLine, e))
@@ -2108,6 +2135,8 @@ pub(crate) fn resolve_point(ctx: &Ctx, d: &PointDef) -> Result<Vec3> {
             let pts = points.iter().map(|p| point(ctx, p)).collect::<Result<Vec<_>>>()?;
             Ok(kernel::datum::centroid(&pts)?)
         }
+        // Its bodies are weighed where the step is evaluated ([`crate::weigh::Weighed::at_step`]).
+        PointDef::MassCenter { .. } => Err(bad("a point at the center of mass is weighed, not made of picks")),
     }
 }
 
@@ -2228,7 +2257,7 @@ pub(crate) fn resolve_geo_plane(ctx: &Ctx, p: &PlaneRef) -> Result<Plane> {
                 None => Ok(m),
             }
         }
-        PlaneRef::TwoEdges { a, b } => kernel::datum::plane_through_lines(line(ctx, a)?, line(ctx, b)?).map_err(|e| worded(Asked::PlaneTwoEdges, e)),
+        PlaneRef::TwoEdges { a, b } => through_lines(line(ctx, a)?, line(ctx, b)?),
         PlaneRef::AxisPoint { axis, point: at } => {
             let l = line(ctx, axis)?;
             let on_edge = match at.as_ref() {
@@ -2240,15 +2269,11 @@ pub(crate) fn resolve_geo_plane(ctx: &Ctx, p: &PlaneRef) -> Result<Plane> {
                 Err(e) => on_edge.ok_or(e)?,
             };
             // A circular edge's centre on the axis: the plane goes through the point picked on the edge.
-            let plane = match (kernel::datum::plane_through_line_and_point(l, p), on_edge) {
-                (Err(kernel::KernelError::Datum(DatumRefusal::PointOnAxis)), Some(q)) => kernel::datum::plane_through_line_and_point(l, q),
-                (through, _) => through,
-            };
-            plane.map_err(|e| worded(Asked::AxisPoint, e))
+            through_axis_point_or_edge(l, p, on_edge)
         }
         PlaneRef::ThreePoints { a, b, c } => {
             let (pa, pb, pc) = (point(ctx, a)?, point(ctx, b)?, point(ctx, c)?);
-            kernel::datum::plane_through_points(pa, pb, pc).map_err(|e| worded(Asked::ThreePoints, e))
+            through_points(pa, pb, pc)
         }
         PlaneRef::Tangent { reference: Some(_), point: Some(_), .. } => {
             Err(bad("a point places the plane where it touches, and a reference turns it: give one or the other"))
@@ -2504,12 +2529,29 @@ impl AxisDef {
 }
 
 impl PointDef {
+    /// The bodies it is worked out from as a whole, by name: a pick on a body is one of
+    /// [`Self::refs`].
+    pub fn bodies(&self) -> &[crate::BodyName] {
+        match self {
+            PointDef::MassCenter { bodies } => bodies,
+            _ => &[],
+        }
+    }
+
+    pub fn bodies_mut(&mut self) -> &mut [crate::BodyName] {
+        match self {
+            PointDef::MassCenter { bodies } => bodies,
+            _ => &mut [],
+        }
+    }
+
     pub fn refs(&self) -> Vec<&GeoRef> {
         match self {
             PointDef::At { point } => vec![point],
             PointDef::Center { of } => vec![of],
             PointDef::TwoEdges { a, b } => vec![a, b],
             PointDef::Average { points } => points.iter().collect(),
+            PointDef::MassCenter { .. } => Vec::new(),
             PointDef::ThreePlanes { a, b, c } => vec![a, b, c],
             PointDef::EdgeAndPlane { edge, plane, .. } => vec![edge, plane],
             PointDef::AlongPath { path, .. } => vec![path],
@@ -2522,6 +2564,7 @@ impl PointDef {
             PointDef::Center { of } => vec![of],
             PointDef::TwoEdges { a, b } => vec![a, b],
             PointDef::Average { points } => points.iter_mut().collect(),
+            PointDef::MassCenter { .. } => Vec::new(),
             PointDef::ThreePlanes { a, b, c } => vec![a, b, c],
             PointDef::EdgeAndPlane { edge, plane, .. } => vec![edge, plane],
             PointDef::AlongPath { path, .. } => vec![path],

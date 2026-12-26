@@ -514,6 +514,7 @@ fn local_pattern_kind(doc: &Document, before: &ModelState, components: &Owners, 
             follow_frame: _,
             // Bodies: where they sit, which the caller requires to be local. Features: their
             // tools, which `local_replayed_features` requires to be local (#18476).
+            even_spacing: _,
             from_seed: _,
             skip: _,
             skip_members: _,
@@ -1239,7 +1240,7 @@ pub(super) fn placement_local_feature_in(doc: &Document, f: &Feature, before: &M
         // A construction plane given by numbers, or offset, flipped or turned from one, reads
         // nothing of the model and makes no body.
         FeatureKind::ConstructionPlane { plane } => no_attachments(f) && local_plane(plane, 0),
-        // Defined by faces, edges or points of the model, which may be any component's.
+        // Defined by faces, edges, points or whole bodies of the model, which may be any component's.
         FeatureKind::ConstructionAxis { .. } | FeatureKind::ConstructionPoint { def: _ } => false,
         // Holds what a newer version wrote; this one cannot tell what it reads.
         FeatureKind::NewerFileFeature { .. } => false,
@@ -1380,7 +1381,8 @@ fn same_geometry_inputs(a: &Document, b: &Document) -> bool {
         // Display only: no feature's geometry depends on it.
         edgeless_bodies: _,
         triangle_edge_bodies: _,
-        // Read only where mass is worked out: no feature's geometry depends on it.
+        // Read only where mass is worked out. A point at the centre of mass is the one feature
+        // that reads it, and keeps its design from being shared ([`placement_local`]).
         massless_bodies: _,
         user_materials,
         appearances,
@@ -1507,6 +1509,7 @@ fn same_feature(a: &Feature, b: &Feature) -> bool {
         piece_face_names,
         old_cap_names,
         participants,
+        participant_features,
         touching,
         keep_removed,
         kept_names,
@@ -1518,6 +1521,7 @@ fn same_feature(a: &Feature, b: &Feature) -> bool {
         name_kept_by,
         section_face_order,
         plate_face_history,
+        sheet_walls,
         closed_surface_models,
         pattern_names_in_order,
         pattern_names_by_place,
@@ -1542,6 +1546,7 @@ fn same_feature(a: &Feature, b: &Feature) -> bool {
         && *piece_face_names == b.piece_face_names
         && *old_cap_names == b.old_cap_names
         && *participants == b.participants
+        && *participant_features == b.participant_features
         && *touching == b.touching
         && *keep_removed == b.keep_removed
         && *kept_names == b.kept_names
@@ -1553,6 +1558,7 @@ fn same_feature(a: &Feature, b: &Feature) -> bool {
         && *name_kept_by == b.name_kept_by
         && *section_face_order == b.section_face_order
         && *plate_face_history == b.plate_face_history
+        && *sheet_walls == b.sheet_walls
         && *closed_surface_models == b.closed_surface_models
         && *pattern_names_in_order == b.pattern_names_in_order
         && *pattern_names_by_place == b.pattern_names_by_place
