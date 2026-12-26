@@ -118,6 +118,10 @@ pub enum AxisDef {
     TwoPoints { a: GeoRef, b: GeoRef },
     /// Along a straight edge (or sketch line).
     Edge { edge: GeoRef },
+    /// Along principal axis `number` (1, 2 or 3, by the moment of inertia about it, smallest
+    /// first) of `bodies`, through their centre of mass, weighed together as for
+    /// [`PointDef::MassCenter`].
+    Principal { bodies: Vec<crate::BodyName>, number: u8 },
 }
 
 /// How a construction point is defined.
@@ -314,9 +318,9 @@ pub struct Construct {
     /// the one its component has first. None listed: each is read there.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub placements: Vec<Vec<u64>>,
-    /// For a center of mass, what each of `bodies` weighs, its density as a share of the densest
-    /// one's, with its own center in the frame of the construction: bodies placed differently don't
-    /// move alike, and the center is found again.
+    /// For a center of mass or a principal axis, what each of `bodies` weighs, its density as a
+    /// share of the densest one's, with its own center (and inertia, for an axis) in the frame of
+    /// the construction: bodies placed differently don't move alike, and it is found again.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub weights: Vec<Weight>,
 }
@@ -2222,6 +2226,8 @@ pub(crate) fn resolve_axis(ctx: &Ctx, d: &AxisDef) -> Result<(Vec3, Vec3)> {
             let (p, q) = (point(ctx, a)?, point(ctx, b)?);
             kernel::datum::line_through_points(p, q).map_err(|e| worded(Asked::TwoPoints, e))
         }
+        // Its bodies are weighed where the step is evaluated ([`crate::weigh::Weighed::at_step`]).
+        AxisDef::Principal { .. } => Err(bad("a principal axis is weighed, not made of picks")),
     }
 }
 
@@ -2638,12 +2644,28 @@ impl GeoRef {
 }
 
 impl AxisDef {
+    /// The bodies it is worked out from as a whole, as [`PointDef::bodies`].
+    pub fn bodies(&self) -> &[crate::BodyName] {
+        match self {
+            AxisDef::Principal { bodies, .. } => bodies,
+            _ => &[],
+        }
+    }
+
+    pub fn bodies_mut(&mut self) -> &mut [crate::BodyName] {
+        match self {
+            AxisDef::Principal { bodies, .. } => bodies,
+            _ => &mut [],
+        }
+    }
+
     pub fn refs(&self) -> Vec<&GeoRef> {
         match self {
             AxisDef::ThroughFace { face } => vec![face],
             AxisDef::Edge { edge } => vec![edge],
             AxisDef::NormalToFace { face, point } => vec![face, point],
             AxisDef::TwoPlanes { a, b } | AxisDef::TwoPoints { a, b } => vec![a, b],
+            AxisDef::Principal { .. } => Vec::new(),
         }
     }
 
@@ -2653,6 +2675,7 @@ impl AxisDef {
             AxisDef::Edge { edge } => vec![edge],
             AxisDef::NormalToFace { face, point } => vec![face, point],
             AxisDef::TwoPlanes { a, b } | AxisDef::TwoPoints { a, b } => vec![a, b],
+            AxisDef::Principal { .. } => Vec::new(),
         }
     }
 }

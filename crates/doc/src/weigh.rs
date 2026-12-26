@@ -3,9 +3,10 @@
 
 use cad_values::Vec3;
 use serde::{Deserialize, Serialize};
+use solidcraft_geom::{MassProperties, inertia};
 use solidcraft_kernel as kernel;
 
-use crate::construct::{Construct, ConstructGeom, SourceBody};
+use crate::construct::{AxisDef, Construct, ConstructGeom, SourceBody};
 use crate::eval::{append_warning, joined_bodies};
 use crate::{BodyName, DocError, Document, Feature, FeatureKind, ModelBody, ModelState, Result};
 
@@ -23,6 +24,7 @@ impl FeatureKind {
     pub fn weighed_bodies(&self) -> &[BodyName] {
         match self {
             FeatureKind::ConstructionPoint { def } => def.bodies(),
+            FeatureKind::ConstructionAxis { def, .. } => def.bodies(),
             _ => &[],
         }
     }
@@ -30,10 +32,15 @@ impl FeatureKind {
     pub fn weighed_bodies_mut(&mut self) -> &mut [BodyName] {
         match self {
             FeatureKind::ConstructionPoint { def } => def.bodies_mut(),
+            FeatureKind::ConstructionAxis { def, .. } => def.bodies_mut(),
             _ => &mut [],
         }
     }
 }
+
+/// Principal moments this close (a share of the largest) count as equal: a round mesh body's
+/// triangles tell its two equal moments apart by about 1e-4, which turns their axes at random.
+pub const EQUAL_MOMENTS: f64 = 1e-3;
 
 /// What one body adds to a centre of mass.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -44,12 +51,16 @@ pub struct Weight {
     pub density: f64,
     /// The body's own centre of mass.
     pub centroid: Vec3,
+    /// Its inertia about that centre at unit density, where a principal axis is found from it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub inertia: Option<inertia::Tensor3>,
 }
 
 impl Weight {
-    /// The same body moved by `m`.
+    /// The same body moved by `m`, a turn and a shift.
     pub(crate) fn moved(&self, m: &crate::Mat) -> Weight {
-        Weight { centroid: crate::apply_point(m, self.centroid), ..*self }
+        let turn = [0, 1, 2].map(|row| [0, 1, 2].map(|column| m[column][row]));
+        Weight { centroid: crate::apply_point(m, self.centroid), inertia: self.inertia.map(|own| inertia::transformed(&own, &turn)), ..*self }
     }
 }
 
@@ -103,7 +114,7 @@ pub fn weigh(doc: &Document, definitions: &ModelState, b: &ModelBody, measured: 
     };
     match mass {
         Ok((volume, centroid)) if volume.is_finite() && centroid.is_finite() => {
-            Ok(Weight { volume, density: doc.density(b.definition_name()), centroid })
+            Ok(Weight { volume, density: doc.density(b.definition_name()), centroid, inertia: None })
         }
         Ok(_) => Err(NoWeight::NotFinite),
         Err(e) => Err(NoWeight::Unmeasured(e)),
@@ -116,6 +127,64 @@ pub fn center(weights: &[Weight]) -> Option<Vec3> {
     cad_geom::mass::weighted_center(&parts)
 }
 
+fn center_of(weights: &[Weight]) -> Result<Vec3> {
+    center(weights).ok_or_else(|| DocError::Invalid("the center of mass of these bodies is not finite".into()))
+}
+
+/// Principal axis `number` (1, 2 or 3, by the moment about it, smallest first) of the bodies
+/// together, each with its inertia: their centre of mass and the axis' unit direction, the ones
+/// Properties shows. Where the shape leaves the direction free (its moment equals another's, as
+/// across a cylinder), the axis takes the nearest one of the component, and the text says so.
+fn principal_axis(weights: &[Weight], number: u8) -> Result<(Vec3, Vec3, Option<String>)> {
+    let index = match number {
+        1..=3 => usize::from(number) - 1,
+        _ => return Err(DocError::Invalid(format!("there is no principal axis {number}: choose 1, 2 or 3"))),
+    };
+    let origin = center_of(weights)?;
+    let not_finite = || DocError::Invalid("the principal axes of these bodies are not finite".into());
+    let parts: Option<Vec<_>> = weights.iter().map(|w| Some((w.volume, w.density, w.centroid, w.inertia?))).collect();
+    let (moments, axes) = parts
+        .and_then(|parts| cad_geom::mass::weighted_inertia(&parts))
+        .and_then(|(_, tensor)| inertia::principal(&tensor, EQUAL_MOMENTS))
+        .ok_or_else(not_finite)?;
+    let free = inertia::free_axes(&moments, EQUAL_MOMENTS).get(index).copied().unwrap_or(false);
+    let note = free.then(|| {
+        format!(
+            "the shape does not fix the direction of principal axis {number}, as its moment of inertia equals another's: it takes the nearest axis of the component"
+        )
+    });
+    Ok((origin, axes.get(index).copied().ok_or_else(not_finite)?, note))
+}
+
+/// What the construction `c` is once each of the bodies it is weighed from is moved, by the one of
+/// `motions` at its place, in the frame of `c`. The center of mass and a principal axis are found
+/// again, since bodies moved each their own way don't take them along. Bodies that move as one do,
+/// so an axis their shape leaves free turns with them, as an axis picked on them does. `warning`
+/// is told where the shape leaves an axis free that is found again.
+pub(crate) fn moved(doc: &Document, c: &Construct, motions: &[crate::Mat], warning: &mut Option<String>) -> Result<Construct> {
+    let weights: Vec<_> = c.weights.iter().zip(motions).map(|(w, m)| w.moved(m)).collect();
+    let geom = match (&c.geom, motions) {
+        (ConstructGeom::Axis { .. }, [first, others @ ..]) if others.iter().all(|m| same_motion(first, m)) => c.geom.placed(first),
+        (ConstructGeom::Axis { .. }, _) => match doc.feature(c.feature).map(|f| &f.kind) {
+            Some(FeatureKind::ConstructionAxis { def: AxisDef::Principal { number, .. }, reverse }) => {
+                let (origin, dir, note) = principal_axis(&weights, *number)?;
+                if let Some(note) = note {
+                    append_warning(warning, format!("`{}`: {note}", c.name));
+                }
+                ConstructGeom::Axis { origin, dir: if *reverse { -dir } else { dir } }
+            }
+            _ => return Err(DocError::Invalid("it is no principal axis".into())),
+        },
+        _ => ConstructGeom::Point(center_of(&weights)?),
+    };
+    Ok(Construct { geom, weights, ..c.clone() })
+}
+
+/// Whether two motions are the same, to the rounding of the frames they are worked out in.
+fn same_motion(a: &crate::Mat, b: &crate::Mat) -> bool {
+    a.iter().flatten().zip(b.iter().flatten()).all(|(a, b)| (a - b).abs() <= 1e-9 * a.abs().max(b.abs()).max(1.0))
+}
+
 /// `b`'s full measure, a sheet's with the holes of its perforation fields (#732), which its body
 /// does not have, taken off. `definitions` as for [`weigh`].
 pub fn measure_body(b: &ModelBody, definitions: Option<&ModelState>, measured: Measured) -> Result<kernel::BodyMeasure> {
@@ -124,14 +193,8 @@ pub fn measure_body(b: &ModelBody, definitions: Option<&ModelState>, measured: M
         Measured::Own => kernel::measure(&b.body)?,
     };
     if let Some(state) = definitions
-        && let Some(sheet) = state.surface_sheets.iter().find(|sheet| sheet.body == b.definition_name() && !sheet.perforations.is_empty())
+        && let Some((sheet, placement)) = perforated_sheet(b, state)?
     {
-        let definition = state.body(b.definition_name()).ok_or_else(|| DocError::Invalid(format!("missing sheet body `{}`", sheet.body)))?;
-        // A body transfer moves the geometry and sheet metadata together. Apply only
-        // the placement relative to the current definition, so holes move once.
-        let inverse = crate::mat_inverse(&definition.source_transform)
-            .ok_or_else(|| DocError::Invalid(format!("invalid sheet placement for `{}`", sheet.body)))?;
-        let placement = crate::mat_mul(&b.source_transform, &inverse);
         sheet.correct_perforation_properties(&mut m, &placement)?;
     }
     Ok(m)
@@ -200,14 +263,46 @@ pub(crate) fn chosen(doc: &Document, st: &ModelState, f: &Feature, names: &[Body
     names.iter().map(|name| find(&name.0)).collect()
 }
 
+/// The sheet `b` is, with the placement that takes it from its definition in `state` to `b`, where
+/// it has perforation fields.
+fn perforated_sheet<'a>(b: &ModelBody, state: &'a ModelState) -> Result<Option<(&'a crate::SurfaceSheet, crate::Mat)>> {
+    let Some(sheet) = state.surface_sheets.iter().find(|sheet| sheet.body == b.definition_name() && !sheet.perforations.is_empty()) else {
+        return Ok(None);
+    };
+    let definition = state.body(b.definition_name()).ok_or_else(|| DocError::Invalid(format!("missing sheet body `{}`", sheet.body)))?;
+    // A body transfer moves the geometry and sheet metadata together. Apply only
+    // the placement relative to the current definition, so holes move once.
+    let inverse =
+        crate::mat_inverse(&definition.source_transform).ok_or_else(|| DocError::Invalid(format!("invalid sheet placement for `{}`", sheet.body)))?;
+    Ok(Some((sheet, crate::mat_mul(&b.source_transform, &inverse))))
+}
+
+/// `b`'s inertia about its own centre of mass at unit density, on its exact surfaces; a mesh
+/// body's on its own triangles. `definitions` as for [`weigh`]. An error where it has none.
+fn own_inertia(definitions: &ModelState, b: &ModelBody) -> Result<inertia::Tensor3> {
+    let Some(tensor) = kernel::measure_inertia(&b.body)? else {
+        let mesh = b.body.triangle_mesh().and_then(|(points, triangles)| cad_geom::mass::closed_mesh_mass_properties(points, triangles));
+        return mesh.map(|m| m.inertia).ok_or_else(|| DocError::Invalid("its inertia cannot be measured".into()));
+    };
+    let Some((sheet, placement)) = perforated_sheet(b, definitions)? else { return Ok(tensor) };
+    let m = kernel::measure_mass(&b.body)?;
+    let mut measured = MassProperties { volume: m.volume, centroid: m.centroid, inertia: tensor };
+    sheet.correct_perforation_mass_properties(&mut measured, &placement)?;
+    Ok(measured.inertia)
+}
+
 /// The bodies a step of the timeline weighs, as they are at that step.
-pub(crate) struct Weighed {
+pub(crate) struct Weighed<'a> {
     /// The bodies that count, each where it is chosen, and what each of them weighs.
     pub bodies: Vec<SourceBody>,
     pub weights: Vec<Weight>,
+    /// The same bodies, as they are placed.
+    placed: Vec<&'a ModelBody>,
+    /// The model they are bodies of, or placed copies from.
+    definitions: &'a ModelState,
 }
 
-impl Weighed {
+impl<'a> Weighed<'a> {
     /// The bodies `names` of step `f`, which starts from the model `st`, each where `placed` (the
     /// same model as the step's component sees it) has it. A body an earlier Combine joined into
     /// another is that body now, as it is for a boolean's target (#17807), and the step says so.
@@ -217,8 +312,8 @@ impl Weighed {
     pub fn at_step(
         doc: &Document,
         f: &Feature,
-        st: &ModelState,
-        placed: &ModelState,
+        st: &'a ModelState,
+        placed: &'a ModelState,
         names: &[BodyName],
         warning: &mut Option<String>,
     ) -> Result<Self> {
@@ -236,12 +331,13 @@ impl Weighed {
                 found.push((b, path));
             }
         }
-        let mut out = Weighed { bodies: Vec::new(), weights: Vec::new() };
+        let mut out = Weighed { bodies: Vec::new(), weights: Vec::new(), placed: Vec::new(), definitions: st };
         let (mut skipped, mut left_out) = (Vec::new(), Vec::new());
         for (b, path) in found {
             match weigh(doc, st, b, Measured::Own) {
                 Ok(w) => {
                     out.weights.push(w);
+                    out.placed.push(b);
                     out.bodies.push((b.definition_name().to_string(), path));
                 }
                 // Stopped, not measured: nothing is known about the body.
@@ -250,7 +346,7 @@ impl Weighed {
                 Err(why) => skipped.push(format!("`{}` is not weighed: {why}", b.name)),
             }
         }
-        if out.weights.is_empty() {
+        if out.placed.is_empty() {
             skipped.append(&mut left_out);
             let why = if skipped.is_empty() { "no bodies are chosen".to_string() } else { skipped.join("; ") };
             return Err(DocError::Invalid(format!("there is no mass to find a center of: {why}")));
@@ -262,14 +358,33 @@ impl Weighed {
     }
 
     /// The point step `f` puts at their center of mass.
-    pub fn point(mut self, f: &Feature) -> Result<Construct> {
-        let at = center(&self.weights).ok_or_else(|| DocError::Invalid("the center of mass of these bodies is not finite".into()))?;
-        // The center is found again by how dense they are beside each other: later steps have
-        // nothing to do for a material that leaves it where it is.
+    pub fn point(self, f: &Feature) -> Result<Construct> {
+        let at = center_of(&self.weights)?;
+        Ok(self.construct(f, ConstructGeom::Point(at)))
+    }
+
+    /// The axis step `f` puts along their principal axis `number` ([`principal_axis`]), pointing
+    /// the other way with `reverse`.
+    pub fn axis(mut self, f: &Feature, number: u8, reverse: bool, warning: &mut Option<String>) -> Result<Construct> {
+        for (w, b) in self.weights.iter_mut().zip(&self.placed) {
+            let own = own_inertia(self.definitions, b).map_err(|e| DocError::Invalid(format!("no principal axis: `{}`: {e}", b.name)))?;
+            w.inertia = Some(own);
+        }
+        let (origin, dir, note) = principal_axis(&self.weights, number)?;
+        if let Some(note) = note {
+            append_warning(warning, note);
+        }
+        Ok(self.construct(f, ConstructGeom::Axis { origin, dir: if reverse { -dir } else { dir } }))
+    }
+
+    /// `geom` with what it is found again from when a Move takes its bodies along ([`moved`]): how
+    /// dense they are beside each other, so later steps have nothing to do for a material that
+    /// leaves it where it is.
+    fn construct(mut self, f: &Feature, geom: ConstructGeom) -> Construct {
         let densest = self.weights.iter().map(|w| w.density).fold(0.0, f64::max);
         if densest > 0.0 {
             self.weights.iter_mut().for_each(|w| w.density /= densest);
         }
-        Ok(Construct { weights: self.weights, ..Construct::on(f, ConstructGeom::Point(at), self.bodies) })
+        Construct { weights: self.weights, ..Construct::on(f, geom, self.bodies) }
     }
 }

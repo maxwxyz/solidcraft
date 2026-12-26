@@ -2,7 +2,7 @@ use serde_json::Value;
 use solidcraft_derive::json;
 
 use super::{
-    AxisEdgeParams, AxisNormalToFaceParams, AxisThroughCylinderParams, AxisTwoPlanesParams, AxisTwoPointsParams, MidplaneParams,
+    AxisEdgeParams, AxisNormalToFaceParams, AxisPrincipalParams, AxisThroughCylinderParams, AxisTwoPlanesParams, AxisTwoPointsParams, MidplaneParams,
     PlaneAlongPathParams, PlaneAxisPointParams, PlanePerpendicularParams, PlaneTangentParams, PlaneThreePointsParams, PlaneTwoEdgesParams,
     PointAlongPathParams, PointAverageParams, PointCenterParams, PointEdgePlaneParams, PointMassCenterParams, PointThreePlanesParams,
     PointTwoEdgesParams, PointVertexParams,
@@ -18,6 +18,7 @@ fn schemas_and_the_key_check_agree() {
     assert_keys(input_schema_for::<AxisTwoPlanesParams>(), &["a", "b", "name", "participants", "reverse"]);
     assert_keys(input_schema_for::<AxisTwoPointsParams>(), &["a", "b", "name", "participants", "reverse"]);
     assert_keys(input_schema_for::<AxisEdgeParams>(), &["edge", "name", "participants", "reverse"]);
+    assert_keys(input_schema_for::<AxisPrincipalParams>(), &["bodies", "name", "participants", "reverse", "which"]);
     assert_keys(input_schema_for::<PointVertexParams>(), &["name", "participants", "point"]);
     assert_keys(input_schema_for::<PointTwoEdgesParams>(), &["a", "b", "name", "participants"]);
     assert_keys(input_schema_for::<PointThreePlanesParams>(), &["a", "b", "c", "name", "participants"]);

@@ -737,6 +737,8 @@ fn collect_axis_prereqs(def: &AxisDef, prereqs: &mut BTreeSet<u64>, name_to_id: 
             collect_geo_prereqs(a, prereqs, name_to_id, body_producers);
             collect_geo_prereqs(b, prereqs, name_to_id, body_producers);
         }
+        // Its whole bodies are looked up with every step's that weighs some.
+        AxisDef::Principal { .. } => {}
     }
 }
 
@@ -1075,12 +1077,13 @@ mod tests {
             ),
             ("construct.point.mass_center", serde_json::json!({"bodies": ["Block (Part:2)"], "name": "Far"})),
             ("construct.point.mass_center", serde_json::json!({"bodies": ["Block"], "name": "Near"})),
+            ("construct.axis.principal", serde_json::json!({"bodies": ["Block (Part:2)"], "which": 1, "name": "Spin"})),
         ] {
             s.execute(cmd, &p).unwrap_or_else(|e| panic!("{cmd}: {e}"));
         }
         let id = |name: &str| s.doc.find_feature(name).unwrap().id;
         let graph = DependencyGraph::from_doc(&s.doc);
-        for point in ["Far", "Near"] {
+        for point in ["Far", "Near", "Spin"] {
             assert!(graph.is_prerequisite(id(point), id("BlockBox")), "{point}");
             assert!(!graph.is_prerequisite(id(point), id("OtherBox")), "{point}");
             assert!(graph.is_dependent(id("BlockBox"), id(point)), "{point}");

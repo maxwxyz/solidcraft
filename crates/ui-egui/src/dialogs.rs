@@ -509,6 +509,9 @@ crate::dialog_descriptor::dialog_descriptors! {
                 /// Point At Edge And Plane's Other side (#33741), shown while the edge crosses the
                 /// plane at two points; `None` for the other methods.
                 other_side: Option<bool>,
+                /// Axis Along Principal Axis' choice: 1, 2 or 3, or 0 for all three; `None` for the
+                /// other methods.
+                which: Option<usize>,
             },
             /// Plane, Axis or Point (`construct.plane|axis|point`) while no method takes its picks;
             /// once one does, the dialog is that method's own (`dialogs_auto`).
@@ -1910,7 +1913,8 @@ impl Dialog {
                 let t = along.then(|| "0.5".to_string());
                 let chain = along.then_some(false);
                 let other_side = (command == "construct.point.edge_plane").then_some(false);
-                Dialog::new(Kind::Construct { command, title, keys, t, chain, other_side }, inputs)
+                let which = (command == "construct.axis.principal").then_some(1);
+                Dialog::new(Kind::Construct { command, title, keys, t, chain, other_side, which }, inputs)
             }
             "construct.plane.along_path" => Dialog::new(
                 Kind::PathPlane { t: "0.5".into(), sketch: None, chain: false, lie_along: false },
@@ -6408,6 +6412,15 @@ fn unresolved_coil_axis(d: &Dialog, s: &Session) -> bool {
     };
     let owner = sketch.map(Value::from);
     d.extra.get("axis").is_some_and(|axis| axis.get("curve").and_then(Value::as_str) == Some(curve.as_str()) && axis.get("sketch") == owner.as_ref())
+}
+
+/// `d`, the form of a step placed by the mass of `bodies`, with them in its row. One that is gone
+/// is listed too, to be taken out or picked again.
+fn weighed_bodies_form(mut d: Dialog, bodies: &[solidcraft_engine::doc::BodyName]) -> Dialog {
+    if let Some(input) = d.inputs.first_mut() {
+        input.items = bodies.iter().map(|body| Sel::Body { name: body.to_string() }).collect();
+    }
+    d
 }
 
 /// An explicit axis as its dialog holds it, in the world: the origin evaluated with the
@@ -12858,7 +12871,7 @@ fn feature_commands(app: &SolveApp, d: &Dialog, preview: bool) -> Result<Vec<(St
             }
             ("construct.plane.midplane", p)
         }
-        Kind::Construct { command, keys, t, chain, other_side, .. } => {
+        Kind::Construct { command, keys, t, chain, other_side, which, .. } => {
             let mut p = serde_json::Map::new();
             for (i, key) in keys.iter().enumerate() {
                 let input = d.inputs.get(i).map_or("", |inp| inp.label);
@@ -12912,6 +12925,9 @@ fn feature_commands(app: &SolveApp, d: &Dialog, preview: bool) -> Result<Vec<(St
             }
             if *other_side == Some(true) {
                 p.insert("other_side".into(), json!(true));
+            }
+            if let Some(which) = which {
+                p.insert("which".into(), if *which == 0 { json!("all") } else { json!(which) });
             }
             (*command, Value::Object(p))
         }
@@ -14902,6 +14918,7 @@ fn construct_picks(id: &str) -> Option<(&'static str, &'static str, &'static [(&
             ("construct.axis.two_points", "AXIS THROUGH TWO POINTS", &[("First point", POINT, "a", false), ("Second point", POINT, "b", false)])
         }
         "construct.axis.edge" => ("construct.axis.edge", "AXIS THROUGH EDGE", &[("Edge", LINE, "edge", false)]),
+        "construct.axis.principal" => ("construct.axis.principal", "cmd.construct.axis.principal", &[("Bodies", BODIES, "bodies", true)]),
         "construct.point.vertex" => ("construct.point.vertex", "POINT AT VERTEX", &[("Point", POINT, "point", false)]),
         "construct.point.two_edges" => (
             "construct.point.two_edges",
@@ -17246,13 +17263,20 @@ fn for_feature_filled(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<
             }
             d
         }
-        // Every axis is made of picks: its own form comes back with each one shown, and the exact
-        // saved references are kept until a new pick replaces them (#28024).
+        FeatureKind::ConstructionAxis { def: solidcraft_engine::doc::construct::AxisDef::Principal { bodies, number }, .. } => {
+            let mut d = weighed_bodies_form(start("construct.axis.principal")?, bodies);
+            if let Kind::Construct { which, .. } = &mut d.kind {
+                *which = Some(usize::from(*number).clamp(1, 3));
+            }
+            d
+        }
+        // An axis made of picks: its own form comes back with each one shown, and the exact saved
+        // references are kept until a new pick replaces them (#28024).
         FeatureKind::ConstructionAxis { .. } => {
             let mut world = f.kind.clone();
             world.transform_geometry(&feature_frame(s, f.component));
             let FeatureKind::ConstructionAxis { def, .. } = &world else { return None };
-            let (command, refs) = solidcraft_engine::cmd::picked_axis_refs(def);
+            let (command, refs) = solidcraft_engine::cmd::picked_axis_refs(def)?;
             let mut d = start(command)?;
             // An edit starts from the saved axis, including when the new dialog uses preselection.
             for input in &mut d.inputs {
@@ -17281,14 +17305,8 @@ fn for_feature_filled(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<
             }
             d
         }
-        // A point at the center of mass lists its bodies, one that is gone too: its row names it,
-        // to be taken out or picked again.
         FeatureKind::ConstructionPoint { def: solidcraft_engine::doc::construct::PointDef::MassCenter { bodies } } => {
-            let mut d = start("construct.point.mass_center")?;
-            if let Some(input) = d.inputs.first_mut() {
-                input.items = bodies.iter().map(|body| Sel::Body { name: body.to_string() }).collect();
-            }
-            d
+            weighed_bodies_form(start("construct.point.mass_center")?, bodies)
         }
         // The other points are made of picks too, and come back as the axes do. A point at the
         // average of points keeps its whole saved list until its picks change.
@@ -19939,6 +19957,7 @@ mod construct_ask_tests {
         "construct.point.along_path",
         "construct.point.average",
         "construct.point.mass_center",
+        "construct.axis.principal",
         "construct.plane.axis_point",
         "construct.plane.two_edges",
         "construct.plane.three_points",
