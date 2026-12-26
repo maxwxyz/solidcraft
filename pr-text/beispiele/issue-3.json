@@ -1,0 +1,12 @@
+[
+ {"command":"component.create","params":{"name":"Part"}},
+ {"command":"solid.box","params":{"length":30,"width":20,"height":10,"corner":[0,0,0],"body_name":"Block"}},
+ {"command":"component.activate","params":{"component":0}},
+ {"command":"occurrence.copy","params":{"occurrence":"Part:1","translate":[0,0,40]}},
+ {"command":"annotation.plane.add","params":{"on":{"view":"front"}}},
+ {"command":"sketch.dimension","params":{"sketch":"Front","entities":[{"edge":[0,0,5],"body":"Block"},{"edge":[30,0,5],"body":"Block"}],"type":"horizontal","text_at":[15,-10]}},
+ {"command":"selection.delete","params":{"occurrences":["Part:1"]}},
+ {"command":"annotation.list","params":{}},
+ {"command":"annotation.check","params":{}},
+ {"command":"file.export_step","params":{"path":"two.step","pmi":true,"bodies":["Block"]}}
+]
