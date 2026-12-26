@@ -65,7 +65,7 @@ The tests ran on Linux with the `ci` profile.
 **After the review comments**, on commit `e020805820`:
 
 - `solidcraft-engine`: the 13 tests of `file.check_step` pass, 5 of them new. Four of the new ones were run on the old code and fail there. For the fifth, a file without a solid, the old program was run on the test's file and gave the wrong `can_be_checked_again`. The tests for schemas, file commands and imports: 1173 passed. The tests for STEP, export stamps, the command list and hostile parameters: 457 passed, some of them in both runs.
-- `solidcore-step`: 460 passed, 2 ignored. `solidcraft-kernel-solidcore`, `step_in`: 343 passed, 6 ignored. `solidcraft-io`, tests for STEP files and export stamps: 34 passed, 1 ignored. `solidcraft-doc`, tests for the design format, imports and healing: 342 passed, 2 ignored.
+- `solidcore-step`: 460 passed, 2 ignored. `solidcraft-kernel-solidcore`, `step_in`: 343 passed, 6 ignored. `solidcraft-io`, tests for STEP files: 28 passed, 1 ignored, and for export stamps: 6 passed. `solidcraft-doc`, tests for the design format, imports and healing: 342 passed, 2 ignored.
 - Clippy with `-D warnings` is clean for `solidcore-record`, `solidcore-step`, `kernel-api`, `kernel-solidcore`, `io` and `engine`, tests included. `cargo fmt --all --check` passes in both workspaces, and so does the wasm check of `solidcraft-web`.
 - The 33 NIST files give the same rows, texts and warnings as before, so none of them gets one of the new import warnings.
 
@@ -184,3 +184,5 @@ Built on [every check value in a STEP file is listed as matching, differing or n
 Packed STEP files (`.stpZ`) are refused as no STEP file until [they can be opened](https://github.com/tangency-labs/solidcraft/pull/39704) is merged.
 
 [#40678](https://github.com/tangency-labs/solidcraft/pull/40678) adds `not_used` to the import's replies and changes neighbouring lines in six files that [#40769](https://github.com/tangency-labs/solidcraft/pull/40769) also changes. Both sides are kept when merging.
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
