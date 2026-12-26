@@ -19,8 +19,8 @@ use solidcraft_engine::geom::Aabb3;
 use solidcraft_theme::Tokens;
 
 use crate::SolveApp;
+use crate::gpu::GpuScene;
 use crate::operations::Outcome;
-use crate::viewport::GpuScene;
 
 const VISIBILITY: &str = "annotation.graphics.visibility";
 /// How wide the view draws a drawing's lines, and those of the picked one, in px.
