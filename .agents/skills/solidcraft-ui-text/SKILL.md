@@ -9,7 +9,7 @@ Translations are embedded, for offline use. Long form: `docs/localization.md`.
 
 ## Adding a message
 1. Add the id and English text in a new pending file (below); edit a catalog (`assets/locales/*.json`) only to change an existing message. Keep the id when you change wording.
-2. Read it with `tr!("ui.saved", path = &path)`, placeholders by name, or `tr!(app, ..)` for the app's language; the compiler checks id and names. A run-time id uses `tr_by_id`. Translate whole sentences with punctuation, so arguments can be reordered. Avoid `app.tr_label` (English labels of old tables).
+2. Read it with `tr!("ui.saved", path = &path)`, placeholders by name, or `tr!(app, ..)` for the app's language; the compiler checks id and names. A run-time id uses `tr_by_id`. Translate whole sentences with punctuation, so arguments can be reordered. Avoid `app.tr_label` (for old tables).
 3. Command labels live under `cmd.<command id>`; `cargo xtask i18n --add-missing` writes the ones that are missing into `en.json`.
 4. Add the UK spelling to `assets/locales/en-GB.json` when the US spelling differs (Centre, Colour, Licence, ...). That file holds only the differing messages.
 5. New labels need `en`, `ar`, `he`, `ja`, `vi`, `zh`, `de` and `ko`. The complete catalogs (`ar`, `he`, `ja`, `vi`, `zh`) require every English key; others fall back to English. `cargo xtask i18n` reports gaps; tests reject gaps in complete catalogs.
@@ -22,7 +22,7 @@ Catalogs have one message per line, sorted by unique id; `cargo xtask lists` che
 Text shows the sign itself (`−` `×` `±` `°` `⌀` `…` `mm²`), in Rust code too: [Signs](../../../docs/localization.md#signs). `cargo xtask lists` refuses `...`, `+/-`, `mm2` or `-5` in catalogs and pending files.
 
 ## Pending locale files
-New strings go in a new `assets/locales/pending/<slug>.json` (lowercase, dashes, named after the change). It maps a locale code to `{"message id": "text"}`: English and what you can translate; the rest falls back to English. An id already in the locale's catalog or another pending file fails the build. Do not sort or fold: the app and the checks read them too. `cargo xtask fold-pending` runs on `main`, never in a PR. New ATTRIBUTION.md rows go in a new `attribution/pending/<slug>.md`, never into the table. See each folder's README.
+New strings go in a new `assets/locales/pending/<slug>.json` (lowercase, dashes, named after the change). It maps a locale code to `{"message id": "text"}`: English and what you can translate; the rest falls back to English. An id already in the locale's catalog or another pending file fails the build. Do not sort or fold these files: the app and the checks read them too. `cargo xtask fold-pending` runs on `main`, never in a PR. New ATTRIBUTION.md rows go in a new `attribution/pending/<slug>.md`, never into the table. See each folder's README.
 
 ## Other sorted lists
 - Languages (`crates/ui-egui/src/i18n.rs`): one per line, English first, then by id (tested). A new one: a catalog and a registration there.

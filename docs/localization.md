@@ -93,7 +93,7 @@ from the engine, which no check looks at.
 
 | Sign | Code point | Instead of | Example |
 |---|---|---|---|
-| `−` | U+2212 | a hyphen as a minus | from −256 to 256 |
+| `−` | U+2212 | a hyphen as a minus | from −256 to 256, −X |
 | `×` | U+00D7 | `x` or `*` | 40 × 20 mm |
 | `±` | U+00B1 | `+/-` | ±0.1 mm |
 | `°` | U+00B0 | `deg` | 45° |
