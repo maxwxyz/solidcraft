@@ -7554,16 +7554,16 @@ fn interference_window_groups_the_pairs_once_the_design_keeps_decisions() {
     assert_eq!(clash_groups(), ["clash_open", "nearest"]);
     assert!(h.widget("Compared with the saved check (clearance 0.00 mm)").is_some());
 
-    decide_on(&mut h, "Clash · Plate", "press fit", "clash_accept");
+    decide_on(&mut h, "Plate · Clash", "press fit", "clash_accept");
     let saved = &h.app.session.doc.assembly.intended_contacts;
     assert_eq!(saved.iter().map(|c| c.reason.as_str()).collect::<Vec<_>>(), ["press fit"]);
     assert_eq!(clash_groups(), ["clash_open", "clash_accepted", "nearest"]);
-    assert!(clash_row("Clash · Plate").is_none(), "the accepted group is closed");
-    assert_eq!(selected_clash(&h), "Pin · Plate", "the next one nobody decided on");
+    assert!(clash_row("Plate · Clash").is_none(), "the accepted group is closed");
+    assert_eq!(selected_clash(&h), "Plate · Pin", "the next one nobody decided on");
 
-    decide_on(&mut h, "Pin · Plate", "", "clash_to_fix");
+    decide_on(&mut h, "Plate · Pin", "", "clash_to_fix");
     assert_eq!(clash_groups(), ["clash_to_fix", "clash_accepted", "nearest"]);
-    assert_eq!(selected_clash(&h), "Pin · Plate", "nothing is left to decide on");
+    assert_eq!(selected_clash(&h), "Plate · Pin", "nothing is left to decide on");
     h.app.run("edit.undo", json!({})).unwrap();
     h.settle();
     compute_clashes(&mut h);
@@ -7572,11 +7572,11 @@ fn interference_window_groups_the_pairs_once_the_design_keeps_decisions() {
     // Open again: the decision moves out of the intended contacts.
     h.step(&json!({"click": {"handle": "dialog:table:interference_results:group:clash_accepted"}})).unwrap();
     h.settle();
-    h.step(&json!({"click": {"handle": "dialog:row:Clash · Plate"}})).unwrap();
+    h.step(&json!({"click": {"handle": "dialog:row:Plate · Clash"}})).unwrap();
     h.settle();
-    assert_eq!(selected_clash(&h), "Clash · Plate");
+    assert_eq!(selected_clash(&h), "Plate · Clash");
     assert!(h.widget("Unmark").is_some() && h.widget("Accepted: press fit").is_some());
-    decide_on(&mut h, "Clash · Plate", "ask the supplier", "clash_open");
+    decide_on(&mut h, "Plate · Clash", "ask the supplier", "clash_open");
     assert!(h.app.session.doc.assembly.intended_contacts.is_empty());
     assert_eq!(clash_groups(), ["clash_open", "nearest"]);
     assert!(h.widget("ask the supplier").is_some(), "the row says why");
@@ -7587,7 +7587,7 @@ fn interference_window_groups_the_pairs_once_the_design_keeps_decisions() {
 #[test]
 fn interference_window_says_what_changed_and_the_old_decision() {
     let mut h = clashes_on_a_plate();
-    decide_on(&mut h, "Clash · Plate", "press fit", "clash_accept");
+    decide_on(&mut h, "Plate · Clash", "press fit", "clash_accept");
     h.step(&json!({"widget": "Save check"})).unwrap();
     h.settle();
     h.app.run("solid.move", json!({"bodies": ["Clash"], "translate": [-5, 0, 0]})).unwrap();
@@ -7595,7 +7595,7 @@ fn interference_window_says_what_changed_and_the_old_decision() {
     compute_clashes(&mut h);
     assert_eq!(clash_groups(), ["clash_changed", "clash_open", "nearest"]);
     assert!(h.widget("Moved by 5.00 mm · Accepted: press fit").is_some(), "the row's own line");
-    h.step(&json!({"click": {"handle": "dialog:row:Clash · Plate"}})).unwrap();
+    h.step(&json!({"click": {"handle": "dialog:row:Plate · Clash"}})).unwrap();
     h.settle();
     assert!(h.widget("Moved by 5.00 mm").is_some(), "what changed, under the list");
     assert!(h.widget("Accepted: press fit").is_some(), "the decision under the list");
@@ -7605,7 +7605,7 @@ fn interference_window_says_what_changed_and_the_old_decision() {
     };
     assert_eq!(red(&h), 2, "the changed clash is shown in red beside the open one");
 
-    decide_on(&mut h, "Clash · Plate", "", "clash_accept");
+    decide_on(&mut h, "Plate · Clash", "", "clash_accept");
     assert_eq!(clash_groups(), ["clash_open", "clash_accepted", "nearest"]);
     assert_eq!(h.app.session.doc.assembly.intended_contacts[0].reason, "press fit", "the reason stays");
     assert_eq!(red(&h), 1);
@@ -7634,7 +7634,7 @@ fn interference_window_lists_fixed_and_unchecked_pairs_with_why() {
     compute_clashes(&mut h);
     assert_eq!(clash_groups(), ["clash_fixed", "clash_not_checked"]);
     assert!(h.widget("No longer in the design: Pin").is_some());
-    for pair in ["Pin · Plate", "Clash · Plate"] {
+    for pair in ["Plate · Pin", "Plate · Clash"] {
         h.step(&json!({"click": {"handle": format!("dialog:row:{pair}")}})).unwrap();
         h.settle();
         assert!(crate::scenario::rect_of("dialog:button:clash_accept").is_none(), "{pair}: nothing to decide on now");
