@@ -6,6 +6,9 @@
 //! besides that (a joint's alignment, a sweep's path), and whether the field has room for one more,
 //! stays with the caller. Which kinds the open environment and the running tool let through is
 //! asked before any field is.
+//!
+//! Section Analysis does not ask here: what a pick means for its cut, and so whether it takes it,
+//! `section::reference` says for every way.
 
 use super::{FACES, Kind, SelInput, coil_takes_as_axis, fits, planar_face, sketch_plane_face, takes_as_axis};
 use solidcraft_engine::{Sel, Session};
