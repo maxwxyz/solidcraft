@@ -1,0 +1,83 @@
+Werkzeug	Befehl	Auswahl	gemeldete Griffe (ui.handles)	Wertfeld im Modell	stimmt mit "Today" überein	Datei	geöffnet als	Bemerkung
+Shell, Inside	solid.shell	Quader 40 x 30 x 20 mm, Deckfläche	arrow	ja	ja	new-shell-dome-emboss.md	Edit Feature	Pfeil zeigt in den Körper
+Shell, Outside	solid.shell	Quader 40 x 30 x 20 mm, Deckfläche	arrow	ja	ja	new-shell-dome-emboss.md	Edit Feature	Pfeil zeigt ebenfalls in den Körper
+Shell, Both	solid.shell	Quader 40 x 30 x 20 mm, Deckfläche	arrow	ja	ja	new-shell-dome-emboss.md	Edit Feature	Pfeil zeigt ebenfalls in den Körper
+Shell, erste Fläche gekrümmt	solid.shell	Zylinder, Mantelfläche	keine	ja	ja	new-shell-dome-emboss.md	Edit Feature	
+Dome	solid.dome	Quader 40 x 30 x 20 mm, Deckfläche	keine	ja	ja	new-shell-dome-emboss.md	Neu und Edit Feature	Bild images/today-dome-box.png
+Emboss	solid.emboss	Quader 40 x 30 x 20 mm, Skizze mit Rechteck auf der Deckfläche	keine	ja	ja	new-shell-dome-emboss.md	Edit Feature	
+Emboss, Placement handles an	solid.emboss	Quader 40 x 30 x 20 mm, Skizze mit Rechteck auf der Deckfläche	emboss:position, emboss:rotate	ja	ja	new-shell-dome-emboss.md	Edit Feature	Marke und Ring
+Bounding Solid	solid.bounding_solid	Quader 40 x 30 x 20 mm, Körper	keine	ja	ja	new-shell-dome-emboss.md	Edit Feature	
+Hole, Depth	solid.hole	Quader 40 x 30 x 20 mm, Punkt auf der Deckfläche	arrow2	ja	ja	new-hole-sizes.md	Edit Feature	arrow2 ist der Pfeil für Depth, das Wertfeld ist Diameter
+Hole, Through All	solid.hole	Quader 40 x 30 x 20 mm, Punkt auf der Deckfläche	arrow2	ja	ja	new-hole-sizes.md	Edit Feature	Ziehen macht aus Through All eine feste Tiefe (11 mm)
+Hole, zwei Bezugskanten	solid.hole	Quader 40 x 30 x 20 mm, Punkt und zwei Kanten	arrow2, canvas:Distance_1, canvas:Distance_2	ja	ja	new-hole-sizes.md	Edit Feature	Je ein Wertfeld für die zwei Abstände
+Hole, Counterbore	solid.hole	Quader 40 x 30 x 20 mm, Punkt auf der Deckfläche	arrow2	ja	ja	new-hole-sizes.md	Edit Feature	Nichts für die Senkung
+Hole, Countersink	solid.hole	Quader 40 x 30 x 20 mm, Punkt auf der Deckfläche	arrow2	ja	ja	new-hole-sizes.md	Edit Feature	Nichts für die Senkung
+Hole, Move by click or drag an	solid.hole	Quader 40 x 30 x 20 mm, Punkt auf der Deckfläche	arrow2, hole:0	ja	ja	new-hole-sizes.md	Edit Feature	Marke hole:0
+Rectangular Pattern	solid.pattern.rectangular	Quader 40 x 30 x 20 mm, Körper, zwei Richtungen	arrow2, arrow	ja	ja	new-pattern-angle-count.md	Edit Feature	Pfeile für beide Abstände, nichts für Quantity
+Circular Pattern	solid.pattern.circular	Quader 10 mm neben der Achse, Achse Z	keine	ja	ja	new-pattern-angle-count.md	Edit Feature	
+Pattern on Path	solid.pattern.path	Quader 6 mm, Skizzenlinie als Pfad	keine	ja	ja	new-pattern-angle-count.md	Edit Feature	
+Thicken	surface.thicken	Fläche 20 x 20 mm	keine	ja	ja	new-surface-distances.md	Edit Feature	Pfeil ist nur Anzeige und wird nicht als Griff gemeldet
+Offset Surface	surface.offset	Fläche 20 x 20 mm	keine	ja	ja	new-surface-distances.md	Edit Feature	
+Extend	surface.extend	Fläche 20 x 20 mm, obere Kante	keine	ja	ja	new-surface-distances.md	Edit Feature	
+Ruled Surface	surface.ruled	Fläche 20 x 20 mm, obere Kante	keine	ja	ja	new-surface-distances.md	Edit Feature	
+Offset Curve	surface.offset_curve	Fläche 20 x 20 mm, Fläche und obere Kante	keine	ja	ja	new-surface-distances.md	Neu	Geht nur, solange eine Skizze offen ist
+Surface Revolve	surface.revolve	Skizzenlinie, Achse Y	keine	ja	ja	new-surface-distances.md	Edit Feature	
+Surface Extrude	surface.extrude	Skizzenlinie	arrow	ja	ja	new-surface-distances.md	Edit Feature	Nichts für Taper Angle
+Fillet, Constant radius	solid.fillet	Quader 40 x 30 x 20 mm, eine Kante	arrow	ja	ja	new-fillet-chamfer-values.md	Neu und Edit Feature	
+Fillet, Chord length	solid.fillet	Quader 40 x 30 x 20 mm, eine Kante	arrow	ja	ja	new-fillet-chamfer-values.md	Edit Feature	
+Fillet, Spline	solid.fillet	Quader 40 x 30 x 20 mm, eine Kante	fillet_r0, fillet_r1, fillet_r2, fillet_r3	nein	ja	new-fillet-chamfer-values.md	Edit Feature	Ein Griff je Kontrollradius
+Fillet, Variable radius	solid.fillet	Quader 40 x 30 x 20 mm, eine Kante	keine	nein	ja	new-fillet-chamfer-values.md	Edit Feature	Start- und Endradius geprüft, kein mittlerer Radius
+Fillet, Two distances	solid.fillet	Quader 40 x 30 x 20 mm, eine Kante	keine	nein	ja	new-fillet-chamfer-values.md	Edit Feature	
+Chamfer, Equal Distance	solid.chamfer	Quader 40 x 30 x 20 mm, eine Kante	arrow	ja	ja	new-fillet-chamfer-values.md	Neu und Edit Feature	
+Chamfer, Two Distances	solid.chamfer	Quader 40 x 30 x 20 mm, eine Kante	arrow2, arrow	ja	ja	new-fillet-chamfer-values.md	Edit Feature	
+Chamfer, Distance and Angle	solid.chamfer	Quader 40 x 30 x 20 mm, eine Kante	arrow	ja	ja	new-fillet-chamfer-values.md	Edit Feature	Pfeil und Wertfeld nur für die Distanz
+Vertex Chamfer	solid.vertex_chamfer	Quader 40 x 30 x 20 mm, eine Ecke	keine	ja	ja	new-fillet-chamfer-values.md	Edit Feature	
+Surface Fillet	surface.fillet	Zwei sich schneidende Flächen	keine	nein	ja	new-fillet-chamfer-values.md	Edit Feature	
+Surface Chamfer	surface.chamfer	Zwei sich schneidende Flächen	keine	nein	ja	new-fillet-chamfer-values.md	Edit Feature	
+Flange an einer Kante	sheet.flange	Blech 60 x 40 x 2,5 mm, eine Kante	arrow	ja	ja	new-sheet-metal-handles.md	Edit Feature	Pfeil für Height
+Flange aus einer Kontur	sheet.flange	Skizze mit zwei Linien	keine	ja	ja	new-sheet-metal-handles.md	Edit Feature	
+Hem	sheet.hem	Blech 60 x 40 x 2,5 mm, eine Kante	arrow	ja	ja	new-sheet-metal-handles.md	Edit Feature	Pfeil für Length
+Fold	sheet.fold	Blech 60 x 40 x 2,5 mm, Skizzenlinie	keine	ja	ja	new-sheet-metal-handles.md	Edit Feature	
+Jog	sheet.jog	Blech 60 x 40 x 2,5 mm, Skizzenlinie	keine	ja	ja	new-sheet-metal-handles.md	Edit Feature	
+Corner Join	sheet.corner_join	Blech 60 x 40 x 2,5 mm mit zwei Flanschen, zwei Kanten	keine	nein	ja	new-sheet-metal-handles.md	Edit Feature	
+Gusset	frame.gusset	Zwei Quader im Winkel, zwei Flächen	keine	nein	ja	new-weldment-handles.md	Edit Feature	
+Mounting Plate	frame.plate	Quader 40 x 30 x 20 mm, Deckfläche	keine	nein	ja	new-weldment-handles.md	Edit Feature	
+End Cap	frame.end_cap	Rahmenrohr 40 x 40 x 4, Endfläche	keine	nein	ja	new-weldment-handles.md	Edit Feature	
+Trim/Extend	frame.trim	Zwei Rahmenrohre 40 x 40 x 4	keine	nein	ja	new-weldment-handles.md	Edit Feature	
+Weld, Start und Länge	weld.create	Zwei Quader im Winkel, zwei Flächen	arrow2	nein	nein	new-weldment-handles.md	Neu	Pfeile gibt es erst, wenn From/To length an ist. Vorher kein Griff. Der Pfeil für die Länge lag im Bild hinter dem Fenster. Text korrigiert
+Weld, Ecken	weld.create	Pfosten auf Platte, drei Flächen	keine	nein	nein	new-weldment-handles.md	Neu	An der Ecke steht ein runder Punkt zum Klicken, kein Pfeil. Er wird von ui.handles nicht gemeldet. Text korrigiert
+Frame Member	frame.member	Skizzenlinie, Rohr 40 x 40 x 4	frame_anchor:origin, frame_anchor:top_left, frame_anchor:top, frame_anchor:top_right, frame_anchor:left, frame_anchor:right, frame_anchor:bottom_left, frame_anchor:bottom, frame_anchor:bottom_right, frame_anchor:arrow_a, frame_anchor:arrow_b, frame_anchor:rotate, frame_anchor:position	nein	ja	new-weldment-handles.md	Edit Feature	
+Rotate Member	frame.rotate_member	Rahmenrohr 40 x 40 x 4, Seitenfläche	rotate_member	nein	ja	new-weldment-handles.md	Edit Feature	
+Boss	plastic.boss	Quader 40 x 30 x 20 mm, Deckfläche	arrow	ja	ja	new-plastic-handles.md	Edit Feature	
+Rest	plastic.rest	Quader 40 x 30 x 20 mm, Deckfläche	arrow	ja	ja	new-plastic-handles.md	Edit Feature	
+Lip	plastic.lip	Offener Quader mit 2 mm Wand, Randfläche	arrow	ja	ja	new-plastic-handles.md	Edit Feature	
+Snap Fit	plastic.snap_fit	Quader 40 x 30 x 20 mm, Deckfläche	arrow	ja	ja	new-plastic-handles.md	Edit Feature	Pfeil für Length
+Boss, Placement handles an	plastic.boss	Quader 40 x 30 x 20 mm, Deckfläche	arrow, boss:position	ja	ja	new-plastic-handles.md	Edit Feature	
+Rest, Placement handles an	plastic.rest	Quader 40 x 30 x 20 mm, Deckfläche	arrow, rest:position	ja	ja	new-plastic-handles.md	Edit Feature	
+Snap Fit, Placement handles an	plastic.snap_fit	Quader 40 x 30 x 20 mm, Deckfläche	arrow, snap_fit:position, snap_fit:rotate	ja	ja	new-plastic-handles.md	Edit Feature	Zusätzlich ein Ring für die Richtung, im Text ergänzt
+Sweep	solid.sweep	Quadrat 10 mm, gerader Pfad 50 mm	keine	nein	ja	new-sweep-pipe-thread.md	Edit Feature	Mit Twist 45 Grad und End Scale 0,8
+Surface Sweep	surface.sweep	Quadrat 10 mm, gerader Pfad 50 mm	keine	nein	ja	new-sweep-pipe-thread.md	Edit Feature	Mit Twist 45 Grad und End Scale 0,8
+Pipe	solid.pipe	Skizzenlinie als Pfad	keine	ja	ja	new-sweep-pipe-thread.md	Edit Feature	
+Thread	solid.thread	Zylinder, Mantelfläche	keine	nein	ja	new-sweep-pipe-thread.md	Edit Feature	Mit Length 10 mm und Offset 2 mm
+Scale, Uniform	solid.scale	Quader 40 x 30 x 20 mm, Körper	keine	ja	ja	new-scale-handles.md	Edit Feature	
+Scale, Per axis	solid.scale	Quader 40 x 30 x 20 mm, Körper	keine	nein	ja	new-scale-handles.md	Edit Feature	
+Extrude, One Side	solid.extrude	Rechteck 30 x 20 mm	taper, arrow, base_dot	ja	ja	new-extrude-remaining.md	Neu und Edit Feature	Bild images/today-extrude-arrow.png
+Extrude, Two Sides mit Taper und Taper 2	solid.extrude	Rechteck 30 x 20 mm	arrow2, arrow, base_dot	ja	nein	new-extrude-remaining.md	Edit Feature	Auch für den ersten Taper fehlt der Griff, der Text nannte nur Taper 2. Text korrigiert
+Extrude, Symmetric mit Taper	solid.extrude	Rechteck 30 x 20 mm	arrow	ja	ja	new-extrude-remaining.md	Edit Feature	
+Extrude, Start mit Offset	solid.extrude	Rechteck 30 x 20 mm	taper, arrow, base_dot	ja	ja	new-extrude-remaining.md	Edit Feature	Nichts für den Offset
+Extrude, Thin	solid.extrude	Rechteck 30 x 20 mm	taper, arrow, base_dot	ja	ja	new-extrude-remaining.md	Edit Feature	Nichts für Wall Thickness
+Extrude, To Object mit To Offset	solid.extrude	Rechteck 30 x 20 mm, Fläche eines zweiten Körpers	taper, arrow, base_dot	ja	ja	new-extrude-remaining.md	Edit Feature	Pfeil und Wertfeld für To Offset
+Plane at Angle, Ebene XY und Kante	construct.plane.at_angle	Quader 40 x 30 x 20 mm, XY und eine Kante	angle_plane	ja	ja	comment-20225.md	Edit Feature	
+Plane at Angle, nur Achse	construct.plane.at_angle	Achse Z	angle_plane	ja	ja	comment-20225.md	Edit Feature	
+Plane at Angle, nur Körperkante	construct.plane.at_angle	Quader 40 x 30 x 20 mm, eine Kante	keine	ja	nein	comment-20225.md	Neu und Edit Feature	Kein Drehgriff, das Programm nimmt die Nachbarfläche als Basis. Text korrigiert
+Plane at Angle, Fläche als Basis	construct.plane.at_angle	Quader 40 x 30 x 20 mm, Deckfläche und Kante	keine	ja	ja	comment-20225.md	Edit Feature	
+Plane at Angle, Through the axis	construct.plane.at_angle	Quader 40 x 30 x 20 mm, XY und eine Kante	keine	ja	ja	comment-20225.md	Edit Feature	
+Plane Along Path	construct.plane.along_path	Quader 40 x 30 x 20 mm, eine Kante	path_plane	ja	ja	comment-20225.md	Edit Feature	
+Point Along Path	construct.point.along_path	Quader 40 x 30 x 20 mm, eine Kante	keine	nein	ja	comment-20225.md	Edit Feature	
+Tangent Plane, nur Fläche	construct.plane.tangent	Zylinder, Mantelfläche	keine	nein	ja	comment-20225.md	Edit Feature	Feld Angle ist noch nicht da
+Tangent Plane mit Reference plane	construct.plane.tangent	Zylinder, Mantelfläche und XZ	keine	nein	ja	comment-20225.md	Edit Feature	Feld Angle ist da
+Draft	solid.draft	Quader 40 x 30 x 20 mm, Seitenfläche, neutrale Ebene XY	keine	ja	ja	comment-20225.md	Edit Feature	
+Parting Draft	solid.parting_draft	Quader 40 x 30 x 20 mm, Ebene auf halber Höhe	keine	ja	ja	comment-20225.md	Edit Feature	
+Extrude-Pfeil: Formel im Feld	solid.extrude	Rechteck 30 x 20 mm	arrow	ja	ja	main-issue.md, comment-33761.md, comment-11985.md	Edit Feature	Distance ist a+2, nach dem Ziehen steht dort 18.00 mm. Die Formel ist weg
+Extrude-Pfeil: Esc beim Ziehen	solid.extrude	Rechteck 30 x 20 mm	arrow	ja	ja	main-issue.md, comment-33761.md, comment-11985.md	Neu und Edit Feature	Das ganze Fenster geht zu. Das gespeicherte Feature behält den alten Wert
+Extrude-Pfeil: Doppelklick	solid.extrude	Rechteck 30 x 20 mm	arrow	ja	ja	main-issue.md, comment-33761.md, comment-11985.md	Neu	Richtung dreht um, ein zweiter Doppelklick dreht zurück. Ein einfacher Klick ändert nichts
