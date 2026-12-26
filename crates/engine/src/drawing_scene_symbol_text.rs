@@ -22,16 +22,16 @@ pub fn text_height_mm(drawing: &Drawing) -> f64 {
 pub(crate) struct SymbolText(BTreeMap<(String, u64), (Vec<TextRun>, Vec<Font>, f64)>);
 
 /// Sets and measures a symbol's texts while it is laid out.
-pub(crate) struct Measuring<'a> {
-    fonts: PaperFonts<'a>,
+pub(crate) struct Measuring {
+    fonts: PaperFonts,
     text: SymbolText,
     pending: bool,
     refused: Option<String>,
 }
 
-impl<'a> Measuring<'a> {
+impl Measuring {
     /// In the drawing's font; `wait` for a font to fall back to rather than leaving that pending.
-    pub(crate) fn new(drawing: &'a Drawing, wait: bool) -> Self {
+    pub(crate) fn new(drawing: &Drawing, wait: bool) -> Self {
         Measuring { fonts: PaperFonts::new(&drawing.font, &drawing.language, wait), text: SymbolText::default(), pending: false, refused: None }
     }
 
