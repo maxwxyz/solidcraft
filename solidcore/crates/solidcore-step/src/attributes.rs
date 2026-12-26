@@ -21,14 +21,20 @@
 //!
 //! Nothing here fails. The list has about as many values as the file has entities at most, however
 //! many of its attributes share one long representation; an attribute's first value is always
-//! listed.
+//! listed, and the last one listed says how many more there are ([`Attribute::further`]).
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use crate::p21::{Entity, Exchange, Param};
 
 /// The names the reader compares a property's with are shorter than this.
 const KNOWN_NAME_BYTES: usize = 128;
+
+/// A representation of more items than these is walked once, however many attributes share it.
+const LONG_ITEMS: usize = 16;
+
+/// Units of a context that are looked at: one for each kind of quantity is enough.
+const CONTEXT_UNITS: usize = 64;
 
 /// The categories of a product that is a material: the PDM schema usage guide's, and the stock
 /// materials of the composite materials practice, with a space for `_`.
@@ -102,6 +108,8 @@ pub struct Attribute {
     pub representation: Option<u64>,
     /// The representation item that is the value.
     pub item: Option<u64>,
+    /// How many more values its representation gives that are not listed; on the last one listed.
+    pub further: usize,
 }
 
 /// What an attribute says, as the file writes it: nothing is converted.
@@ -132,7 +140,7 @@ pub enum Value<'a> {
 pub fn read(ex: &Exchange) -> Vec<Attribute> {
     let links = Links::new(ex);
     let mut out = Vec::new();
-    let mut looks = ex.entities.len();
+    let mut looks = Looks { left: ex.entities.len(), long: HashMap::new() };
     for &(id, of) in &links.stated {
         let Some(e) = ex.get(id) else { continue };
         match of {
@@ -142,6 +150,14 @@ pub fn read(ex: &Exchange) -> Vec<Attribute> {
         }
     }
     out
+}
+
+/// How much of the file's representations is still listed.
+struct Looks {
+    /// The values still to be listed besides each attribute's first.
+    left: usize,
+    /// The items of the representations of more than [`LONG_ITEMS`], once walked.
+    long: HashMap<u64, Vec<u64>>,
 }
 
 /// The relations between the file's properties, gathered in one walk over its entities.
@@ -217,7 +233,7 @@ impl Links {
 }
 
 /// The values of property `#id`.
-fn property(ex: &Exchange, links: &Links, id: u64, e: &Entity, looks: &mut usize, out: &mut Vec<Attribute>) {
+fn property(ex: &Exchange, links: &Links, id: u64, e: &Entity, looks: &mut Looks, out: &mut Vec<Attribute>) {
     let Some(p) = params(e) else { return };
     let name = known(text(p, 0));
     if ends_with(name, "validation property") || name.eq_ignore_ascii_case("semantic text") {
@@ -226,7 +242,7 @@ fn property(ex: &Exchange, links: &Links, id: u64, e: &Entity, looks: &mut usize
     let general = links.general.get(&id).copied();
     let class = if is_material(Some(e), p) { Class::Material } else { class_of(known(text(p, 1))) };
     let on = reference(p, 2).map_or(On::Other, |of| on(ex, of));
-    let row = |representation, item| Attribute { entity: id, source: Source::Property, general, on, class, representation, item };
+    let row = |representation, item| Attribute { entity: id, source: Source::Property, general, on, class, representation, item, further: 0 };
     let given = links.representations(id);
     if given.is_empty() {
         // A property without a value says nothing, unless the file calls it an attribute; one
@@ -246,17 +262,23 @@ fn property(ex: &Exchange, links: &Links, id: u64, e: &Entity, looks: &mut usize
             continue;
         }
         let items = held.and_then(items).unwrap_or_default();
-        let mut any = false;
-        for item in items.iter().filter_map(Param::as_ref_id) {
-            // The first item is always looked at, so an attribute with one value never goes without
-            // it however many others there are.
-            let Some(left) = looks.checked_sub(1).or((!any).then_some(0)) else { break };
-            *looks = left;
-            any = true;
-            out.push(row(Some(rep), Some(item)));
-        }
-        if !any {
+        let refs = || items.iter().filter_map(Param::as_ref_id).collect::<Vec<u64>>();
+        let short;
+        let values = if items.len() > LONG_ITEMS {
+            looks.long.entry(rep).or_insert_with(refs)
+        } else {
+            short = refs();
+            &short
+        };
+        // The first value is always listed, so an attribute with one never goes without it however
+        // many others there are.
+        let listed = values.len().min(looks.left.max(1));
+        looks.left = looks.left.saturating_sub(listed);
+        out.extend(values.iter().take(listed).map(|item| row(Some(rep), Some(*item))));
+        if listed == 0 {
             out.push(row(Some(rep), None));
+        } else if let Some(last) = out.last_mut() {
+            last.further = values.len() - listed;
         }
     }
 }
@@ -284,7 +306,7 @@ fn made_from(ex: &Exchange, links: &Links, id: u64, e: &Entity, out: &mut Vec<At
 impl Attribute {
     /// The material entity `#entity` names as a whole.
     fn of_material(entity: u64, source: Source, on: On) -> Self {
-        Self { entity, source, general: None, on, class: Class::Material, representation: None, item: None }
+        Self { entity, source, general: None, on, class: Class::Material, representation: None, item: None, further: 0 }
     }
 
     /// Its name; empty when the file gives none. A material's value is named by the property's
@@ -405,7 +427,7 @@ fn context_unit(ex: &Exchange, rep: u64, kind: &str) -> Option<u64> {
     let unit = format!("{kind}_UNIT");
     let context = ex.get(rep).and_then(representation)?.get(2)?.as_ref_id()?;
     let units = ex.get(context)?.record("GLOBAL_UNIT_ASSIGNED_CONTEXT")?.first()?.as_list()?;
-    units.iter().filter_map(Param::as_ref_id).find(|u| ex.get(*u).is_some_and(|e| e.has(&unit)))
+    units.iter().take(CONTEXT_UNITS).filter_map(Param::as_ref_id).find(|u| ex.get(*u).is_some_and(|e| e.has(&unit)))
 }
 
 /// What a property of `#id` is on: that entity, or whose shape it is.
