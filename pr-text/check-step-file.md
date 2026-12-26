@@ -20,9 +20,9 @@ Every report has the same nine rows:
 | `result` | Meaning |
 |---|---|
 | `can_be_checked_again` | every row that is checked passed |
-| `incomplete` | nothing is wrong, but something could not be checked, such as a part without values |
+| `incomplete` | nothing is wrong, but something could not be checked, such as a part without values, a value that could not be read, or the volume of a file without a solid |
 | `no_check_values` | the file states no volume, surface area or centre for its parts; this is never a match |
-| `failed` | the file or a body in it did not read whole, or a value differs |
+| `failed` | the file or a body in it did not read whole, a body it lists is missing, or a value differs |
 
 The text of each result names what was not checked yet. It also says that an error the reader shares with the writing program needs a second program to be found. The report makes no statement about an archive standard.
 
@@ -30,7 +30,10 @@ A STEP file too damaged to read gets a report with `failed`. A path that can't b
 
 The values and their comparison come from [every check value in a STEP file is listed as matching, differing or not checked](https://github.com/tangency-labs/solidcraft/pull/40769). This PR is built on top of it, so that one goes first. SolidCraft doesn't write check values into its own exports yet, so a plain export is `no_check_values`.
 
-One side effect: `file.verify_export` now also recognises a STEP file that starts with a byte order mark or blanks, because both commands ask the same function whether a file is STEP.
+Two side effects:
+
+- `file.verify_export` now also recognises a STEP file that starts with a byte order mark, blanks or a comment, or has a blank before its first semicolon. Both commands now ask the reader whether a file is STEP.
+- Every STEP import now warns about a body that a part's shape lists and the file doesn't hold, or gives in a form the reader doesn't take, such as a CSG solid. Until now such a body was left out without a word. The import still opens as before.
 
 ### Questions for the maintainers
 
@@ -40,6 +43,8 @@ One side effect: `file.verify_export` now also recognises a STEP file that start
 ### Decisions
 
 - A body that came in open or not at all makes the value rows `failed`, not `incomplete`: the part is not what the values were measured on. An annotation the reader doesn't take is no missing body. It only makes `readable` `incomplete`.
+- A body that a part's shape lists but the file doesn't hold, or gives in a form the reader doesn't take (CSG trees, extruded, revolved and swept solids, copies of a solid, faces without a shell), counts as missing, so `readable` is `failed`. The part counts as one without values if none are stated for it.
+- A value that could not be read, and says nothing about its kind, may be a volume, a surface area or a centre. All three rows are then `incomplete`, and never say that the file states none.
 - A value that belongs to an assembly or a single placement is not counted for a part. The `assemblies` row says how many there are.
 - A part placed several times counts once. The `volume` row only counts parts with a solid.
 - AP203 and AP214 pass the `edition` row, and its text says that SolidCraft doesn't tell their editions apart. AP242 without a known edition, and an unknown schema, are `incomplete`.
@@ -55,7 +60,16 @@ Test change: no expected result of an existing test on `main` was wrong for this
 
 ## Validation
 
-The tests ran on Linux with the `ci` profile. The code is that of commit `ca573487ea`. Some of the checks ran on commits shortly before it, the oldest on `f60535e79a`. The commits in between only change lines in tests, and each changed test was run and linted again.
+The tests ran on Linux with the `ci` profile.
+
+**After the review comments**, on commit `e020805820`:
+
+- `solidcraft-engine`: the 13 tests of `file.check_step` pass, 5 of them new. Without the changes the new ones fail. The tests for schemas, file commands and imports: 1173 passed. The tests for STEP, export stamps, the command list and hostile parameters: 457 passed, some of them in both runs.
+- `solidcore-step`: 460 passed, 2 ignored. `solidcraft-kernel-solidcore`, `step_in`: 343 passed, 6 ignored. `solidcraft-io`, tests for STEP files and export stamps: 34 passed, 1 ignored. `solidcraft-doc`, tests for the design format, imports and healing: 342 passed, 2 ignored.
+- Clippy with `-D warnings` is clean for `solidcore-record`, `solidcore-step`, `kernel-api`, `kernel-solidcore`, `io` and `engine`, tests included. `cargo fmt --all --check` passes in both workspaces, and so does the wasm check of `solidcraft-web`.
+- The 33 NIST files give the same rows, texts and warnings as before, so none of them gets one of the new import warnings.
+
+**Before that**, the code was that of commit `ca573487ea`. Some of the checks ran on commits shortly before it, the oldest on `f60535e79a`. The commits in between only change lines in tests, and each changed test was run and linted again.
 
 **Hand-calculated file.** `frame.step` is SolidCraft's own export of a plate of 40 × 30 × 12 mm with two 6 mm bores and a block of 10 × 10 × 10 mm. The values were added to the file afterwards, calculated by hand and rounded to seven figures:
 
@@ -77,7 +91,7 @@ The tests ran on Linux with the `ci` profile. The code is that of commit `ca5734
 
 **Tests**
 
-- `solidcraft-engine`: the 8 new tests of `file.check_step` pass. They cover the four cases above, a file with values for some parts only, a damaged and a cut-off file, unknown parameters, and a design that stays as it is, with its undo list and its mark for unsaved changes. With the tests for schemas, file commands, imports, the command list and hostile parameters, 1416 tests passed and none failed.
+- `solidcraft-engine`: the first 8 tests of `file.check_step` pass. They cover the four cases above, a file with values for some parts only, a damaged and a cut-off file, unknown parameters, and a design that stays as it is, with its undo list and its mark for unsaved changes. With the tests for schemas, file commands, imports, the command list and hostile parameters, 1416 tests passed and none failed.
 - `solidcore-step`: 460 passed, 2 ignored.
 - `solidcraft-kernel-solidcore`, `step_in`: 342 passed, 6 ignored.
 - `solidcraft-io`, tests for STEP files and export stamps: 32 passed, 1 ignored.
@@ -96,7 +110,7 @@ The tests ran on Linux with the `ci` profile. The code is that of commit `ca5734
 
 The two that fail are the ones [#40769](https://github.com/tangency-labs/solidcraft/pull/40769) describes: they state loose surfaces of about the size of the difference. No NIST file is `can_be_checked_again`. That is what the report should say as long as free curves are left out and the values of single solids are not compared.
 
-**Broken input.** Eleven copies of the plate's file with damaged values (a unit defined by itself, an exponent of 1e300, a value of 1e999, text instead of a number, missing entries, a property without a part, …) each got a report without a crash: 7 `incomplete`, 3 `no_check_values`, 1 `failed`, none `can_be_checked_again`.
+**Broken input.** Eleven copies of the plate's file with damaged values (a unit defined by itself, an exponent of 1e300, a value of 1e999, text instead of a number, missing entries, a property without a part, …) each got a report without a crash: 8 `incomplete`, 2 `no_check_values`, 1 `failed`, none `can_be_checked_again`.
 
 **Time.** Two files made to be slow, read with `solidcraft-cli`, before and after the latest fixes in [#40769](https://github.com/tangency-labs/solidcraft/pull/40769):
 
