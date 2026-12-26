@@ -134,12 +134,12 @@ pub use stub::validation::{
 pub use unrouted::{
     behind_planes, boundary_join, boundary_patch, boundary_surface, crown_loop_sheet, draft_corners, extrude_sheet_tapered, extrude_to_next,
     face_split_extended, face_split_if_on_face, faceted_boolean, fair_faces, half_space, half_space_body_sized, half_space_part, inset_face,
-    intersect_prism, loft_along_centerline, loft_blend, loft_regions_shaped, loft_sheet_along_centerline, loft_sheet_planar_g1, loft_sheet_shaped,
-    loft_sheet_space_connected, loft_sheet_space_with_rails_joined, loft_sheet_space_with_rails_legacy_sides, loft_sheet_square_ends,
-    loft_with_rails_shaped, match_surface, mesh_body, offset_loop, offset_on_face, offset_surface, offset_surface_with, offset_tool, patch_region,
-    planar_regions_boolean_with_history, reduce_mesh, repair, replace_matched_face, ruled_surface_with, sew_touching_traced,
-    split_body_not_continued, split_sheet_where_it_cuts, stitch_split, stop_at_bodies, thicken_opposite_sides, touch_on_plane, trim_sheet_keep,
-    untrim,
+    intersect_prism, loft_along_centerline, loft_blend, loft_regions_shaped, loft_sheet_along_centerline, loft_sheet_planar_g1, loft_sheet_relimited,
+    loft_sheet_shaped, loft_sheet_space_connected, loft_sheet_space_with_rails_joined, loft_sheet_space_with_rails_legacy_sides,
+    loft_sheet_square_ends, loft_with_rails_shaped, match_surface, mesh_body, offset_loop, offset_on_face, offset_surface, offset_surface_with,
+    offset_tool, patch_region, planar_regions_boolean_with_history, reduce_mesh, repair, replace_matched_face, ruled_surface_with,
+    sew_touching_traced, split_body_not_continued, split_sheet_where_it_cuts, stitch_split, stop_at_bodies, thicken_opposite_sides, touch_on_plane,
+    trim_sheet_keep, untrim,
 };
 
 pub mod affine;
@@ -248,7 +248,8 @@ pub use solidcraft_kernel_api::body_values::{EdgeLines, SeamExtreme, SeamExtreme
 pub use solidcraft_kernel_api::brep_values::{record_curve_heap_bytes, sketch_record_curve};
 /// What a measurement of a body's seams is asked and answers, as values, in every build.
 pub use solidcraft_kernel_api::continuity::{
-    ContinuityReport, ContinuityTolerances, DEFAULT_SAMPLES, EdgePick, MAX_SAMPLES, MIN_SAMPLES, SeamReport, SeamStation, SeamVerdict, SeamWorst,
+    BetweenReport, ContinuityReport, ContinuityTolerances, DEFAULT_SAMPLES, DEFAULT_SEARCH_MM, EdgePick, MAX_SAMPLES, MIN_SAMPLES, OpenPiece,
+    SeamBetween, SeamReport, SeamStation, SeamVerdict, SeamWorst,
 };
 pub use solidcraft_kernel_api::face_sources::{CapSignature, FaceSource};
 /// The largest-size-that-fits words a refusal carries, read and written the same in every build.
@@ -407,6 +408,12 @@ impl FilletOverflowScope {
     /// Whether a fillet made meanwhile left a ride on an edge out: never, no fillet is made.
     #[must_use]
     pub fn left_a_ride(&self) -> bool {
+        false
+    }
+
+    /// Whether a chamfer made meanwhile cut past an edge it was to keep: none is made.
+    #[must_use]
+    pub fn cut_past(&self) -> bool {
         false
     }
 }

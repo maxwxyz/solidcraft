@@ -101,6 +101,8 @@ struct DocWork {
     inline_sketch: Option<crate::command_sketch::InlineSketch>,
     editing_state: Option<crate::dialogs::EditingState>,
     tool: Option<crate::tools::Tool>,
+    /// What that tool keeps of this design beside itself.
+    tool_work: crate::sketch_tools::ToolWork,
     /// The toolbar tab shown, its contextual tab and the tab a sketch returns to (`None`: the
     /// design was left with both preferences off, or is new, and comes back on MODEL).
     tab: Option<(String, Option<String>, Option<String>)>,
@@ -167,6 +169,8 @@ fn free_forms_off_window(forms: Vec<solidcraft_kernel::LetGoForm>) {
 fn take_work(app: &mut SolveApp, presenting: bool) -> DocWork {
     // Points of a 3D curve half drawn stay in the design they were clicked in.
     crate::sketch3d::clear_chain();
+    // Without the preference the tool ends, and what it kept of this design with it.
+    let tool_work = crate::sketch_tools::take_work();
     let bom = app.bom.take();
     // Parameters and Design Properties hold no part of a feature still computing, so they follow
     // the preference alone. Without it they close as their close buttons close them: what was
@@ -191,6 +195,7 @@ fn take_work(app: &mut SolveApp, presenting: bool) -> DocWork {
         inline_sketch: app.inline_sketch.take(),
         editing_state: app.editing_state.take(),
         tool: app.tool.take(),
+        tool_work,
         tab: Some((app.ui.tab.clone(), app.ui.ribbon_context.clone(), app.ui.mode_return_tab.clone())),
     }
 }
@@ -210,6 +215,7 @@ fn put_work(app: &mut SolveApp, work: DocWork) {
     app.inline_sketch = work.inline_sketch;
     app.editing_state = work.editing_state;
     app.tool = work.tool;
+    crate::sketch_tools::put_work(work.tool_work);
     match work.tab {
         Some((tab, context, back)) => {
             app.ui.tab = tab;
@@ -736,6 +742,7 @@ fn swap_in_shown(app: &mut SolveApp, mut slot: DocSlot, presenting: bool) -> Doc
         crate::timeline::stop_playback(app);
         crate::sketch_text_move::cancel_drag(app);
         crate::dim_view::cancel();
+        crate::viewport::leave_drags(app);
         app.cancel_view_animation();
         app.viewport.orbit_free = None;
         app.preview.reset();
@@ -3602,6 +3609,7 @@ fn close_with_next(app: &mut SolveApp, i: usize, force: bool, discard: bool, nex
         crate::render_workspace::prepare::document_closing(app, uid);
         crate::plugin_menu::document_closing(&mut app.plugin_menu, uid);
         app.viewport.ink_selected_paths.retain(|(session, _, _), _| *session != uid);
+        app.menu.confirm.take_if(|p| p.session == uid);
     }
     if n <= 1 {
         crate::browser::discard_reveals(app);
@@ -9807,6 +9815,37 @@ mod tests {
         a.run("sketch.finish", json!({})).unwrap();
         assert!(a.session.active_sheet_sketch.is_none());
         a.run("solid.sphere", json!({"diameter":4})).unwrap();
+    }
+
+    /// A delete waiting for its confirmation names features by ids every design reuses. A design
+    /// opened or shown by another program while the card is up must lose nothing to its OK.
+    #[test]
+    fn a_delete_confirmation_stays_with_the_design_it_asked_about() {
+        let mut h = crate::scenario::Harness::new();
+        h.app.home.open = false;
+        h.app.session.run_script(&solidcraft_engine::sample::script()).unwrap();
+        new_design(&mut h.app);
+        h.app.session.run_script(&solidcraft_engine::sample::script()).unwrap();
+        let second = h.app.session.doc.features.len();
+        switch(&mut h.app, 0);
+        let first = h.app.session.doc.features.len();
+        let sketch = h.app.session.doc.features.iter().find(|f| f.name == "Base").unwrap().id;
+        h.app.run("select.set", json!({"items": [solidcraft_engine::Sel::Feature { id: sketch }]})).unwrap();
+        crate::delete::delete_selection(&mut h.app);
+        h.frames(2);
+        assert!(h.app.menu.confirm.is_some(), "asks first");
+
+        assert_eq!(h.call("engine.execute", json!({"command": "view.next_tab"}))["ok"], true);
+        h.frames(2);
+        assert_eq!(h.app.docs.active, 1);
+        assert_eq!(h.call("ui.confirm", json!({}))["result"]["pending"], Value::Null);
+        assert_eq!(h.call("ui.confirm", json!({"accept": true}))["ok"], false, "nothing waits in the other design");
+        assert_eq!(h.app.session.doc.features.len(), second, "OK deleted from the other design");
+
+        switch(&mut h.app, 0);
+        h.frames(2);
+        assert_eq!(h.call("ui.confirm", json!({"accept": true}))["ok"], true, "the card waits for its own design");
+        assert!(h.app.session.doc.features.len() < first);
     }
 
     /// #6990, case 2: what is picked in the browser (parts, canvases, joints, motion links,

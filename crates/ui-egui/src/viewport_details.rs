@@ -3,9 +3,12 @@ use crate::{
     SolveApp,
     ui_kit::{DetailEvent, DetailFinding, DetailKey, DetailSetting, DetailValue, Details},
 };
+use cad_values::Vec3;
 use serde_json::{Value, json};
 use solidcraft_engine::{
-    status_details::ContinuityDetail,
+    Sel,
+    geom::prelude::*,
+    status_details::{ContinuityDetail, ContinuityOpenDetail, ContinuitySearch, ContinuitySide},
     status_items::{StatusItem, StatusSetting},
 };
 
@@ -56,13 +59,80 @@ fn build_direction(direction: [f64; 3]) -> DetailValue {
 }
 
 fn record_id(row: &ContinuityDetail) -> String {
-    json!([row.body, row.edge]).to_string()
+    match &row.between {
+        // One edge can meet several of the other body's: the part it runs over tells them apart.
+        Some(other) => json!([row.body, row.edge, other.body, other.edge, other.edge_fractions]).to_string(),
+        None => json!([row.body, row.edge]).to_string(),
+    }
 }
 fn record_label(row: &ContinuityDetail) -> String {
-    msg!("ui.details_seam", body = &row.body, edge = &row.edge.to_string()).tr()
+    let seam = msg!("ui.details_seam", body = &row.body, edge = &row.edge.to_string()).tr();
+    match &row.between {
+        Some(other) => {
+            let other = msg!("ui.details_seam", body = &other.body, edge = &other.edge.to_string()).tr();
+            msg!("ui.details_seam_between", first = &seam, second = &other).tr()
+        }
+        None => seam,
+    }
 }
-fn selected<'a>(app: &SolveApp, rows: &'a [ContinuityDetail]) -> Option<&'a ContinuityDetail> {
-    app.viewport_status.selected_record.as_ref().and_then(|id| rows.iter().find(|row| record_id(row) == *id)).or_else(|| rows.first())
+
+/// A row of the Continuity list: a seam, or a part of an edge with no partner.
+enum Record {
+    Seam(Box<ContinuityDetail>),
+    Open(Box<ContinuityOpenDetail>),
+}
+
+impl Record {
+    /// Everything shown: the seams, then the open pieces.
+    fn all(app: &SolveApp) -> Vec<Record> {
+        let seams = app.session.continuity_details().into_iter().map(|row| Record::Seam(Box::new(row)));
+        seams.chain(app.session.continuity_open_details().into_iter().map(|row| Record::Open(Box::new(row)))).collect()
+    }
+
+    fn id(&self) -> String {
+        match self {
+            Record::Seam(row) => record_id(row),
+            // One edge can leave the same part open beside each of several bodies.
+            Record::Open(row) => {
+                let beside: Vec<&String> = row.search.bodies.iter().map(|side| &side.body).filter(|body| **body != row.body).collect();
+                json!([row.body, row.edge, "open", row.edge_fractions, beside]).to_string()
+            }
+        }
+    }
+
+    fn label(&self) -> String {
+        match self {
+            Record::Seam(row) => record_label(row),
+            Record::Open(row) => msg!("ui.details_seam", body = &row.body, edge = &row.edge.to_string()).tr(),
+        }
+    }
+
+    fn current(&self) -> bool {
+        match self {
+            Record::Seam(row) => row.current,
+            Record::Open(row) => row.current,
+        }
+    }
+
+    /// The measurement between two bodies that found it.
+    fn search(&self) -> Option<&ContinuitySearch> {
+        match self {
+            Record::Seam(row) => row.between.as_ref().map(|between| &between.search),
+            Record::Open(row) => Some(&row.search),
+        }
+    }
+
+    /// Its measurement's stations and its gap, angle and curvature tolerances.
+    fn measured_with(&self) -> (usize, [f64; 3]) {
+        match self {
+            Record::Seam(row) => (row.samples, [row.gap_tolerance_mm, row.angle_tolerance_deg, row.curvature_tolerance_per_mm]),
+            Record::Open(row) => (row.samples, [row.gap_tolerance_mm, row.angle_tolerance_deg, row.curvature_tolerance_per_mm]),
+        }
+    }
+}
+
+fn selected<'a>(app: &SolveApp, rows: &'a [Record]) -> Option<&'a Record> {
+    app.viewport_status.selected_record.as_ref().and_then(|id| rows.iter().find(|row| row.id() == *id)).or_else(|| rows.first())
 }
 
 pub(crate) fn primary(effect: &StatusItem) -> &'static str {
@@ -211,6 +281,11 @@ pub(crate) fn description(app: &SolveApp, effect: &StatusItem) -> Details {
         }
         StatusSetting::Environment | StatusSetting::ControlNet { .. } => {}
     }
+    // The direction taken from the model, or turned round (#38920).
+    if direction_params(effect, Vec3::Z).is_some() {
+        details.actions.push(("direction_selection".into(), tr!("ui.details_use_selection").to_owned()));
+        details.actions.push(("direction_reverse".into(), tr!("Reverse").to_owned()));
+    }
     if effect.command != "inspect.continuity"
         && effect.command != "inspect.thickness"
         && effect.has_key
@@ -234,29 +309,35 @@ pub(crate) fn description(app: &SolveApp, effect: &StatusItem) -> Details {
 
 fn continuity_description(app: &SolveApp, details: &mut Details) {
     use solidcraft_engine::status_details::ContinuityVerdict as V;
-    let rows = app.session.continuity_details();
-    let Some(row) = selected(app, &rows) else { return };
+    let records = Record::all(app);
+    let Some(record) = selected(app, &records) else { return };
     details.caption = Some(tr(msg!("ui.details_continuity_caption")));
-    let index = rows.iter().position(|other| record_id(other) == record_id(row)).unwrap_or(0);
+    let index = records.iter().position(|other| other.id() == record.id()).unwrap_or(0);
     let (scale, unit) = crate::prefs::unit_scale(&app.session.doc.units);
+    let (samples, [gap, angle, curvature]) = record.measured_with();
     details.settings = vec![
-        field("record", "ui.details_edit_seam", DetailValue::Choice { selected: index, options: rows.iter().map(record_label).collect() }),
-        field("gap", "ui.details_gap", length(app, row.gap_tolerance_mm)),
-        field("angle", "ui.details_angle", DetailValue::Angle(row.angle_tolerance_deg)),
-        field("curvature", "ui.details_curvature", number(row.curvature_tolerance_per_mm / scale, 0.0, 1e9 / scale, &format!(" /{unit}"))),
-        field("samples", "ui.details_samples", number(row.samples as f64, 3.0, 257.0, "")),
+        field("record", "ui.details_edit_seam", DetailValue::Choice { selected: index, options: records.iter().map(Record::label).collect() }),
+        field("gap", "ui.details_gap", length(app, gap)),
+        field("angle", "ui.details_angle", DetailValue::Angle(angle)),
+        field("curvature", "ui.details_curvature", number(curvature / scale, 0.0, 1e9 / scale, &format!(" /{unit}"))),
+        field("samples", "ui.details_samples", number(samples as f64, 3.0, 257.0, "")),
     ];
-    for setting in details.settings.iter_mut().skip(1) {
-        setting.enabled = row.current;
+    if let Some(search) = record.search() {
+        details.caption = Some(tr(msg!("ui.details_continuity_between_caption")));
+        details.settings.push(field("search", "ui.continuity_search", length(app, search.search_mm)));
     }
-    if !row.current {
+    for setting in details.settings.iter_mut().skip(1) {
+        setting.enabled = record.current();
+    }
+    if !record.current() {
         details.caption = Some(tr(msg!("ui.details_continuity_stale")));
     }
+    let seams = || records.iter().filter_map(|record| if let Record::Seam(row) = record { Some(row) } else { None });
     let t = solidcraft_theme::Tokens::get();
     for (label, colour, count) in [
-        ("ui.details_smooth", t.continuity[0], rows.iter().filter(|s| s.verdict == V::Smooth).count()),
-        ("ui.details_jump", t.continuity[1], rows.iter().filter(|s| s.verdict == V::CurvatureJump).count()),
-        ("ui.details_sharp_gap", t.continuity[2], rows.iter().filter(|s| matches!(s.verdict, V::Sharp | V::Gap)).count()),
+        ("ui.details_smooth", t.continuity[0], seams().filter(|s| s.verdict == V::Smooth).count()),
+        ("ui.details_jump", t.continuity[1], seams().filter(|s| s.verdict == V::CurvatureJump).count()),
+        ("ui.details_sharp_gap", t.continuity[2], seams().filter(|s| matches!(s.verdict, V::Sharp | V::Gap)).count()),
     ] {
         details.key.push(DetailKey {
             colour,
@@ -267,15 +348,35 @@ fn continuity_description(app: &SolveApp, details: &mut Details) {
             pattern_colour: (label == "ui.details_sharp_gap").then_some(t.continuity[3]),
         });
     }
+    let open = records.iter().filter(|record| matches!(record, Record::Open(_))).count();
+    if open > 0 {
+        details.key.push(DetailKey {
+            colour: t.continuity[3],
+            pattern: false,
+            label: solidcraft_ui_text::tr_by_id("ui.continuity_open").to_owned(),
+            value: open.to_string(),
+            numeric: false,
+            pattern_colour: None,
+        });
+    }
     details.findings_title = tr(msg!("ui.details_worst_seams"));
-    details.findings_count = Some(rows.len().to_string());
-    let mut findings: Vec<_> = rows.iter().collect();
+    details.findings_count = Some(records.len().to_string());
+    // What has no partner first: it never passes. The longest leads.
+    let mut pieces: Vec<_> = records.iter().filter_map(|r| if let Record::Open(row) = r { Some((r.id(), r.label(), row)) } else { None }).collect();
+    pieces.sort_by(|(.., a), (.., b)| b.length_mm.total_cmp(&a.length_mm));
+    let mut findings: Vec<_> = seams().collect();
     findings.sort_by(|a, b| {
         b.verdict.cmp(&a.verdict).then_with(|| b.gap_mm.total_cmp(&a.gap_mm)).then_with(|| b.normal_angle_deg.total_cmp(&a.normal_angle_deg))
     });
-    details.findings = findings
-        .into_iter()
-        .map(|row| {
+    let pieces = pieces.into_iter().map(|(id, label, row)| DetailFinding {
+        id,
+        label,
+        value: crate::sketch_tools::open_label(app, row.length_mm),
+        warning: true,
+        target: row.current,
+    });
+    details.findings = pieces
+        .chain(findings.into_iter().map(|row| {
             let value = match row.verdict {
                 V::Gap => format!("G0 {}", crate::prefs::show_mm(app, row.gap_mm, 1)),
                 V::Sharp => format!("G1 {}°", row.normal_angle_deg),
@@ -283,9 +384,48 @@ fn continuity_description(app: &SolveApp, details: &mut Details) {
                 V::Smooth => format!("G2 {} /{unit}", row.curvature_jump_per_mm / scale),
             };
             DetailFinding { id: record_id(row), label: record_label(row), value, warning: row.verdict != V::Smooth, target: row.current }
-        })
+        }))
         .collect();
     details.actions.push(("copy".into(), tr(msg!("ui.details_copy_list"))));
+}
+
+/// The direction an analysis looks along: Draft's pull, Accessibility's tool, Overhang's build.
+fn direction_of(effect: &StatusItem) -> Option<Vec3> {
+    match effect.setting {
+        StatusSetting::Draft { pull: [x, y, z], .. }
+        | StatusSetting::Accessibility { direction: [x, y, z] }
+        | StatusSetting::Overhang { direction: [x, y, z], .. } => Some(Vec3::new(x, y, z)),
+        _ => None,
+    }
+}
+
+/// The analysis on show along `direction`, its other settings as they are. `None` for one
+/// without a direction.
+fn direction_params(effect: &StatusItem, direction: Vec3) -> Option<Value> {
+    let direction = [direction.x, direction.y, direction.z];
+    match effect.setting {
+        StatusSetting::Draft { angle_deg, .. } => Some(json!({"pull":direction,"angle":angle_deg})),
+        StatusSetting::Accessibility { .. } => Some(json!({"direction":direction})),
+        StatusSetting::Overhang { angle_deg, angle_tolerance_deg, .. } => {
+            Some(json!({"direction":direction,"angle":angle_deg,"angle_tolerance_deg":angle_tolerance_deg}))
+        }
+        _ => None,
+    }
+}
+
+/// The direction the one selected item gives: a planar face's normal (out of the material), a
+/// plane's normal, or the axis of a straight or round edge, a round face, a sketch line or an axis.
+/// All of them are unit vectors.
+fn selected_direction(app: &SolveApp) -> Option<Vec3> {
+    let [sel] = app.session.selection.as_slice() else { return None };
+    Some(match sel {
+        Sel::Plane { name, feature } => crate::dialogs::plane_of_pick(&app.session, name, *feature)?.normal(),
+        Sel::Face { body, index, .. } => match crate::dialogs::planar_face(&app.session, body, *index) {
+            Some((_, normal)) => normal,
+            None => crate::dialogs::axis_of(app, sel)?.1,
+        },
+        _ => crate::dialogs::picked_axis(app, sel)?.1,
+    })
 }
 
 /// Rebuild a complete command from current Session values for every single-field edit.
@@ -395,14 +535,35 @@ pub(crate) fn edit_params(app: &SolveApp, effect: &StatusItem, id: &str, value: 
             Some(params)
         }
         StatusSetting::Continuity { .. } => {
-            let rows = app.session.continuity_details();
-            let row = selected(app, &rows).filter(|row| row.current)?;
+            let records = Record::all(app);
+            let record = selected(app, &records).filter(|record| record.current())?;
             let scale = crate::prefs::unit_scale(&app.session.doc.units).0;
-            let samples = if id == "samples" { scalar(value)? } else { row.samples as f64 };
-            Some(json!({"body":row.body,"edges":[{"index":row.edge}],"add":true,"samples":samples,
-                "gap_tolerance_mm":if id=="gap"{scalar(value)?}else{row.gap_tolerance_mm},
-                "angle_tolerance_deg":if id=="angle"{scalar(value)?}else{row.angle_tolerance_deg},
-                "curvature_tolerance_per_mm":if id=="curvature"{scalar(value)?*scale}else{row.curvature_tolerance_per_mm}}))
+            let (samples, [gap, angle, curvature]) = record.measured_with();
+            let samples = if id == "samples" { scalar(value)? } else { samples as f64 };
+            let mut params = json!({"add":true,"samples":samples,
+                "gap_tolerance_mm":if id=="gap"{scalar(value)?}else{gap},
+                "angle_tolerance_deg":if id=="angle"{scalar(value)?}else{angle},
+                "curvature_tolerance_per_mm":if id=="curvature"{scalar(value)?*scale}else{curvature}});
+            match (record.search(), record) {
+                // Measured with the seam's partner: the whole measurement between the two again.
+                (Some(search), _) => {
+                    let side = |side: &ContinuitySide| {
+                        if side.edges.is_empty() {
+                            return json!(side.body);
+                        }
+                        let edges: Vec<Value> = side.edges.iter().map(|index| json!({ "index": index })).collect();
+                        json!({"body":side.body,"edges":edges})
+                    };
+                    params["between"] = search.bodies.iter().map(side).collect();
+                    params["search_mm"] = json!(if id == "search" { scalar(value)? } else { search.search_mm });
+                }
+                (None, Record::Seam(row)) => {
+                    params["body"] = json!(row.body);
+                    params["edges"] = json!([{"index":row.edge}]);
+                }
+                (None, Record::Open(_)) => return None,
+            }
+            Some(params)
         }
         StatusSetting::Environment | StatusSetting::Isolate { .. } | StatusSetting::ControlNet { .. } => None,
     }
@@ -422,11 +583,24 @@ fn axis_value(value: &DetailValue) -> Option<[f64; 3]> {
     if let DetailValue::Axis { value, .. } = value { Some(*value) } else { None }
 }
 
+/// The points of the seam or open piece `id` names, while its geometry still is as measured.
+fn target_points<'s>(session: &'s solidcraft_engine::Session, id: &str) -> Option<&'s [cad_values::Vec3]> {
+    if let Ok((body, edge)) = serde_json::from_str::<(String, usize)>(id) {
+        return session.continuity_target_points(&body, edge);
+    }
+    let seam = session.continuity.iter().zip(session.continuity_details()).find(|(_, row)| row.current && record_id(row) == id);
+    if let Some((seam, _)) = seam {
+        return Some(&seam.points);
+    }
+    let open = session.continuity_open.iter().zip(session.continuity_open_details());
+    open.into_iter().find(|(_, row)| row.current && Record::Open(Box::new(row.clone())).id() == id).map(|(piece, _)| piece.points.as_slice())
+}
+
 pub(crate) fn dispatch(app: &mut SolveApp, ctx: &egui::Context, owner: &str, event: DetailEvent) {
     let Some(effect) = app.session.status_items().into_iter().find(|effect| crate::viewport_status::identity(effect) == owner) else { return };
     match event {
         DetailEvent::Change(id, DetailValue::Choice { selected, .. }) if id == "record" && effect.command == "inspect.continuity" => {
-            app.viewport_status.selected_record = app.session.continuity_details().get(selected).map(record_id);
+            app.viewport_status.selected_record = Record::all(app).get(selected).map(Record::id);
         }
         // Whether clicks select the parts drawn: a display setting too.
         DetailEvent::Change(id, DetailValue::Choice { selected, .. })
@@ -447,15 +621,25 @@ pub(crate) fn dispatch(app: &mut SolveApp, ctx: &egui::Context, owner: &str, eve
             }
         }
         DetailEvent::Change(id, value) => {
-            if let Some(params) = edit_params(app, &effect, &id, &value)
-                && let Err(error) = app.run(&effect.command, params)
-            {
-                app.set_status(error, true);
+            // A changed search distance finds other pieces: the measurement stays the one edited.
+            let searched = (id == "search").then(|| selected(app, &Record::all(app)).and_then(|record| record.search().cloned())).flatten();
+            let Some(params) = edit_params(app, &effect, &id, &value) else { return };
+            match app.run(&effect.command, params.clone()) {
+                Err(error) => app.set_status(error, true),
+                Ok(reply) => {
+                    if effect.command == "inspect.continuity" {
+                        crate::sketch_tools::between_edited(app, &params, &reply);
+                    }
+                    if let Some(old) = searched
+                        && let Some(record) = Record::all(app).iter().find(|record| record.search().is_some_and(|search| search.same_bodies(&old)))
+                    {
+                        app.viewport_status.selected_record = Some(record.id());
+                    }
+                }
             }
         }
         DetailEvent::Target(id) if effect.command == "inspect.continuity" => {
-            let Some((body, edge)) = serde_json::from_str::<(String, usize)>(&id).ok() else { return };
-            let Some(points) = app.session.continuity_target_points(&body, edge) else { return };
+            let Some(points) = target_points(&app.session, &id) else { return };
             let mut bounds = solidcraft_engine::geom::Aabb3::EMPTY;
             for point in points {
                 bounds.add(*point);
@@ -472,7 +656,14 @@ pub(crate) fn dispatch(app: &mut SolveApp, ctx: &egui::Context, owner: &str, eve
         }
         DetailEvent::Action(id) if id == "copy" && effect.command == "inspect.continuity" => {
             let rows = app.session.continuity_details();
-            if let Ok(text) = serde_json::to_string_pretty(&rows) {
+            let open = app.session.continuity_open_details();
+            // The seams alone, as ever; with open pieces beside them, both by name.
+            let text = if open.is_empty() {
+                serde_json::to_string_pretty(&rows)
+            } else {
+                serde_json::to_string_pretty(&json!({"continuity":rows,"continuity_open":open}))
+            };
+            if let Ok(text) = text {
                 ctx.copy_text(text.clone());
                 app.clipboard_text = Some(text);
             }
@@ -480,6 +671,19 @@ pub(crate) fn dispatch(app: &mut SolveApp, ctx: &egui::Context, owner: &str, eve
         DetailEvent::Action(id) if id == "section_edit" && effect.command == "inspect.section" => {
             let plane = app.session.section.first().map(|plane| plane.id);
             crate::dialogs::edit_section_plane(app, plane);
+        }
+        DetailEvent::Action(id) if id == "direction_selection" || id == "direction_reverse" => {
+            // Taken off zero, so that a zero stays 0 and does not become -0.
+            let direction = if id == "direction_reverse" { direction_of(&effect).map(|d| Vec3::ZERO - d) } else { selected_direction(app) };
+            let Some(direction) = direction else {
+                app.set_status(tr!("ui.details_use_selection_none"), true);
+                return;
+            };
+            if let Some(params) = direction_params(&effect, direction)
+                && let Err(error) = app.run(&effect.command, params)
+            {
+                app.set_status(error, true);
+            }
         }
         DetailEvent::Action(_) | DetailEvent::Target(_) => {}
     }
@@ -556,7 +760,7 @@ pub(crate) fn legacy_legends(app: &SolveApp, ui: &mut egui::Ui, viewport: egui::
     if !app.preferences.viewport_analysis_status {
         descriptions.push(("analysis:legend", legacy_description(app)));
     }
-    if (!app.preferences.viewport_analysis_status || !app.preferences.viewport_status_details) && !app.session.continuity.is_empty() {
+    if (!app.preferences.viewport_analysis_status || !app.preferences.viewport_status_details) && app.session.continuity_shown() {
         let t = solidcraft_theme::Tokens::get();
         // Best to worst: the curvature-continuous orders share a colour, then a gap between faces.
         let mut classes: Vec<Option<solidcraft_engine::kernel::Continuity>> =

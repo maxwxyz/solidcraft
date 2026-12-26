@@ -122,6 +122,9 @@ thread_local! {
     static NO_CLOUD_SNAP: Cell<bool> = const { Cell::new(false) };
     /// The comb tool's options: comb length (a multiplier on the automatic length) and teeth.
     static COMB_OPTIONS: Cell<CombOptions> = const { Cell::new(CombOptions::DEFAULT) };
+    /// Continuity Analysis between two bodies: what its two fields hold, which one the next click
+    /// fills, and the search distance.
+    static BETWEEN: RefCell<Between> = const { RefCell::new(Between::EMPTY) };
     /// Project to Surface's direction (#6994): along this sketch's normal (false, the default) or
     /// along the normal of each curve's own sketch (true).
     static SURFACE_ALONG_CURVES: Cell<bool> = const { Cell::new(false) };
@@ -137,6 +140,8 @@ thread_local! {
     static TOOL: RefCell<Option<(Vec<Vec2>, bool, bool)>> = const { RefCell::new(None) };
     /// The image file a Canvas or Decal tool places.
     static IMAGE: RefCell<Option<String>> = const { RefCell::new(None) };
+    /// The face a Canvas or Decal click was refused on, when a fixed plane would do.
+    static FIXED_OFFER: RefCell<Option<FixedOffer>> = const { RefCell::new(None) };
     /// The link the Repair Link tool gives a new source.
     static REPAIR: RefCell<Option<String>> = const { RefCell::new(None) };
     /// The tool finished its job with this click and ends.
@@ -401,14 +406,24 @@ pub fn start_hook(app: &mut SolveApp, id: &str) -> bool {
         return false;
     }
     if id == "inspect.continuity" {
-        // Every edge of the shown bodies at once; the tool stays for clicking single edges. With
-        // seams shaded, the button turns the analysis off.
+        // Two bodies selected are measured alone; else every edge of the shown bodies at once. The
+        // tool stays for clicking single edges. With seams shaded, the button turns the analysis
+        // off.
         MARKS.with(|m| m.borrow_mut().clear());
-        if !app.session.continuity.is_empty() {
+        let picked = between_selected(app);
+        BETWEEN.with(|b| *b.borrow_mut() = Between::EMPTY);
+        if app.session.continuity_shown() {
             if app.run(id, json!({"clear": true})).is_ok() {
                 app.set_status("Analysis off", false);
             }
             return false;
+        }
+        if let Some(sides) = picked {
+            // Two surface bodies, or a free edge of each, were selected: the seam between them,
+            // whatever else is shown (a mesh body has no seams to measure and is refused).
+            BETWEEN.with(|b| b.borrow_mut().sides = sides.map(Some));
+            measure_between(app);
+            return true;
         }
         let Ok(v) = app.run(id, json!({})) else { return false };
         let summary = &v["summary"];
@@ -495,8 +510,91 @@ pub(crate) fn is_canvas_image(path: &str) -> bool {
 pub(crate) fn start_image_placement(app: &mut SolveApp, command: &str, path: String) {
     app.home.open = false;
     IMAGE.with(|i| *i.borrow_mut() = Some(path));
+    FIXED_OFFER.with(|offer| *offer.borrow_mut() = None);
     app.last_command = solidcraft_engine::find_command(command).map(|spec| (spec.id.into(), spec.label.into()));
     app.tool = crate::tools::Tool::for_command(command);
+}
+
+/// A face the running Canvas or Decal tool was refused on because it can't keep an attachment:
+/// the Sketch panel offers "Use fixed plane" for it, as Create Sketch's window does (#37893).
+struct FixedOffer {
+    cmd: &'static str,
+    /// The face pick as it was sent, and where it was clicked.
+    plane: Value,
+    at: Vec3,
+    /// The design and its model as they were then: the pick's face index is good only for them.
+    design: (String, u64),
+}
+
+fn offer_design(app: &SolveApp) -> (String, u64) {
+    (app.session.document_id.clone(), app.session.model_revision())
+}
+
+/// Whether the running Canvas or Decal tool was refused on a face it can take as a fixed plane.
+pub(crate) fn fixed_plane_offered(app: &SolveApp) -> bool {
+    let Some(tool) = &app.tool else { return false };
+    FIXED_OFFER.with(|offer| offer.borrow().as_ref().is_some_and(|offer| offer.cmd == tool.cmd && offer.design == offer_design(app)))
+}
+
+/// "Use fixed plane": place the image on the refused face's plane as it is now.
+pub(crate) fn place_on_fixed_plane(app: &mut SolveApp) {
+    if !fixed_plane_offered(app) {
+        return;
+    }
+    let Some(FixedOffer { cmd, mut plane, at, .. }) = FIXED_OFFER.with(|offer| offer.borrow_mut().take()) else { return };
+    if let Some(pick) = plane.as_object_mut() {
+        pick.insert("fixed".into(), json!(true));
+    }
+    place_image(app, cmd, plane, at);
+}
+
+/// Place the Canvas or Decal tool's image on `plane` where it was clicked, and end the tool. On a
+/// face that can't keep an attachment the tool stays on and "Use fixed plane" is offered; the offer
+/// stays when it was used and refused, for another try.
+fn place_image(app: &mut SolveApp, cmd: &'static str, mut plane: Value, at: Vec3) {
+    FIXED_OFFER.with(|offer| *offer.borrow_mut() = None);
+    let Some(path) = IMAGE.with(|i| i.borrow().clone()) else { return };
+    // On the plane of the sketch being edited, the image follows a construction rectangle
+    // drawn around it in that sketch (#18405), when the tool's option in the Sketch Palette
+    // asks for it (`sketch_palette`, "Frame the image in the sketch"). The engine
+    // decides whether the image lies on that plane ("auto"); off it, the image is free.
+    // With no sketch open, the image is framed in a new sketch on its own plane (true).
+    let frame = app.preferences.frame_images_in_sketch.then(|| if app.session.active_sketch.is_some() { json!("auto") } else { json!(true) });
+    let on_face = plane.get("face").is_some();
+    let mut p = if cmd == "canvas.decal" {
+        json!({"path": path, "face": if on_face { plane.clone() } else { Value::Null }})
+    } else {
+        json!({"path": path, "plane": plane.clone(), "at": [at.x, at.y, at.z]})
+    };
+    if let (Some(frame), Some(o)) = (frame, p.as_object_mut()) {
+        o.insert("frame".into(), frame);
+    }
+    let used = plane.get("fixed").is_some();
+    let said = app.notice_frame.status_revision;
+    match app.run(cmd, p) {
+        Ok(v) => {
+            IMAGE.with(|i| *i.borrow_mut() = None);
+            app.tool = None;
+            // A framed image is placed and sized by its rectangle's constraints, not the card.
+            if let Some(id) = v.get("canvas").and_then(solidcraft_engine::doc::ids::ObjectId::from_json).filter(|_| v.get("frame").is_none()) {
+                app.tree.canvas_panel = Some(crate::browser::CanvasPanel::new(app, id, false));
+            }
+        }
+        Err(error) => {
+            if on_face && (used || crate::dialogs::names_fixed_plane(&error)) {
+                if let Some(pick) = plane.as_object_mut() {
+                    pick.remove("fixed");
+                }
+                let design = offer_design(app);
+                FIXED_OFFER.with(|offer| *offer.borrow_mut() = Some(FixedOffer { cmd, plane, at, design }));
+            }
+            // `SolveApp::run` reports what a command refuses, but not that a file operation is in
+            // progress, which it says before the command runs.
+            if app.notice_frame.status_revision == said {
+                app.set_status(error, true);
+            }
+        }
+    }
 }
 
 fn v3(v: &Value) -> Option<Vec3> {
@@ -598,6 +696,282 @@ fn comb_options_card(app: &mut SolveApp, ctx: &egui::Context, proj: &Proj) {
         });
     crate::scenario::publish_rect("comb_options", shown.response.rect);
     set_comb_options(app, options);
+}
+
+/// One of the two bodies Continuity Analysis measures between: a surface body, or one free edge
+/// of it.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct BetweenSide {
+    pub body: String,
+    pub edge: Option<usize>,
+}
+
+impl BetweenSide {
+    /// As an entry of `inspect.continuity`'s `between`.
+    fn param(&self) -> Value {
+        match self.edge {
+            Some(edge) => json!({"body": self.body, "edges": [{"index": edge}]}),
+            None => json!(self.body),
+        }
+    }
+
+    fn label(&self) -> String {
+        match self.edge {
+            Some(edge) => msg!("ui.details_seam", body = &self.body, edge = &edge.to_string()).tr(),
+            None => self.body.clone(),
+        }
+    }
+}
+
+/// Continuity Analysis's fields for two bodies that are not joined.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Between {
+    pub sides: [Option<BetweenSide>; 2],
+    /// The field the next click fills; none: a click measures an edge of one body, as ever.
+    pub active: Option<usize>,
+    /// How far apart two edges may lie and still be one seam, mm.
+    pub search_mm: f64,
+    /// What the details set for these two bodies, as [`Between::SETTINGS`] names it; none: the
+    /// command's own value.
+    pub settings: [Option<f64>; 4],
+}
+
+impl Between {
+    const EMPTY: Between =
+        Between { sides: [None, None], active: None, search_mm: solidcraft_engine::kernel::DEFAULT_SEARCH_MM, settings: [None; 4] };
+    /// The search distances the field takes, mm.
+    const SEARCH: std::ops::RangeInclusive<f64> = 1e-6..=1e6;
+    /// The parameters of a measurement the details edit and the fields do not show.
+    const SETTINGS: [&str; 4] = ["samples", "gap_tolerance_mm", "angle_tolerance_deg", "curvature_tolerance_per_mm"];
+
+    /// Whether both fields are filled, with these two bodies in either order.
+    fn holds(&self, one: &str, other: &str) -> bool {
+        let [Some(first), Some(second)] = &self.sides else { return false };
+        (first.body == one && second.body == other) || (first.body == other && second.body == one)
+    }
+}
+
+impl Default for Between {
+    fn default() -> Self {
+        Self::EMPTY
+    }
+}
+
+/// What a tool keeps beside the app's own state that belongs to the design it runs in: Continuity
+/// Analysis's fields, whose bodies are named by that design, and the analysis markers.
+#[derive(Default)]
+pub(crate) struct ToolWork {
+    between: Between,
+    marks: Vec<(Vec3, String)>,
+}
+
+/// Take the running tool's [`ToolWork`], to keep with its design; the next one starts empty.
+pub(crate) fn take_work() -> ToolWork {
+    ToolWork { between: BETWEEN.with(|b| b.replace(Between::EMPTY)), marks: MARKS.with(|m| m.take()) }
+}
+
+/// Give a design's tool back what [`take_work`] kept of it.
+pub(crate) fn put_work(work: ToolWork) {
+    BETWEEN.with(|b| *b.borrow_mut() = work.between);
+    MARKS.with(|m| *m.borrow_mut() = work.marks);
+}
+
+/// What the Continuity tool's two fields hold now.
+pub(crate) fn between() -> Between {
+    BETWEEN.with(|b| b.borrow().clone())
+}
+
+/// The two sides a selection made before the tool started names: exactly two different surface
+/// bodies, or one free edge of each.
+fn between_selected(app: &SolveApp) -> Option<[BetweenSide; 2]> {
+    let [a, b] = app.session.selection.as_slice() else { return None };
+    let side = |sel: &solidcraft_engine::Sel| match sel {
+        solidcraft_engine::Sel::Body { name } => Some(BetweenSide { body: name.clone(), edge: None }),
+        solidcraft_engine::Sel::Edge { body, index, .. } => Some(BetweenSide { body: body.clone(), edge: Some(*index) }),
+        _ => None,
+    };
+    let sides = [side(a)?, side(b)?];
+    let [one, other] = &sides;
+    let taken = one.body != other.body && sides.iter().all(|s| app.session.continuity_side(&s.body, s.edge).is_ok());
+    taken.then_some(sides)
+}
+
+/// Fill the field a click goes to with what was clicked and go on to the other one while that is
+/// empty; with both filled, measure. A body the analysis cannot take leaves the fields as they
+/// were and says why.
+fn fill_between(app: &mut SolveApp, field: usize, side: BetweenSide) {
+    if let Err(error) = app.session.continuity_side(&side.body, side.edge) {
+        app.set_status(error.to_string(), true);
+        return;
+    }
+    let both = BETWEEN.with(|b| {
+        let mut b = b.borrow_mut();
+        let before = b.sides.clone();
+        // One body cannot be both: it moves to the field picked for it.
+        for kept in &mut b.sides {
+            if kept.as_ref().is_some_and(|kept| kept.body == side.body) {
+                *kept = None;
+            }
+        }
+        if let Some(slot) = b.sides.get_mut(field) {
+            *slot = Some(side);
+        }
+        // What the details set for two bodies is not another pair's.
+        if !matches!(&before, [Some(one), Some(other)] if b.holds(&one.body, &other.body)) {
+            b.settings = Between::EMPTY.settings;
+        }
+        b.active = b.sides.iter().position(Option::is_none);
+        b.active.is_none()
+    });
+    if both {
+        measure_between(app);
+    } else {
+        app.set_tool_hint(tr!("ui.continuity_between_hint"));
+    }
+}
+
+/// Measure between the two bodies the fields hold, beside the seams shown, as the details last had
+/// them measured, and pin the numbers ([`pin_between`]).
+fn measure_between(app: &mut SolveApp) {
+    let Between { sides: [Some(a), Some(b)], search_mm, settings, .. } = between() else { return };
+    let mut params = json!({"between": [a.param(), b.param()], "search_mm": search_mm, "add": true});
+    for (key, value) in Between::SETTINGS.into_iter().zip(settings) {
+        if let Some(value) = value {
+            params[key] = json!(value);
+        }
+    }
+    let Ok(v) = app.run("inspect.continuity", params) else { return };
+    pin_between(app, &v);
+    let count = |key: &str| v["summary"][key].as_u64().unwrap_or(0).to_string();
+    let open_length = crate::prefs::show_mm(app, v["summary"]["open_length_mm"].as_f64().unwrap_or(0.0), 1);
+    app.set_localized_status(msg!("ui.continuity_between_result", seams = &count("edges"), open = &count("open"), length = &open_length).tr(), false);
+}
+
+/// The two bodies an `inspect.continuity` reply `v` measured between; none: it measured inside
+/// bodies.
+fn between_names(v: &Value) -> Option<[&str; 2]> {
+    let [one, other] = v["between"].as_array()?.as_slice() else { return None };
+    Some([one.as_str()?, other.as_str()?])
+}
+
+/// Pin what the reply `v` measured between two bodies, in place of the numbers pinned before: each
+/// seam's where it is worst, each open piece's length at its middle.
+fn pin_between(app: &SolveApp, v: &Value) {
+    let Some(names) = between_names(v) else { return };
+    let mut marks = Vec::new();
+    for seam in v["seams"].as_array().into_iter().flatten() {
+        let worst = match seam["order"].as_str().and_then(Continuity::parse) {
+            None => "gap_mm",
+            Some(Continuity::G0) => "normal_angle_deg",
+            Some(order) => next_measure(order).map_or("curvature_jump_per_mm", |(key, ..)| key),
+        };
+        if let Some(at) = v3(&seam[worst]["at"]) {
+            marks.push((at, continuity_label(app, seam)));
+        }
+    }
+    for piece in &app.session.continuity_open {
+        let of_these = piece.details.search.bodies.iter().all(|side| names.contains(&side.body.as_str()));
+        if of_these && let Some(at) = piece.points.get(piece.points.len() / 2) {
+            marks.push((*at, open_label(app, piece.details.length_mm)));
+        }
+    }
+    MARKS.with(|m| *m.borrow_mut() = marks);
+}
+
+/// An open piece's words: it has no partner, and how long it is.
+pub(crate) fn open_label(app: &SolveApp, length_mm: f64) -> String {
+    msg!("ui.continuity_open_length", length = &crate::prefs::show_mm(app, length_mm, 1)).tr()
+}
+
+/// The details had `inspect.continuity` measure again with `params`, answered by `reply`. Between
+/// the two bodies the fields hold, the fields take over how it was measured, whether anything was
+/// found or not, and the numbers pinned are the new ones.
+pub(crate) fn between_edited(app: &SolveApp, params: &Value, reply: &Value) {
+    let Some([one, other]) = between_names(reply) else { return };
+    let held = BETWEEN.with(|b| {
+        let mut b = b.borrow_mut();
+        let held = b.holds(one, other);
+        if held {
+            b.search_mm = params["search_mm"].as_f64().unwrap_or(b.search_mm);
+            b.settings = Between::SETTINGS.map(|key| params[key].as_f64());
+        }
+        held
+    });
+    if held {
+        pin_between(app, reply);
+    }
+}
+
+/// The Continuity tool's fields while it runs, where a tool's floating editor opens (clear of the
+/// ribbon, the Browser and the status pill): the two surface bodies (or a free edge of each) to
+/// measure between, and the search distance. A click in a field gives it the next click in the view.
+fn continuity_between_card(app: &mut SolveApp, ctx: &egui::Context, proj: &Proj) {
+    if app.tool.as_ref().map(|t| t.cmd) != Some("inspect.continuity") {
+        return;
+    }
+    let tk = solidcraft_theme::Tokens::get();
+    let room = crate::shell::tool_drag_rect(app, proj.rect).width() - 2.0 * tk.space_16;
+    let width = tk.form_card_width.min(room).max(0.0);
+    let gap = crate::ui_kit::Container::for_layout(app.ui.layout, crate::ui_kit::Surface::Feature).gap();
+    let (pivot, at) = crate::shell::floating_editor_anchor(app, ctx);
+    let before = between();
+    let mut now = before.clone();
+    let (units, decimals) = (app.session.doc.units.clone(), app.preferences.length_decimals);
+    let shown = crate::ui_kit::Container::new(ctx, crate::ui_kit::Surface::Canvas)
+        .area(egui::Id::unique("sc_continuity_between"))
+        .pivot(pivot)
+        .fixed_pos(at - egui::vec2(gap, 0.0))
+        .order(egui::Order::Foreground)
+        .show(ctx, |ui| {
+            crate::ui_kit::Container::popup_frame(ui.style()).fill(tk.dialog_body).inner_margin(tk.space_8).show(ui, |ui| {
+                crate::ui_kit::scope(ui, |ui| {
+                    ui.set_width(width);
+                    for (field, label) in ["ui.continuity_between_first", "ui.continuity_between_second"].into_iter().enumerate() {
+                        let held = before.sides.get(field).and_then(Option::as_ref);
+                        let text = held.map_or_else(|| tr!("ui.continuity_between_pick").to_string(), BetweenSide::label);
+                        let state = crate::ui_kit::Selection { active: before.active == Some(field), filled: held.is_some() };
+                        let chip = crate::ui_kit::row(ui, label, |ui| {
+                            ui.horizontal(|ui| {
+                                let chip = crate::ui_kit::selection_field(ui, &text, state);
+                                if held.is_some() {
+                                    let square = egui::Vec2::splat(tk.space_24);
+                                    let at = egui::pos2(chip.rect.right() - square.x / 2.0, chip.rect.center().y);
+                                    let rect = egui::Rect::from_center_size(at, square);
+                                    if crate::ui_kit::icon_button_at(ui, rect, "close", "Clear the selection").clicked()
+                                        && let Some(slot) = now.sides.get_mut(field)
+                                    {
+                                        *slot = None;
+                                    }
+                                }
+                                chip
+                            })
+                            .inner
+                        });
+                        crate::scenario::publish_target(&format!("continuity_between:{field}"), chip.rect);
+                        if chip.clicked() {
+                            now.active = if before.active == Some(field) { None } else { Some(field) };
+                        }
+                        chip.backing_on_hover_text(tr!("ui.continuity_between_tip"));
+                    }
+                    crate::ui_kit::row(ui, "ui.continuity_search", |ui| {
+                        crate::ui_kit::bounded_length_field(ui, &mut now.search_mm, &units, decimals, Between::SEARCH, 0.05)
+                    })
+                    .backing_on_hover_text(tr!("ui.continuity_search_tip"));
+                });
+            });
+        });
+    crate::scenario::publish_rect("continuity_between", shown.response.rect);
+    if now == before {
+        return;
+    }
+    let searched = now.search_mm.to_bits() != before.search_mm.to_bits();
+    if now.active.is_some() && now.active != before.active {
+        app.set_tool_hint(tr!("ui.continuity_between_hint"));
+    }
+    BETWEEN.with(|b| *b.borrow_mut() = now);
+    if searched {
+        measure_between(app);
+    }
 }
 
 /// Whether Project to Surface projects along the normal of each curve's own sketch.
@@ -937,6 +1311,11 @@ pub(crate) fn with_clicked_tool<R>(app: &mut SolveApp, f: impl FnOnce(&mut Solve
     out
 }
 
+/// Whether a tool's click is running ([`with_clicked_tool`]).
+pub(crate) fn clicking() -> bool {
+    TOOL.with(|c| c.borrow().is_some())
+}
+
 /// Snap a cursor point on the sketch plane to what is inferred while drawing: a crossing of
 /// two curves, a line's midpoint, or alignment (horizontal/vertical) with the previous point
 /// of the tool. None: nothing near, use the grid.
@@ -965,7 +1344,12 @@ pub fn refine_snap(
     let arc_snap = arc_tool && app.preferences.sketch_arc_tangent_snap;
     let line_tool = line_tool && !arc_snap;
     let prev = own.last().copied();
-    let mid_only = crate::tool_modifiers::target_midpoint();
+    // A snap held with `]` or `[` stands instead of what the cursor is on: a fixed place is a
+    // locked snap, and on a curve the point goes on as if the cursor were on that curve.
+    let held = crate::snap_cycle::held(app, sk, lp);
+    let lp = held.as_ref().map_or(lp, crate::snap_cycle::Snap::at);
+    let free = held.is_none();
+    let mid_only = free && crate::tool_modifiers::target_midpoint();
     // Shift midpoint mode: widen the midpoint capture a little and skip other inferences.
     let mid_tol = if mid_only { tol * 1.5 } else { tol };
     let align_points = app.preferences.sketch_align_points;
@@ -993,7 +1377,7 @@ pub fn refine_snap(
     // crossings, off-circle tangent points, and circle centers/rims.
     let mut reference_point = false;
     let mut locked: Option<(Vec2, &'static str, Option<String>, Vec<SnapTarget>, Option<crate::inference::Inference>)> = None;
-    let hits = pick(app, proj, a);
+    let hits = if free { pick(app, proj, a) } else { Vec::new() };
     for h in hits.iter().cloned() {
         if let Hit::Vertex { point, body } = h {
             use solidcraft_engine::snap::SnapKind;
@@ -1013,7 +1397,12 @@ pub fn refine_snap(
             break;
         }
     }
+    if let Some(crate::snap_cycle::Snap::At { at, label, arg, curves }) = &held {
+        locked =
+            Some((*at, *label, Some(arg.clone()), curves.iter().cloned().map(SnapTarget::Curve).chain([SnapTarget::Point(*at)]).collect(), None));
+    }
     if locked.is_none()
+        && free
         && !mid_only
         && let Some((q, i, j)) = solidcraft_engine::sketch::nearest_curve_intersection(sk, lp, tol)
         && let (Some(ca), Some(cb)) = (sk.curves.get(i), sk.curves.get(j))
@@ -1021,7 +1410,7 @@ pub fn refine_snap(
         let arg = Some(format!("x:{}+{}:{},{}", ca.id, cb.id, q.x, q.y));
         locked = Some((q, "X", arg, vec![SnapTarget::Curve(ca.id.clone()), SnapTarget::Curve(cb.id.clone())], None));
     }
-    if locked.is_none() {
+    if locked.is_none() && free {
         let mut best_mid: Option<(f64, String, Vec2)> = None;
         for (i, c) in sk.curves.iter().enumerate() {
             if let solidcraft_engine::sketch::CurveKind::Line { .. } = c.kind
@@ -1046,6 +1435,7 @@ pub fn refine_snap(
     // never tied to the cloud, so moving, reloading or deleting the cloud leaves it in place.
     // The snap is for drawing: the Dimension tool and paste don't take it.
     if locked.is_none()
+        && free
         && !mid_only
         && app.preferences.sketch_snap_to_point_clouds
         && !NO_CLOUD_SNAP.with(Cell::get)
@@ -1064,6 +1454,7 @@ pub fn refine_snap(
     // without this snap (#20859); otherwise it is a free coordinate and adds no constraint.
     let mut crossing = None;
     if locked.is_none()
+        && free
         && !mid_only
         && app.preferences.sketch_recent_snap
         && let Some(meeting) = app.viewport.tracking.meeting_of(sk, plane, proj, a)
@@ -1072,6 +1463,7 @@ pub fn refine_snap(
         crossing = Some(meeting);
     }
     if locked.is_none()
+        && free
         && !mid_only
         && line_tool
         && let Some(pr) = prev
@@ -1099,7 +1491,8 @@ pub fn refine_snap(
     // on (#20719), exact: the point of that tangent circle nearest the cursor. It and the centre
     // snap below win over an earlier snap when their point is nearer the cursor.
     let mut arc_locked = false;
-    if !mid_only
+    if free
+        && !mid_only
         && arc_snap
         && let [start, end] = own[..]
         && let Some(i) = crate::inference::arc_tangent(sk, start, end, lp, tol)
@@ -1109,7 +1502,8 @@ pub fn refine_snap(
         arc_locked = true;
     }
     // 3-Point Arc: the centre lands on a sketch point (#20719); the click keeps it there.
-    if !mid_only
+    if free
+        && !mid_only
         && arc_snap
         && !(arc_locked && locked.as_ref().is_some_and(|l| l.1 == "T"))
         && let [start, end] = own[..]
@@ -1183,7 +1577,9 @@ pub fn refine_snap(
     };
 
     let mut best_on: Option<(f64, usize, String, Vec2)> = None;
-    if !mid_only {
+    if let Some(crate::snap_cycle::Snap::On { at, index, id }) = &held {
+        best_on = Some((0.0, *index, id.clone(), *at));
+    } else if !mid_only {
         for (i, c) in sk.curves.iter().enumerate() {
             let (d, q) = match sk.shape(i) {
                 Some(sh) => (sh.dist(lp), sh.project(lp)),
@@ -1669,16 +2065,6 @@ enum Mode {
     Steps,
 }
 
-/// Whether a click with tool `id` acts on `hit`: what is under the pointer lights up only when
-/// the tool takes it, so the hover shows what a click does and lights nothing over a view the
-/// tool draws (Continuity Analysis's seam colours on a face the tool ignores).
-pub fn takes(id: &str, hit: &Hit) -> bool {
-    match id {
-        "inspect.continuity" => matches!(hit, Hit::Edge { .. }),
-        _ => true,
-    }
-}
-
 /// Whether a tool places points on the sketch plane (and so takes snap points, #11229).
 pub fn places_points(t: &Tool) -> bool {
     match t.kind {
@@ -1686,6 +2072,13 @@ pub fn places_points(t: &Tool) -> bool {
         Kind::Ext => matches!(mode(t.cmd), Some(Mode::Points(_))),
         _ => false,
     }
+}
+
+/// Whether a click with tool `id` can take model geometry as such (a face to project, to
+/// intersect or to draw on), not only points and curves of the sketch. A tool with no mode of
+/// its own counts as one that can.
+pub(crate) fn picks_model(id: &str) -> bool {
+    matches!(mode(id), None | Some(Mode::ModelRef | Mode::Steps))
 }
 
 fn mode(id: &str) -> Option<Mode> {
@@ -2130,9 +2523,22 @@ pub fn on_click(app: &mut SolveApp, tool: &mut Tool, proj: &Proj, pos: Pos2) {
                 let _ = app.run(cmd, json!({"faces": [[at.x, at.y, at.z]], "add": true}));
             }
         }
+        Mode::ModelRef if cmd == "inspect.continuity" && between().active.is_some() => {
+            let side = hits.iter().find_map(|h| match h {
+                Hit::Edge { body, index, .. } => Some(BetweenSide { body: body.clone(), edge: Some(*index) }),
+                Hit::Face { body, .. } => Some(BetweenSide { body: body.clone(), edge: None }),
+                _ => None,
+            });
+            if let (Some(field), Some(side)) = (between().active, side) {
+                fill_between(app, field, side);
+            }
+        }
         Mode::ModelRef if cmd == "inspect.continuity" => {
             // The edge measured again, added to the seams shown, and its numbers pinned there.
-            let edge = hits.iter().filter(|h| takes(cmd, h)).find_map(|h| if let Hit::Edge { mid, .. } = h { Some(*mid) } else { None });
+            let edge = hits
+                .iter()
+                .filter(|h| crate::pick_policy::tool_takes(app, cmd, h))
+                .find_map(|h| if let Hit::Edge { mid, .. } = h { Some(*mid) } else { None });
             if let Some(mid) = edge
                 && let Ok(v) = app.run(cmd, json!({"edges": [[mid.x, mid.y, mid.z]], "add": true}))
                 && let Some(seam) = v["bodies"][0]["edges"].get(0)
@@ -2154,7 +2560,6 @@ pub fn on_click(app: &mut SolveApp, tool: &mut Tool, proj: &Proj, pos: Pos2) {
             }
         }
         Mode::ModelRef if matches!(cmd, "canvas.insert" | "canvas.decal") => {
-            let Some(path) = IMAGE.with(|i| i.borrow().clone()) else { return };
             let decal = cmd == "canvas.decal";
             // A plane the view shows edge-on can't show the image: at the origin its square is
             // under the cursor too, and the image went onto it out of sight (#4717).
@@ -2191,28 +2596,7 @@ pub fn on_click(app: &mut SolveApp, tool: &mut Tool, proj: &Proj, pos: Pos2) {
                 ))
             });
             let Some((plane, at)) = target else { return };
-            // On the plane of the sketch being edited, the image follows a construction rectangle
-            // drawn around it in that sketch (#18405), when the tool's option in the Sketch Palette
-            // asks for it (`sketch_palette`, "Frame the image in the sketch"). The engine
-            // decides whether the image lies on that plane ("auto"); off it, the image is free.
-            // With no sketch open, the image is framed in a new sketch on its own plane (true).
-            let frame = app.preferences.frame_images_in_sketch.then(|| if app.session.active_sketch.is_some() { json!("auto") } else { json!(true) });
-            let mut p = if decal {
-                json!({"path": path, "face": if plane.get("face").is_some() { plane } else { Value::Null }})
-            } else {
-                json!({"path": path, "plane": plane, "at": [at.x, at.y, at.z]})
-            };
-            if let (Some(frame), Some(o)) = (frame, p.as_object_mut()) {
-                o.insert("frame".into(), frame);
-            }
-            if let Ok(v) = app.run(cmd, p) {
-                IMAGE.with(|i| *i.borrow_mut() = None);
-                app.tool = None;
-                // A framed image is placed and sized by its rectangle's constraints, not the card.
-                if let Some(id) = v.get("canvas").and_then(solidcraft_engine::doc::ids::ObjectId::from_json).filter(|_| v.get("frame").is_none()) {
-                    app.tree.canvas_panel = Some(crate::browser::CanvasPanel::new(app, id, false));
-                }
-            }
+            place_image(app, cmd, plane, at);
         }
         Mode::ModelRef if cmd == "sketch.project" => project_click(app, proj, pos, &hits),
         Mode::ModelRef => {
@@ -4053,6 +4437,7 @@ pub fn show(app: &mut SolveApp, ui: &egui::Ui, painter: &egui::Painter, proj: &P
     snap_hint(app, painter, proj);
     combs(app, painter, proj);
     comb_options_card(app, ui.ctx(), proj);
+    continuity_between_card(app, ui.ctx(), proj);
     if DEFERRED.with(|d| d.replace(false)) {
         analysis(app, "inspect.center_of_mass", json!({}));
     }
