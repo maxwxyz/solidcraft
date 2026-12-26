@@ -24,7 +24,8 @@ pub struct KeptMeasurement {
     /// What is measured of the items: `distance`, `diameter` and so on (`measurement.add`).
     #[serde(default)]
     pub value: String,
-    /// The one or two things measured, in the order they were picked.
+    /// The one or two things measured, or the edges of one closed loop, in the order they were
+    /// picked.
     #[serde(default)]
     pub items: Vec<MeasuredItem>,
 }

@@ -22,7 +22,7 @@ A measurement of a whole body comes from the command: Measure picks no bodies, s
 
 | Command | Does |
 |---|---|
-| `measurement.add` | keeps a measurement: `value`, one or two `items`, and a `name` (default: what it measures and a number, such as `Distance 1`) |
+| `measurement.add` | keeps a measurement: `value`, one or two `items` (or the edges of a closed loop), and a `name` (default: what it measures and a number, such as `Distance 1`) |
 | `measurement.list` | measures every kept measurement in the design as it is shown now; it changes nothing and adds no undo step |
 | `measurement.edit` | renames a measurement, or picks what it measures again (`items`), under the same id |
 | `measurement.delete` | takes one out of the design |
@@ -53,10 +53,13 @@ The numbers are those of `inspect.measure`.
 | `angle` | two items, or one arc's sweep | `deg` |
 | `diameter`, `radius` | one circle, arc or round face | `mm` |
 | `length` | one edge | `mm` |
-| `area` | one face | `mm2` |
+| `area` | one face, or the edges of one closed flat loop: the area inside them | `mm2` |
+| `perimeter` | the edges of one closed flat loop: their lengths together | `mm` |
 | `volume` | one closed body | `mm3` |
 
 `exact` says whether the number was read off the exact shape. It is `false` where `inspect.measure` reads the display mesh, such as a farthest distance between flat faces or the distance from a face to a whole body: such a number is only about right. A mesh body's triangles are its exact shape, but the farthest distance between two of them is exact only up to about 660 triangles each: of finer ones only some corners are compared. The distances also give their two ends, `from` and `to`.
+
+The rim of an opening has no face to pick. Its 2 to 64 edges, all of one body and in any order, are kept as the items of an `area` or a `perimeter`.
 
 ## Where it stands now
 
@@ -64,14 +67,14 @@ Each measurement has a `state`, and each of its items too. A face or an edge tha
 
 - `ok`: everything was found and measured.
 - `not_now`: something it measures is not in the model now but still in the design: a feature that makes it is suppressed or behind the history marker, or another configuration is active. It comes back by itself.
-- `lost`: what made it was deleted or replaced, its placed component was removed or replaced by another one, or it can't be told from others of its name. `measurement.edit` with new `items` picks it again.
+- `lost`: what made it was deleted or replaced, its placed component was removed or replaced by another one, or it can't be told from others of its name. So are the area and the perimeter of a loop of edges when one of the edges is gone, or when the edges are all there but no longer close, as after a corner between two of them is rounded: they are never measured of the edges that are left. `measurement.edit` with new `items` picks it again.
 - `unchecked`: it is there but could not be measured, or a newer version saved a value this one does not know.
 
 Faces, edges and bodies are found as a [review markup](review-markups.md) finds them, by the same code: by the lasting name, then by the point picked, also on another body it was joined into. A measurement follows its body when it is renamed, and to the sheet Convert to Sheet Metal makes of it. Another body never takes over its measurements: not one given a deleted body's name, nor the last copy left of a pattern for a copy that is gone. When Split Body cuts a body, its measurements stay with the piece that keeps the name, also when the cut goes through the face or edge measured and the point picked is on the other piece. A face or edge that only the other piece has is measured there.
 
 The point goes with the body. It is kept where the feature that made the body put it, and the steps after that which move the body, a Move in place or a move to another component, are applied to it as they are in the design now. So a step that is suppressed, rolled back, edited or deleted takes the point along. What is joined into another body goes where that body goes from then on, not where it went before. A face that became one with a face of that body is not the one measured any more, so its measurement is lost. It matters where several edges have one name, as the four edges of a flat surface do: of those, the middle of the one picked is kept. When a change of the shape leaves the point beside them, the nearest one is taken only if every other is at least twice as far. Else, and where two of them meet at the point, the measurement is lost rather than read off the wrong edge.
 
-They are looked up in the body's own component, then measured in the placement they were picked in, kept with its full path. So a moved component keeps its measurements and gives the new distance, and two placements of one component stay two things. A placement moved into another component takes them along. A part extracted to a file of its own, replaced with a link, or brought back by Break Link keeps them too, as do the parts inside it. A body of separate pieces is a body for each piece in a link: its faces and edges are measured on the piece that has them, and a measurement of the whole body is lost. Where the placement can't be told any more, the measurement is lost: it never takes the number of another placement, also when a subassembly is placed twice and the same part is in both. A position not captured yet counts, as does an exploded view: the number belongs to what is shown.
+They are looked up in the body's own component, then measured in the placement they were picked in, kept with its full path. So a moved component keeps its measurements and gives the new distance, and two placements of one component stay two things. A placement moved into another component takes them along. A part extracted to a file of its own, replaced with a link, or brought back by Break Link keeps them too, as do the parts inside it. A body of separate pieces is a body for each piece in a link: its faces and edges are measured on the piece that has them, and a measurement of the whole body is lost. Several placements of a part at one place are a body each in the link, and each measurement stays with its own. Where the placement can't be told any more, the measurement is lost: it never takes the number of another placement, also when a subassembly is placed twice and the same part is in both. A position not captured yet counts, as does an exploded view: the number belongs to what is shown.
 
 ## What is saved
 
