@@ -1,10 +1,12 @@
 # Offene Punkte für 40308, 40309 und 40310
 
-| PR | Branch | SHA |
-|---|---|---|
-| 40308 | `claude/mass-center-point` | `bd3d22ad22` |
-| 40309 | `claude/mass-principal-axes` | `09aff9e0da` |
-| 40310 | `claude/mass-datum-buttons` | `e318763047` |
+| PR | Branch | geprüft bei | Kopf nach dem Merge von `main` (`e0f9009c2c`) |
+|---|---|---|---|
+| 40308 | `claude/mass-center-point` | `bd3d22ad22` | `0bb99b99a8` |
+| 40309 | `claude/mass-principal-axes` | `09aff9e0da` | `d5e727189c` |
+| 40310 | `claude/mass-datum-buttons` | `e318763047` | `727f77a457` |
+
+Alle Prüfungen unten liefen vor dem Merge von `main`. Der eine Konflikt (`dialogs_auto.rs`) ist richtig aufgelöst, das habe ich gelesen, aber nicht gebaut.
 
 40310 enthält die beiden anderen vollständig. Wenn die Zeit knapp ist, dort prüfen.
 
@@ -20,7 +22,7 @@ Offen ist also nur Clippy über die übrigen Bibliothekstests, an denen die drei
 
 ## Bekannte Lücke: verlinktes Teil bewegt sich, während der Entwurf geschlossen ist
 
-Ein Entwurf ist ohne die Körper seiner Links gespeichert. In der verlinkten Datei wird ein Teil in eine andere Komponente verschoben, während der Entwurf geschlossen ist. Beim Öffnen schlägt der Punkt am Schwerpunkt dann fehl und nennt den Grund, und seine Körper müssen neu gewählt werden. Er wandert nicht zu einem anderen Körper.
+Ein Entwurf ist ohne die Körper seiner Links gespeichert. In der verlinkten Datei wird ein Teil in eine andere Komponente verschoben, während der Entwurf geschlossen ist. Beim Öffnen schlägt der Punkt am Schwerpunkt dann fehl und nennt den Grund, und seine Körper müssen neu gewählt werden. Im Test wandert er nicht zu einem anderen Körper.
 
 `closed-design.patch` auf diesem Branch enthält einen Test, der das zeigt. Er lief am Stand `0088da85fa` und schlug für eine verlinkte `unit.sc` fehl: `doc.open` meldet zwei Fehler statt keinem. Der Fall mit einer STEP-Datei wurde nicht erreicht. Ursache: Der Abgleich des Links läuft beim Öffnen, bevor es ein Modell gibt (`tree::sync_doc_before_eval` in `component_link.rs`), und kann die Namen der gewogenen Körper deshalb nicht mitführen.
 

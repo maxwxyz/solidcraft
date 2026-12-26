@@ -45,7 +45,7 @@ Also tested: undo takes all three axes back at once, Edit Feature to another axi
 
 The tests of the point for placements now make principal axis 1 of the same body beside each point. The axis has to keep the same body in its list, go through the point, and fail where the point fails. This covers a placement moved into another component and out again, a pattern moved the same way, a deleted first placement, features moved to another component, changed links, updated linked files and a component with a slash in its name. It also covers a placement deleted beside another body with its name, and a joined body whose feature is suppressed and turned on again. Each is also checked in the design opened again. The Axis window has its own tests: four bodies stay picked while another method takes a corner, and Edit Feature keeps the bodies and the number of the axis.
 
-Tests run at the last commit, `09aff9e0da`, all passed:
+Tests run at `09aff9e0da`, all passed. `main` was merged after it (`d5e727189c`); the tests were not run again after that merge:
 
 - `solidcraft-engine`: 492 integration tests chosen by name (construction geometry, mass and measuring, components, placements, links, patterns, Combine, deleting), 846 for schemas and command contracts, and 765 library tests (construction, mass, inertia, command contracts).
 - `solidcraft-ui-egui`: 664 library tests chosen by name (dialogs, timeline, icons, command help), 16 integration tests (every dialog's place and width, ribbon, other windows) and the 5 of `icon_audit`.
@@ -53,7 +53,7 @@ Tests run at the last commit, `09aff9e0da`, all passed:
 - `cad-geom`: all of its tests, 635 passed, 2 ignored by the project. Clippy with `-D warnings` is clean.
 - `cargo xtask` `lists`, `assets`, `icons`, `licences --check`, `skills`, `layers`, `ui-containers`, `ui-modules`, `mesh-decisions`, `app-geometry`, `maths-copies`, `raw-files`, `ui-text-ids`, `package-includes` and `i18n --check --no-registry`, `rustfmt --check` on the changed files and `scripts/test-format-pending.sh`.
 
-Clippy with `-D warnings` ran on `claude/mass-datum-buttons`, which contains this change: `solidcraft-doc` with all its tests, and the libraries and integration tests of `solidcraft-engine` and `solidcraft-ui-egui`. The library tests of these two are too large for the memory here, so clippy saw a part of them, which includes every test added or changed here. It is clean at the last commit.
+Clippy with `-D warnings` ran on `claude/mass-datum-buttons`, which contains this change: `solidcraft-doc` with all its tests, and the libraries and integration tests of `solidcraft-engine` and `solidcraft-ui-egui`. The library tests of these two are too large for the memory here, so clippy saw a part of them, which includes every test added or changed here. It was clean before `main` was merged.
 
 Not run: the full test suites of these three crates, the wasm check and `cargo xtask kernel-cases --coverage`. They are left to CI.
 
@@ -63,6 +63,6 @@ To be added.
 
 ## Integration status
 
-Built on `claude/mass-center-point` at `bd3d22ad22`, which is based on upstream `main` at `0b976da3bc`. Merge that change first. Checked against `046c1b515e` on 25 December 2026: it merges without conflicts.
+Built on `claude/mass-center-point` at `0bb99b99a8`, which has upstream `main` at `e0f9009c2c` merged in (26 December 2026). Merge that change first. The tests above ran before that merge and were not run again here.
 
 [#31372, Coordinate System](https://github.com/tangency-labs/solidcraft/pull/31372) changes some of the same files. This change only adds cases there and takes nothing from it.

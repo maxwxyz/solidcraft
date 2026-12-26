@@ -57,7 +57,7 @@ A cost test counts the bodies that are weighed: 0 in a design without the step, 
 
 Placements of one 20 mm cube, 200 mm apart, with a point on each. The points have to stay in place and on their bodies, and each design is also opened again: a placement moved into another component and out again with undo and redo, a pattern of components moved the same way, the body or its component renamed, its features moved to another component, one placement linked, extracted or replaced, and a linked design or STEP file updated after a part was moved in it. When a placement is deleted, the step fails and names the body, also beside another body with the name the deleted one had, given before or after.
 
-Tests run at the last commit, `bd3d22ad22`, all passed:
+Tests run at `bd3d22ad22`, all passed. `main` was merged after it (`0bb99b99a8`); the tests were not run again after that merge:
 
 - `solidcraft-engine`: 485 integration tests chosen by name (construction geometry, mass and measuring, components, placements, links, patterns, Combine, deleting), 846 for schemas and command contracts, and 765 library tests (construction, mass, inertia, command contracts).
 - `solidcraft-doc`: 429 library tests chosen by name, most of them on evaluation cost and reuse, the others on construction geometry, assemblies, renames, joined bodies and pending formats.
@@ -65,7 +65,7 @@ Tests run at the last commit, `bd3d22ad22`, all passed:
 - `cad-geom`: all of its tests, 634 passed, 2 ignored by the project. Clippy with `-D warnings` is clean.
 - `cargo xtask` `lists`, `assets`, `icons`, `licences --check`, `skills`, `layers`, `ui-containers`, `ui-modules`, `mesh-decisions`, `app-geometry`, `maths-copies`, `raw-files`, `ui-text-ids`, `package-includes` and `i18n --check --no-registry`, `rustfmt --check` on the changed files and `scripts/test-format-pending.sh`.
 
-Clippy with `-D warnings` ran on `claude/mass-datum-buttons`, which contains this change: `solidcraft-doc` with all its tests, and the libraries and integration tests of `solidcraft-engine` and `solidcraft-ui-egui`. The library tests of these two are too large for the memory here, so clippy saw a part of them, which includes every test added or changed here. It is clean at the last commit.
+Clippy with `-D warnings` ran on `claude/mass-datum-buttons`, which contains this change: `solidcraft-doc` with all its tests, and the libraries and integration tests of `solidcraft-engine` and `solidcraft-ui-egui`. The library tests of these two are too large for the memory here, so clippy saw a part of them, which includes every test added or changed here. It was clean before `main` was merged.
 
 Not run here: the full test suites, the wasm check and `cargo xtask kernel-cases --coverage`. They are left to CI.
 
@@ -77,6 +77,6 @@ To be added.
 
 ## Integration status
 
-Based on upstream `main` at `0b976da3bc`. Checked again against `046c1b515e` on 25 December 2026: it merges without conflicts. The tests were not run again after a merge.
+Upstream `main` at `e0f9009c2c` was merged on 26 December 2026 (`0bb99b99a8`). There was one conflict, in `dialogs_auto.rs`: Section Analysis now uses a constant this change adds a comment to. Both are kept. The tests above ran before that merge and were not run again here.
 
 [#31372, Coordinate System](https://github.com/tangency-labs/solidcraft/pull/31372) changes some of the same files. This change only adds cases there and takes nothing from it.
