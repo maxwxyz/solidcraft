@@ -45,20 +45,22 @@ The second commit, `6190ea0e59`, finds the splits with the parser instead of by 
 
 The third commit, `f5607638b0`, reads each side by itself, so that it nests as deep as a name may. In a debug build that takes the face with 10,000 `|` from 2.9 s to 3.2 s. A made-up name can be read as an edge at up to 16 places, and each of them is compared with the body: 14 places in 28 KB take 4.8 s in that build. The time still grows with the length and not with its square.
 
+The fourth commit, `f2e77c18c1`, takes names of up to 2 MiB, 1 MiB for each face, where the third found no place in a name over 1 MiB. Names up to 1 MiB take as long as before. Longer ones take time in step with their length, in a debug build 11 s for two faces with 17,000 fillets each (1.07 MB) and 22 s for two with 33,000 (2.09 MB).
+
 Five new tests, the last one in `crates/doc/src/persistent_name/tests.rs` and the others in `crates/doc/src/name_lookup_parse_tests.rs`:
 
 - `an_edge_name_finds_the_faces_it_found_split_at_every_bar` takes the edge names out of seven existing test files. Each is split exactly as before. It also checks the shorter way on them: it gives the same splits as reading both halves of each, and no body made of the faces of the names around it has a face for each half of a split that is left out.
 - `a_long_edge_name_is_compared_once_for_each_edge` counts comparisons, not time. An edge beside 3000 fillets costs as many as one beside 300, and is found. A name of 20,000 `|` that isn't two faces costs none.
 - `a_name_read_once_is_split_where_both_halves_read` compares the two ways over 30,000 texts put together at random, among them names that nest about as deep as they may, curves with `:blend:` in their id, numbered blends and nested blends in the older form.
 - `a_long_edge_name_finds_its_edge_beside_any_face_that_reads` finds the edge between a face with 300 fillets around it and each of these forms, with either face first.
-- `each_side_of_an_edge_nests_as_deep_as_a_name` puts a face with up to 32 nested `inner(...)` before and after a blend in the older form, and counts the readings of names made of many such blends: at most 64, however long the name is.
+- `each_side_of_an_edge_nests_as_deep_as_a_name` puts a face with up to 32 nested `inner(...)` before and after a blend in the older form, and counts the readings of names made of many such blends: at most 64, however long the name is. It also puts two names together that are each as long as a name may be, and one byte longer.
 
-At `f5607638b0`, in the `solidcraft-doc` crate: filter `name_lookup` 26 passed, 1 ignored; filter `persistent_name` 18 passed; filter `naming` 50 passed, 1 ignored. None failed.
+At `f2e77c18c1`, in the `solidcraft-doc` crate: filter `name_lookup` 26 passed, 1 ignored; filter `persistent_name` 18 passed; filter `naming` 50 passed, 1 ignored. None failed.
 
 All tests of the crate ran at the first commit only: 3109 passed, 41 ignored, 1 failed. The one is `every_change_file_is_listed_in_name_order`. It reads a list that Cargo makes during the build, and this build had borrowed the list of another branch with one more file. On that branch, with its own list, it passes.
 
-Clippy with `-D warnings` on the library of `solidcraft-doc` at `f5607638b0`, `cargo fmt --all --check` at `6190ea0e59` and `rustfmt --check` on the files changed since: pass. `cargo xtask lists` and `cargo xtask app-geometry` at the first commit: pass.
+Clippy with `-D warnings` on the library of `solidcraft-doc` at `f2e77c18c1`, `cargo fmt --all --check` at `6190ea0e59` and `rustfmt --check` on the files changed since: pass. `cargo xtask lists` and `cargo xtask app-geometry` at the first commit: pass.
 
 ## Integration status
 
-Three commits, four files in `crates/doc/src`: `name_lookup.rs`, `persistent_name/parser.rs` and the tests in `name_lookup_parse_tests.rs` and `persistent_name/tests.rs`. They are on `df6894798a`.
+Four commits, four files in `crates/doc/src`: `name_lookup.rs`, `persistent_name/parser.rs` and the tests in `name_lookup_parse_tests.rs` and `persistent_name/tests.rs`. They are on `df6894798a`.
