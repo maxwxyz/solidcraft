@@ -1055,15 +1055,16 @@ fn stable_one(s: &Session, sketch: u64, ss: &solidcraft_doc::SolvedSketch, sel: 
                 }
             }
             let count = normalized.len();
-            let mut selection = ProfileSel::Curves { loops: normalized, sides: Vec::new() };
+            let mut selection = ProfileSel::Curves { loops: normalized, sides: Vec::new(), holes: Vec::new() };
             let found = solidcraft_doc::profile_selection_indices(ss, &selection)?;
             // The side of each curve the named profiles lie on, so the pick still names them
             // when a change makes a twin bounded by the same curves (#23291). Offset roles are
             // renamed by their offset, so loops with them keep their curves alone.
             if found.len() == count
-                && let ProfileSel::Curves { loops, sides } = &mut selection
+                && let ProfileSel::Curves { loops, sides, holes } = &mut selection
             {
                 *sides = solidcraft_doc::picked_sides(ss, &found, loops, &dynamic_loops);
+                *holes = solidcraft_doc::picked_holes(ss, &found);
             }
             *sel = selection;
             return Ok(());
@@ -1117,7 +1118,7 @@ fn stable_one(s: &Session, sketch: u64, ss: &solidcraft_doc::SolvedSketch, sel: 
                         .ok_or_else(|| EngineError::Other(format!("offset association `{id}` changed during profile capture")))
                 })
                 .collect::<Result<Vec<_>>>()?;
-            ProfileSel::Curves { loops, sides: Vec::new() }
+            ProfileSel::Curves { loops, sides: Vec::new(), holes: Vec::new() }
         }
         captured => captured,
     };
@@ -1347,7 +1348,7 @@ pub(crate) fn profiles(p: &Value, cmd: &str) -> Result<ProfileSel> {
             for x in a {
                 loops.push(curve_entry_ids(cmd, x)?);
             }
-            Ok(ProfileSel::Curves { loops, sides: Vec::new() })
+            Ok(ProfileSel::Curves { loops, sides: Vec::new(), holes: Vec::new() })
         }
         _ => Err(bad(cmd, "`profiles` must be \"all\" or a list")),
     }
@@ -1783,6 +1784,7 @@ pub(super) fn add_feature_in(s: &mut Session, p: &Value, kind: FeatureKind, worl
     let section_face_order = matches!(kind, FeatureKind::FrameMember { .. });
     // A Tab and Slot made now keeps its plates' face history (#26957).
     let plate_face_history = matches!(kind, FeatureKind::TabSlot { .. });
+    let one_piece = solidcraft_doc::offset_face_names_one_piece(&s.model.state(), &kind, &face_names);
     // A picked sheet of a Midsurface keeps the walls it is between (#39192).
     let sheet_walls = solidcraft_doc::sheet_walls(&s.doc, &s.model.state(), &kind, &face_names, s.active_component);
     let comp = s.active_component;
@@ -1801,7 +1803,7 @@ pub(super) fn add_feature_in(s: &mut Session, p: &Value, kind: FeatureKind, worl
         f.edge_names = names;
         f.face_names = face_names;
         f.plain_face_names = false;
-        f.piece_face_names = false;
+        f.piece_face_names = one_piece;
         f.profile_frame = profile_frame;
     }
     s.doc_mut().name_feature_inputs(id);
@@ -1956,9 +1958,15 @@ pub(super) fn feature_reply(s: &mut Session, id: u64, before: &solidcraft_doc::M
     // (#18292). Designs that already have such a feature open and evaluate as before.
     let lost = before.surface_sheets.iter().find_map(|old| {
         let lost = old.altered_by.as_ref()?;
-        s.model.state().surface_sheets.iter().any(|now| now.body == old.body && now.altered_by.is_none()).then(|| (old.body.clone(), lost.clone()))
+        let dropped = s.model.state().surface_sheets.iter().any(|now| now.body == old.body && now.altered_by.is_none());
+        dropped.then(|| (old.body.clone(), lost.clone(), old.kept_as_saved.as_ref().map(|_| old.kept_refusal())))
     });
-    if let Some((body, lost)) = lost {
+    // A body kept as it was saved is no feature's change to move: this version's body
+    // takes the feature.
+    if let Some((_, _, Some(kept))) = &lost {
+        return Err(EngineError::Other(kept.clone()));
+    }
+    if let Some((body, lost, None)) = lost {
         return Err(EngineError::Other(format!(
             "`{body}` is rebuilt from its sheet metal features, which would lose what {lost} changed (not supported yet): \
              add {lost} after the sheet metal features, or remove it"
@@ -2628,10 +2636,13 @@ fn resolve_mixed_picks(s: &Session, sketch: u64, picks: Vec<MixedPick>, cmd: &st
                     let mut once = std::collections::BTreeSet::new();
                     ids.retain(|id| once.insert(id.clone()));
                 }
-                let found = solidcraft_doc::profile_selection_indices(ss, &ProfileSel::Curves { loops: vec![ids.clone()], sides: Vec::new() })
-                    .map_err(|e| bad(cmd, e.to_string()))?;
+                let found = solidcraft_doc::profile_selection_indices(
+                    ss,
+                    &ProfileSel::Curves { loops: vec![ids.clone()], sides: Vec::new(), holes: Vec::new() },
+                )
+                .map_err(|e| bad(cmd, e.to_string()))?;
                 match found.as_slice() {
-                    [one] => (*one, ProfileSel::Curves { loops: vec![ids], sides: Vec::new() }),
+                    [one] => (*one, ProfileSel::Curves { loops: vec![ids], sides: Vec::new(), holes: solidcraft_doc::picked_holes(ss, &[*one]) }),
                     _ => return Err(bad(cmd, format!("the curves {} do not bound one profile of {}", ids.join(", "), ss.name))),
                 }
             }
@@ -4525,15 +4536,29 @@ fn press_pull(s: &mut Session, p: &Value) -> Result<Value> {
     })
 }
 
+/// Retain the old representation for the default and for constant-radius G2 sections.
+pub(super) fn fillet_continuity(p: &Value, cmd: &str, curvature: bool) -> Result<Option<solidcraft_kernel::Continuity>> {
+    use solidcraft_kernel::{Construction, Continuity};
+    let Some(value) = p.get("continuity").filter(|v| !v.is_null()) else {
+        return Ok(None);
+    };
+    let g = crate::params::continuity(cmd, Some(value), "`continuity`", Construction::Fillet)?;
+    match g {
+        Continuity::G1 if curvature => Err(bad(cmd, "type curvature needs at least G2 continuity")),
+        Continuity::G1 => Ok(None),
+        Continuity::G2 if curvature => Ok(None),
+        _ => Ok(Some(g)),
+    }
+}
+
 /// Keep length expressions and construction references so a rebuild can locate the radius
 /// again after the edge or the point moves.
-fn fillet_mid(s: &Session, p: &Value, smooth: bool) -> Result<Vec<solidcraft_doc::FilletMid>> {
+pub(super) fn fillet_mid(s: &Session, p: &Value, smooth: bool, cmd: &str) -> Result<Vec<solidcraft_doc::FilletMid>> {
     use crate::schema::features::FilletPositionParam;
     use crate::schema::types::LengthExpr;
     use serde::Deserialize;
     use solidcraft_doc::{FilletMid, FilletPosition};
 
-    let cmd = "solid.fillet";
     let rows = match p.get("mid") {
         None | Some(Value::Null) => return Ok(Vec::new()),
         Some(rows) => rows.as_array().ok_or_else(|| bad(cmd, "`mid` is a list of [position, radius] pairs"))?,
@@ -4729,7 +4754,7 @@ fn fillet(s: &mut Session, p: &Value) -> Result<Value> {
             let start =
                 p.get("start").and_then(vec3).ok_or_else(|| bad(cmd, "a variable fillet needs `start`: [x,y,z] near the end that takes `radius`"))?;
             let smooth = p.get("smooth").and_then(Value::as_bool).unwrap_or(false);
-            let mid = fillet_mid(s, p, smooth)?;
+            let mid = fillet_mid(s, p, smooth, cmd)?;
             solidcraft_doc::FilletStyle::Variable { radius2, start: Position(start), mid, smooth }
         }
         Some("spline") => {
@@ -4823,16 +4848,31 @@ fn fillet(s: &mut Session, p: &Value) -> Result<Value> {
     {
         return Err(bad(cmd, solidcraft_doc::EDGE_RADII_TAKE));
     }
+    let mut continuity = fillet_continuity(p, cmd, matches!(style, solidcraft_doc::FilletStyle::Curvature))?;
+    // Legacy curvature commands accept a turn, which their own corner construction ignores.
+    let smooth_turn = p.get("continuity").is_some_and(|g| !g.is_null()) && matches!(turn, solidcraft_doc::FilletTurn::Swept);
+    let style = if style.is_constant() && continuity == Some(solidcraft_kernel::Continuity::G2) && edge_radii.is_empty() {
+        continuity = None;
+        solidcraft_doc::FilletStyle::Curvature
+    } else {
+        style
+    };
+    if (continuity.is_some() || matches!(style, solidcraft_doc::FilletStyle::Curvature))
+        && (!fit.is_exact() || !corner.is_rolling() || !setbacks.is_empty() || smooth_turn)
+    {
+        return Err(bad(cmd, "a smooth section needs exact fit without a swept turn or a separate corner patch"));
+    }
     let picked_edges = picks.points.len();
     let style = if between && !faces.is_empty() {
-        if !style.is_constant() || !fit.is_exact() || !corner.is_rolling() || !setbacks.is_empty() {
-            return Err(bad(cmd, "replacing a chamfer requires a constant radius, exact fit and no corner options"));
+        if !style.is_constant() || continuity.is_some() || !fit.is_exact() || !corner.is_rolling() || !setbacks.is_empty() {
+            return Err(bad(cmd, "replacing a chamfer requires a constant radius, tangent continuity, exact fit and no corner options"));
         }
         solidcraft_doc::FilletStyle::AcrossChamfer
     } else {
         style
     };
     let kind = FeatureKind::Fillet {
+        continuity,
         faces: faces.into_iter().map(FacePick).collect(),
         edges: picks.points.into_iter().map(Position).collect(),
         radius,
@@ -11910,6 +11950,35 @@ mod corner_tests {
         let (types, v) = three(None);
         assert_eq!((types.get("sphere"), types.get("cylinder"), types.get("torus")), (Some(&1), Some(&3), None), "{types:?}");
         assert_eq!(v.to_bits(), three(Some("mitre")).1.to_bits());
+    }
+
+    #[test]
+    fn fillet_continuity_is_saved_with_its_sizing_method() {
+        for (order, mut params) in [
+            ("g3", json!({"type":"chord","radius":2})),
+            ("g4", json!({"type":"two_distance","distance":2,"distance2":3})),
+            ("g3", json!({"type":"variable","radius":1,"radius2":2,"start":[0,0,10]})),
+            ("g4", json!({"type":"spline","radius":1,"radii":[2,1.5],"knots":[0,0,0,1,1,1],"start":[0,0,10]})),
+            ("g4", json!({"radius":2})),
+        ] {
+            let mut s = Session::default();
+            run(&mut s, "solid.box", &json!({"length":30,"width":20,"height":10,"body_name":"B"}));
+            params["edges"] = json!([[15, 0, 10]]);
+            params["continuity"] = json!(order);
+            let reply = run(&mut s, "solid.fillet", &params);
+            let saved = s.doc.to_json();
+            let doc = solidcraft_doc::Document::from_json(&saved).unwrap();
+            let id = reply["feature"].as_u64().unwrap();
+            let feature = doc.features.iter().find(|f| f.id == id).unwrap();
+            assert!(matches!(&feature.kind,solidcraft_doc::FeatureKind::Fillet {continuity:Some(g),..} if g.as_str()==order), "{params}");
+            let reopened = Session::new(doc);
+            let body = reopened.world_state().unwrap().body("B").unwrap().body.clone();
+            assert!(body.validity().is_empty(), "{params}");
+            assert_eq!(body.face_count(), 7, "{params}");
+        }
+        for g in ["g0", "g5", "unknown"] {
+            assert!(super::fillet_continuity(&json!({"continuity":g}), "solid.fillet", false).is_err());
+        }
     }
 
     /// `solid.fillet edge_radii: [r, ...]`: each picked edge at its own radius in one blend. On a

@@ -124,12 +124,14 @@ pub mod mjcf;
 mod mutate;
 mod native_cad;
 pub use native_cad::CadmpegOptions;
+pub use native_cad::CouplingForm;
 pub use native_cad::DecalPlan;
 pub use native_cad::Hidden;
 pub use native_cad::NATIVE_CAD_EXTS;
 pub use native_cad::NativeDesign;
 pub use native_cad::OpticsPlan;
 pub use native_cad::RecordsRead;
+pub use native_cad::Simulation;
 pub use native_cad::SurfaceMap;
 pub use native_cad::SurfacePlan;
 pub use native_cad::USD_EXTS;
@@ -4944,6 +4946,7 @@ mod tests {
         .unwrap();
         doc.add_feature(
             FeatureKind::Fillet {
+                continuity: None,
                 faces: Vec::new(),
                 edges: vec![solidcraft_doc::Position(Vec3::new(0.0, 0.0, 5.0))],
                 radius: "4".into(),
@@ -5401,6 +5404,7 @@ mod tests {
         .unwrap();
         doc.add_feature(
             FeatureKind::Fillet {
+                continuity: None,
                 faces: Vec::new(),
                 edges: vec![solidcraft_doc::Position(Vec3::new(0.1, -0.3, 5.0 + 1.0 / 3.0))],
                 radius: "4".into(),

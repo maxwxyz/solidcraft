@@ -130,6 +130,8 @@ pub(crate) struct Counts {
     /// Edges whose sampled points a blend's edge picks were measured against to find their
     /// edges on the body (`resolve_edges`).
     pub pick_edge_measures: usize,
+    /// Faces measured from a point in a kernel call of their own ([`crate::hole_reference::exact_face_distances`]).
+    pub faces_alone: usize,
 }
 
 thread_local! {
@@ -193,6 +195,7 @@ thread_local! {
             pick_samplings: 0,
             surface_compares: 0,
             pick_edge_measures: 0,
+            faces_alone: 0,
         })
     };
 }
@@ -428,6 +431,7 @@ pub(crate) fn add(delta: Counts) {
         pick_samplings,
         surface_compares,
         pick_edge_measures,
+        faces_alone,
     } = delta;
     count(|c| {
         c.moved += moved;
@@ -488,6 +492,7 @@ pub(crate) fn add(delta: Counts) {
         c.pick_samplings += pick_samplings;
         c.surface_compares += surface_compares;
         c.pick_edge_measures += pick_edge_measures;
+        c.faces_alone += faces_alone;
     });
 }
 
@@ -3777,6 +3782,7 @@ fn a_mirror_of_a_round_with_nothing_placed_measures_no_box() {
     block(&mut doc, "A", Vec3::new(-10.0, -5.0, 0.0), [20.0, 10.0, 10.0]);
     block(&mut doc, "B", Vec3::new(-10.0, 20.0, 0.0), [20.0, 10.0, 10.0]);
     let kind = FeatureKind::Fillet {
+        continuity: None,
         faces: Vec::new(),
         edges: vec![Position(Vec3::new(10.0, 5.0, 5.0))],
         radius: "1".into(),
@@ -3812,6 +3818,7 @@ fn the_first_edit_after_opening_keeps_the_features_of_other_bodies() {
     block(&mut doc, "A", Vec3::new(-10.0, -5.0, 0.0), [20.0, 10.0, 10.0]);
     block(&mut doc, "B", Vec3::new(-10.0, 20.0, 0.0), [20.0, 10.0, 10.0]);
     let kind = FeatureKind::Fillet {
+        continuity: None,
         faces: Vec::new(),
         edges: vec![Position(Vec3::new(10.0, 25.0, 10.0))],
         radius: "2".into(),
@@ -8267,6 +8274,7 @@ fn every_edge(body: &kernel::Body) -> Vec<Vec3> {
 fn round_of_every_edge(doc: &mut Document, body: &kernel::Body, radius: &str) -> u64 {
     let edges = every_edge(body);
     let kind = FeatureKind::Fillet {
+        continuity: None,
         faces: Vec::new(),
         edges: edges.into_iter().map(Position).collect(),
         radius: radius.into(),
@@ -8304,6 +8312,7 @@ fn a_round_too_large_is_refused_once_with_certify_geometry_off() {
         assert!(model.results.iter().all(|r| r.error.is_none()), "{:?}", model.results.iter().map(|r| &r.error).collect::<Vec<_>>());
         let top = [Vec3::new(30.0, -10.0, 25.0), Vec3::new(-30.0, 10.0, 25.0), Vec3::new(-15.0, -20.0, 25.0), Vec3::new(15.0, 20.0, 25.0)];
         let kind = FeatureKind::Fillet {
+            continuity: None,
             faces: Vec::new(),
             edges: top.into_iter().map(Position).collect(),
             radius: "5".into(),
@@ -8370,6 +8379,7 @@ fn a_refused_round_that_names_no_radius_to_try_does_not_search_for_one() {
     assert!(model.results.iter().all(|r| r.error.is_none()), "{:?}", model.results.iter().map(|r| &r.error).collect::<Vec<_>>());
     let top = [Vec3::new(30.0, -10.0, 25.0), Vec3::new(-30.0, 10.0, 25.0), Vec3::new(-15.0, -20.0, 25.0), Vec3::new(15.0, 20.0, 25.0)];
     let kind = FeatureKind::Fillet {
+        continuity: None,
         faces: Vec::new(),
         edges: top.into_iter().map(Position).collect(),
         radius: "5".into(),
@@ -8482,6 +8492,7 @@ fn a_round_refused_into_a_hollow_searches_for_the_largest_radius_that_fits() {
     model.evaluate(&doc);
     assert!(model.results.iter().all(|r| r.error.is_none()), "{:?}", model.results.iter().map(|r| &r.error).collect::<Vec<_>>());
     let kind = FeatureKind::Fillet {
+        continuity: None,
         faces: Vec::new(),
         edges: vec![Position(Vec3::new(0.0, 32.0, 42.0))],
         radius: "7".into(),
@@ -8548,6 +8559,7 @@ fn a_refused_fillet_keeping_its_edges_is_built_again_only_where_it_kept_edges() 
         let mut model = Model::new();
         model.evaluate(&doc);
         let kind = FeatureKind::Fillet {
+            continuity: None,
             faces: Vec::new(),
             edges: vec![Position(Vec3::new(0.0, 32.0, 42.0))],
             radius: "7".into(),
@@ -9563,6 +9575,7 @@ fn unrelated_earlier_edits_keep_downstream_shell_scale_mirror_and_extrude_patter
     let fillet_c = doc
         .add_feature(
             FeatureKind::Fillet {
+                continuity: None,
                 faces: Vec::new(),
                 edges: vec![Position(Vec3::new(100.0, 10.0, 8.0))],
                 radius: "1".into(),
@@ -10970,6 +10983,7 @@ fn parallel_pattern_mirror_fillet_scale_move_and_cut_are_deterministic() {
     }
     doc.add_feature(
         FeatureKind::Fillet {
+            continuity: None,
             faces: Vec::new(),
             edges: vec![Position(Vec3::new(5.0, 0.0, 10.0)), Position(Vec3::new(35.0, 0.0, 10.0)), Position(Vec3::new(65.0, 0.0, 10.0))],
             radius: "1".into(),
@@ -12594,6 +12608,7 @@ fn shared_evaluation_reuses_component_local_parametric_features_across_joint_dri
     let base_fillet = doc
         .add_feature(
             FeatureKind::Fillet {
+                continuity: None,
                 faces: Vec::new(),
                 edges: vec![Position(Vec3::new(20.0, 0.0, 12.0))],
                 radius: "1.5".into(),
@@ -12724,6 +12739,7 @@ fn shared_evaluation_reuses_component_local_parametric_features_across_joint_dri
     let arm_fillet = doc
         .add_feature(
             FeatureKind::Fillet {
+                continuity: None,
                 faces: Vec::new(),
                 edges: vec![Position(Vec3::new(15.0, 0.0, 10.0))],
                 radius: "1.5".into(),
@@ -13043,6 +13059,7 @@ fn shared_evaluation_falls_back_on_cross_component_parametric_dependencies() {
         let fillet_id = doc
             .add_feature(
                 FeatureKind::Fillet {
+                    continuity: None,
                     faces: Vec::new(),
                     edges: vec![Position(Vec3::new(10.0, 0.0, 10.0))],
                     radius: "1.5".into(),
@@ -13354,6 +13371,7 @@ fn bench_placement_reuse_parametric() {
         let fil = doc
             .add_feature(
                 FeatureKind::Fillet {
+                    continuity: None,
                     faces: Vec::new(),
                     edges: vec![Position(Vec3::new(15.0, 0.0, 12.0))],
                     radius: "1.5".into(),
@@ -15381,6 +15399,7 @@ fn shared_evaluation_reuses_body_transfers_and_falls_back_when_crossed() {
         let fillet = doc
             .add_feature(
                 FeatureKind::Fillet {
+                    continuity: None,
                     faces: Vec::new(),
                     edges: vec![Position(Vec3::new(100.0, -105.0, 55.0))],
                     radius: "1.5".into(),
@@ -16919,6 +16938,7 @@ fn eval_cut_join_and_certified_retry_stay_identical_without_quadratic_body_scans
             let top = [Vec3::new(30.0, -10.0, 25.0), Vec3::new(-30.0, 10.0, 25.0), Vec3::new(-15.0, -20.0, 25.0), Vec3::new(15.0, 20.0, 25.0)];
             d.add_feature(
                 FeatureKind::Fillet {
+                    continuity: None,
                     faces: Vec::new(),
                     edges: top.into_iter().map(Position).collect(),
                     radius: "5".into(),
@@ -17456,6 +17476,7 @@ fn filleted_plate_with_lugs(lug_centers: &[[f64; 2]]) -> Document {
     let mut doc = Document::new("cbore-lugs-2974");
     block(&mut doc, "Plate", Vec3::ZERO, [80.0, 60.0, 8.0]);
     let fillet = FeatureKind::Fillet {
+        continuity: None,
         faces: Vec::new(),
         edges: vec![
             Position(Vec3::new(0.0, 0.0, 4.0)),
@@ -18438,6 +18459,7 @@ fn plate_of_rounded_holes(count: usize) -> Document {
     .unwrap();
     let hole = doc.add_feature(hole, Some("Hole")).unwrap();
     let round = FeatureKind::Fillet {
+        continuity: None,
         faces: Vec::new(),
         edges: vec![Position(Vec3::new(13.0, 10.0, 3.0))],
         radius: "2".into(),
@@ -19302,6 +19324,7 @@ mod placement_component_table {
         let kind = match kind {
             // A round, a chamfer and a shell of no named body: the bodies they changed are the proof's.
             0 => Some(FeatureKind::Fillet {
+                continuity: None,
                 faces: Vec::new(),
                 edges: vec![Position(Vec3::new(x + 10.0, y + 5.0, 4.0))],
                 radius: "1".into(),

@@ -1867,7 +1867,12 @@ fn fillet_ends(body: &Body, edge: usize, pick: Vec3, chain: bool) -> Option<[Vec
     if edges.len() < 2 || kernel::tangent_chain_closes(body, pick).ok()? {
         return Some(ends);
     }
-    let path = kernel::fillet_chain_spans(body, &edges, ends[0]).ok()?;
+    chain_ends(body, &edges, ends[0])
+}
+
+/// The ends of exactly these members, in radius-law order.
+fn chain_ends(body: &Body, edges: &[usize], start: Vec3) -> Option<[Vec3; 2]> {
+    let path = kernel::fillet_chain_spans(body, edges, start).ok()?;
     let (first, last) = (path.first()?, path.last()?);
     let [a, b] = blend_ends(&body.edge_exact(first.edge)?)?;
     let [c, d] = blend_ends(&body.edge_exact(last.edge)?)?;
@@ -1887,7 +1892,9 @@ impl<'a> BlendInputs<'a> {
         use crate::construct::{GeoRef, ObjectAt, object_at_in};
         use crate::{FilletMid, FilletPosition};
         let mut inputs = Self { vals, mid: Vec::new() };
-        if let FeatureKind::Fillet { style: crate::FilletStyle::Variable { mid, .. }, .. } = &f.kind {
+        if let FeatureKind::Fillet { style: crate::FilletStyle::Variable { mid, .. }, .. }
+        | FeatureKind::SurfaceFillet { section: crate::SurfaceFilletType::Variable { mid, .. }, .. } = &f.kind
+        {
             if mid.len() > 98 {
                 return Err(DocError::Invalid("a variable fillet takes at most 98 intermediate radii".into()));
             }
@@ -1956,12 +1963,19 @@ fn station_fractions(
 
 impl RadiusLaw<'_> {
     fn on_path(&self, body: &Body, pick: Vec3, start: Vec3, along_chain: bool) -> Result<std::borrow::Cow<'_, kernel::RadiusSpline>> {
+        self.resolve_with(|stations, smooth| station_fractions(body, pick, start, along_chain, stations, smooth))
+    }
+
+    fn resolve_with(
+        &self,
+        measure: impl FnOnce(&[MidPosition], bool) -> Result<(f64, Vec<Option<f64>>)>,
+    ) -> Result<std::borrow::Cow<'_, kernel::RadiusSpline>> {
         let (mid, ends, smooth) = match self {
             Self::Shared(law) => return Ok(std::borrow::Cow::Borrowed(law)),
             Self::Measured { mid, ends, smooth } => (*mid, *ends, *smooth),
         };
         let stations: Vec<_> = mid.iter().map(|&(at, _)| at).collect();
-        let (length, fractions) = station_fractions(body, pick, start, along_chain, &stations, smooth)?;
+        let (length, fractions) = measure(&stations, smooth)?;
         let mut points = vec![(0.0, ends[0]), (1.0, ends[1])];
         for (&(_, radius), fraction) in mid.iter().zip(fractions) {
             let at = fraction.ok_or_else(|| {
@@ -1988,14 +2002,16 @@ impl RadiusLaw<'_> {
 /// (SMLib refuses some laws that vary along a chain through a curved edge) falls back to the
 /// picked edge alone, as before chains were followed, with `warning` noting the reason; if that
 /// single-edge fallback also fails (other than an internal error), the chain's own error is
-/// returned rather than a single-edge fallback message. Only a shared law falls back: a distance
-/// or a point belongs to the whole path, so its chain reports the error.
+/// returned rather than a single-edge fallback message. Only a shared G1 law falls back: a distance
+/// or a point belongs to the whole path, and an explicit `continuity` must survive the build, so
+/// their chains report the error.
 fn law_by_law(
     input: Traced,
     edges: &[Vec3],
     start: Vec3,
     law: &RadiusLaw<'_>,
     tangent_chain: bool,
+    continuity: Option<kernel::Continuity>,
     warning: &mut Option<String>,
 ) -> Result<(kernel::Body, Traced)> {
     let mut picks = Vec::with_capacity(edges.len());
@@ -2017,15 +2033,24 @@ fn law_by_law(
             continue;
         }
         let resolved = law.on_path(&b.body, p, start, along)?;
-        let chained =
-            if along { Some(kernel::fillet_variable_spline_chain(&b.body, &kernel::tangent_chain(&b.body, &[p])?, start, &resolved)) } else { None };
+        let chained = if let Some(g) = continuity {
+            let path = if along { kernel::tangent_chain(&b.body, &[p])? } else { vec![p] };
+            Some(kernel::fillet_smooth_law(&b.body, &path, start, &resolved, g))
+        } else if along {
+            Some(kernel::fillet_variable_spline_chain(&b.body, &kernel::tangent_chain(&b.body, &[p])?, start, &resolved))
+        } else {
+            None
+        };
         let made = match chained {
             Some(Ok(made)) => {
-                taken.extend(chain);
+                if along {
+                    taken.extend(chain);
+                }
                 made
             }
-            Some(Err(e @ kernel::KernelError::Internal(_))) => return Err(e.into()),
-            Some(Err(e)) if matches!(law, RadiusLaw::Measured { .. }) => return Err(e.into()),
+            // A circular round on just the pick would lose the requested order or move a measured station.
+            Some(Err(e @ (kernel::KernelError::Internal(_) | kernel::KernelError::Stopped(_)))) => return Err(e.into()),
+            Some(Err(e)) if continuity.is_some() || matches!(law, RadiusLaw::Measured { .. }) => return Err(e.into()),
             Some(Err(e)) => {
                 let made = match kernel::fillet_variable_spline(&b.body, p, start, &resolved) {
                     Ok(made) => made,
@@ -2307,6 +2332,12 @@ impl ModelState {
         self.pattern_body_layouts.get(&feature)
     }
 
+    /// Measured positions from the last variable surface fillet built in this
+    /// state. Only its own live preview needs these, never a later feature.
+    pub fn surface_fillet_positions(&self, feature: u64) -> Option<&[f64]> {
+        self.surface_fillet_positions.as_ref().filter(|(id, _)| *id == feature).map(|(_, points)| points.as_ref())
+    }
+
     /// Each edge fillet `feature` tapered (a point on it) with the radius spline it was given.
     pub fn tapered(&self, feature: u64) -> Option<&[(Vec3, kernel::Taper)]> {
         self.tapered.get(&feature).map(Vec::as_slice)
@@ -2472,6 +2503,8 @@ pub struct ModelState {
     /// The radius spline of each edge a fillet tapered (a point on the edge with it, by feature
     /// id, see `FilletFit::Taper`).
     tapered: BTreeMap<u64, Vec<(Vec3, kernel::Taper)>>,
+    // The preview uses the already measured seam to suggest a free mid radius.
+    surface_fillet_positions: Option<(u64, Arc<[f64]>)>,
     /// How the pieces a join split off into bodies of their own touched the others (by feature
     /// id), for its notice.
     kept_separate: BTreeMap<u64, KeptSeparate>,
@@ -2712,6 +2745,7 @@ impl ModelState {
             named_faces,
             fitted,
             tapered,
+            surface_fillet_positions,
             kept_separate,
             split_off,
             grown_pick,
@@ -2759,6 +2793,7 @@ impl ModelState {
             named_faces: named_faces.clone(),
             fitted: fitted.clone(),
             tapered: tapered.clone(),
+            surface_fillet_positions: surface_fillet_positions.clone(),
             kept_separate: kept_separate.clone(),
             split_off: split_off.clone(),
             grown_pick: grown_pick.clone(),
@@ -5455,8 +5490,10 @@ fn fingerprint(doc: &Document, prev: u64, f: &Feature, vals: &BTreeMap<String, V
         && let Some(rebuilt) = more::rebuilt_of_saved_body(doc, f)
     {
         // What it leaves follows from the feature after it too: the sheet of a body kept as it was
-        // saved stays. Designs saved while it went with the body rebuild once.
-        ("remove-keeps-the-sheet-of-a-saved-body", rebuilt).hash(&mut h);
+        // saved stays, marked with that feature's name. Designs saved while it went with the body,
+        // or stayed unmarked, rebuild once.
+        let base = doc.feature_index(f.id).and_then(|i| doc.features.get(i + 1)).map(|g| g.name.as_str());
+        ("remove-marks-the-sheet-of-a-saved-body", rebuilt, base).hash(&mut h);
     }
     if matches!(f.kind, FeatureKind::FrameMember { .. }) {
         // Older cached member bodies do not have line provenance; rebuild them once.
@@ -5678,6 +5715,10 @@ fn fingerprint(doc: &Document, prev: u64, f: &Feature, vals: &BTreeMap<String, V
         // Saved hems predating one beside a contour flange's bend stopping where the bend starts
         // (#29606) rebuild once, so a design that comes out differently says so.
         "hem-stops-at-bend-29606".hash(&mut h);
+    }
+    if matches!(f.kind, FeatureKind::SurfaceFillet { section: crate::SurfaceFilletType::Variable { .. }, .. }) {
+        // Earlier caches lack seam positions and projected guides in the feature frame.
+        "surface-fillet-sheet-positions".hash(&mut h);
     }
     if matches!(f.kind, FeatureKind::Emboss { .. }) {
         // Saved embosses predating the normal summed about the ring's first point (#29926) rebuild once.
@@ -11273,14 +11314,22 @@ fn stored_placement_digest(doc: &Document, f: &Feature, st: Option<&ModelState>,
                 reads.placed_body(st, other);
             }
         }
-        // The rounds alone (`trim` none) are kept in the feature's component, so they follow where
-        // the two are placed relative to that.
         FeatureKind::SurfaceFillet { a, b, trim, .. } | FeatureKind::SurfaceChamfer { a, b, trim, .. } => {
-            if *trim != crate::FilletTrim::None {
-                frame = st.and_then(|st| st.body(&a.body)).map(|b| body_world(doc, b));
-            }
             reads.placed_body(st, &a.body);
             reads.placed_body(st, &b.body);
+            // The rounds alone (`trim` none) are kept in the feature's component, so they follow where
+            // the two are placed relative to that. A hold line's curves are read from their
+            // sketches, where they and the surfaces are shown: moving both surfaces together moves
+            // them along the line. The placements of both are read from the feature's own frame,
+            // not the first's.
+            if *trim != crate::FilletTrim::None && !matches!(f.kind, FeatureKind::SurfaceFillet { hold: Some(_), .. }) {
+                frame = st.and_then(|st| st.body(&a.body)).map(|b| body_world(doc, b));
+            }
+            if let FeatureKind::SurfaceFillet { hold: Some(line), .. } = &f.kind {
+                for sketch in line.sketches() {
+                    read_mapped_sketch(&mut reads, sketch.0);
+                }
+            }
         }
         // A Stitch sews each body where it is shown from its first body's frame.
         FeatureKind::Stitch { bodies, body_features, form_seam: None, .. } => {
@@ -14271,6 +14320,7 @@ impl Model {
                         }
                     }
                     track_altered_sheets(&state, &mut next, f, &mut warning);
+                    settle_saved_sheet(&mut next, f);
                     note_join_apart(doc, &state, &next, f, &mut warning);
                     note_cut_cavity(doc, &state, &next, f, &mut warning);
                 }
@@ -15274,7 +15324,9 @@ impl Model {
         // copied"), apart from the notes worked out again below, and a sheet metal body it changed
         // keeps its name for the flat pattern's refusal ("can't include {name}").
         let quoted = self.results.iter().any(|r| without_retained_notes(r.warning.clone()).is_some_and(|w| w.contains(&old)));
-        let altered = self.results.iter().any(|r| r.state.surface_sheets.iter().any(|sk| sk.altered_by.as_deref() == Some(old.as_str())));
+        let altered = self.results.iter().any(|r| {
+            r.state.surface_sheets.iter().any(|sk| [&sk.altered_by, &sk.kept_as_saved].into_iter().any(|name| name.as_deref() == Some(old.as_str())))
+        });
         if quoted || altered {
             return false;
         }
@@ -16404,6 +16456,12 @@ fn absorb_sheet_cuts(
     for (i, absorbed) in crate::sheet_surface_cuts::absorb(doc, before, after, f, weigh || !cuts, drawn.as_ref(), named.as_ref())? {
         let (mut sk, built) = match absorbed {
             crate::sheet_surface_cuts::Absorbed::Read(read) => *read,
+            crate::sheet_surface_cuts::Absorbed::OnSavedBody => {
+                if let Some(sk) = after.surface_sheets.get_mut(i) {
+                    sk.altered_by = Some(f.name.clone());
+                }
+                continue;
+            }
             // An intersect keeps what lies in its tool and takes the rest: refused, it says what
             // the sheet can read back instead.
             crate::sheet_surface_cuts::Absorbed::Refused(why)
@@ -16531,6 +16589,40 @@ fn takes_material(doc: &Document, f: &Feature, depth: usize) -> bool {
     }
 }
 
+/// Once the base feature `f` has brought back a sheet metal body as it was saved: where it is what
+/// this version builds from the sheet after all, it is no other body, and its flat pattern and
+/// later features read the sheet as they always did (see `SurfaceSheet::kept_as_saved`).
+fn settle_saved_sheet(after: &mut ModelState, f: &Feature) {
+    if !matches!(f.kind, FeatureKind::Import { .. }) {
+        return;
+    }
+    for i in 0..after.surface_sheets.len() {
+        let Some(sk) = after.surface_sheets.get(i).filter(|sk| sk.kept_as_saved.as_ref() == Some(&f.name)) else { continue };
+        let same = after.body(&sk.body).is_some_and(|saved| sk.clone().build().is_ok_and(|built| measures_alike(&saved.body, &built)));
+        let Some(sk) = after.surface_sheets.get_mut(i) else { continue };
+        if same {
+            sk.altered_by = None;
+            sk.kept_as_saved = None;
+        } else {
+            // What it says of its own body's faces is not the saved one's.
+            sk.parts.clear();
+        }
+    }
+}
+
+/// Whether two solids have as many faces, the same volume and area, and lie in the same place.
+fn measures_alike(a: &Body, b: &Body) -> bool {
+    let (Ok(x), Ok(y)) = (kernel::measure(a), kernel::measure(b)) else { return false };
+    let size = x.bbox.size().len();
+    let near = |p: Vec3, q: Vec3| p.dist(q) <= 1e-6 * size;
+    a.face_count() == b.face_count()
+        && (x.volume - y.volume).abs() <= 1e-7 * x.volume.abs()
+        && (x.area - y.area).abs() <= 1e-7 * x.area.abs()
+        && near(x.centroid, y.centroid)
+        && near(x.bbox.min, y.bbox.min)
+        && near(x.bbox.max, y.bbox.max)
+}
+
 /// Keeps each sheet metal body's flat pattern true to the body (see `SurfaceSheet::altered_by`,
 /// which [`absorb_sheet_cuts`] sets for a change the sheet can't hold). A feature that rebuilds
 /// the body from its sheet (a sheet metal feature, or one that changes the sheet) clears the
@@ -16556,12 +16648,28 @@ fn track_altered_sheets(before: &ModelState, after: &mut ModelState, f: &Feature
     for i in 0..after.surface_sheets.len() {
         let Some(sk) = after.surface_sheets.get(i) else { continue };
         let Some(old) = before.surface_sheets.iter().find(|s| s.body == sk.body) else { continue };
+        // A feature that left this sheet's body alone built another sheet (#41034).
+        if before.body(&sk.body).zip(after.body(&sk.body)).is_some_and(|(was, now)| was.body.same_shape(&now.body)) {
+            continue;
+        }
         if old.altered_by.is_some()
             && (f.kind.is_sheet() || old.sheet != sk.sheet)
             && sk.altered_by.is_some()
             && let Some(sk) = after.surface_sheets.get_mut(i)
             && let Some(lost) = sk.altered_by.take()
         {
+            if let Some(base) = sk.kept_as_saved.take() {
+                let since =
+                    if lost == base { String::new() } else { format!(", and what was changed since, {lost} last, is not kept (not supported yet)") };
+                append_warning(
+                    warning,
+                    format!(
+                        "`{}` was kept as it was saved: {} builds it from its sheet metal features again, so it is now as this version builds it{since}",
+                        sk.body, f.name
+                    ),
+                );
+                continue;
+            }
             append_warning(
                 warning,
                 format!("`{}` is rebuilt from its sheet metal features: what {lost} changed is not kept (not supported yet)", sk.body),
@@ -20961,6 +21069,20 @@ fn left_sharp_note(blended: &Body, beyond: &kernel::Result<Vec<Vec<Vec3>>>, pick
     ))
 }
 
+/// Build an original fillet and its copies with the same section at each edge's own radius.
+fn fillet_at_radii(
+    body: &kernel::Body,
+    edges: &[Vec3],
+    radii: &[f64],
+    turn: kernel::FilletTurn,
+    continuity: Option<kernel::Continuity>,
+) -> kernel::Result<kernel::Body> {
+    match continuity {
+        Some(g) => kernel::fillet_smooth(body, edges, radii, false, g),
+        None => kernel::fillet_each(body, edges, radii, turn),
+    }
+}
+
 impl ModelBody {
     /// All common boundary edges of two faces, including inner loops.
     pub fn shared_edges(&self, a: usize, b: usize) -> Vec<usize> {
@@ -21089,8 +21211,8 @@ fn blend_body(
 ) -> Result<(Traced, Option<Vec<f64>>, Tapered)> {
     // Each edge at its own radius, in one blend (checked by the caller: constant, exact, rolling,
     // mitred, the picked edges alone).
-    if let (FeatureKind::Fillet { turn, .. }, Some(each)) = (&f.kind, each) {
-        let nb = kernel::fillet_each(&mb.body, edges, each, turn.kernel())?;
+    if let (FeatureKind::Fillet { turn, continuity, .. }, Some(each)) = (&f.kind, each) {
+        let nb = fillet_at_radii(&mb.body, edges, each, turn.kernel(), *continuity)?;
         return Ok((Traced::step(nb.with_preserved_planar_sources(&mb.body)?, &[&mb.traced()]), None, Vec::new()));
     }
     // A reduced round another version saved: at the radii it had then, while it is the same round.
@@ -21142,6 +21264,10 @@ fn blend_raw(
     }
     let input = mb.traced();
     let (mut used, mut tapered) = (None, Vec::new());
+    let continuity = match &f.kind {
+        FeatureKind::Fillet { continuity, .. } => *continuity,
+        _ => None,
+    };
     // The picks whose edges a larger round removed whole, whatever the section.
     let mut gone = Vec::new();
     // The blended body, and the lineage of what the last blend started from.
@@ -21151,7 +21277,19 @@ fn blend_raw(
                 return Err(DocError::Invalid("a two-distance fillet takes exact fit and no corner setbacks".into()));
             }
             let d2 = val(vals, distance2, Kind::Length)?;
-            (kernel::fillet_two_distances(&mb.body, edges, [r, d2], *flip)?, input)
+            let made = match continuity {
+                Some(g) => kernel::fillet_smooth_distances(&mb.body, edges, [r, d2], *flip, g)?,
+                None => kernel::fillet_two_distances(&mb.body, edges, [r, d2], *flip)?,
+            };
+            (made, input)
+        }
+        FeatureKind::Fillet {
+            style: style @ (crate::FilletStyle::Constant | crate::FilletStyle::Chord | crate::FilletStyle::Curvature),
+            continuity: Some(g),
+            ..
+        } => {
+            let chord = matches!(style, crate::FilletStyle::Chord);
+            (kernel::fillet_smooth(&mb.body, edges, &vec![r; edges.len()], chord, *g)?, input)
         }
         // A curvature-continuous fillet's corners are G2 patches, whatever `corner` says: SMLib's
         // own corner patch is only tangent to its rounds.
@@ -21186,7 +21324,7 @@ fn blend_raw(
         }
         FeatureKind::Fillet { style: crate::FilletStyle::Variable { radius2, start, smooth, .. }, tangent_chain, .. } => {
             let law = inputs.variable([r, val(vals, radius2, Kind::Length)?], *smooth)?;
-            law_by_law(input, edges, start.0, &law, *tangent_chain, warning)?
+            law_by_law(input, edges, start.0, &law, *tangent_chain, continuity, warning)?
         }
         FeatureKind::Fillet { style: crate::FilletStyle::Spline { start, knots, radii }, tangent_chain, .. } => {
             let mut values = vec![r];
@@ -21194,7 +21332,7 @@ fn blend_raw(
                 values.push(val(vals, e, Kind::Length)?);
             }
             let law = RadiusLaw::Shared(crate::FilletStyle::spline(knots, values));
-            law_by_law(input, edges, start.0, &law, *tangent_chain, warning)?
+            law_by_law(input, edges, start.0, &law, *tangent_chain, continuity, warning)?
         }
         FeatureKind::Fillet { fit: crate::FilletFit::Taper, .. } => {
             // No cavity opens into it, as in [`fillet_fitted`].
@@ -26689,6 +26827,18 @@ pub(crate) fn loft_rail_fit(fit: crate::RailFit, leaning: bool, rails: usize) ->
 /// (planar or 3D, each in the rail's sketch or in a sketch of its own, #15267) from the end
 /// nearest `start` (the start of the path, the loft's first section).
 pub(crate) fn rail_polylines(doc: &Document, st: &ModelState, rails: &[crate::SweepRail], consumer: u64, start: Vec3) -> Result<Vec<Vec<Vec3>>> {
+    rail_polylines_within(doc, st, rails, consumer, start, 1e-2)
+}
+
+/// [`rail_polylines`], each planar curve within `chord` (mm) of the lines between its points.
+pub(crate) fn rail_polylines_within(
+    doc: &Document,
+    st: &ModelState,
+    rails: &[crate::SweepRail],
+    consumer: u64,
+    start: Vec3,
+    chord: f64,
+) -> Result<Vec<Vec<Vec3>>> {
     if rails.len() > kernel::MAX_LOFT_RAILS {
         return Err(DocError::Invalid(format!("a loft takes 1…{} guide rails (a sweep one or two)", kernel::MAX_LOFT_RAILS)));
     }
@@ -26711,7 +26861,11 @@ pub(crate) fn rail_polylines(doc: &Document, st: &ModelState, rails: &[crate::Sw
             }
             match path_points(&curves, start)? {
                 Some(path) => Ok(kernel::point_path_points(&path)),
-                None => Ok(kernel::path_polyline(&path_segments_at(&curves, start, None)?)?),
+                None => {
+                    let segs = path_segments_at(&curves, start, None)?;
+                    let from = segs.first().map(kernel::PathSeg::start);
+                    Ok(from.into_iter().chain(segs.iter().flat_map(|s| s.points_after_start(chord))).collect())
+                }
             }
         })
         .collect()
@@ -27330,7 +27484,7 @@ pub(crate) fn weld_path(st: &ModelState, path: &crate::weld::WeldPath) -> Result
         });
     }
     for contour in &path.contours {
-        for region in select_profiles(ss, &ProfileSel::Curves { loops: vec![contour.clone()], sides: Vec::new() })? {
+        for region in select_profiles(ss, &ProfileSel::Curves { loops: vec![contour.clone()], sides: Vec::new(), holes: Vec::new() })? {
             found.paths.push(region.outer.segs.iter().map(|seg| kernel::PathSeg::of_sketch(&ss.plane, seg)).collect());
             found.regions.push((ss.plane, region));
         }
@@ -31624,7 +31778,7 @@ fn with_named_face_points(doc: &Document, vals: &BTreeMap<String, Value>, state:
             whole.push((k, Vec::new()));
             continue;
         }
-        if follows_whole_faces && let Some(pieces) = crate::name_lookup::whole_split_face_points(input, n, from) {
+        if follows_whole_faces && let Some(pieces) = crate::name_lookup::whole_split_face_points(input, f.kind.face_body(), &f.face_names, n, from) {
             whole.push((k, pieces));
             continue;
         }
@@ -35077,20 +35231,20 @@ fn replay_planned(
                 && per_instance.is_none()
                 && match (&src.kind, st.fitted.get(&src.id).cloned()) {
                     // At the radii the original was fitted to, each copy's edge with its radius.
-                    (FeatureKind::Fillet { turn, .. }, Some(used)) => {
+                    (FeatureKind::Fillet { turn, continuity, .. }, Some(used)) => {
                         let radii: Vec<f64> = (0..found.len()).map(|i| used.get(i).copied().unwrap_or(r)).collect();
                         fillet_copies_together(st, &picks, &found, mats, body.as_deref(), copied.as_ref(), |mb, pts| {
                             let all: Vec<f64> = radii.iter().copied().cycle().take(pts.len()).collect();
-                            Ok(Some(mb.traced().then(kernel::fillet_each(&mb.body, pts, &all, turn.kernel())?)))
+                            Ok(Some(mb.traced().then(fillet_at_radii(&mb.body, pts, &all, turn.kernel(), *continuity)?)))
                         })
                         .map_err(|e| copied_edge_missing(e, src, f))?
                     }
-                    (FeatureKind::Fillet { turn, .. }, None) if each_r.as_ref().is_some_and(|all| all.len() == edges.len()) => {
+                    (FeatureKind::Fillet { turn, continuity, .. }, None) if each_r.as_ref().is_some_and(|all| all.len() == edges.len()) => {
                         let all = each_r.as_deref().unwrap_or(&[]);
                         let radii: Vec<f64> = (0..found.len()).map(|i| all.get(i).copied().unwrap_or(r)).collect();
                         fillet_copies_together(st, &picks, &found, mats, body.as_deref(), copied.as_ref(), |mb, pts| {
                             let all: Vec<f64> = radii.iter().copied().cycle().take(pts.len()).collect();
-                            Ok(Some(mb.traced().then(kernel::fillet_each(&mb.body, pts, &all, turn.kernel())?)))
+                            Ok(Some(mb.traced().then(fillet_at_radii(&mb.body, pts, &all, turn.kernel(), *continuity)?)))
                         })
                         .map_err(|e| copied_edge_missing(e, src, f))?
                     }
@@ -35170,13 +35324,15 @@ fn replay_planned(
                     };
                     let nb = match (&src.kind, st.fitted.get(&src.id)) {
                         // A copy is congruent to the original: the radius it was reduced to first.
-                        (FeatureKind::Fillet { turn, .. }, Some(used)) => {
+                        (FeatureKind::Fillet { turn, continuity, .. }, Some(used)) => {
                             let used: Vec<f64> = idx.iter().map(|i| used.get(*i).copied().unwrap_or(r)).collect();
-                            mb.traced()
-                                .then(kernel::fillet_each(&mb.body, &moved, &used, turn.kernel()).map_err(|e| copied_edge_missing(e.into(), src, f))?)
+                            mb.traced().then(
+                                fillet_at_radii(&mb.body, &moved, &used, turn.kernel(), *continuity)
+                                    .map_err(|e| copied_edge_missing(e.into(), src, f))?,
+                            )
                         }
                         // A copy of a fillet with per-edge radii pairs each copied edge with its radius.
-                        (FeatureKind::Fillet { turn, .. }, None) if each_r.is_some() => {
+                        (FeatureKind::Fillet { turn, continuity, .. }, None) if each_r.is_some() => {
                             // Before its fillet has run (a pattern placed ahead of it): the radii
                             // pair with the picks, so their count is checked as the fillet checks it.
                             let all = each_r.as_deref().unwrap_or(&[]);
@@ -35188,8 +35344,10 @@ fn replay_planned(
                                 )));
                             }
                             let used: Vec<f64> = idx.iter().map(|i| all.get(*i).copied().unwrap_or(r)).collect();
-                            mb.traced()
-                                .then(kernel::fillet_each(&mb.body, &moved, &used, turn.kernel()).map_err(|e| copied_edge_missing(e.into(), src, f))?)
+                            mb.traced().then(
+                                fillet_at_radii(&mb.body, &moved, &used, turn.kernel(), *continuity)
+                                    .map_err(|e| copied_edge_missing(e.into(), src, f))?,
+                            )
                         }
                         // Otherwise the copy is the same blend, with its type, fit, corners and
                         // setbacks, at the copied edges (#16912): a curvature or spline fillet's
@@ -37988,12 +38146,13 @@ fn face_plane(st: &ModelState, picked: &Plane, at: Vec3, name: Option<&str>) -> 
     if let Some(name) = name {
         let Some(hit) = crate::naming::locate_face(st, name, at).or_else(|| crate::name_lookup::locate_mesh_facet(st, name, at)) else {
             // A name worked out from geometry when the design was saved (an Align that kept no
-            // history guessed the names of the faces it moved, #20308) finds nothing once the same
-            // face has its exact name (#22919). When the saved point still lies on a flat face
+            // history guessed the names of the faces it moved, #20308; 0.30.1 named a whole joined
+            // body after its last extrude, #15891) finds nothing once the same face has its exact
+            // name (#22919). When the saved point still lies on a flat face
             // that is exactly the picked plane (same normal, no farther along it than rounding),
             // the plane the sketch sits on is unchanged, and so is the sketch. A face that moved,
             // turned or is gone from under the point still fails, asking for it to be picked again.
-            let same_plane = crate::name_lookup::refound_at_saved_point(name, &st.bodies)
+            let same_plane = crate::name_lookup::refound_at_saved_point(name, at, &st.bodies)
                 && at.is_finite()
                 && st.bodies.iter().filter(|b| !b.body.is_mesh()).any(|b| {
                     let rounding = (b.body.size() * 1e-6).max(1e-6);
@@ -40776,6 +40935,7 @@ fn eval_feature_kind(
         }
         FeatureKind::Fillet {
             style: crate::FilletStyle::AcrossChamfer,
+            continuity,
             body,
             radius,
             faces,
@@ -40790,6 +40950,7 @@ fn eval_feature_kind(
             ..
         } => {
             if faces.len() != 3
+                || continuity.is_some()
                 || !edges.is_empty()
                 || !edge_radii.is_empty()
                 || !fit.is_exact()
@@ -40812,6 +40973,11 @@ fn eval_feature_kind(
         FeatureKind::Fillet { style: crate::FilletStyle::FullRound, .. } => full_round::apply(st, f),
         FeatureKind::Fillet { edges, radius, body, .. } | FeatureKind::Chamfer { edges, distance: radius, body, .. } => {
             let r = val(vals, radius, Kind::Length)?;
+            if let FeatureKind::Fillet { continuity: Some(_), fit, corner, setbacks, turn, .. } = &f.kind
+                && (!fit.is_exact() || !corner.is_rolling() || !setbacks.is_empty() || matches!(turn, crate::FilletTurn::Swept))
+            {
+                return Err(DocError::Invalid("a smooth section needs exact fit without a swept turn or a separate corner patch".into()));
+            }
             // A G2 corner is built by the corner construction alone, for a constant radius: any
             // other style (or a fitted radius) has no corner patch to repeat.
             if let FeatureKind::Fillet { corner: crate::FilletCorner::G2, style, fit, .. } = &f.kind
@@ -43001,6 +43167,19 @@ fn slot_face_name(kind: &FeatureKind, slot: usize, st: &ModelState, p: Vec3) -> 
     names.into_iter().next().unwrap_or_default()
 }
 
+/// Whether an Offset Face with the picks `kind` has on `st`, named `names` ([`face_point_names`]),
+/// means one piece by a split face's own name (`Feature::piece_face_names`).
+pub fn offset_face_names_one_piece(st: &ModelState, kind: &FeatureKind, names: &[String]) -> bool {
+    if !matches!(kind, FeatureKind::OffsetFace { .. }) {
+        return false;
+    }
+    let own: Vec<_> = kind.face_body().map(|n| st.bodies.iter().filter(|b| b.name == n).cloned().collect()).unwrap_or_default();
+    if own.is_empty() {
+        return crate::name_lookup::names_one_piece(st, names);
+    }
+    crate::name_lookup::names_one_piece(&ModelState { bodies: own, ..ModelState::default() }, names)
+}
+
 /// The walls of each sheet of a Midsurface that `kind`'s face points pick ([`Feature::sheet_walls`]),
 /// by the faces' `names` ([`face_point_names`]), as the model `st` before the feature has them. The
 /// feature is of component `comp`.
@@ -44558,6 +44737,7 @@ mod chain_tests {
         .unwrap();
         doc.add_feature(
             FeatureKind::Fillet {
+                continuity: None,
                 faces: Vec::new(),
                 edges: vec![crate::Position(Vec3::new(20.0, 0.0, 20.0))],
                 radius: "4".into(),
@@ -44768,6 +44948,7 @@ mod chain_tests {
 
     fn fillet(at: Vec3, radius: &str, tangent_chain: bool) -> FeatureKind {
         FeatureKind::Fillet {
+            continuity: None,
             faces: Vec::new(),
             edges: vec![crate::Position(at)],
             radius: radius.into(),
@@ -45860,6 +46041,7 @@ mod named_face_lookup_tests {
             ModelState { bodies: vec![ModelBody::new("Block".into(), rounded, 1), ModelBody::new("Other".into(), other, 2)], ..Default::default() };
         let mut doc = Document::new("t");
         let kind = FeatureKind::Fillet {
+            continuity: None,
             faces: Vec::new(),
             edges: vec![crate::Position(edge)],
             radius: "1".into(),

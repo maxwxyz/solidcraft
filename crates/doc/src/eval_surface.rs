@@ -365,7 +365,56 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
             }
             warn_empty_cut(st, f, *operation, "a body", warning, |st| apply_traced(doc, st, f, tools, *operation, &resolved_targets))
         }
-        FeatureKind::SurfaceFillet { a, b, radius, trim, extend, section, picks_on_bodies } => {
+        FeatureKind::SurfaceFillet { a, b, trim, extend, hold: Some(line), section, continuity, picks_on_bodies, .. } => {
+            if *section != crate::SurfaceFilletType::Constant || continuity.is_some() {
+                return Err(DocError::Invalid(
+                    "Surface Fillet: a round along a hold line is circular: leave its type constant and its continuity G1".into(),
+                ));
+            }
+            // The surface the two are sewn onto, `a` or, where `a` is a solid, `b` (`round_seam`):
+            // `a`'s face is sewn first or second, and the round is made in that body's own frame.
+            let solid = st.bodies.iter().any(|m| m.name == a.body.0 && !m.body.is_surface());
+            let body = |x: &FaceAt| st.body(&x.body).cloned().ok_or_else(|| DocError::Unknown(format!("body `{}`", x.body)));
+            let body_a = body(a)?;
+            let onto = if solid { body(b)? } else { body_a.clone() };
+            // `a`'s point where the round is made, and from the feature's frame, where the line is.
+            let into_onto = into_body_frame(doc, f.component, &onto)?;
+            let at = if *picks_on_bodies && solid {
+                shown_from(doc, &onto, &body_a, false)?.map_or(a.point.0, |m| crate::apply_point(&m, a.point.0))
+            } else {
+                a.point.0
+            };
+            let near = match &into_onto {
+                Some(m) => crate::apply_point(
+                    &crate::mat_inverse(m).ok_or_else(|| DocError::Invalid(format!("body `{}`'s frame cannot be inverted", onto.name)))?,
+                    at,
+                ),
+                None => at,
+            };
+            // The hold line as the points the round meets `a` along, from the feature's frame.
+            let mut line = super::rail_polylines_within(doc, st, std::slice::from_ref(line), f.component, near, HOLD_LINE_CHORD)?
+                .into_iter()
+                .next()
+                .unwrap_or_default();
+            if line.len() < 2 {
+                return Err(DocError::Invalid("Surface Fillet: the hold line needs its curves".into()));
+            }
+            if let Some(m) = &into_onto {
+                for p in &mut line {
+                    *p = crate::apply_point(m, *p);
+                }
+            }
+            let first = usize::from(solid);
+            let round = |body: &kernel::Body, seams: &[Vec<Vec3>], _whole: bool| match seams {
+                [seam] => Ok(kernel::fillet_hold_line(body, seam, &line, first, at)?),
+                _ => Err(DocError::Invalid(format!(
+                    "Surface Fillet: a hold line rounds one seam, and these surfaces meet along {}: trim them so they meet along one",
+                    seams.len()
+                ))),
+            };
+            round_seam_where_shown(doc, st, f, [a, b], *picks_on_bodies, *trim, *extend, &round)
+        }
+        FeatureKind::SurfaceFillet { a, b, radius, trim, extend, hold: None, section, continuity, picks_on_bodies } => {
             let r = val(vals, radius, Kind::Length)?;
             if !(r.is_finite() && r > 0.0) {
                 return Err(DocError::Invalid("Surface Fillet: the radius must be positive".into()));
@@ -374,16 +423,68 @@ pub(super) fn eval(doc: &Document, vals: &BTreeMap<String, Value>, f: &Feature, 
             // Where a seam turns at a sharp edge of one surface, the rounds run on and meet in a
             // mitre, which carries that edge on through them: the edge is not rounded.
             // A chord or curvature-continuous round is Fillet's own of that type.
-            let section = *section;
+            let mut inputs = BlendInputs::resolve(doc, vals, st, f)?;
+            // Both mutual trim and a round against a solid measure on the first
+            // sheet. The guide and start hint were resolved in the feature frame,
+            // the first face's point is in its own body's where it is kept there.
+            let mut hint = a.point.0;
+            if let crate::SurfaceFilletType::Variable { start, .. } = section {
+                hint = start.as_ref().unwrap_or(&a.point).0;
+                let sheet = [a, b].into_iter().filter_map(|side| st.body(&side.body)).find(|m| m.body.is_surface());
+                if let Some(sheet) = sheet {
+                    let on_body = *picks_on_bodies && start.is_none();
+                    if on_body
+                        && let Some(first) = st.body(&a.body)
+                        && let Some(m) = shown_from(doc, sheet, first, false)?
+                    {
+                        hint = crate::apply_point(&m, hint);
+                    }
+                    let frame = doc.component_transform(f.component);
+                    let placed = body_world(doc, sheet);
+                    if placed != frame {
+                        let inverse =
+                            crate::mat_inverse(&placed).ok_or_else(|| DocError::Invalid("Surface Fillet: invalid sheet placement".into()))?;
+                        let to_sheet = crate::mat_mul(&inverse, &frame);
+                        inputs = inputs.moved(&to_sheet);
+                        if !on_body {
+                            hint = crate::apply_point(&to_sheet, hint);
+                        }
+                    }
+                }
+            }
+            let occupied = std::cell::Cell::new(None);
             let round = |body: &kernel::Body, seams: &[Vec<Vec3>], _whole: bool| -> Result<kernel::Body> {
                 let edges = seams.concat();
+                if let Some(g) = continuity
+                    && !matches!(section, crate::SurfaceFilletType::Variable { .. })
+                {
+                    let chord = matches!(section, crate::SurfaceFilletType::Chord);
+                    return Ok(kernel::fillet_smooth(body, &edges, &vec![r; edges.len()], chord, *g)?);
+                }
                 Ok(match section {
                     crate::SurfaceFilletType::Constant => kernel::fillet_removing(body, &edges, r, kernel::FilletTurn::Mitre)?.0,
                     crate::SurfaceFilletType::Chord => kernel::fillet_chord(body, &edges, r)?,
                     crate::SurfaceFilletType::Curvature => kernel::fillet_g2(body, &edges, r)?,
+                    crate::SurfaceFilletType::Variable { radius2, swap_ends, .. } => {
+                        let end = val(vals, radius2, Kind::Length)?;
+                        if !(end.is_finite() && end > 0.0) {
+                            return Err(DocError::Invalid("Surface Fillet: the end radius must be positive".into()));
+                        }
+                        // Interpolate smoothly to avoid a crease inside the sheet at a station.
+                        let law = inputs.variable([r, end], true)?;
+                        let (indices, from) = variable_seam(body, seams, hint, *swap_ends)?;
+                        let spline = law.resolve_with(|stations, smooth| {
+                            let (length, positions) = kernel::fillet_stations(body, &indices, from, stations, smooth)?;
+                            occupied.set(Some((f.id, positions.iter().flatten().copied().collect())));
+                            Ok((length, positions))
+                        })?;
+                        kernel::fillet_smooth_law(body, &edges, from, &spline, continuity.unwrap_or(kernel::Continuity::G1))?
+                    }
                 })
             };
-            round_seam_where_shown(doc, st, f, [a, b], *picks_on_bodies, *trim, *extend, &round)
+            round_seam_where_shown(doc, st, f, [a, b], *picks_on_bodies, *trim, *extend, &round)?;
+            st.surface_fillet_positions = occupied.take();
+            Ok(())
         }
         FeatureKind::SurfaceChamfer { a, b, distance, distance2, angle, reference, flip, trim, extend, picks_on_bodies, up } => {
             let d = val(vals, distance, Kind::Length)?;
@@ -2440,6 +2541,25 @@ fn push_rounds(st: &mut ModelState, f: &Feature, rounded: &Traced, rounds: Vec<k
     }
 }
 
+/// Only the cut edges belong to the law. A tangential continuation on one
+/// of the original sheets must never extend the measured path.
+fn variable_seam(body: &Body, seams: &[Vec<Vec3>], hint: Vec3, swap: bool) -> Result<(Vec<usize>, Vec3)> {
+    let invalid = || DocError::Invalid("Surface Fillet: variable radius needs one open tangent seam".into());
+    let [path] = seams else { return Err(invalid()) };
+    let indices = kernel::blend_edges(body, path)?;
+    if indices.len() != path.len() {
+        return Err(invalid());
+    }
+    if let [first, _, ..] = path.as_slice() {
+        let tangent = kernel::tangent_chain_edges(body, &[*first])?;
+        if !indices.iter().all(|i| tangent.contains(i)) {
+            return Err(invalid());
+        }
+    }
+    let [a, b] = chain_ends(body, &indices, hint).ok_or_else(invalid)?;
+    Ok((indices, if swap { b } else { a }))
+}
+
 /// A blend of the seams of a body sewn from two surfaces: the body, and each seam's edges, each
 /// edge by its middle ([`round_the_seam`]), and whether that is the whole sewn body, not one with
 /// its seams' ends set apart; the body with every edge rounded or bevelled.
@@ -3016,6 +3136,23 @@ fn all_joined(trimmed: &[Traced]) -> Result<bool> {
 /// else each where it is modelled.
 fn from_shown<T>(doc: &Document, st: &ModelState, f: &Feature, shown_pick: bool, build: impl FnOnce(&ModelState) -> Result<T>) -> Result<T> {
     if shown_pick { build(&*crate::eval::state_in_frame(doc, st, f.component)?) } else { build(st) }
+}
+
+/// How near the points a hold line is read at keep to its curves, in mm: its law is then held to
+/// them within 0.001 mm ([`kernel::fillet_hold_line`]).
+const HOLD_LINE_CHORD: f64 = 1e-4;
+
+/// The map from component `comp`'s frame to the one `body` is kept in, where it is shown (its
+/// component's placement and its own offset taken out); `None` where they are one frame.
+fn into_body_frame(doc: &Document, comp: u64, body: &ModelBody) -> Result<Option<crate::Mat>> {
+    if doc.occurrences.is_empty() && doc.body_offsets.is_empty() {
+        return Ok(None);
+    }
+    let frame = doc.component_transform(comp);
+    let inv = crate::mat_inverse(&frame).ok_or_else(|| DocError::Invalid(format!("component {comp}'s frame cannot be inverted")))?;
+    let placed = crate::eval::body_frame_in(doc, comp, &frame, &inv, &[], body);
+    let m = crate::mat_inverse(&placed).ok_or_else(|| DocError::Invalid(format!("body `{}`'s placement cannot be inverted", body.name)))?;
+    Ok((!crate::is_identity(&m)).then_some(m))
 }
 
 /// How `body` is placed to be shown from the frame `first` is kept in: its component's placement

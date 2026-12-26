@@ -324,6 +324,11 @@ pub enum ProfileSel {
         /// several profiles after a change (#23291): the one that lies the same way is taken.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         sides: Vec<Vec<SidedCurve>>,
+        /// For each loop, the curves of each hole the picked profile had; left out when no loop had
+        /// one, and in older designs. A hint, used only with one entry per loop and when other curves
+        /// cut the outline: the pieces inside a hole stay out, while its curves are all drawn (#40937).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        holes: Vec<Vec<Vec<String>>>,
     },
     /// Complete current boundaries of topology-aware analytic offset associations.
     /// The local association identity survives retirement and resurrection of arc roles.
@@ -708,19 +713,31 @@ impl ChamferReference {
     }
 }
 
-/// The cross-section of a Surface Fillet's round (#32435), as Fillet's `type` names it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default, Serialize, Deserialize)]
+/// Surface Fillet's sizing method and legacy section. An explicit continuity selects the
+/// section independently of these sizes.
+#[derive(Clone, Debug, PartialEq, Default, Serialize, Deserialize, solidcraft_derive::Walk)]
 #[serde(rename_all = "snake_case")]
 pub enum SurfaceFilletType {
-    /// A circular arc of the radius.
+    /// The contacts of a circular arc of the given radius.
     #[default]
     Constant,
-    /// A circular arc whose chord (the width across the round, between where it meets the two
-    /// surfaces) is the radius value.
+    /// The radius value specifies the chord between contacts with the two surfaces.
     Chord,
     /// Curvature-continuous (G2) with both surfaces, meeting them where a circular round of the
     /// radius would.
     Curvature,
+    /// One law over the entire open tangent seam. Without a start hint the
+    /// first face pick selects the nearer end. Swap reverses that choice.
+    Variable {
+        #[walk(length = "End radius")]
+        radius2: Expr,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        start: Option<Position>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        swap_ends: bool,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        mid: Vec<FilletMid>,
+    },
 }
 
 impl SurfaceFilletType {
@@ -731,7 +748,7 @@ impl SurfaceFilletType {
     /// What the feature's `radius` is in this type (the label of its parameter).
     pub fn radius_label(&self) -> &'static str {
         match self {
-            SurfaceFilletType::Constant | SurfaceFilletType::Curvature => "Radius",
+            SurfaceFilletType::Constant | SurfaceFilletType::Curvature | SurfaceFilletType::Variable { .. } => "Radius",
             SurfaceFilletType::Chord => "Chord length",
         }
     }
@@ -1561,7 +1578,7 @@ pub const UNSTITCH_FACES_OR_EDGES: &str = "Unstitch takes faces to take out or e
 // A Shaft Spline keeps every number of its teeth as an expression (28 of them), so it is larger than the
 // other variants. Boxing them would cost an allocation each, and a design holds one value per feature.
 #[allow(clippy::large_enum_variant)]
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, solidcraft_derive::Walk)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, solidcraft_derive::Walk, solidcraft_derive::OmissibleFields)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum FeatureKind {
     /// A feature a newer SolidCraft saved that this build can't read ([`crate::newer_file`]): it
@@ -1672,6 +1689,9 @@ pub enum FeatureKind {
         /// radius varying along each edge.
         #[serde(default, skip_serializing_if = "FilletStyle::is_constant")]
         style: FilletStyle,
+        /// The section's contact order. Without a choice the legacy curvature type is G2 and the other types are G1.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        continuity: Option<Continuity>,
         /// What to do when the radius is too large for the geometry around the edges.
         #[serde(default, skip_serializing_if = "FilletFit::is_exact")]
         fit: FilletFit,
@@ -4879,6 +4899,7 @@ pub enum FeatureKind {
     /// cut back and sewn (the default), only `a`, or neither (the round alone, a new body). One of
     /// `a` and `b` may name a solid body: the round rolls on its face at the point and the solid
     /// is left as it was; `both` and `first` then cut back only the surface and sew it to the round.
+    /// With a `hold` line, the round meets `a` along that line and its radius varies to do so.
     SurfaceFillet {
         #[walk(picks_faces)]
         a: FaceAt,
@@ -4890,9 +4911,17 @@ pub enum FeatureKind {
         trim: FilletTrim,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         extend: bool,
-        /// The round's cross-section: circular (the default), by chord, or curvature-continuous.
+        /// A hold line on `a`'s surface (#30367): a chain of sketch curves the round meets `a`
+        /// along, in place of `radius`. The radius then varies along the seam: at each point of
+        /// the line it is the rolling ball's that touches `a` there and `b` too.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        hold: Option<SweepRail>,
+        /// The sizing method and legacy curvature-continuous section.
         #[serde(default, skip_serializing_if = "SurfaceFilletType::is_default")]
         section: SurfaceFilletType,
+        /// The section's contact order. Without a choice the legacy curvature type is G2 and the other types are G1.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        continuity: Option<Continuity>,
         /// Where `a` and `b` keep their points (#37978): set, each in the frame of the body it lies
         /// on; unset, as designs saved before it keep them, in the frame of the feature's component,
         /// and both are read in the first surface's frame, as those designs were built.
@@ -7556,7 +7585,7 @@ pub struct SheetWalls {
     pub unsure: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, solidcraft_derive::OmissibleFields)]
 pub struct Feature {
     pub id: u64,
     pub name: String,
@@ -7598,7 +7627,8 @@ pub struct Feature {
     pub plain_face_names: bool,
     /// Offset Faces saved before a pick of every piece of a split face saved that face's own name
     /// (`format/pending/offset-faces-whole-split-face.rs`): a stored name that is a split face's
-    /// own name means the one piece it found before, not every piece the face has now.
+    /// own name means the one piece it found before, not every piece the face has now. Also one
+    /// made now that picks a piece keeping the face's own name, without the other pieces.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub piece_face_names: bool,
     /// The names this feature still has from before format 52 of the caps of two-sided extrudes, which
@@ -7752,8 +7782,29 @@ pub struct Feature {
     /// of the first of them (`frame_source`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub profile_frame: Option<crate::Mat>,
-    #[serde(flatten)]
+    #[serde(flatten, deserialize_with = "read_feature_kind")]
     pub kind: FeatureKind,
+}
+
+/// Native designs and timeline edits both read a whole feature. Wait until
+/// its sizing method is known before dropping an explicit tangent default.
+fn read_feature_kind<'de, D: serde::Deserializer<'de>>(d: D) -> std::result::Result<FeatureKind, D::Error> {
+    let mut kind = FeatureKind::deserialize(d)?;
+    let (continuity, curvature) = match &mut kind {
+        FeatureKind::Fillet { style: FilletStyle::FullRound, continuity: Some(_), .. } => {
+            return Err(serde::de::Error::custom("a full round is always tangent. Omit `continuity`"));
+        }
+        FeatureKind::Fillet { style, continuity, .. } => (continuity, matches!(style, FilletStyle::Curvature)),
+        FeatureKind::SurfaceFillet { section, continuity, .. } => (continuity, matches!(section, SurfaceFilletType::Curvature)),
+        _ => return Ok(kind),
+    };
+    if *continuity == Some(Continuity::G1) {
+        if curvature {
+            return Err(serde::de::Error::custom("type curvature needs at least G2 continuity"));
+        }
+        *continuity = None;
+    }
+    Ok(kind)
 }
 
 /// Record `name` as the request in `slot` of `requests`; an empty name clears it.

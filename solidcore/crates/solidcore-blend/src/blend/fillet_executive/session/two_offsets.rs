@@ -340,6 +340,60 @@ fn section_is_exact(
     Ok(exact_section([a, b], at, span, tol))
 }
 
+/// The section across an edge whose faces are each exactly a circle or a line in it, the same all
+/// along the edge ([`edge_section`]).
+#[derive(Clone, Copy)]
+pub(in crate::blend) struct EdgeSection {
+    /// The edge's middle.
+    pub(in crate::blend) at: Point3,
+    /// The unit directions square to the edge into the first face and into the second.
+    pub(in crate::blend) into: [Vec3; 2],
+    /// The angle between them.
+    pub(in crate::blend) wedge: f64,
+    /// How far each face bends towards the other ([`section_bends`]).
+    pub(in crate::blend) bends: [f64; 2],
+}
+
+/// The section across `id`, `first` its first face; `None` where it is not exact
+/// ([`section_is_exact`]) or `first` is no face of the edge.
+pub(in crate::blend) fn edge_section(
+    k: &Kernel,
+    b: &mut crate::Brep,
+    id: EdgeId,
+    first: crate::topology::FaceId,
+) -> Result<Option<EdgeSection>> {
+    let Some(u) = edge::blend_edgeuse(k, b, id)? else {
+        return Ok(None);
+    };
+    let Some(v) = eu1::radial(b, u)? else {
+        return Ok(None);
+    };
+    let uses = if eu1::face(b, u)? == Some(first) {
+        [u, v]
+    } else if eu1::face(b, v)? == Some(first) {
+        [v, u]
+    } else {
+        return Ok(None);
+    };
+    let [u0, u1] = uses;
+    if u0 == u1 || !section_is_exact(k, b, id, u0, u1)? {
+        return Ok(None);
+    }
+    let middle = b.edge(id)?.interval.evaluate(0.5);
+    let Some(bends) = section_bends(k, b, u0, u1, middle)? else {
+        return Ok(None);
+    };
+    let o = BinormalOptions::default();
+    let own = evaluate_binormal(k, b, u0, middle, false, &o)?;
+    let other = evaluate_binormal(k, b, u1, middle, false, &o)?;
+    Ok(Some(EdgeSection {
+        at: own.point,
+        into: [own.binormal.unitize()?, other.binormal.unitize()?],
+        wedge: wedge_at(k, b, u0, u1, middle)?,
+        bends,
+    }))
+}
+
 /// The offsets, in the order of the edge uses `u0`, `u1`, of the chamfer of distances `distances`
 /// (in that order too) on edge `id` between a flat and a cone, on the cone's own section square to
 /// the edge at its middle ([`chamfer_section::beside_a_cone`]). That section changes along the
@@ -1408,8 +1462,12 @@ impl FilletSession<'_> {
                 None => self.add_surface_generator(value(OP, generators, index)?)?,
             };
             self.set_solver_generator(solver, generator)?;
-            if value(OP, generators, index)? == FilletSurfaceGenerator::Conic {
-                self.check_conic_room(k, id, solver, r1.abs())?;
+            let section = value(OP, generators, index)?;
+            if matches!(
+                section,
+                FilletSurfaceGenerator::Conic | FilletSurfaceGenerator::GnSection(_)
+            ) {
+                self.check_conic_room(k, id, solver, r1.abs(), section)?;
             }
             // (T-7073) a chamfer held at every station is checked before its trace: its band
             // holds its setback right up to a face's boundary, where a trace with one offset
@@ -1505,6 +1563,7 @@ impl FilletSession<'_> {
         edge: EdgeId,
         solver: crate::blend::fillet_geom::p1::FilletSolverId,
         offset: f64,
+        section: FilletSurfaceGenerator,
     ) -> Result<()> {
         use crate::blend::fillet_executive::{FitKind, NoRoomReason};
         use crate::error::blend::BlendFailure;
@@ -1526,11 +1585,29 @@ impl FilletSession<'_> {
             FitKind::Chord => return Ok(()),
         };
         if fit.size < asked {
-            return Err(SolidError::blend_at(
-                OP,
-                BlendFailure::NoRoom(NoRoomReason::RailLeavesFace),
-                fit.face.map_or(EntityRef::Edge(edge), EntityRef::Face),
-            ));
+            let at = fit.face.map_or(EntityRef::Edge(edge), EntityRef::Face);
+            let reason = NoRoomReason::RailLeavesFace;
+            // Keep the conic's existing RailLeavesFace refusal. For a smooth section
+            // report the open bound less the margin, in the solver's sizing units.
+            if matches!(section, FilletSurfaceGenerator::GnSection(_)) {
+                self.executive.note_open_fit(
+                    &self.objects,
+                    true,
+                    fit.size,
+                    fit.kind,
+                    FilletObject::Solver(solver),
+                )?;
+                if let Some(fit) = self.fit_size() {
+                    return Err(SolidError::FilletRefused {
+                        operation: OP,
+                        code: crate::error::SM_ERR,
+                        entity: Some(at),
+                        reason: Some(reason),
+                        fit,
+                    });
+                }
+            }
+            return Err(SolidError::blend_at(OP, BlendFailure::NoRoom(reason), at));
         }
         Ok(())
     }
@@ -1929,6 +2006,31 @@ impl FilletSession<'_> {
             .map(|_| ())
     }
 
+    /// Use a blend curve between the two independent setback rails.
+    ///
+    /// # Errors
+    /// The same as [`Self::prepare_conics_along`], or an invalid section order.
+    pub fn prepare_smooth_offsets(
+        &mut self,
+        k: &Kernel,
+        edges: &[EdgeId],
+        sizes: &[ChamferSize],
+        along: &[crate::topology::FaceId],
+        order: usize,
+    ) -> Result<()> {
+        use crate::blend::fillet_section::section::{GnSectionFsg, GN_DEFAULT_THUMBWEIGHT};
+        if !GnSectionFsg::is_valid(order, GN_DEFAULT_THUMBWEIGHT) {
+            return Err(SolidError::invalid_input(
+                OP_ALONG,
+                "invalid fillet section order",
+            ));
+        }
+        let section =
+            FilletSurfaceGenerator::GnSection(GnSectionFsg::new(order, GN_DEFAULT_THUMBWEIGHT));
+        self.prepare_sized_offsets(k, edges, sizes, along, section)
+            .map(|_| ())
+    }
+
     fn prepare_sized_offsets(
         &mut self,
         k: &Kernel,
@@ -1937,7 +2039,10 @@ impl FilletSession<'_> {
         along: &[crate::topology::FaceId],
         generator: FilletSurfaceGenerator,
     ) -> Result<Vec<[f64; 2]>> {
-        let conic = generator == FilletSurfaceGenerator::Conic;
+        let conic = matches!(
+            generator,
+            FilletSurfaceGenerator::Conic | FilletSurfaceGenerator::GnSection(_)
+        );
         check_lists(OP_ALONG, edges.len(), &[(sizes.len(), false)])?;
         if !(along.is_empty() || along.len() == edges.len()) {
             return Err(SolidError::blend(

@@ -1477,6 +1477,9 @@ pub enum FilletPositionParam {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[schemars(deny_unknown_fields, transform = fillet_selection)]
 pub struct FilletParams {
+    /// How the section meets both faces. Omit for a full round, which is always tangent.
+    #[serde(default)]
+    pub continuity: Option<super::types::FilletContinuityParam>,
     /// With `type: full_round`, pick three flat faces of one prism in order. Pick a side,
     /// the end to round and the parallel side. Other types round each face's eligible boundary
     /// edges, found again on replay.
@@ -1562,6 +1565,7 @@ pub struct FilletParams {
 
 /// A full round takes only its three faces and the usual body and feature settings.
 pub(crate) const FULL_ROUND_FORBIDDEN: &[&str] = &[
+    "continuity",
     "edges",
     "between_faces",
     "radius",

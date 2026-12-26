@@ -2678,6 +2678,7 @@ fn variable_fillet_mixed_positions_round_trip_in_design_units() {
     d.inputs[0].items.truncate(1);
     d.extra.insert("type".into(), json!("variable"));
     d.extra.insert("radius2".into(), json!("2 mm"));
+    d.extra.insert("continuity".into(), json!("g4"));
     app.session.doc_mut().units = "in".into();
     d.extra.insert("mid".into(), json!([[0.35, "2 mm"], [{"distance":"0.25"}, "1.5 mm"], [{"construct_point":point}, "2.5 mm"]]));
     let expected = json!([[0.35, "2 mm"], [{"distance":"0.25 in"}, "1.5 mm"], [{"construct_point":point}, "2.5 mm"]]);
@@ -2685,7 +2686,10 @@ fn variable_fillet_mixed_positions_round_trip_in_design_units() {
     let id = apply(&mut app, &d);
     let reopened = crate::dialogs::for_feature(&app, id, None).unwrap();
     assert_eq!(reopened.extra["mid"], expected);
-    assert_eq!(apply_commands(&app, &reopened).unwrap()[0].1["params"]["mid"], expected);
+    assert_eq!(reopened.extra["continuity"], "g4");
+    let edit = apply_commands(&app, &reopened).unwrap();
+    assert_eq!(edit[0].1["params"]["mid"], expected);
+    assert_eq!(edit[0].1["params"]["continuity"], "g4");
 }
 
 #[test]
@@ -3940,6 +3944,54 @@ fn surface_fillet_and_chamfer_sizes_are_lengths_in_the_design_unit() {
     assert_eq!(crate::length_input::fields(&app.session.doc, &mut k).len(), 2);
 }
 
+#[test]
+fn surface_variable_fillet_keeps_mixed_positions_and_only_sends_active_fields() {
+    use crate::dialogs_surface::Surf;
+    use solidcraft_engine::kernel::Continuity;
+    let mut app = app_with(json!([
+        {"command":"sketch.create","params":{"plane":"XY","name":"Floor"}},
+        {"command":"sketch.rectangle.two_point","params":{"p0":[-10,-10],"p1":[10,10]}},
+        {"command":"sketch.finish","params":{}},
+        {"command":"surface.patch","params":{"sketch":"Floor","body_name":"A"}},
+        {"command":"sketch.create","params":{"plane":"XZ","name":"Wall"}},
+        {"command":"sketch.rectangle.two_point","params":{"p0":[-10,-10],"p1":[10,10]}},
+        {"command":"sketch.finish","params":{}},
+        {"command":"surface.patch","params":{"sketch":"Wall","body_name":"B"}}
+    ]));
+    let point = app.run("construct.point.vertex", json!({"point":{"point":[-4,0,1]},"name":"Guide"})).unwrap()["feature"].to_string();
+    let picks = vec![
+        Sel::Face { body: "A".into(), index: 0, point: Vec3::new(-4., 6., 0.) },
+        Sel::Face { body: "B".into(), index: 0, point: Vec3::new(4., 0., 6.) },
+    ];
+    let mut d = start(&mut app, picks, "surface.fillet");
+    app.session.doc_mut().units = "in".into();
+    let Kind::Surface(Surf::Fillet { ftype, order, trim, .. }) = &mut d.kind else { panic!() };
+    (*ftype, *order, *trim) = (2, Continuity::G4, 2);
+    d.extra.insert("radius2".into(), json!("1.5 mm"));
+    d.extra.insert("swap_ends".into(), json!(true));
+    d.extra.insert("start".into(), json!([-10.0, 0.0, 0.0]));
+    d.extra.insert("mid".into(), json!([[{"construct_point":""},"2 mm"]]));
+    assert!(apply_commands(&app, &d).is_err());
+    d.extra.insert("mid".into(), json!([[0.5,"2 mm"],[{"distance":"0.2"},"1.7 mm"],[{"construct_point":point},"2.2 mm"]]));
+    let mid = json!([[0.5,"2 mm"],[{"distance":"0.2 in"},"1.7 mm"],[{"construct_point":point},"2.2 mm"]]);
+    let params = &apply_commands(&app, &d).unwrap()[0].1;
+    assert_eq!(params["mid"], mid);
+    let id = apply(&mut app, &d);
+    let mut edit = crate::dialogs::for_feature(&app, id, None).unwrap();
+    let sent = &apply_commands(&app, &edit).unwrap()[0].1["params"];
+    for field in ["type", "continuity", "radius2", "mid", "start", "swap_ends"] {
+        assert_eq!(sent[field], params[field], "{field}");
+    }
+    let Kind::Surface(Surf::Fillet { ftype, .. }) = &mut edit.kind else { panic!() };
+    *ftype = 1;
+    let chord = &apply_commands(&app, &edit).unwrap()[0].1["params"];
+    assert_eq!(chord["type"], "chord");
+    assert_eq!(chord["continuity"], "g4");
+    for field in ["radius2", "mid", "start", "swap_ends", "smooth"] {
+        assert!(chord.get(field).is_none(), "{field}");
+    }
+}
+
 /// Surface Fillet and Surface Chamfer open a dialog that picks a face on each side (#24974): the
 /// ribbon sent them without `a` and `b`, so they always failed. Two selected faces fill the two
 /// picks, each sent as its body and point, and an edit brings both back.
@@ -3956,8 +4008,9 @@ fn surface_fillet_and_chamfer_dialogs_pick_a_face_on_each_side() {
 
     for id in ["surface.fillet", "surface.chamfer"] {
         let mut d = start(&mut app, vec![], id);
-        assert_eq!(d.inputs.len(), 2, "{id}");
-        assert!(d.inputs.iter().all(|i| i.accept == crate::selection::FACES && !i.multi), "{id}");
+        // Surface Fillet's third input is its optional hold line (#30367).
+        assert_eq!(d.inputs.len(), if id == "surface.fillet" { 3 } else { 2 }, "{id}");
+        assert!(d.inputs[..2].iter().all(|i| i.accept == crate::selection::FACES && !i.multi), "{id}");
         assert!(apply_commands(&app, &d).is_err(), "{id}: no faces yet");
         d.inputs[0].items = vec![top.clone()];
         assert!(apply_commands(&app, &d).is_err(), "{id}: one face only");
@@ -3979,11 +4032,13 @@ fn surface_fillet_and_chamfer_dialogs_pick_a_face_on_each_side() {
         (k.clone(), crate::dialogs_surface::commands(&app, &k, &inputs, &extra).unwrap().remove(0))
     };
     let fillet = FeatureKind::SurfaceFillet {
+        continuity: None,
         a: a.clone(),
         b: b.clone(),
         radius: "3 mm".into(),
         trim: FilletTrim::First,
         extend: true,
+        hold: None,
         section: Default::default(),
         picks_on_bodies: true,
     };
@@ -3994,6 +4049,24 @@ fn surface_fillet_and_chamfer_dialogs_pick_a_face_on_each_side() {
         p,
         json!({"a":{"body":"A", "point":[5.0,5.0,10.0]}, "b":{"body":"B", "point":[20.0,5.0,5.0]}, "radius":"3 mm", "trim":"first", "extend":true})
     );
+    for order in [solidcraft_engine::kernel::Continuity::G3, solidcraft_engine::kernel::Continuity::G4] {
+        let chord = FeatureKind::SurfaceFillet {
+            a: a.clone(),
+            b: b.clone(),
+            radius: "4 mm".into(),
+            trim: FilletTrim::First,
+            extend: true,
+            hold: None,
+            section: solidcraft_engine::doc::SurfaceFilletType::Chord,
+            continuity: Some(order),
+            picks_on_bodies: true,
+        };
+        let (k, (_, p)) = edit(&chord);
+        assert!(matches!(k,Surf::Fillet {ftype:1,order:g,..} if g==order));
+        assert_eq!(p["type"], "chord");
+        assert_eq!(p["radius"], "4 mm");
+        assert_eq!(p["continuity"], order.as_str());
+    }
     let mut chamfer = FeatureKind::SurfaceChamfer {
         a,
         b,
@@ -4030,6 +4103,86 @@ fn surface_fillet_and_chamfer_dialogs_pick_a_face_on_each_side() {
     }
     let (k, (_, p)) = edit(&chamfer);
     assert!(matches!(k, Surf::Chamfer { ctype: 0, reference: 2, .. }) && p.get("reference").is_none(), "{k:?}: {p}");
+}
+
+/// #30367: Surface Fillet's hold line is picked in its dialog as sketch curves, sent as
+/// `hold: {sketch, curves}` beside the two faces, and comes back into the same input when the
+/// feature is edited. With no curves picked nothing is sent for it.
+#[test]
+fn surface_fillet_dialog_picks_a_hold_line() {
+    use solidcraft_engine::doc::{BodyName, FaceAt, FeatureKind, FilletTrim, IDENTITY, Position, SweepRail};
+    let mut app = app_with(json!([
+        {"command":"solid.box", "params":{"length":10,"width":10,"height":10,"body_name":"A"}},
+        {"command":"solid.box", "params":{"length":10,"width":10,"height":10,"corner":[20,0,0],"body_name":"B"}},
+    ]));
+    let sketch = app.run("sketch.create", json!({"plane":"XY","name":"Hold"})).unwrap()["sketch"].as_u64().unwrap();
+    let curve = app.run("sketch.line", json!({"points":[[0, 3], [10, 3]]})).unwrap()["curves"][0].as_str().unwrap().to_string();
+    app.run("sketch.finish", json!({})).unwrap();
+    let top = Sel::Face { body: "A".into(), index: 0, point: Vec3::new(5.0, 5.0, 10.0) };
+    let side = Sel::Face { body: "B".into(), index: 0, point: Vec3::new(20.0, 5.0, 5.0) };
+
+    let mut d = start(&mut app, vec![top.clone(), side.clone()], "surface.fillet");
+    let hold = &d.inputs[2];
+    assert!(hold.accept == crate::selection::CURVES && hold.multi);
+    let (_, p) = apply_commands(&app, &d).unwrap().remove(0);
+    assert!(p.get("hold").is_none(), "no hold line picked: {p}");
+    d.inputs[2].items = vec![crate::selection::curve_pick(&curve, sketch, None)];
+    let (sent, p) = apply_commands(&app, &d).unwrap().remove(0);
+    assert_eq!(sent, "surface.fillet");
+    assert_eq!(p["hold"], json!({"sketch": sketch, "curves": [curve]}), "{p}");
+
+    // Radius, Type and Continuity are hidden beside a hold line: a radius that is no length is not
+    // sent, nor is a type or a continuity. With no line they are shown, and what was typed is sent
+    // for the command to judge.
+    let line = std::mem::take(&mut d.inputs[2].items);
+    for (typed, beside_a_line) in [("", None), ("foo", None), ("30 deg", None), ("3 mm", Some("3 mm"))] {
+        let Kind::Surface(crate::dialogs_surface::Surf::Fillet { radius, ftype, order, .. }) = &mut d.kind else { panic!("expected Surface Fillet") };
+        *radius = typed.into();
+        *ftype = 1;
+        *order = solidcraft_engine::kernel::Continuity::G3;
+        d.inputs[2].items = line.clone();
+        let (_, p) = apply_commands(&app, &d).unwrap().remove(0);
+        assert_eq!(p.get("radius").and_then(|r| r.as_str()), beside_a_line, "{typed:?}: {p}");
+        assert!(p.get("type").is_none() && p.get("continuity").is_none(), "{typed:?}: {p}");
+        d.inputs[2].items.clear();
+        let (_, p) = apply_commands(&app, &d).unwrap().remove(0);
+        assert_eq!(p["radius"], json!(typed), "{p}");
+        assert_eq!((&p["type"], &p["continuity"]), (&json!("chord"), &json!("g3")), "{typed:?}: {p}");
+    }
+    // Nor is a variable radius, whose rows are hidden too: a place not chosen yet does not stop the
+    // line. With no line it does.
+    let Kind::Surface(crate::dialogs_surface::Surf::Fillet { ftype, .. }) = &mut d.kind else { panic!("expected Surface Fillet") };
+    *ftype = 2;
+    d.extra.insert("radius2".into(), json!("1 mm"));
+    d.extra.insert("swap_ends".into(), json!(true));
+    d.extra.insert("start".into(), json!([0.0, 0.0, 0.0]));
+    d.extra.insert("mid".into(), json!([[{"construct_point": ""}, "2 mm"]]));
+    assert!(apply_commands(&app, &d).is_err());
+    d.inputs[2].items = line;
+    let (_, p) = apply_commands(&app, &d).unwrap().remove(0);
+    for field in ["type", "continuity", "radius2", "mid", "start", "swap_ends"] {
+        assert!(p.get(field).is_none(), "{field}: {p}");
+    }
+
+    let saved: SweepRail = serde_json::from_value(json!({"sketch": sketch, "curves": [curve]})).unwrap();
+    let a = FaceAt { body: BodyName::from("A"), point: Position(Vec3::new(5.0, 5.0, 10.0)) };
+    let b = FaceAt { body: BodyName::from("B"), point: Position(Vec3::new(20.0, 5.0, 5.0)) };
+    let fillet = FeatureKind::SurfaceFillet {
+        a,
+        b,
+        radius: "2 mm".into(),
+        trim: FilletTrim::Both,
+        extend: false,
+        hold: Some(saved),
+        section: Default::default(),
+        continuity: None,
+        picks_on_bodies: true,
+    };
+    let (kind, inputs, extra) = crate::dialogs_surface::for_feature(&app, &fillet, &IDENTITY, &[]).unwrap();
+    let Kind::Surface(k) = kind else { panic!("expected a surface dialog") };
+    assert_eq!(inputs[2].items, vec![crate::selection::curve_pick(&curve, sketch, None)]);
+    let (_, p) = crate::dialogs_surface::commands(&app, &k, &inputs, &extra).unwrap().remove(0);
+    assert_eq!(p["hold"], json!({"sketch": sketch, "curves": [curve]}), "{p}");
 }
 
 /// Edit Feature restores a Fair or Match pick on the body it was saved on, even when another
