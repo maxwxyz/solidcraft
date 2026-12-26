@@ -22,6 +22,8 @@ use crate::viewport::{Proj, projected_polygon};
 use solidcraft_theme::Tokens;
 
 mod main_size;
+#[cfg(test)]
+mod main_size_tests;
 pub(crate) mod size_arrows;
 
 /// The offset handle's exact normal, kept for the one face and model currently drawn.
