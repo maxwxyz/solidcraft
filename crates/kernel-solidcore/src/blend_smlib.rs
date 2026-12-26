@@ -177,18 +177,10 @@ pub(crate) fn picked_edges(body: &Body, picks: &[Vec3]) -> Result<(Vec<usize>, V
     Ok((picked.edges, picked.hidden))
 }
 
-/// The edges within a pick's reach of a point ([`edges_near`]).
-#[derive(Default)]
-pub(crate) struct EdgesNear {
-    /// Those a blend can take.
-    pub sharp: Vec<usize>,
-    /// The seams and smooth joins.
-    pub hidden: Vec<usize>,
-}
-
-/// The edges that lie within a pick's reach of each of `points`, measured on their curves.
-pub(crate) fn edges_near(body: &Body, points: &[Vec3]) -> Result<Vec<EdgesNear>> {
-    imp::edges_near(body, points)
+/// The edges a blend can take (no seam and no smooth join) that lie within a pick's reach of each
+/// of `points`, measured on their curves.
+pub(crate) fn sharp_edges_near(body: &Body, points: &[Vec3]) -> Result<Vec<Vec<usize>>> {
+    imp::sharp_edges_near(body, points)
 }
 
 /// The edges `picks` select, as [`picked_edges`], and the point halfway along each, on its curve:
@@ -220,7 +212,7 @@ mod imp {
     use std::collections::BTreeSet;
 
     use solidcore_record::Vec3;
-    use solidcraft_smlib::{Blend, Brep, ChamferSecond, Error as SmError, Turn};
+    use solidcraft_smlib::{Blend, Brep, ChamferSecond, CheckLevel, Error as SmError, Turn};
 
     use super::Kind;
     use crate::blend_variable::RadiusSpline;
@@ -304,18 +296,13 @@ mod imp {
         Ok(out)
     }
 
-    /// [`super::edges_near`].
-    pub(super) fn edges_near(body: &Body, points: &[Vec3]) -> Result<Vec<super::EdgesNear>> {
+    /// [`super::sharp_edges_near`].
+    pub(super) fn sharp_edges_near(body: &Body, points: &[Vec3]) -> Result<Vec<Vec<usize>>> {
         let hidden = resolve(body, &[])?.hidden;
         let reach = pick_tolerance(body);
         let near = |p: &Vec3| {
-            let mut found = super::EdgesNear::default();
-            for (i, &hidden) in hidden.iter().enumerate() {
-                if exact_distance(body, i, *p).is_some_and(|d| d <= reach) {
-                    if hidden { found.hidden.push(i) } else { found.sharp.push(i) }
-                }
-            }
-            found
+            let sharp = hidden.iter().enumerate().filter(|(_, hidden)| !**hidden).map(|(i, _)| i);
+            sharp.filter(|&i| exact_distance(body, i, *p).is_some_and(|d| d <= reach)).collect()
         };
         Ok(points.iter().map(near).collect())
     }
@@ -1067,8 +1054,8 @@ mod imp {
             if step == crate::validation::Step::Check
                 && let crate::validation::DecodedCheck::Refused(detail) = crate::validation::check_decoded(&format!("SMLib {what}"), out.record())?
             {
-                // as the boolean checks its operands: `sb` may be the body's kept form, which later operations share
-                let input = [crate::validation::operand_check(crate::validation::Judged::Open(&sb), &detail)];
+                // on a copy, as the boolean checks its operands: `sb` may be the body's kept form, which later operations share
+                let input = [sb.try_clone().and_then(|c| c.check(CheckLevel::All))];
                 if !crate::validation::accepts_inherited(Some(&out), &detail, &input, &[body]) {
                     return Err(failed(what, &crate::validation::refuses(input.into_iter()), detail));
                 }

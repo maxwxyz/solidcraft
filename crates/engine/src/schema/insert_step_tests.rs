@@ -23,7 +23,6 @@ fn schemas_and_the_key_check_agree() {
             "folder",
             "format",
             "history",
-            "include_hidden",
             "link",
             "matrix",
             "name",

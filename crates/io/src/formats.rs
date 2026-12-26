@@ -14,7 +14,7 @@
 
 mod creo;
 mod e57;
-pub(crate) mod freecad;
+mod freecad;
 mod gltf;
 mod iges;
 mod obj;
@@ -233,10 +233,7 @@ const HISTORY: OptionSpec = OptionSpec {
     kind: OptionKind::Choice { choices: &[("features", "Rebuild its sketches and features"), ("solids", "Solids only")], default: 0 },
 };
 
-/// Whether the shapes a FreeCAD file hides come in with its solids, hidden (see `file.insert_step`).
-const INCLUDE_HIDDEN: OptionSpec = OptionSpec { param: "include_hidden", label: "Include hidden shapes", kind: OptionKind::Bool { default: false } };
-
-const FREECAD_IMPORT: &[OptionSpec] = &[UP_Z, STEP_NAMES, HISTORY, INCLUDE_HIDDEN];
+const FREECAD_IMPORT: &[OptionSpec] = &[UP_Z, STEP_NAMES, HISTORY];
 
 /// What an OpenUSD file brings: its meshes as mesh bodies (the default, as before the option), or
 /// its exact B-rep where it has one (see `file.insert_mesh` and [`crate::UsdGeometry`]).
@@ -338,7 +335,6 @@ const VIEW_DXF_OPTIONS: &[OptionSpec] = &[
         label: "Hidden edges",
         kind: OptionKind::Choice { choices: &[("omit", "Omitted"), ("dashed", "Dashed")], default: 0 },
     },
-    OptionSpec { param: "tangent_edges", label: "Tangent edges", kind: OptionKind::Bool { default: true } },
     OptionSpec {
         param: "tolerance",
         label: "Tolerance",
