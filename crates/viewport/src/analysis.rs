@@ -45,6 +45,14 @@ pub enum AnalysisMode {
     Thickness { low: f64, high: f64, clip_low: bool, focus: bool },
 }
 
+/// The point of a light line ([`AnalysisMode::LightLine`]) a shader is given: of all that say the
+/// same light, the one nearest the origin its positions are measured from. A shader's numbers have
+/// about seven digits, so with a point far along the light the light itself would move: by
+/// millimetres where the point is 1e8 mm away.
+pub fn light_line_point(direction: Vec3, through: Vec3) -> Vec3 {
+    cad_geom::stepped_lines::nearest_on_line([0.0; 3], through.into(), direction.into()).into()
+}
+
 /// A surface analysis shading a picture: the mode and its colours.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SceneAnalysis {

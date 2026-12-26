@@ -423,6 +423,27 @@ fn a_light_line_along_a_cylinder_is_one_straight_line_on_the_near_side() {
     assert!(on >= 50 && off >= 200, "{on} on the line, {off} beside it");
 }
 
+/// A slanted light is the same light from each of its points, near or 1e8 mm along it: the picture
+/// is the same, pixel by pixel. The line shows on it, so a light that moved would be seen.
+#[test]
+fn a_slanted_light_line_is_the_same_from_any_of_its_points() {
+    let Some(c) = capturer() else { return };
+    let direction = Vec3::new(1.0, 1.0, 1.0).normalized().unwrap();
+    let light = Light { direction, through: Vec3::new(0.0, 50.0, 0.0), width: 5.0 };
+    let picture = |along: f64| {
+        let light = Light { through: light.through + direction * along, ..light };
+        let at = pixels_of(c, solid(cylinder(192)), Vec::new(), light, from(StandardView::Back));
+        let place = |k: i32| f64::from(k) * 0.25;
+        (-36..=36).flat_map(|x| (-56..=56).map(move |z| (x, z))).map(|(x, z)| at(Vec3::new(place(x), 0.0, place(z)))).collect::<Vec<_>>()
+    };
+    let given = picture(0.0);
+    let lit = given.iter().filter(|p| bright(**p)).count();
+    assert!(lit > 100 && lit < given.len() / 2, "{lit} of {} places on the line", given.len());
+    for along in [-70.0, 1e4, 1e8, -1.7e8] {
+        assert!(picture(along) == given, "another picture with the point {along} mm along the light");
+    }
+}
+
 /// A band narrower than a pixel is still one unbroken line of a pixel or two: 0.01 mm on the
 /// cylinder's side, where a pixel is well over ten times as wide.
 #[test]

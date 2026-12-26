@@ -1902,7 +1902,8 @@ pub fn analysis_uniform(mode: Option<solidcraft_viewport::AnalysisMode>, access:
             [1.0, stripes as f32, width.clamp(0.05, 0.95) as f32, 0.0, direction.x as f32, direction.y as f32, direction.z as f32, 0.0]
         }
         Some(A::Isophotes { stripes, light }) => [1.0, stripes as f32, 0.5, 1.0, light.x as f32, light.y as f32, light.z as f32, 0.0],
-        Some(A::LightLine { direction: d, through: p, width }) => {
+        Some(A::LightLine { direction: d, through, width }) => {
+            let p = solidcraft_viewport::light_line_point(d, through);
             [9.0, (width * 0.5) as f32, p.x as f32, p.y as f32, d.x as f32, d.y as f32, d.z as f32, p.z as f32]
         }
         Some(A::Draft { pull, angle }) => [2.0, angle as f32, 0.0, 0.0, pull.x as f32, pull.y as f32, pull.z as f32, 0.0],
@@ -8099,14 +8100,21 @@ mod tests {
         assert_eq!(super::analysis_uniform(Some(isophotes), None), [1.0, 12.0, 0.5, 1.0, 0.0, -0.5, 0.25, 0.0]);
     }
 
-    /// The light line is a mode of its own: half the band's width, the light's direction, and the
-    /// point it runs through in the values around it.
+    /// The light line is a mode of its own: half the band's width, the light's direction, and in
+    /// the values around it the light's point nearest the origin, whichever of its points was
+    /// given. From (2, 50, -7) that is 1.2 - 5.6 = -4.4 mm along (0.6, 0, 0.8).
     #[test]
-    fn a_light_line_sends_its_direction_point_and_half_width() {
+    fn a_light_line_sends_its_direction_nearest_point_and_half_width() {
         use super::Vec3;
         use solidcraft_viewport::AnalysisMode as A;
-        let light = A::LightLine { direction: Vec3::new(0.5, 0.25, -1.0), through: Vec3::new(2.0, 50.0, -7.0), width: 5.0 };
-        assert_eq!(super::analysis_uniform(Some(light), None), [9.0, 2.5, 2.0, 50.0, 0.5, 0.25, -1.0, -7.0]);
+        let (direction, given) = (Vec3::new(0.6, 0.0, 0.8), Vec3::new(2.0, 50.0, -7.0));
+        for along in [0.0, 4.4, -400.0, 1e8, -1e8] {
+            let light = A::LightLine { direction, through: given + direction * along, width: 5.0 };
+            let sent = super::analysis_uniform(Some(light), None);
+            for (sent, want) in sent.iter().zip([9.0, 2.5, 4.64, 50.0, 0.6, 0.0, 0.8, -3.48]) {
+                assert!((f64::from(*sent) - want).abs() < 5e-6, "{along} mm along: {sent}, not {want}");
+            }
+        }
     }
 
     /// The ambient occlusion sample count rides in the uniform's `ao.y`, beside the radius, kept
