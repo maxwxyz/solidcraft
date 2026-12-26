@@ -71,7 +71,8 @@ pub struct ZebraLightParams {
     #[serde(default, deserialize_with = "light_at")]
     pub at: Option<Point3>,
     /// Light line only: how wide the band is on a flat face, more than 0 and less than 1e6 mm; on
-    /// a round it is narrower. Default: a twentieth of the visible bodies' box across.
+    /// a round it is narrower. Default: a twentieth of the visible bodies' box across, at most
+    /// 5e5 mm.
     #[serde(default, deserialize_with = "light_width")]
     pub width: Option<LengthExpr>,
 }

@@ -313,7 +313,9 @@ fn light_line(s: &Session, cmd: &str, light: Option<contract::ZebraLightParams>)
             // Straight above, so the line crosses the faces that look up; a light that runs up
             // stands in front instead, where the Front view looks from.
             let side = if direction.z.abs() > std::f64::consts::FRAC_1_SQRT_2 { -Vec3::Y } else { Vec3::Z };
-            (at.map_or(middle + side * across, |at| at.0), width.unwrap_or(across / 20.0))
+            // Half the widest band there is, for a model that calls for more: the card gives the
+            // width back as it shows it, rounded, and must not be refused its own.
+            (at.map_or(middle + side * across, |at| at.0), width.unwrap_or((across / 20.0).min(0.5 * MAX_THICKNESS)))
         }
     };
     Ok(SurfaceAnalysis::LightLine { direction, at, width })

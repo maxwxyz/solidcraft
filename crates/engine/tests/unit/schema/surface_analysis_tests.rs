@@ -118,6 +118,23 @@ fn zebra_light_line_takes_its_place_from_the_model_and_keeps_it() {
     assert_eq!(zebra(&mut s, json!({"pattern": "light_line", "light": text}))["light"]["width_mm"], json!(5.0));
 }
 
+/// The light line Zebra finds for itself is one it takes when it is given back, on a model of any
+/// size: past 2e7 mm across, a twentieth of that is wider than a band may be.
+#[test]
+fn zebra_takes_back_the_light_line_it_found() {
+    for (length, width) in [(3e6, 1.5e5), (3e7, 5e5)] {
+        let mut s = crate::session();
+        s.execute("solid.box", &json!({"length": length, "width": 10, "height": 10})).unwrap();
+        let found = s.execute("inspect.zebra", &json!({"pattern": "light_line"})).unwrap()["analysis"].clone();
+        let light = &found["light"];
+        // The box is a rod: its diagonal is its length to a few parts in 1e12.
+        assert!((light["width_mm"].as_f64().unwrap() - width).abs() < 1e-3, "{length}: {found}");
+        let given = json!({"direction": light["direction"], "at": light["at"], "width": format!("{} mm", light["width_mm"])});
+        let again = s.execute("inspect.zebra", &json!({"pattern": "light_line", "light": given})).unwrap()["analysis"].clone();
+        assert_eq!(again, found, "{length}");
+    }
+}
+
 /// What Zebra can't show is refused by name in every checking mode, and the analysis that is on
 /// stays on.
 #[test]
