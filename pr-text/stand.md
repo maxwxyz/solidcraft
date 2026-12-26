@@ -1,1 +1,1 @@
-PR 40933: Alle acht CodeRabbit-Hinweise sind mit `24446989b9` (direkt auf 2979291667) umgesetzt, je mit Test; es fehlen noch Clippy, die Tests, die Regelprüfungen, neue App-Bilder und der angepasste PR-Text.
+PR 40933: Alle acht CodeRabbit-Hinweise sind mit `24446989b9` (direkt auf 2979291667) umgesetzt; Clippy für Engine und Oberfläche, sieben Regelprüfungen und 2528 Engine-Tests sind bestanden, es fehlen noch die Oberflächentests, `i18n --check`, neue App-Bilder und der angepasste PR-Text.
