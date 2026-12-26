@@ -1,6 +1,8 @@
 //! Edit Feature must replace the selections as well as the numerical definition; the selection
 //! commands (`select.set`, `selection.get`).
 
+use std::sync::Arc;
+
 use cad_geom::det::DetMath;
 use cad_values::Vec3;
 use serde_json::Value;
@@ -979,6 +981,27 @@ fn inserting_variable_fillet_control_preserves_parameters_at_existing_positions(
     run(&mut s, "edit.redo", json!({}));
     assert_eq!(s.doc.find_feature("Round").unwrap().param_names, edited_names);
     assert!((volume(&mut s) - edited_volume).abs() < 1e-6);
+}
+
+#[test]
+fn reordering_variable_fillet_positions_keeps_distance_and_radius_names() {
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length": 10, "width": 20, "height": 30}));
+    run(&mut s, "construct.point.vertex", json!({"point": {"point": [10, 15, 30]}, "name": "Mark"}));
+    let mark = s.doc.find_feature("Mark").unwrap().id.to_string();
+    let mut params = json!({
+        "edges": [[10, 10, 30]], "radius": 2, "radius2": 2, "type": "variable", "start": [10, 0, 30],
+        "mid": [[{"distance": "5 mm"}, 3], [{"construct_point": "Mark"}, 4]], "name": "Round"
+    });
+    run(&mut s, "solid.fillet", params.clone());
+    let names = s.doc.find_feature("Round").unwrap().param_names.clone();
+    assert_eq!(names.len(), 5);
+    params["mid"] = json!([[{"construct_point": mark}, 4], [0.1, 2.5], [{"distance": "5 mm"}, 3]]);
+    run(&mut s, "timeline.redefine", json!({"feature": "Round", "command": "solid.fillet", "params": params}));
+    let edited = &s.doc.find_feature("Round").unwrap().param_names;
+    assert_eq!(edited[2], names[4]);
+    assert!(!names.contains(&edited[3]));
+    assert_eq!(edited[4..], names[2..4]);
 }
 
 #[test]
@@ -3773,6 +3796,63 @@ fn redefining_an_edge_flange_after_its_edges_moved_finds_them_where_they_are() {
     );
     let want = volume(&mut s);
     assert!((got - want).abs() < 1e-6 * want, "{got} vs {want}");
+}
+
+/// An Edge Flange's saved points sent again by `timeline.edit` after an earlier change mean the edges
+/// the flange is on, as they do for its window (#31498). On a 100 × 60 base flange, a lip on the far
+/// edge picked at (70, 60): with the sketch then 70 wide and 80 deep, that point lies on the right
+/// edge. The lip stays on the far edge. It moved to the right edge, and where no edge lay at the
+/// saved point the edit was refused ("pick a free edge of the sheet").
+#[test]
+fn editing_an_edge_flange_with_its_saved_points_keeps_it_on_its_edge() {
+    let base = |width: &str, depth: &str| {
+        let mut s = Session::default();
+        run(&mut s, "sketch.create", json!({"plane":"XY","name":"Base"}));
+        run(&mut s, "parameters.add", json!({"name":"W","expression":width}));
+        run(&mut s, "parameters.add", json!({"name":"D","expression":depth}));
+        run(
+            &mut s,
+            "sketch.draw.dimensioned",
+            json!({"command":"sketch.rectangle.two_point","params":{"p0":[0,0],"p1":[100,60]},"dimensions":{"width":"W","height":"D"}}),
+        );
+        run(&mut s, "sketch.finish", json!({}));
+        run(&mut s, "sheet.flange", json!({"sketch":"Base","body_name":"Panel"}));
+        s
+    };
+    let lip = |s: &mut Session, at: Value| {
+        run(s, "sheet.flange", json!({"edges":[at],"height":10,"angle":"90 deg","body":"Panel","name":"Lip"}));
+    };
+    let shape = |s: &mut Session| {
+        let body = run(s, "inspect.measure", json!({}))["bodies"][0].clone();
+        (body["volume_mm3"].as_f64().unwrap(), body["bbox"].clone())
+    };
+    for (width, depth) in [("70", "80"), ("100", "80")] {
+        let mut s = base("100", "60");
+        lip(&mut s, json!([70, 60, 2]));
+        run(&mut s, "parameters.change", json!({"name":"W","expression":width}));
+        run(&mut s, "parameters.change", json!({"name":"D","expression":depth}));
+        let names = s.doc.find_feature("Lip").unwrap().edge_names.clone();
+        let before = shape(&mut s);
+        // Alone, and with a new height, as a script re-sends the definition it read.
+        run(&mut s, "timeline.edit", json!({"feature":"Lip","set":{"edges":[{"point":[70,60,2]}]}}));
+        assert_eq!(s.doc.find_feature("Lip").unwrap().edge_names, names, "{width} x {depth}");
+        assert_eq!(shape(&mut s), before, "{width} x {depth}");
+        run(&mut s, "timeline.edit", json!({"feature":"Lip","set":{"edges":[{"point":[70,60,2]}],"height":"12 mm"}}));
+        assert_eq!(s.doc.find_feature("Lip").unwrap().edge_names, names, "{width} x {depth}");
+        // The same as a lip made 12 high on the far edge where it is now.
+        let mut fresh = base(width, depth);
+        lip(&mut fresh, json!([35, depth.parse::<f64>().unwrap(), 2]));
+        run(&mut fresh, "timeline.edit", json!({"feature":"Lip","set":{"height":"12 mm"}}));
+        let (got, want) = (shape(&mut s), shape(&mut fresh));
+        assert!((got.0 - want.0).abs() < 1e-6 * want.0, "{got:?} vs {want:?}");
+        assert_eq!(got.1, want.1, "{width} x {depth}");
+    }
+    // A point the edit moved is its own pick: the right edge.
+    let mut s = base("100", "60");
+    lip(&mut s, json!([70, 60, 2]));
+    let names = s.doc.find_feature("Lip").unwrap().edge_names.clone();
+    run(&mut s, "timeline.edit", json!({"feature":"Lip","set":{"edges":[{"point":[100,30,2]}]}}));
+    assert_ne!(s.doc.find_feature("Lip").unwrap().edge_names, names);
 }
 
 /// A name follows the material it was given to, not the order of the input list: deleting one of two
@@ -7217,6 +7297,31 @@ fn inspecting_a_linked_designs_feature_leaves_out_its_face_names_and_threads() {
     // timeline.edit's unknown-field message does not offer them as fields to set.
     let e = s.execute("timeline.edit", &json!({"feature": id, "set": {"bogus": 1}})).unwrap_err().to_string();
     assert!(e.contains("unknown field `bogus`") && !e.contains("link_faces") && !e.contains("link_threads"), "{e}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Every edit copies the design for its undo step and compares the two. A linked design's face
+/// names are shared by those copies, not copied and compared name by name: a sketch line in a
+/// design of large linked parts took its time from their face count (#37069).
+#[test]
+fn a_sketch_edit_shares_a_linked_designs_face_names() {
+    let dir = std::env::temp_dir().join(format!("solidcraft-share-link-faces-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("Plate.sc");
+    let mut part = Session::default();
+    run(&mut part, "solid.box", json!({"length": 20, "width": 20, "height": 10, "body_name": "Plate"}));
+    run(&mut part, "file.save", json!({"path": path.to_string_lossy()}));
+
+    let mut s = Session::default();
+    run(&mut s, "component.insert_design", json!({"path": path.to_string_lossy(), "name": "Plate"}));
+    run(&mut s, "sketch.create", json!({"plane": "XY"}));
+    let before = s.doc.clone();
+    run(&mut s, "sketch.line", json!({"points": [[30, 0], [40, 0]]}));
+    assert!(!Arc::ptr_eq(&before, &s.doc), "the line is a new design");
+    let names = |doc: &solidcraft_doc::Document| doc.find_feature("Plate").unwrap().link_faces.clone();
+    assert_eq!(names(&s.doc).iter().map(Vec::len).sum::<usize>(), 6, "one name for each face of the box");
+    assert!(Arc::ptr_eq(&names(&before), &names(&s.doc)), "both designs hold the same names");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

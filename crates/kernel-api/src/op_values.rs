@@ -48,6 +48,9 @@ pub struct MeetingEdge {
     pub interval: [f64; 2],
     /// Its points at the chord tolerance asked for, from its start to its end.
     pub points: Vec<Vec3>,
+    /// Whether it runs along an edge the first body already has (it ends on the second there), so
+    /// only the second body's imprint shows it. These come after the others.
+    pub on_own_edge: bool,
 }
 
 /// An offset of a curve along a face (`offset_on_face`).
@@ -450,6 +453,28 @@ pub struct Boundary {
     pub frames: Vec<Frame>,
     /// How much of the neighbouring surface the patch repeats at this boundary.
     pub order: crate::Continuity,
+}
+
+/// Evaluated input for an intermediate variable radius.
+#[derive(Clone, Copy, Debug)]
+pub enum FilletStation {
+    /// A coordinate of the radius spline.
+    Fraction(f64),
+    /// Arc length from the chosen end.
+    Distance(f64),
+    /// A guide projected to the trimmed path.
+    Point(Vec3),
+}
+
+/// A member of an open tangent chain, ordered from the selected start.
+#[derive(Clone, Copy, Debug)]
+pub struct FilletChainSpan {
+    /// Edge in the body's record.
+    pub edge: usize,
+    /// The edge runs from its high curve parameter to its low one.
+    pub reversed: bool,
+    /// Position of its two ends in the chain's radius spline.
+    pub interval: [f64; 2],
 }
 
 /// A fillet radius along an edge, or a chain of edges (`HeldKernel::fillet_variable`): a clamped

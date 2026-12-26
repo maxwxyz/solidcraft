@@ -10791,7 +10791,10 @@ fn carried_face_indices(
 /// face, in the frame of the face's slab ([`CarriedFace::origin`], `along`, `across`).
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Raised {
-    /// The edges of its feet on the face.
+    /// The face and the faces it runs on into in its own plane, by index, the face first. Empty
+    /// only in the default, where they were not read.
+    pub faces: Vec<usize>,
+    /// The edges of its feet on them.
     pub rims: Vec<usize>,
     /// Its feet's outlines there.
     pub feet: Vec<solidcore_record::Region2>,
@@ -10837,12 +10840,19 @@ pub fn raised_ordered(
             other_turns: None,
         };
         let raised = solidcore::blend::carried_face::raised(k, b, &carried, e)?;
+        let faces: Option<Vec<usize>> = raised
+            .faces
+            .iter()
+            .map(|f| mapped.faces.iter().position(|g| g == f))
+            .collect();
         Ok(raised
             .rims
             .iter()
             .map(|r| mapped.edges.iter().position(|g| g == r))
             .collect::<Option<Vec<_>>>()
-            .map(|rims| Raised {
+            .zip(faces)
+            .map(|(rims, faces)| Raised {
+                faces,
                 rims,
                 feet: raised
                     .feet
@@ -13174,8 +13184,9 @@ fn held_or_one_offset<T>(
         // a refusal as too large for its faces (the room checks of a chamfer held at every
         // station: its band's room, its ends' side edges) stands only where main's one offset
         // is refused too: a size main builds is never refused here. Then the held chamfer's
-        // refusal, naming its own fit, is the answer
-        Error::TooLarge { .. } => match again() {
+        // refusal, naming its own fit, is the answer. So for an angle past the other face
+        // somewhere along a round
+        Error::TooLarge { .. } | Error::ChamferAngleTooLarge { .. } => match again() {
             Ok(built) => Ok(built),
             Err(e @ (Error::Cancelled | Error::OutOfFuel { .. } | Error::ChangedMeanwhile)) => {
                 Err(e)
@@ -13653,6 +13664,104 @@ pub fn fillet_variable_from_section(
     )
 }
 
+/// A station along a variable fillet, before mapping it to the radius spline.
+#[derive(Clone, Copy, Debug)]
+pub enum FilletStation {
+    /// An existing spline coordinate.
+    Fraction(f64),
+    /// Arc length from the chosen start.
+    Distance(f64),
+    /// Project this point to the nearest member of the path.
+    Point([f64; 3]),
+}
+
+/// Resolve the stations on the same path the variable fillet follows. Returns
+/// the path length and one spline coordinate per input. An out-of-range station
+/// gives `None` so a dialog can still show the other occupied positions.
+///
+/// # Errors
+/// Invalid inputs, a path that is not one edge or an open chain, or measurement failure.
+pub fn fillet_stations(
+    body: &Body,
+    order: &crate::Order,
+    edges: &[usize],
+    start: [f64; 3],
+    stations: &[FilletStation],
+    smooth: bool,
+    tolerance: f64,
+) -> Result<(f64, Vec<Option<f64>>)> {
+    use solidcore::blend::fillet_path::RadiusPath;
+    if edges.is_empty()
+        || start.iter().any(|x| !x.is_finite())
+        || !(tolerance.is_finite() && tolerance >= 0.0)
+    {
+        return Err(Error::Argument);
+    }
+    let ids = edges
+        .iter()
+        .map(|&i| order.edges.get(i).copied().ok_or(Error::Argument))
+        .collect::<Result<Vec<_>>>()?;
+    read_body("fillet_stations", body, |k, b| {
+        if ids.iter().any(|id| !b.edge_list().contains(id)) {
+            return Ok(Err(Error::Argument));
+        }
+        let [x, y, z] = start;
+        let Some(path) = RadiusPath::measure(k, b, &ids, Vec3::new(x, y, z))? else {
+            return Ok(Err(Error::Unsupported(
+                "cannot measure the fillet path for an intermediate radius",
+            )));
+        };
+        let mut positions = Vec::with_capacity(stations.len());
+        for &station in stations {
+            let at = match station {
+                FilletStation::Fraction(t) => (t > 0.0 && t < 1.0).then_some(t),
+                FilletStation::Distance(d) => path.fraction(k, d, smooth)?,
+                FilletStation::Point([a, b, c]) => {
+                    let p = Vec3::new(a, b, c);
+                    if ![a, b, c].iter().all(|v| v.is_finite()) {
+                        return Ok(Err(Error::Argument));
+                    }
+                    path.fraction(k, path.project(k, p, tolerance)?, smooth)?
+                }
+            };
+            positions.push(at);
+        }
+        Ok(Ok((path.length(), positions)))
+    })?
+}
+
+/// The path and law intervals of an open variable fillet, in order from the end
+/// nearest `start`. The input edges are record indices. Each span indexes `edges`.
+///
+/// # Errors
+/// [`Error::Argument`] for missing edges or a nonfinite start, [`Error::Unsupported`]
+/// for an unsuitable chain, or the kernel's measurement error.
+pub fn fillet_chain_spans(
+    body: &Body,
+    order: &crate::Order,
+    edges: &[usize],
+    start: [f64; 3],
+) -> Result<Vec<solidcore::blend::fillet_law::RadiusSpan>> {
+    if edges.is_empty() || start.iter().any(|x| !x.is_finite()) {
+        return Err(Error::Argument);
+    }
+    read_body("fillet_chain_spans", body, |k, b| {
+        let mut ids = Vec::new();
+        for &i in edges {
+            let Some(&e) = order.edges.get(i).filter(|e| b.edge_list().contains(e)) else {
+                return Ok(Err(Error::Argument));
+            };
+            ids.push(e);
+        }
+        let [x, y, z] = start;
+        Ok(
+            FilletLaw::chain_spans(k, b, &ids, Vec3::new(x, y, z))?.ok_or(Error::Unsupported(
+                "a radius law needs one open tangent chain",
+            )),
+        )
+    })?
+}
+
 /// The edges of `body` at native edge-list indices `edges`, one tangent chain, rounded in one
 /// pass with one radius law along the whole chain: the law of [`fillet_variable`] running from
 /// the chain's end nearest `start` (0) to its other end (1), each edge taking the part of it
@@ -13675,15 +13784,43 @@ pub fn fillet_variable_chain_from(
     knots: &[f64],
     radii: &[f64],
 ) -> Result<()> {
-    fillet_variable_chain_from_section(
-        body,
-        edges,
-        start,
-        degree,
-        knots,
-        radii,
-        RoundSection::RollingBall,
-    )
+    let round = |members: &[usize]| {
+        fillet_variable_chain_from_section(
+            body,
+            members,
+            start,
+            degree,
+            knots,
+            radii,
+            RoundSection::RollingBall,
+        )
+    };
+    if degree != 1 || radii.len() < 3 || edges.len() < 3 {
+        return round(edges);
+    }
+
+    // At a change of slope exactly on a tangent join, tracing the end
+    // member first can leave an invalid seam. After rollback, try once
+    // from the member with neighbours on both sides of the run. Only
+    // the solver order changes. The path, start and law stay the same.
+    let edits = body.edits_now();
+    let refusal = match round(edges) {
+        Err(e) if e.not_solid_test().is_some() || matches!(e, Error::NotSolid) => e,
+        result => return result,
+    };
+    let spans = fillet_chain_spans(body, &body.own_order(), edges, start)?;
+    let Some(lead) = spans.iter().find(|span| {
+        let [a, b] = span.interval;
+        a > 0.0 && b < 1.0 && (knots.contains(&a) || knots.contains(&b))
+    }) else {
+        return Err(refusal);
+    };
+    if lead.index == 0 {
+        return Err(refusal);
+    }
+    let mut members = edges.to_vec();
+    members.rotate_left(lead.index);
+    crate::body::expecting_unchanged(body, edits, || round(&members))
 }
 
 /// [`fillet_variable_chain_from`] building the round `section` ([`RoundSection`]) along the
@@ -13700,11 +13837,9 @@ pub fn fillet_variable_chain_from_section(
     radii: &[f64],
     section: RoundSection,
 ) -> Result<()> {
-    or_with_trace_ends_closed(|| {
-        law_corners_or_as_before(body, || {
-            fillet_variable_chain_once(body, edges, start, degree, knots, radii, section)
-        })
-    })
+    let once = || fillet_variable_chain_once(body, edges, start, degree, knots, radii, section);
+    let run = || or_with_trace_ends_closed(|| law_corners_or_as_before(body, once));
+    or_with_corners_after_the_trim(body, run, once)
 }
 
 /// [`fillet_variable_chain_from_section`]'s one attempt.
@@ -13882,13 +14017,60 @@ fn fillet_variable_impl(
     contract: Contract,
     section: RoundSection,
 ) -> Result<()> {
-    or_with_trace_ends_closed(|| {
-        law_corners_or_as_before(body, || {
-            fillet_variable_once(
-                body, order, edge, start, degree, knots, radii, contract, section,
-            )
+    let once = || {
+        fillet_variable_once(
+            body, order, edge, start, degree, knots, radii, contract, section,
+        )
+    };
+    let run = || or_with_trace_ends_closed(|| law_corners_or_as_before(body, once));
+    or_with_corners_after_the_trim(body, run, once)
+}
+
+/// COMPROMISE (tangency-labs/solidcraft#41070): `run`, a variable round with all it tries, and,
+/// where it is refused after a round past its faces was built at its law's corners before the trim
+/// at its creases, `once`, one plain attempt of it, with those corners built after the trim, as
+/// they all were before #38014. At a slight low point the piece of the ball between the two sides
+/// is a sliver, and on some round rims a round with that sliver in it before the trim does not
+/// build: where the sliver is narrower than the sheet's stitch tolerance, its two sides are
+/// stitched to each other and the trim finds no point inside its face. The later order builds
+/// there.
+///
+/// The second try's result passes the checks every blend's does, and where it does not build the
+/// first refusal stands. A cancellation, a fuel limit or a body changed meanwhile ends it at once.
+fn or_with_corners_after_the_trim<T>(
+    body: &Body,
+    run: impl FnOnce() -> Result<T>,
+    once: impl FnOnce() -> Result<T>,
+) -> Result<T> {
+    use solidcore::blend::law_corners::{
+        rounds_built_before_the_trim, with_corners_after_the_trim,
+    };
+    let before = rounds_built_before_the_trim();
+    // the body as the first try finds it: a failed try leaves it so, and the second keeps a
+    // result only on the body still so
+    let edits = body.edits_now();
+    let refused = match run() {
+        Err(e @ (Error::Cancelled | Error::OutOfFuel { .. } | Error::ChangedMeanwhile)) => {
+            return Err(e)
+        }
+        Err(e) if rounds_built_before_the_trim() != before => e,
+        made => return made,
+    };
+    let (note, failed) = (crate::session::note(), crate::session::failed_so_far());
+    let again = crate::body::expecting_unchanged(body, edits, || {
+        crate::attempts::run("ops.blend.corners_after_the_trim", || {
+            with_corners_after_the_trim(once)
         })
-    })
+    });
+    match again {
+        Ok(made) => Ok(made),
+        Err(e @ (Error::Cancelled | Error::OutOfFuel { .. } | Error::ChangedMeanwhile)) => Err(e),
+        Err(_) => {
+            crate::session::note_back(note);
+            crate::session::failure_back(failed);
+            Err(refused)
+        }
+    }
 }
 
 /// COMPROMISE: `attempt`, and where it failed after a round was split at a corner of its
