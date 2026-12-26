@@ -434,13 +434,23 @@ struct Reader {
     /// The planned solids of the states left out, each with its state's definition. They are not
     /// converted, unless no other state of the part gives a body ([`Reader::plan_states`]).
     states_aside: HashMap<usize, u64>,
+    /// The representations the file gives those states, each with its part and its state, and
+    /// whether the state is left out: no link leads from one state into another
+    /// ([`Reader::rep_closure`]).
+    state_of: HashMap<u64, (u64, u64, bool)>,
     /// The part whose shapes the walk is reading, for `left_out`: `None` where a mapping places
     /// one shape for itself.
     walk_part: Option<u64>,
+    /// The representations that a mapping places, each with its part's definition: they come in
+    /// there, also where the alternative shape or the state they show is left out.
+    placed_alone: HashSet<(u64, u64)>,
     /// The walk is at the shapes a mapped part does not use, counted apart from `visits`: they
     /// must not use up what the file's own instances may take.
     walk_spare: bool,
     spare_visits: usize,
+    /// Only the solids left out of the part come from the walk, to be set aside: the shape mapped
+    /// comes in, and a body of another shape of the part has a place of its own.
+    walk_left_out: bool,
     /// The planned solid each one planned again stands for: its body goes in that one's place.
     again: HashMap<usize, usize>,
     /// Items the file converts exactly once (see `index`): keeping their parts would hold a
@@ -544,9 +554,12 @@ impl Reader {
             set_aside: HashMap::new(),
             states: Vec::new(),
             states_aside: HashMap::new(),
+            state_of: HashMap::new(),
             walk_part: None,
+            placed_alone: HashSet::new(),
             walk_spare: false,
             spare_visits: 0,
+            walk_left_out: false,
             again: HashMap::new(),
             once: HashSet::new(),
             shown: HashMap::new(),
@@ -1051,11 +1064,7 @@ impl Reader {
     /// it.
     fn read_materials(&mut self) {
         use solidcore_step::material::{Target, read};
-        let stated = read(&self.ex);
-        if stated.is_empty() && self.alternatives.is_empty() {
-            return;
-        }
-        for s in stated {
+        for s in read(&self.ex) {
             let material = FileMaterial { name: s.name, density: s.density };
             match s.target {
                 Target::Definition(pd) => {
@@ -1068,6 +1077,14 @@ impl Reader {
                 }
                 Target::Items { definition: None, .. } => {}
             }
+        }
+    }
+
+    /// The parts that own each representation ([`Reader::rep_owner`]), once the states to read are
+    /// known: where a material, an alternative shape or a state may need it.
+    fn read_owners(&mut self) {
+        if self.part_materials.is_empty() && self.aspect_materials.is_empty() && self.alternatives.is_empty() && self.states.is_empty() {
+            return;
         }
         let mut owned: Vec<(u64, Vec<u64>)> = self.pd_reps.iter().map(|(pd, reps)| (*pd, reps.clone())).collect();
         owned.sort();
@@ -1092,8 +1109,15 @@ impl Reader {
     fn rep_closure(&self, roots: &[u64]) -> Vec<u64> {
         let mut seen: Vec<u64> = Vec::new();
         let mut stack: Vec<u64> = roots.to_vec();
+        // A link between the shapes of two states of a part, also one through a representation
+        // between them, does not make them the shape of one.
+        let within: Vec<(u64, u64)> = roots.iter().filter_map(|r| self.state_of.get(r)).map(|(part, state, _)| (*part, *state)).collect();
+        let other_state = |r: &u64| {
+            let Some((part, state, left_out)) = self.state_of.get(r) else { return false };
+            within.iter().find(|(p, _)| p == part).map_or(*left_out, |(_, s)| s != state)
+        };
         while let Some(r) = stack.pop() {
-            if seen.contains(&r) || seen.len() > 1024 {
+            if seen.contains(&r) || seen.len() > 1024 || (other_state(&r) && !roots.contains(&r)) {
                 continue;
             }
             seen.push(r);
@@ -1288,6 +1312,13 @@ impl Reader {
                         owner: self.walk_owner,
                     });
                     for item in batch {
+                        let left_out = self.walk_part.and_then(|pd| Some((pd, self.left_out.get(&pd).filter(|out| !out.is_empty())?)));
+                        let aside = |piece: &u64| left_out.filter(|(_, out)| out.contains(piece)).map(|(pd, _)| pd);
+                        let pieces = solidcore_step::topology::items(&self.ex, item);
+                        let aside: Vec<Option<u64>> = pieces.iter().map(aside).collect();
+                        if self.walk_left_out && aside.iter().any(Option::is_none) {
+                            continue;
+                        }
                         self.used_items.insert(item);
                         if self.node_items.contains(&item) {
                             continue;
@@ -1296,18 +1327,13 @@ impl Reader {
                         for (k, x) in key.iter_mut().zip(m.iter().flatten()) {
                             *k = (*x + 0.0).to_bits();
                         }
-                        let left_out = self.walk_part.and_then(|pd| Some((pd, self.left_out.get(&pd).filter(|out| !out.is_empty())?)));
-                        let aside = |piece: &u64| left_out.filter(|(_, out)| out.contains(piece)).map(|(pd, _)| pd);
                         if let Some(slots) = self.node_placed.get(&(item, key)).cloned() {
                             // Placed for itself where it was only another view of a part: it
                             // comes in.
-                            let shown = |i: &usize| self.plan.get(*i).is_some_and(|p| aside(&p.item).is_none());
-                            let shown: Vec<usize> = slots.filter(shown).collect();
+                            let shown: Vec<usize> = slots.zip(&aside).filter(|(_, aside)| aside.is_none()).map(|(i, _)| i).collect();
                             self.bring_in(&shown);
                             continue;
                         }
-                        let pieces = solidcore_step::topology::items(&self.ex, item);
-                        let aside: Vec<Option<u64>> = pieces.iter().map(aside).collect();
                         if self.set_aside.len() >= MAX_BODIES && aside.iter().any(Option::is_some) {
                             continue;
                         }
@@ -1359,21 +1385,30 @@ impl Reader {
                             // Another part's own shape, mapped here, is read as that part's (the
                             // first by id, of several); one this part owns too stays this part's,
                             // whichever has the lower id (#25169 review, raised by CodeRabbit).
-                            let (outer, outer_part, outer_spare) = (self.walk_owner, self.walk_part, self.walk_spare);
+                            let (outer, outer_part) = (self.walk_owner, self.walk_part);
+                            let (outer_spare, outer_left_out) = (self.walk_spare, self.walk_left_out);
                             let mut reps = self.rep_closure(&[map.rep]);
                             let own = reps.len();
+                            let mut instead = false;
                             if let Some(owners) = self.rep_owner.get(&map.rep)
                                 && !outer.is_some_and(|pd| owners.contains(&pd))
                             {
                                 self.walk_owner = owners.first().copied();
                                 self.walk_part = owners.iter().copied().find(|pd| self.in_use.contains(&(*pd, map.rep)));
-                                reps.extend(self.other_shapes(&reps));
+                                let others;
+                                (others, instead) = self.other_shapes(&reps);
+                                reps.extend(others);
+                                if let (Some(pd), false) = (self.walk_part.or(self.walk_owner), outer_left_out || instead) {
+                                    self.placed_alone.insert((pd, map.rep));
+                                }
                             }
                             for (i, r) in reps.into_iter().enumerate() {
                                 self.walk_spare = outer_spare || i >= own;
+                                self.walk_left_out = outer_left_out || (i >= own && !instead);
                                 self.rep_bodies(r, &mm, path, product, instance, out, depth + 1);
                             }
-                            (self.walk_owner, self.walk_part, self.walk_spare) = (outer, outer_part, outer_spare);
+                            (self.walk_owner, self.walk_part) = (outer, outer_part);
+                            (self.walk_spare, self.walk_left_out) = (outer_spare, outer_left_out);
                         }
                         Err(e) => self.warn(format!("mapped item #{item}: {e}")),
                     }
@@ -1383,17 +1418,21 @@ impl Reader {
         }
     }
 
-    /// The representations of the shapes of [`Self::walk_part`] other than those in `mapped`, which
-    /// a mapping places: the part's next shape comes in at the same place where the mapped one
-    /// gives no body. None where nothing is left out of the part.
-    fn other_shapes(&self, mapped: &[u64]) -> Vec<u64> {
-        let part = self.walk_part.filter(|pd| self.left_out.get(pd).is_some_and(|out| !out.is_empty()));
-        let part = part.and_then(|pd| self.alternatives.binary_search_by_key(&pd, |p| p.definition).ok()).and_then(|i| self.alternatives.get(i));
-        if self.spare_visits > MAX_VISITS {
-            return Vec::new();
-        }
+    /// The representations of the shapes of [`Self::walk_part`] that can stand in for the one in
+    /// `mapped`, which a mapping places: the next of them comes in at the same place where the
+    /// mapped one gives no body. None where nothing is left out of the part, and never the part's
+    /// other main shapes, which are no stand-ins. Then whether one stands in for it already: a
+    /// design holds the part in another shape than the one mapped.
+    fn other_shapes(&self, mapped: &[u64]) -> (Vec<u64>, bool) {
+        let part = self.walk_part.and_then(|pd| Some((pd, self.left_out.get(&pd).filter(|out| !out.is_empty())?)));
+        let Some((pd, left_out)) = part.filter(|_| self.spare_visits <= MAX_VISITS) else { return (Vec::new(), false) };
+        let at = self.alternatives.binary_search_by_key(&pd, |p| p.definition).ok();
+        let shapes = at.and_then(|i| self.alternatives.get(i)).map(|p| p.shapes.as_slice()).unwrap_or_default();
         let mut seen: HashSet<u64> = mapped.iter().copied().collect();
-        part.into_iter().flat_map(|p| &p.shapes).flat_map(|s| &s.representations).copied().filter(|rep| seen.insert(*rep)).collect()
+        let is_mapped = |s: &&alternative::Shape| s.used && s.representations.iter().any(|rep| seen.contains(rep));
+        let instead = shapes.iter().filter(is_mapped).any(|s| s.items.iter().any(|item| left_out.contains(item)));
+        let others = shapes.iter().filter(|s| !s.used).flat_map(|s| &s.representations).copied().filter(|rep| seen.insert(*rep)).collect();
+        (others, instead)
     }
 
     /// Whether the planned solid at `slot` is of a shape or a state left out.
@@ -1495,70 +1534,80 @@ impl Reader {
         self.states = state::read(&self.ex, &parts);
     }
 
-    /// The definitions of the states to leave out: all but the main one of a part, or, of a part
-    /// that a design holds in another state (`saved`: the product tree it kept of its import), all
-    /// but that one. None for a design made before the reader knew states, with a part for each.
-    fn leave_out_states(&mut self, saved: Option<&[StepNode]>) -> HashSet<u64> {
-        let left_out = match saved {
-            Some(saved) => self.states_not_held(saved),
-            None => Some(self.states.iter().flatten().filter(|s| !s.used).map(|s| s.definition).collect()),
-        };
-        let Some(left_out) = left_out else {
-            self.states.clear();
-            return HashSet::new();
-        };
-        for states in &self.states {
-            // A link between the shapes of two states does not make them the shape of one.
-            let of = |s: &state::State| s.shapes.iter().filter_map(|x| x.representations.first().copied()).collect::<Vec<u64>>();
-            let given: HashMap<u64, u64> = states.iter().flat_map(|s| of(s).into_iter().map(|rep| (rep, s.definition))).collect();
-            for (rep, definition) in &given {
-                if let Some(links) = self.rep_links.get_mut(rep) {
-                    links.retain(|other| given.get(other).is_none_or(|d| d == definition));
+    /// Hold the walk to one state of a part ([`Self::state_of`]). `left_out`: the states that do not
+    /// come in.
+    fn part_states(&mut self, left_out: &HashSet<u64>) {
+        self.state_of.clear();
+        let mut shared = HashSet::new();
+        for state in self.states.iter().flatten() {
+            for rep in state.shapes.iter().filter_map(|s| s.representations.first()) {
+                let of = (state.formation, state.definition, left_out.contains(&state.definition));
+                if self.state_of.insert(*rep, of).is_some_and(|other| other.1 != of.1) {
+                    shared.insert(*rep);
                 }
             }
         }
+        // One that is the shape of two states is no boundary between them.
+        self.state_of.retain(|rep, _| !shared.contains(rep));
+    }
+
+    /// The definitions of the states to leave out: all but the main one of a part, or, of a part
+    /// that a design holds in other states (`saved`: the product tree it kept of its import), all
+    /// but those. A part a design holds in every state, as one from before the reader knew states
+    /// does, is no longer in [`Self::states`]: each state stays a part.
+    fn leave_out_states(&mut self, saved: Option<&[StepNode]>) -> HashSet<u64> {
+        let held = saved.map(|saved| self.states_held(saved));
+        let mut left_out = HashSet::new();
+        self.states.retain(|states| {
+            let (used, others): (Vec<_>, Vec<_>) = states.iter().filter(|s| !s.apart).partition(|s| s.used);
+            let none = HashSet::new();
+            let held = match &held {
+                Some(Some(held)) => held,
+                Some(None) => return false,
+                None => &none,
+            };
+            // An assembly has the states it places in any design.
+            let holds = |s: &&state::State| s.placed || held.contains(&s.definition);
+            if !others.iter().any(holds) {
+                left_out.extend(others.iter().map(|s| s.definition));
+                return true;
+            }
+            left_out.extend(used.iter().chain(&others).filter(|s| !holds(s)).map(|s| s.definition));
+            !used.iter().any(holds)
+        });
         left_out
     }
 
-    /// The states the design whose product tree is `saved` does not hold; `None` where it holds
-    /// each state as a part, as designs did before the reader knew states.
-    fn states_not_held(&self, saved: &[StepNode]) -> Option<HashSet<u64>> {
+    /// The states the design whose product tree is `saved` holds as parts of their own; `None`
+    /// where the tree does not say, because it is from before the reader knew states.
+    fn states_held(&self, saved: &[StepNode]) -> Option<HashSet<u64>> {
         if saved.is_empty() || solidcraft_kernel_api::import::nodes(saved).iter().any(|n| n.items.len() != n.bodies.len()) {
             return None;
         }
-        // The states that have each item, the ones used first, and those found in the tree.
-        let mut having: HashMap<u64, VecDeque<u64>> = HashMap::new();
-        for state in self.states.iter().flatten().filter(|s| !s.placed) {
+        // The states that have each item, by the part's name, the ones used first: parts can share
+        // an item.
+        let mut having: HashMap<(u64, &str), VecDeque<u64>> = HashMap::new();
+        let states: Vec<(&state::State, String)> =
+            self.states.iter().flatten().filter(|s| !s.placed).map(|s| (s, self.product_name(s.definition))).collect();
+        for (state, name) in &states {
             for item in state.shapes.iter().flat_map(|s| &s.items) {
-                having.entry(*item).or_default().push_back(state.definition);
+                having.entry((*item, name.as_str())).or_default().push_back(state.definition);
             }
         }
         let mut held: HashSet<u64> = HashSet::new();
         for node in saved {
             for item in &node.items {
-                let Some(states) = having.get_mut(item) else { continue };
+                let Some(states) = having.get_mut(&(*item, node.name.as_str())) else { continue };
                 while states.front().is_some_and(|state| held.contains(state)) {
                     states.pop_front();
                 }
-                if let Some(state) = states.front().filter(|state| self.product_name(**state) == node.name) {
-                    held.insert(*state);
+                if let Some(state) = states.pop_front() {
+                    held.insert(state);
                     break;
                 }
             }
         }
-        let mut left_out = HashSet::new();
-        for states in &self.states {
-            let (used, others): (Vec<_>, Vec<_>) = states.iter().partition(|s| s.used);
-            let holds = |s: &&state::State| held.contains(&s.definition);
-            if !others.iter().any(holds) {
-                left_out.extend(others.iter().map(|s| s.definition));
-            } else if used.iter().any(|s| s.placed || holds(s)) {
-                return None;
-            } else {
-                left_out.extend(states.iter().filter(|s| !holds(s)).map(|s| s.definition));
-            }
-        }
-        Some(left_out)
+        Some(held)
     }
 
     /// The definitions of the states of [`Self::states`] that are in the design: not left out, and
@@ -1581,8 +1630,9 @@ impl Reader {
         }
         let came = self.states_in();
         let aside: HashSet<u64> = self.states_aside.values().copied().collect();
-        let lost = self.states.iter().filter(|states| !states.iter().any(|s| came.contains(&s.definition)));
-        let next: HashSet<u64> = lost.filter_map(|states| states.iter().map(|s| s.definition).find(|d| aside.contains(d))).collect();
+        // A view that is a part of its own is there for itself, not in place of a state.
+        let states = self.states.iter().map(|states| states.iter().filter(|s| !s.apart).map(|s| s.definition));
+        let next: HashSet<u64> = states.filter(|s| !s.clone().any(|d| came.contains(&d))).filter_map(|mut s| s.find(|d| aside.contains(d))).collect();
         // The state's own alternatives stay out.
         let again = self.states_aside.iter().filter(|(i, definition)| next.contains(definition) && !self.set_aside.contains_key(i));
         let again = again.map(|(i, _)| *i).collect();
@@ -1643,14 +1693,18 @@ impl Reader {
             let here = held.get(&part.definition).filter(|held| part.shapes.iter().flat_map(|s| &s.items).any(|item| held.contains(item)));
             let held = here.unwrap_or(&all);
             let Some(out) = self.left_out.get_mut(&part.definition).filter(|out| out.iter().any(|item| held.contains(item))) else { continue };
-            let holds = |s: &&alternative::Shape| s.items.iter().any(|item| held.contains(item));
-            if part.shapes.iter().any(|s| s.used && holds(&s)) {
-                out.clear();
-                continue;
-            }
-            let kept: HashSet<u64> = part.shapes.iter().filter(holds).flat_map(|s| s.items.iter().copied()).collect();
+            let holds = |s: &alternative::Shape| s.items.iter().any(|item| held.contains(item) && (s.used || out.contains(item)));
+            // The main shapes belong together.
+            let main = part.shapes.iter().any(|s| s.used && holds(s));
+            let kept = part.shapes.iter().filter(|s| holds(s) || (main && s.used));
+            let kept: HashSet<u64> = kept.flat_map(|s| s.items.iter().copied()).collect();
             *out = part.shapes.iter().flat_map(|s| s.items.iter().copied()).filter(|item| !kept.contains(item)).collect();
         }
+    }
+
+    /// Whether a mapping brought in `shape` of `definition` for itself.
+    fn came_alone(&self, definition: u64, shape: &alternative::Shape, read: &HashSet<u64>) -> bool {
+        shape.representations.iter().any(|rep| self.placed_alone.contains(&(definition, *rep))) && shape.items.iter().any(|item| read.contains(item))
     }
 
     /// The shapes of each part the file gives alternatives or several states of, and which came in.
@@ -1672,7 +1726,7 @@ impl Reader {
         let told = |definition: u64, came: bool| !selected || (came && owner.is_none_or(|pd| pd == definition));
         let in_states: HashSet<u64> = self.states.iter().flatten().map(|s| s.definition).collect();
         for p in self.alternatives.iter().filter(|p| !in_states.contains(&p.definition)) {
-            let used = |s: &alternative::Shape| came_in(s, &read, self.left_out.get(&p.definition));
+            let used = |s: &alternative::Shape| came_in(s, &read, self.left_out.get(&p.definition)) || self.came_alone(p.definition, s, &read);
             if told(p.definition, p.shapes.iter().any(used)) {
                 let part = self.product_name(p.definition);
                 out.extend(p.shapes.iter().map(|s| shape(p.definition, &part, s, used(s), None)));
@@ -1687,7 +1741,8 @@ impl Reader {
             for s in states {
                 let (part, left_out) = (self.product_name(s.definition), self.left_out.get(&s.definition));
                 let state = PartState { formation: s.formation, name: s.name.clone(), order: s.order };
-                let used = |x: &alternative::Shape| came.contains(&s.definition) && came_in(x, &read, left_out);
+                let used =
+                    |x: &alternative::Shape| (came.contains(&s.definition) && came_in(x, &read, left_out)) || self.came_alone(s.definition, x, &read);
                 out.extend(s.shapes.iter().map(|x| shape(s.definition, &part, x, used(x), Some(state.clone()))));
             }
         }
@@ -1703,10 +1758,11 @@ impl Reader {
         let name = |s: &state::State| if s.name.is_empty() { format!("#{}", s.definition) } else { format!("'{}'", s.name) };
         let mut notes = Vec::new();
         for states in &self.states {
+            let states: Vec<&state::State> = states.iter().filter(|s| !s.apart).collect();
             // The states used come first.
             let (Some(best), Some(first)) = (states.first(), states.iter().find(|s| came.contains(&s.definition))) else { continue };
             let part = self.product_name(first.definition);
-            let main: Vec<&state::State> = states.iter().filter(|s| !s.alternative).collect();
+            let main: Vec<&state::State> = states.iter().copied().filter(|s| !s.alternative).collect();
             if !first.used && aside.contains(&best.definition) {
                 // The design holds this state, and keeps it.
             } else if !first.used {
@@ -3154,22 +3210,31 @@ impl LiveReading {
         }
         // A selected body is counted among those of every shape, as before the reader knew
         // alternatives: the numbers designs and scripts hold stay the same.
+        rd.read_states(&roots, &HashSet::new(), &child_pds);
+        if body_index.is_none() {
+            rd.part_states(&rd.states.iter().flatten().filter(|s| !s.used).map(|s| s.definition).collect());
+        }
         let mut templates = rd.mapped_template_products(&roots, body_index.is_some());
-        rd.read_states(&roots, &templates, &child_pds);
+        if !rd.states.is_empty() && !templates.is_empty() {
+            rd.read_states(&roots, &templates, &child_pds);
+        }
         let mut left_out = HashSet::new();
         if body_index.is_some() {
             rd.left_out.clear();
         } else {
+            let in_states = !rd.states.is_empty();
             left_out = rd.leave_out_states(mode.saved);
             // Only what comes in places a template.
             let kept: Vec<u64> = roots.iter().copied().filter(|pd| !left_out.contains(pd)).collect();
-            if !left_out.is_empty() {
+            if in_states {
+                rd.part_states(&left_out);
                 templates = rd.mapped_template_products(&kept, false);
             }
             if let Some(saved) = mode.saved {
                 rd.keep_shapes(&kept, &mut templates, saved);
             }
         }
+        rd.read_owners();
         let identity = IDENTITY;
         let mut tree = Vec::new();
         for pd in roots.into_iter().filter(|pd| !templates.contains(pd)) {

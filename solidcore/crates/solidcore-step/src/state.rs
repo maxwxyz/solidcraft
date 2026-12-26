@@ -37,9 +37,13 @@ pub struct State {
     pub order: Option<usize>,
     /// The file names it as an alternative, not as the part's main state.
     pub alternative: bool,
+    /// Nothing says that this view shows a state, where the steps name the part's main one: a part
+    /// of its own under the same number, such as a fixture. It stands for no state, and none for it.
+    pub apart: bool,
     /// An assembly places it.
     pub placed: bool,
-    /// It stands for the part: every state an assembly places; without one, the main state.
+    /// It comes in: every state an assembly places; without one, the main state; and every view
+    /// that is `apart`.
     pub used: bool,
     /// Its shapes that hold bodies, the best one to read first.
     pub shapes: Vec<Shape>,
@@ -69,16 +73,18 @@ pub fn read(ex: &Exchange, parts: &BTreeMap<u64, bool>) -> Vec<States> {
     let walk = Walk::new(ex, &given);
     let mut out = Vec::new();
     for (formation, ids) in views {
-        let state = |id: &u64| {
-            let mut shapes: Vec<Shape> = given.get(id)?.iter().map(|(rep, alternative)| walk.shape(*rep, *alternative)).collect();
+        // `None` where not all of a shape was followed: which states there are is not known then.
+        let state = |(id, given): (u64, &BTreeMap<u64, bool>)| {
+            let mut shapes = given.iter().map(|(rep, alternative)| walk.shape(*rep, *alternative)).collect::<Option<Vec<Shape>>>()?;
             shapes.retain(|s| !s.items.is_empty());
             let alternative = shapes.iter().all(|s| s.alternative);
             alternative::choose(&mut shapes);
-            let placed = parts.get(id).copied().unwrap_or_default();
-            let state = State { definition: *id, formation, name: String::new(), order: None, alternative, placed, used: false, shapes };
-            (!state.shapes.is_empty()).then_some(state)
+            let placed = parts.get(&id).copied().unwrap_or_default();
+            Some(State { definition: id, formation, name: String::new(), order: None, alternative, apart: false, placed, used: false, shapes })
         };
-        let mut states: States = ids.iter().filter_map(state).collect();
+        let shown = ids.iter().filter_map(|id| Some((*id, given.get(id)?)));
+        let Some(mut states) = shown.map(state).collect::<Option<States>>() else { continue };
+        states.retain(|s| !s.shapes.is_empty());
         let is_state = |id: &u64| states.iter().any(|s| s.definition == *id);
         let next = |a: &u64| steps.get(a).into_iter().flatten().map(|b| (*a, *b)).collect::<Vec<_>>();
         let steps: BTreeSet<(u64, u64)> = ids.iter().flat_map(next).filter(|(a, b)| a != b && is_state(a) && is_state(b)).collect();
@@ -121,15 +127,20 @@ fn steps(ex: &Exchange) -> BTreeMap<u64, Vec<u64>> {
     steps
 }
 
-/// Mark the states that stand for the part.
+/// Mark the views that are parts of their own, and the states that stand for the part.
 fn choose(states: &mut [State], steps: &BTreeSet<(usize, usize)>) {
-    let placed = states.iter().any(|s| s.placed);
+    let in_steps: BTreeSet<usize> = steps.iter().flat_map(|(a, b)| [*a, *b]).collect();
     let main: Vec<usize> = states.iter().enumerate().filter(|(_, s)| !s.alternative).map(|(i, _)| i).collect();
+    let (main, apart): (Vec<usize>, Vec<usize>) =
+        if main.iter().any(|i| in_steps.contains(i)) { main.into_iter().partition(|i| in_steps.contains(i)) } else { (main, Vec::new()) };
+    states.iter_mut().enumerate().for_each(|(i, s)| s.apart = apart.contains(&i));
+    let placed = states.iter().any(|s| s.placed && !s.apart);
     // The steps say of several states without a mark that they are states of one part.
     let stepped: Vec<usize> = main.iter().copied().filter(|a| main.iter().any(|b| steps.contains(&(*a, *b)) || steps.contains(&(*b, *a)))).collect();
     let first = if main.is_empty() { Some(0) } else { stepped.first().copied() };
     for (i, s) in states.iter_mut().enumerate() {
         s.used = s.placed
+            || s.apart
             || match main.as_slice() {
                 [only] => !placed && i == *only,
                 // Nothing says that this view is a state: it stays a part of its own.
