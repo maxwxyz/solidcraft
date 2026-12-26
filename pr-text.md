@@ -50,7 +50,7 @@ On Linux, on commit 0242fd6b2e unless stated otherwise. Only the tests around th
 | `solidcraft-cli` | preview and render values; `export-snapshot`, `run`, `render` | 6 and 51 passed |
 | `ui-egui` | value fields, stepping, value boxes, Extrude, parameter and configuration windows, plugin forms, joint offsets, text and kit guards | 795 passed, 1 failed (see below) |
 
-- The one failure is the existing test `focused_only_steps_a_drag_or_type_number_only_during_its_edit`. It stops at a debug assertion in egui about textures that were not taken over, not at one of its own checks. This build has debug assertions switched on, the `ci` profile switches them off. It was not run with that profile here.
+- The one failure is the existing test `focused_only_steps_a_drag_or_type_number_only_during_its_edit`. It stops at a debug assertion in egui about textures that were not taken over, not at one of its own checks. It fails with the same message on `main` at 47d91ba1d8, and passes on this branch with that assertion switched off. This build has debug assertions switched on, the `ci` profile switches them off. It was not run with that profile here.
 - `cargo clippy --all-targets -- -D warnings` for `solidcraft-doc`, `solidcraft-ui-egui` and `solidcraft-cli`: clean. For `solidcraft-io`, `craft-script`, `solidcraft-ui-kit`, `solidcraft-display-units`, `solidcraft-engine` and the kit gallery it was clean on the same sources before the last test fixes, which touched none of them.
 - `cargo xtask layers`, `app-geometry`, `ui-containers`, `lists` and `skills`: pass. `cargo xtask shared` was not run to the end.
 
