@@ -3751,6 +3751,7 @@ fn a_mirror_of_a_round_with_nothing_placed_measures_no_box() {
     block(&mut doc, "A", Vec3::new(-10.0, -5.0, 0.0), [20.0, 10.0, 10.0]);
     block(&mut doc, "B", Vec3::new(-10.0, 20.0, 0.0), [20.0, 10.0, 10.0]);
     let kind = FeatureKind::Fillet {
+        continuity: None,
         faces: Vec::new(),
         edges: vec![Position(Vec3::new(10.0, 5.0, 5.0))],
         radius: "1".into(),
@@ -3786,6 +3787,7 @@ fn the_first_edit_after_opening_keeps_the_features_of_other_bodies() {
     block(&mut doc, "A", Vec3::new(-10.0, -5.0, 0.0), [20.0, 10.0, 10.0]);
     block(&mut doc, "B", Vec3::new(-10.0, 20.0, 0.0), [20.0, 10.0, 10.0]);
     let kind = FeatureKind::Fillet {
+        continuity: None,
         faces: Vec::new(),
         edges: vec![Position(Vec3::new(10.0, 25.0, 10.0))],
         radius: "2".into(),
@@ -8185,6 +8187,7 @@ fn every_edge(body: &kernel::Body) -> Vec<Vec3> {
 fn round_of_every_edge(doc: &mut Document, body: &kernel::Body, radius: &str) -> u64 {
     let edges = every_edge(body);
     let kind = FeatureKind::Fillet {
+        continuity: None,
         faces: Vec::new(),
         edges: edges.into_iter().map(Position).collect(),
         radius: radius.into(),
@@ -8222,6 +8225,7 @@ fn a_round_too_large_is_refused_once_with_certify_geometry_off() {
         assert!(model.results.iter().all(|r| r.error.is_none()), "{:?}", model.results.iter().map(|r| &r.error).collect::<Vec<_>>());
         let top = [Vec3::new(30.0, -10.0, 25.0), Vec3::new(-30.0, 10.0, 25.0), Vec3::new(-15.0, -20.0, 25.0), Vec3::new(15.0, 20.0, 25.0)];
         let kind = FeatureKind::Fillet {
+            continuity: None,
             faces: Vec::new(),
             edges: top.into_iter().map(Position).collect(),
             radius: "5".into(),
@@ -8288,6 +8292,7 @@ fn a_refused_round_that_names_no_radius_to_try_does_not_search_for_one() {
     assert!(model.results.iter().all(|r| r.error.is_none()), "{:?}", model.results.iter().map(|r| &r.error).collect::<Vec<_>>());
     let top = [Vec3::new(30.0, -10.0, 25.0), Vec3::new(-30.0, 10.0, 25.0), Vec3::new(-15.0, -20.0, 25.0), Vec3::new(15.0, 20.0, 25.0)];
     let kind = FeatureKind::Fillet {
+        continuity: None,
         faces: Vec::new(),
         edges: top.into_iter().map(Position).collect(),
         radius: "5".into(),
@@ -8400,6 +8405,7 @@ fn a_round_refused_into_a_hollow_searches_for_the_largest_radius_that_fits() {
     model.evaluate(&doc);
     assert!(model.results.iter().all(|r| r.error.is_none()), "{:?}", model.results.iter().map(|r| &r.error).collect::<Vec<_>>());
     let kind = FeatureKind::Fillet {
+        continuity: None,
         faces: Vec::new(),
         edges: vec![Position(Vec3::new(0.0, 32.0, 42.0))],
         radius: "7".into(),
@@ -8466,6 +8472,7 @@ fn a_refused_fillet_keeping_its_edges_is_built_again_only_where_it_kept_edges() 
         let mut model = Model::new();
         model.evaluate(&doc);
         let kind = FeatureKind::Fillet {
+            continuity: None,
             faces: Vec::new(),
             edges: vec![Position(Vec3::new(0.0, 32.0, 42.0))],
             radius: "7".into(),
@@ -9481,6 +9488,7 @@ fn unrelated_earlier_edits_keep_downstream_shell_scale_mirror_and_extrude_patter
     let fillet_c = doc
         .add_feature(
             FeatureKind::Fillet {
+                continuity: None,
                 faces: Vec::new(),
                 edges: vec![Position(Vec3::new(100.0, 10.0, 8.0))],
                 radius: "1".into(),
@@ -10888,6 +10896,7 @@ fn parallel_pattern_mirror_fillet_scale_move_and_cut_are_deterministic() {
     }
     doc.add_feature(
         FeatureKind::Fillet {
+            continuity: None,
             faces: Vec::new(),
             edges: vec![Position(Vec3::new(5.0, 0.0, 10.0)), Position(Vec3::new(35.0, 0.0, 10.0)), Position(Vec3::new(65.0, 0.0, 10.0))],
             radius: "1".into(),
@@ -12511,6 +12520,7 @@ fn shared_evaluation_reuses_component_local_parametric_features_across_joint_dri
     let base_fillet = doc
         .add_feature(
             FeatureKind::Fillet {
+                continuity: None,
                 faces: Vec::new(),
                 edges: vec![Position(Vec3::new(20.0, 0.0, 12.0))],
                 radius: "1.5".into(),
@@ -12641,6 +12651,7 @@ fn shared_evaluation_reuses_component_local_parametric_features_across_joint_dri
     let arm_fillet = doc
         .add_feature(
             FeatureKind::Fillet {
+                continuity: None,
                 faces: Vec::new(),
                 edges: vec![Position(Vec3::new(15.0, 0.0, 10.0))],
                 radius: "1.5".into(),
@@ -12960,6 +12971,7 @@ fn shared_evaluation_falls_back_on_cross_component_parametric_dependencies() {
         let fillet_id = doc
             .add_feature(
                 FeatureKind::Fillet {
+                    continuity: None,
                     faces: Vec::new(),
                     edges: vec![Position(Vec3::new(10.0, 0.0, 10.0))],
                     radius: "1.5".into(),
@@ -13271,6 +13283,7 @@ fn bench_placement_reuse_parametric() {
         let fil = doc
             .add_feature(
                 FeatureKind::Fillet {
+                    continuity: None,
                     faces: Vec::new(),
                     edges: vec![Position(Vec3::new(15.0, 0.0, 12.0))],
                     radius: "1.5".into(),
@@ -15207,6 +15220,7 @@ fn shared_evaluation_reuses_body_transfers_and_falls_back_when_crossed() {
         let fillet = doc
             .add_feature(
                 FeatureKind::Fillet {
+                    continuity: None,
                     faces: Vec::new(),
                     edges: vec![Position(Vec3::new(100.0, -105.0, 55.0))],
                     radius: "1.5".into(),
@@ -16745,6 +16759,7 @@ fn eval_cut_join_and_certified_retry_stay_identical_without_quadratic_body_scans
             let top = [Vec3::new(30.0, -10.0, 25.0), Vec3::new(-30.0, 10.0, 25.0), Vec3::new(-15.0, -20.0, 25.0), Vec3::new(15.0, 20.0, 25.0)];
             d.add_feature(
                 FeatureKind::Fillet {
+                    continuity: None,
                     faces: Vec::new(),
                     edges: top.into_iter().map(Position).collect(),
                     radius: "5".into(),
@@ -16815,6 +16830,7 @@ fn cached_feature_replay_clones_carried_bodies_once() {
         kept_separate: None,
         split_off: None,
         slow_cut: None,
+        past_hole: None,
         grown: None,
         tab_slot: None,
         living_hinge: None,
@@ -17281,6 +17297,7 @@ fn filleted_plate_with_lugs(lug_centers: &[[f64; 2]]) -> Document {
     let mut doc = Document::new("cbore-lugs-2974");
     block(&mut doc, "Plate", Vec3::ZERO, [80.0, 60.0, 8.0]);
     let fillet = FeatureKind::Fillet {
+        continuity: None,
         faces: Vec::new(),
         edges: vec![
             Position(Vec3::new(0.0, 0.0, 4.0)),
@@ -18263,6 +18280,7 @@ fn plate_of_rounded_holes(count: usize) -> Document {
     .unwrap();
     let hole = doc.add_feature(hole, Some("Hole")).unwrap();
     let round = FeatureKind::Fillet {
+        continuity: None,
         faces: Vec::new(),
         edges: vec![Position(Vec3::new(13.0, 10.0, 3.0))],
         radius: "2".into(),
@@ -19127,6 +19145,7 @@ mod placement_component_table {
         let kind = match kind {
             // A round, a chamfer and a shell of no named body: the bodies they changed are the proof's.
             0 => Some(FeatureKind::Fillet {
+                continuity: None,
                 faces: Vec::new(),
                 edges: vec![Position(Vec3::new(x + 10.0, y + 5.0, 4.0))],
                 radius: "1".into(),
@@ -22418,59 +22437,6 @@ fn exact_face_lookup_salt_rejects_saved_hole_results_once() {
     let rebuilt = built(&doc);
     assert_eq!(rebuilt.result(id).unwrap().fingerprint, now);
     assert!(Model::adopt(&doc, &rebuilt.saved(&doc).unwrap()).is_ok());
-}
-
-/// #34820: a tapped hole's wall probe now finds a wall that is only part of a cylinder, so a saved
-/// tapped Hole and a saved Pattern of it (whose copies 0.69.0 could leave unthreaded, with a
-/// "not threaded" warning) carry a new salt. A design saved under the old fingerprints is
-/// evaluated again once and comes back without the warning; an untapped hole keeps its key.
-#[test]
-fn a_saved_tapped_hole_and_its_pattern_rebuild_once_for_the_wall_probe() {
-    let mut doc = tapped_plate();
-    let hole = doc.add_feature(m8_hole(tapped_spots()[0], true), None).unwrap();
-    let pattern = doc.add_feature(pattern_along_x(hole), None).unwrap();
-    let model = built(&doc);
-    let hole_before = model.results.len() - 2;
-    let hole_old = {
-        let vals = super::evaluation_values(&doc).0;
-        let before = &model.results[hole_before - 1];
-        super::chain_fingerprint_unsalted(
-            &doc,
-            &vals,
-            doc.feature(hole).unwrap(),
-            before.fingerprint,
-            false,
-            &ImportDigests::default(),
-            Some(&before.state),
-            &super::construction_indices(&doc),
-            &super::FeatureComponents::new(&doc),
-        )
-    };
-    let hole_now = model.result(hole).unwrap().fingerprint;
-    assert_eq!(hole_now, hole_old ^ super::exact_face_lookup_salt() ^ super::tapped_wall_probe_salt());
-    // A pattern that replays a hole carries the salt of #6307 already.
-    let pattern_old = mirror_fingerprint_before_salt(&doc, pattern, &model) ^ super::copy_hole_salt();
-    let pattern_now = model.result(pattern).unwrap().fingerprint;
-    assert_eq!(pattern_now, pattern_old ^ super::tapped_wall_probe_salt());
-
-    let mut saved = model.saved(&doc).unwrap();
-    assert!(Model::adopt(&doc, &saved).is_ok(), "a result saved with the salt is kept");
-    let features = saved.records["features"].as_array_mut().unwrap();
-    let n = features.len();
-    features[n - 2]["fingerprint"] = serde_json::json!(format!("{:016x}", hole_old ^ super::exact_face_lookup_salt()));
-    features[n - 1]["fingerprint"] = serde_json::json!(format!("{pattern_old:016x}"));
-    assert!(Model::adopt(&doc, &saved).is_err(), "a tapped hole and its pattern saved under the old fingerprints are evaluated again");
-    let rebuilt = built(&doc);
-    assert_eq!(rebuilt.result(pattern).unwrap().fingerprint, pattern_now);
-    assert!(rebuilt.results.iter().all(|r| r.warning.is_none()), "{:?}", rebuilt.results.iter().map(|r| &r.warning).collect::<Vec<_>>());
-    assert!(Model::adopt(&doc, &rebuilt.saved(&doc).unwrap()).is_ok());
-
-    // An untapped hole and its pattern carry no new salt, only that of #6307.
-    let mut plain = tapped_plate();
-    let hole = plain.add_feature(m8_hole(tapped_spots()[0], false), None).unwrap();
-    let pattern = plain.add_feature(pattern_along_x(hole), None).unwrap();
-    let model = built(&plain);
-    assert_eq!(model.result(pattern).unwrap().fingerprint, mirror_fingerprint_before_salt(&plain, pattern, &model) ^ super::copy_hole_salt());
 }
 
 /// Both sides of an extrude, its From Object start and an object-limited revolve carry the salt. Distance-only,

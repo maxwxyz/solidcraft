@@ -758,7 +758,7 @@ pub(super) fn placement_local_feature_in(doc: &Document, f: &Feature, before: &M
                     .all(|sketch| own_sketch(doc, components, sketch.0, f.component))
                 && boolean_body_targets_local(doc, components, before, f, *operation, targets)
         }
-        FeatureKind::Fillet {
+        FeatureKind::Fillet { continuity: _,
             faces: _,
             edges: _,
             radius: _,
@@ -1506,6 +1506,7 @@ fn same_feature(a: &Feature, b: &Feature) -> bool {
         piece_face_names,
         old_cap_names,
         participants,
+        participant_features,
         touching,
         keep_removed,
         kept_names,
@@ -1542,6 +1543,7 @@ fn same_feature(a: &Feature, b: &Feature) -> bool {
         && *piece_face_names == b.piece_face_names
         && *old_cap_names == b.old_cap_names
         && *participants == b.participants
+        && *participant_features == b.participant_features
         && *touching == b.touching
         && *keep_removed == b.keep_removed
         && *kept_names == b.kept_names
