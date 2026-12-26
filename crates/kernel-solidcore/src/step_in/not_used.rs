@@ -654,6 +654,9 @@ fn counted<'a>(ex: &'a Exchange, stopped: &dyn Fn() -> bool) -> Option<Vec<Count
     }
     let same = Same::new(ex, &found);
     let kinds: BTreeSet<NotUsedKind> = found.iter().filter_map(|(class, ..)| class.main_kind()).collect();
+    if stopped() {
+        return None;
+    }
     let kind_of = |class: Class, id: u64| match class {
         Class::Main(kind, at) => (at == 0 || !same.holds(kind, at, id)).then_some(kind),
         Class::Camera => Some(NotUsedKind::SavedView),
