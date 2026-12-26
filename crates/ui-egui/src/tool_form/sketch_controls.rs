@@ -114,6 +114,8 @@ pub(super) fn show(ui: &mut egui::Ui, control: Control<'_>, scoped: Option<&str>
             use solidcraft_ui_intent::form::ResultSeverity;
             let t = solidcraft_theme::Tokens::get();
             let columns = [ui_kit::Column::new(first, 1.5).flex(), ui_kit::Column::new(second, 1.0).flex()];
+            // Whether the row picked was drawn: not in a closed group.
+            let mut met = false;
             ui_kit::report_list(ui, id, ui_kit::table_row_height() * 10.0, &columns, "", |ui, table| {
                 for group in groups {
                     let fold = ui.make_persistent_id((id, &group.key));
@@ -129,7 +131,9 @@ pub(super) fn show(ui: &mut egui::Ui, control: Control<'_>, scoped: Option<&str>
                         ResultSeverity::Error => t.error,
                     };
                     for row in group.rows {
-                        let key = format!("{}:{}", group.key, row.label);
+                        // Two rows of a group can have one label, as two deleted bodies had one name.
+                        let place = row.pick.map(|at| format!("{at}:")).unwrap_or_default();
+                        let key = format!("{}:{place}{}", group.key, row.label);
                         let selected = row.pick.is_some() && picked.as_deref().is_some_and(|p| *p == row.pick);
                         let value_ink = ink(row.severity.unwrap_or(group.severity));
                         // The text of a cell can be marked, so it takes the click itself.
@@ -154,10 +158,18 @@ pub(super) fn show(ui: &mut egui::Ui, control: Control<'_>, scoped: Option<&str>
                             clicked |= line.clicked();
                             lines = lines.union(line.rect);
                         }
+                        met |= selected;
                         // Until it is seen, not once: the first pass can be laid out in a card that is
-                        // not as high yet.
+                        // not as high yet. With the line under it, where the list is high enough.
                         if selected && let Some(reveal) = reveal.as_deref_mut().filter(|reveal| **reveal) {
-                            if ui.clip_rect().contains(response.rect.center()) {
+                            let view = ui.clip_rect();
+                            let seen = if lines.height() <= view.height() {
+                                let view = view.expand(1.0).y_range();
+                                view.contains(lines.top()) && view.contains(lines.bottom())
+                            } else {
+                                view.contains(response.rect.center())
+                            };
+                            if seen {
                                 *reveal = false;
                             } else {
                                 table.reveal_row(lines);
@@ -169,6 +181,10 @@ pub(super) fn show(ui: &mut egui::Ui, control: Control<'_>, scoped: Option<&str>
                     }
                 }
             });
+            // Nothing to scroll to, and not later either, when that group is opened.
+            if let Some(reveal) = reveal.filter(|_| !met) {
+                *reveal = false;
+            }
         }
         Control::FocusedExpression { id, label, value, select_all } => {
             return ui_kit::row(ui, label, |ui| {
@@ -239,9 +255,19 @@ pub(super) fn show(ui: &mut egui::Ui, control: Control<'_>, scoped: Option<&str>
             }
             return enter;
         }
-        Control::Search { id, label, current, filter, options, custom, pending, chosen } => {
+        Control::Search { id, label, current, filter, options, custom, pending, font_preview, chosen } => {
             let options: Vec<_> = options.into_iter().map(|(value, label, handle)| ui_kit::SearchOption { value, label, handle }).collect();
-            *chosen = ui_kit::row(ui, label, |ui| ui_kit::searchable_dropdown(ui, id, current, filter, &options, custom, pending));
+            *chosen = ui_kit::row(ui, label, |ui| match font_preview {
+                Some(kind) => {
+                    let builtin = match kind {
+                        solidcraft_ui_intent::form::FontPreview::Sketch => crate::font_preview::BuiltinFont::Sketch,
+                        solidcraft_ui_intent::form::FontPreview::Weld => crate::font_preview::BuiltinFont::Weld,
+                    };
+                    let mut preview = crate::font_preview::FontDropdownPreview::new(ui.ctx(), builtin);
+                    ui_kit::searchable_dropdown_with_painter(ui, id, current, filter, &options, custom, pending, &mut preview)
+                }
+                None => ui_kit::searchable_dropdown(ui, id, current, filter, &options, custom, pending),
+            });
         }
         Control::Emphasis { label, bold, italic, bold_enabled, names: [bold_name, italic_name, no_bold] } => {
             let names = ui_kit::EmphasisLabels { bold: bold_name, italic: italic_name, no_bold };

@@ -363,7 +363,9 @@ The same works from commands, scripts and agents:
 `set` decides on a pair: `accepted`, `to_fix` or `open`. Contacts marked as intended before are
 accepted ones. Each side is a body or an occurrence, which means every body in it; a decision for
 the two bodies counts over one for an occurrence they are in. `save_check` checks the whole design
-and saves what it finds. With `review: true` the check says of each pair what became of it since:
+and saves what it finds, with the settings it ran with. `inspect.clearance` with `review: true` then
+says of each pair what became of it since. Settings you leave out, or give as `null`, are the saved
+check's, so that both look for the same; only `skip_within: null` means that no pair is skipped.
 
 | State | Meaning |
 |---|---|
@@ -652,6 +654,12 @@ its bearing, stands as it started: it is not measured, and the pair is listed in
 bolt threaded into a horn of another part, never stops it: only those two bodies are left out, and
 the pair is listed in `intended` with its reason. The sweep runs on a copy (closed loops follow, contact sets don't stop it) and
 leaves the design as it was unless `apply` is true.
+
+**Assemble > Joints > Joint Limits** opens **Edit Joint** at **Limits** for the non-rigid joint
+selected in the browser or history, also a suppressed one. With nothing selected, the only joint
+that can move opens directly. If you select a rigid joint alone, or several non-rigid ones, choose
+from the list. **Reach Point** explains how to drag a part in the view.
+Finish the current edit first and make sure **Drag** on the navigation bar is not set to **Nothing**.
 
 **Find Limits.** In **Edit Joint**, the **Limits** section's **Find Limits** button fills in each
 value's Minimum and Maximum from where the parts the joint moves first touch another part,

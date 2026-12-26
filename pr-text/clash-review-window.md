@@ -12,7 +12,7 @@ Test change: the dropdown that chose a pair is gone, so the tests on it now clic
 
 **In a design without decisions** the list looks as before: Nearest, Interferes, and Near when a clearance is given. New is that a click on a row selects the pair.
 
-**Deciding.** Select a row, type a short reason and press **Accept**, **To fix** or **Open**. Accept is the old **Mark intended** and saves the same thing; it needs a reason, the other two do not. Then the next pair without a decision is selected and scrolled into view, so a long list can be worked through from top to bottom. **Unmark** takes an accepted pair back, as before.
+**Deciding.** Select a row, type a short reason and press **Accept**, **To fix** or **Open**. Accept is the old **Mark intended** and saves the same thing; it needs a reason, the other two do not. Then the next pair without a decision is selected and scrolled into view, so a long list can be worked through from top to bottom. **Unmark** takes an accepted pair back, as before. When a new check no longer lists the selected pair, the reason typed for it is dropped, so it is never saved for another pair.
 
 **The groups.** As soon as the design keeps a decision or a saved check, the list has the groups New, Changed, Open, To fix, Accepted, Fixed and Not checked, each with its number. Accepted is folded, and a group without pairs is not shown. A second line under the pair says what there is to know:
 
@@ -49,6 +49,8 @@ All of this ran on Linux, at `24a284a11f`, the last commit that changes code, un
 - `solidcraft-ui-kit`, the tests of tables: 55 passed, one of them new.
 - Formatting, Clippy with `-D warnings` for the changed crates and for the engine and `solidcraft-doc` with all their tests, and `lists`, `i18n --check --no-registry`, `ui-text-ids`, `ui-containers`, `ui-modules`, `raw-files`, `layers`, `app-geometry`, `mesh-decisions`, `skills`, `assets`, `icons`, `licences` and `package-includes` of `cargo xtask`: passed.
 
+After the review, with `main` at `19298d0f6b`, at `70567031a1`: the window's own tests, 61 passed, 0 failed, 1 ignored; the wider window tests, 1,707 passed, 0 failed, 3 ignored (with the same window code, before one test was made stricter); the tests of tables, 55 passed. Formatting, Clippy for the changed crates with all their tests and the same `cargo xtask` checks passed. New tests check that a reason typed for one pair is not saved for another, that the pair of a deleted body and the one of a new body with the same name can both be selected, that a pair meant for this session only is not listed as changed, that the line under the selected row is scrolled into view with it, and that the list does not jump when the accepted group is opened. Each failed with its fix switched off.
+
 Time, in the running app on 4 cores with a software renderer and the window code built without optimisation: with 999 clashes listed, a frame takes 18 ms, and 7 ms without a list. Before only the visible rows were built it was 47 ms.
 
 Not run: the whole test suite, `cargo xtask wasm` for this change, macOS and Windows. The translations were made by the tool that wrote this change, and no native speaker has read them.
@@ -70,4 +72,6 @@ After, at 800 × 520 (`after-10-small`) and with all groups at 1600 × 1000 (`af
 
 ## Integration status
 
-Built on `366047e6cc`, the state of [the pull request with the commands](https://github.com/tangency-labs/solidcraft/pull/40765) after its review. `main` was not merged in since. I have not compared it with [the open pull request on the same window](https://github.com/tangency-labs/solidcraft/pull/39311) line by line, because I could not read it from here; a small conflict in `dialogs_assembly.rs` is likely.
+Built on `366047e6cc`, the state of [the pull request with the commands](https://github.com/tangency-labs/solidcraft/pull/40765) after its review. It holds `main` at `19298d0f6b` through that branch, without a conflict of its own. I have not compared it with [the open pull request on the same window](https://github.com/tangency-labs/solidcraft/pull/39311) line by line, because I could not read it from here; a small conflict in `dialogs_assembly.rs` is likely.
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
