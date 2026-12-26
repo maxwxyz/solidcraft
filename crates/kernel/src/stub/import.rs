@@ -412,6 +412,12 @@ pub fn step_read_drawings(text: &str) -> Result<solidcraft_kernel_api::record::s
     Err(KernelError::Failed(format!("STEP drawings: {NO_KERNEL}")))
 }
 
+/// Whether a STEP file has records that draw annotations: never in the stub build, which reads none.
+#[must_use]
+pub fn step_may_draw(_text: &str) -> bool {
+    false
+}
+
 /// The annotations a STEP file draws, with their lines: none in the stub build, which reads no STEP.
 ///
 /// # Errors

@@ -10,7 +10,7 @@ Most programs also write each annotation as a drawing: lines and filled triangle
 
 The Browser lists the drawings in the Annotations folder of the component the file came into: one row for each file, under it one for each saved view of the file, then those in no view. The eye of a file, a view or a drawing shows or hides it. Drawings start hidden. Showing them changes nothing in the design: there is no undo step, nothing is saved, and they are hidden again when the design is opened. The eye of the Annotations folder hides them with everything else in it.
 
-A drawing has the size and the place the file gives it, and stands on its part: on every placement of the part in an assembly, moved and turned with it, and hidden with it. A click on its row lights the faces it points to and draws it in the selection's colour. The faces are not selected, so Delete and the tools do not act on them.
+A drawing has the size and the place the file gives it, and stands on its part: on every placement of the part in an assembly, moved and turned with it, and hidden with it. After Split Body it stands on the piece that has the face it points to, or else on the first one shown. A drawing of the assembly itself stands once, where the file has it, however often the assembly places the part it points to. A click on its row lights the faces it points to and draws it in the selection's colour. The faces are not selected, so Delete and the tools do not act on them.
 
 A row without an eye cannot be shown. Its tooltip says why: the file gives the annotation only a place, or a file of several parts does not say which one it belongs to.
 

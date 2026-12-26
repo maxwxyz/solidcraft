@@ -4439,6 +4439,19 @@ fn ap242_drawn_annotations_are_counted_in_one_line_and_are_no_missing_parts() {
     let [warning] = broken.warnings.as_slice() else { panic!("{:?}", broken.warnings) };
     assert!(warning.starts_with("the file draws 2 annotations") && warning.contains("`Flatness.830` (#830): #832: tessellated index"), "{warning}");
 
+    // One is said as one, and a file none of whose drawings can be read says that.
+    let one = drawn.replace("#810,#820,#830", "#810");
+    let ends = ["(1,2)", "(2,3)", "(3,4)"];
+    let none = ends.iter().fold(drawn.clone(), |text, line| text.replace(&format!("({line})"), "((1,99))"));
+    for (drawn, start) in [
+        (one, "the file draws 1 annotation (tolerance frames, datums, dimensions, notes) and holds no value or other data for it."),
+        (none, "none of the annotations (tolerance frames, datums, dimensions, notes) the file draws can be read."),
+    ] {
+        let imp = step_import(&plain.replace(TAIL, &format!("{drawn}{TAIL}"))).unwrap();
+        let [warning] = imp.warnings.as_slice() else { panic!("{:?}", imp.warnings) };
+        assert!(warning.starts_with(start), "{warning}");
+    }
+
     // The part is body 0, the drawings 1 to 3, and the shell no product holds is body 4.
     let text = plain.replace(TAIL, &format!("{drawn}{loose}{TAIL}"));
     assert_eq!(step_import(&text).unwrap().bodies.len(), 2);

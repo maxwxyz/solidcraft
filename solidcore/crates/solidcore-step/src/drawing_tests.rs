@@ -3,7 +3,8 @@
 
 use solidcore_record::step::drawing::{DataKind, Drawing, DrawingData, Drawings, DrawnLines, DrawnPart};
 
-use super::{CIRCLE_PIECES, MAX_DEPTH, MAX_DRAWINGS, MAX_LINES, MAX_PIECES, MAX_TEXT, read, read_lines};
+use super::parts::Parts;
+use super::{CIRCLE_PIECES, ITEM_STEPS, MAX_DEPTH, MAX_DRAWINGS, MAX_LINES, MAX_PIECES, MAX_TEXT, may_draw, read, read_lines};
 use crate::p21;
 
 /// One flatness frame (#10) and one datum (#20), both drawn, on one annotation plane at z = 5 whose
@@ -141,6 +142,59 @@ const PARTS: &str = "#400=PRODUCT_DEFINITION('','',$,$);\n#401=NEXT_ASSEMBLY_USA
     #613=REPRESENTATION_MAP(#74,#614);\n#614=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#611),#80);\n\
     #89=(GEOMETRIC_REPRESENTATION_CONTEXT(3)GLOBAL_UNIT_ASSIGNED_CONTEXT((#81))REPRESENTATION_CONTEXT('',''));\n";
 
+/// Following the parts' shapes counts what it goes through, before it does: 300 parts share a
+/// surface model of 1,000 closed shells and an open one, which is taken apart once.
+#[test]
+fn a_shape_many_parts_share_is_taken_apart_once() {
+    let shells: String = (1000..2000).map(|id| format!("#{id}=CLOSED_SHELL('',());\n")).collect();
+    let listed: Vec<String> = (1000..=2000).map(|id| format!("#{id}")).collect();
+    let mut text = DRAWN.to_owned() + &shells + "#2000=OPEN_SHELL('',());\n";
+    text += &format!("#700=SHELL_BASED_SURFACE_MODEL('',({}));\n", listed.join(","));
+    for part in (3000..6000).step_by(10) {
+        let [shape, representation, same] = [part + 1, part + 2, part + 3];
+        text += &format!(
+            "#{part}=PRODUCT_DEFINITION('','',$,$);\n#{shape}=PRODUCT_DEFINITION_SHAPE('','',#{part});\n\
+             #{representation}=MANIFOLD_SURFACE_SHAPE_REPRESENTATION('',(#700),#80);\n#{same}=SHAPE_DEFINITION_REPRESENTATION(#{shape},#{representation});\n"
+        );
+    }
+    let ex = exchange(&text);
+    let mut parts = Parts::default();
+    ex.entities.values().for_each(|e| parts.take(&ex, e));
+    let mut steps = 0;
+    parts
+        .follow(&ex, |n| {
+            steps += n;
+            Ok(())
+        })
+        .unwrap();
+    let (each, model) = (300 * 2 * ITEM_STEPS, 1002 * ITEM_STEPS);
+    assert_eq!(steps, each + model);
+    // Over the limit, the model is not taken apart, and one line says what is missing.
+    let far = |n: usize| if n > 1000 * ITEM_STEPS { Err("too much".to_owned()) } else { Ok(()) };
+    let mut parts = Parts::default();
+    ex.entities.values().for_each(|e| parts.take(&ex, e));
+    assert_eq!(parts.follow(&ex, far), Err("too much".to_owned()));
+}
+
+/// The names of the records tell a file that may draw annotations from one that draws none, in any
+/// case and by ISO's short names; a product's name does not.
+#[test]
+fn the_names_of_records_say_that_a_file_may_draw() {
+    assert!(may_draw(DRAWN) && may_draw(&DRAWN.to_lowercase()));
+    assert!(!may_draw(PARTS) && !may_draw(""));
+    for (record, draws) in [
+        ("#1=DRGCLL('',(#2));", true),
+        ("#1=ANNOCC('',(),#2);", true),
+        ("#1=anploc ('',(),#2,.ANNOTATION_TEXT.,1.);", true),
+        ("#1=(ANNOTATION_OCCURRENCE()DRAUGHTING_ANNOTATION_OCCURRENCE()STYLED_ITEM((),#2));", true),
+        ("#1=ANNOTATION_PLANE('',(),#2,());", false),
+        ("#1=PRODUCT('ANNOTATION_OCCURRENCE','DRAUGHTING_CALLOUT','',(#2));", false),
+        ("#1=!ANNOTATION_OCCURRENCE('');", false),
+    ] {
+        assert_eq!(may_draw(record), draws, "{record}");
+    }
+}
+
 /// A drawing is on the part whose shape shares its context, or else on the one that has the
 /// aspects it is linked to; between several placed parts nothing is guessed.
 #[test]
@@ -200,6 +254,31 @@ fn nested_placements_are_applied_once_each() {
     let drawn = read.drawings[0].drawn.as_ref().unwrap();
     // (8, 2, 0) → (8, 2, 5) → (10 − 2, 20 + 8, 5 + 5).
     assert_eq!((drawn.min, drawn.max), ([8.0, 20.0, 10.0], [10.0, 28.0, 10.0]));
+}
+
+/// A surface set with a place of its own is one record of several types, each with its own
+/// attributes. It reads as the plain set does, moved by that place.
+#[test]
+fn a_surface_set_with_its_own_place_is_read() {
+    let placed = |record: &str, own: &str, at: &str| {
+        format!(
+            "({record}({own})GEOMETRIC_REPRESENTATION_ITEM()REPOSITIONED_TESSELLATED_ITEM({at})REPRESENTATION_ITEM('')\
+             TESSELLATED_ITEM()TESSELLATED_SURFACE_SET(#16,4,()))"
+        )
+    };
+    let strips = with(
+        "COMPLEX_TRIANGULATED_SURFACE_SET('',#16,4,(),(),((1,2,4,3)),())",
+        &placed("COMPLEX_TRIANGULATED_SURFACE_SET", "(),((1,2,4,3)),()", "#17"),
+    );
+    let both = strips.replace("TRIANGULATED_SURFACE_SET('',#16,4,(),(),((1,2,3)))", &placed("TRIANGULATED_SURFACE_SET", "(),((1,2,3))", "#17"));
+    assert_ne!(strips, both);
+    let read = drawings(&(both + "#17=AXIS2_PLACEMENT_3D('',#61,#70,#72);\n"));
+    assert_eq!(read.not_read, Vec::<String>::new());
+    let [frame, datum] = [0, 1].map(|at| read.drawings[at].drawn.as_ref().unwrap());
+    assert_eq!((frame.points, frame.lines, frame.triangles), (8, 2, 2));
+    // The lines stay at the set's height, 5; the strip is 5 above them.
+    assert_eq!((frame.min, frame.max), ([10.0, 20.0, 5.0], [18.0, 22.0, 10.0]));
+    assert_eq!((datum.points, datum.triangles, datum.min, datum.max), (3, 1, [0.0, 0.0, 5.0], [8.0, 2.0, 5.0]));
 }
 
 /// Lines and circles given as curves: a circle's box is exact, not that of points on it.
@@ -334,6 +413,8 @@ fn a_missing_view_link_or_plane_is_said_once() {
     assert_eq!((items(&read), read.not_read), (vec![10, 20], vec!["link #40: the annotation it names, #97, is not in the file".into()]));
     let read = drawings(&DRAWN.replace("#90=DRAUGHTING_MODEL('',(#10,#20,#75),#80);\n", ""));
     assert_eq!((items(&read), read.not_read), (vec![10, 20], vec!["draughting model #90 is not in the file: 2 of the file's links name it".into()]));
+    let read = drawings(&(DRAWN.to_owned() + "#95=MODEL_GEOMETRIC_VIEW('Section A','',#93,#97);\n"));
+    assert_eq!((items(&read), read.not_read), (vec![10, 20], vec!["view `Section A` (#95): its draughting model #97 is not in the file".into()]));
     let read = drawings(&with("ANNOTATION_PLANE('',(),#73,(#10,#20))", "ANNOTATION_PLANE('',(),#97,(#10))"));
     let why = "drawing `Flatness.1` (#10): its annotation plane #75 cannot be read: #97 is not in the file";
     assert_eq!((items(&read), read.not_read), (vec![10, 20], vec![why.into()]));
@@ -370,6 +451,17 @@ fn every_limit_is_said_once() {
     let read = drawings(&(DRAWN.to_owned() + &shared + "#83=CARTESIAN_POINT('',(0.,0.,0.));\n"));
     let [why] = read.not_read.as_slice() else { panic!("{:?}", read.not_read) };
     assert!(why.contains("take too much work to read") && (2..200).contains(&read.drawings.len()), "{why}: {}", read.drawings.len());
+
+    // Views that all list one plane, on which one callout has many occurrences.
+    let held = (0..2_000).map(|i| format!("#{}", 1000 + i)).collect::<Vec<_>>().join(",");
+    let occurrences: String = (0..2_000).map(|i| format!("#{}=TESSELLATED_ANNOTATION_OCCURRENCE('',(),#22);\n", 1000 + i)).collect();
+    let views: String = (0..2_000)
+        .map(|i| format!("#{}=(CHARACTERIZED_REPRESENTATION()DRAUGHTING_MODEL()REPRESENTATION('V',(#93,#201),#80));\n", 4000 + i))
+        .collect();
+    let planes = format!("#200=DRAUGHTING_CALLOUT('Wide',({held}));\n#201=ANNOTATION_PLANE('',(),#73,({held}));\n");
+    let read = drawings(&(DRAWN.to_owned() + &planes + &occurrences + &views));
+    let why = "drawing `Flatness.1` (#10): the file's drawings take too much work to read: this one and the 2 after it are left out";
+    assert_eq!((items(&read), read.not_read), (vec![], vec![why.into()]));
 
     let links: String = (0..MAX_LINES + 5).map(|i| format!("#{}=DRAUGHTING_MODEL_ITEM_ASSOCIATION('','',#30,#90,#99);\n", 1000 + i)).collect();
     let read = drawings(&(DRAWN.to_owned() + &links));

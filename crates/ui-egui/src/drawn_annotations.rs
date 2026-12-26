@@ -57,9 +57,10 @@ struct Picked {
     session: u64,
     feature: u64,
     item: u64,
-    /// The faces it points to, as they are in `world`.
+    /// The faces it points to that are shown, as they are in `world` with what `hidden` stands for.
     faces: Vec<Sel>,
     world: Weak<ModelState>,
+    hidden: u64,
 }
 
 /// The operations-panel row's key for `r`.
@@ -83,7 +84,10 @@ pub(crate) fn tick(app: &mut SolveApp, ctx: &egui::Context) {
             return;
         }
         if let Some(r) = app.drawn.reading.take() {
-            crate::operations::ended(app, &key(&r), if r.cancelled { Outcome::Cancelled } else { Outcome::Done });
+            // Another design is shown now: this one's files are read when it is shown again.
+            r.job.stop();
+            let done = r.job.finished() && !r.cancelled;
+            crate::operations::ended(app, &key(&r), if done { Outcome::Done } else { Outcome::Cancelled });
         }
         ctx.request_repaint();
     }
@@ -103,11 +107,10 @@ pub(crate) fn tick(app: &mut SolveApp, ctx: &egui::Context) {
 }
 
 /// Stop waiting for what is being read: the drawings that wait for it are hidden again and the
-/// rows that do fold. The worker's read cannot be cut short; what it has read is kept.
+/// rows that do fold. The file being read cannot be cut short, and is kept; no other is read.
 pub(crate) fn cancel(app: &mut SolveApp) {
-    for feature in app.session.drawn_waiting() {
-        show(app, json!({"visible": false, "feature": feature}));
-    }
+    // Not by the command, which is refused while a file opens or is saved.
+    app.session.stop_waiting_for_drawings();
     for (_, feature) in app.session.drawn_imports() {
         if matches!(app.session.drawn_known(feature), DrawnList::Unread) {
             let row = file_key("", feature);
@@ -117,6 +120,7 @@ pub(crate) fn cancel(app: &mut SolveApp) {
     app.drawn.listed.clear();
     if let Some(r) = &mut app.drawn.reading {
         r.cancelled = true;
+        r.job.stop();
     }
 }
 
@@ -154,6 +158,16 @@ thread_local! {
     static LISTED: RefCell<Option<Listed>> = const { RefCell::new(None) };
 }
 
+/// What decides which bodies are hidden, besides the design.
+fn hidden_key(app: &SolveApp) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let hidden = &app.session.visibility;
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    (&hidden.hidden_bodies, &hidden.hidden_occurrences, &hidden.disabled_occurrences, &hidden.hidden_folders).hash(&mut h);
+    app.session.active_sketch.hash(&mut h);
+    h.finish()
+}
+
 /// What hides and shows drawings besides the design: 0 when none is shown.
 pub(crate) fn scene_key(app: &SolveApp) -> u64 {
     use std::hash::{Hash, Hasher};
@@ -161,9 +175,8 @@ pub(crate) fn scene_key(app: &SolveApp) -> u64 {
     if shown == 0 || crate::sketch_view::active_sketch(app).is_some() {
         return 0;
     }
-    let hidden = &app.session.visibility;
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    (shown, &hidden.hidden_bodies, &hidden.hidden_occurrences, &hidden.disabled_occurrences, &hidden.hidden_folders).hash(&mut h);
+    (shown, hidden_key(app)).hash(&mut h);
     h.finish() | 1
 }
 
@@ -248,7 +261,8 @@ pub(crate) fn pick(app: &mut SolveApp, feature: u64, item: u64) {
     crate::model_notes::select(app, None);
     let world = crate::open_meshing::shown_world(app);
     let faces = faces_of(app, feature, item, &world);
-    app.drawn.picked = Some(Picked { session: app.session.uid, feature, item, faces, world: Arc::downgrade(&world) });
+    let (world, hidden) = (Arc::downgrade(&world), hidden_key(app));
+    app.drawn.picked = Some(Picked { session: app.session.uid, feature, item, faces, world, hidden });
 }
 
 /// No drawing is picked any more.
@@ -257,7 +271,7 @@ pub(crate) fn let_go(app: &mut SolveApp) {
 }
 
 /// Let the picked drawing go once something else is selected, its design is no longer shown or its
-/// import is gone, and find its faces again when the model changed.
+/// import is gone, and find its faces again when the model or what is hidden changed.
 fn keep_picked(app: &mut SolveApp) {
     let Some(p) = &app.drawn.picked else { return };
     let (feature, item) = (p.feature, p.item);
@@ -276,13 +290,13 @@ fn keep_picked(app: &mut SolveApp) {
         return;
     }
     let world = crate::open_meshing::shown_world(app);
-    let at = Arc::downgrade(&world);
-    if p.world.ptr_eq(&at) {
+    let (at, hidden) = (Arc::downgrade(&world), hidden_key(app));
+    if p.world.ptr_eq(&at) && p.hidden == hidden {
         return;
     }
     let faces = faces_of(app, feature, item, &world);
     if let Some(p) = &mut app.drawn.picked {
-        (p.faces, p.world) = (faces, at);
+        (p.faces, p.world, p.hidden) = (faces, at, hidden);
     }
 }
 

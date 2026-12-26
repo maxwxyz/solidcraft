@@ -2366,13 +2366,9 @@ fn delete_after_picking_a_joint_leaves_the_note_that_was_selected() {
     assert!(h.app.tree.picked_timeline_groups.is_empty());
 }
 
-/// #36564: the annotations a STEP file draws are rows of the Annotations folder, by file and by
-/// the views of the file. They start hidden, the eyes show them on the model, a click on a row
-/// lights the faces it points to without selecting them, and none of it changes the design.
-#[test]
-fn drawings_of_a_step_file_are_rows_whose_eyes_show_them_on_the_model() {
-    use crate::drawn_annotations::{lit_faces, settle};
-    use solidcraft_engine::Sel;
+/// Inserts the sample STEP file with two drawings, #9010 of its flatness tolerance and #9020, and a
+/// place without one, #9040, into the empty design of a new window.
+fn window_with_drawn_step(name: &str) -> Harness {
     let sample = include_str!("../../../docs/formats/samples/pmi-block.step");
     let end = "ENDSEC;\nEND-ISO-10303-21;";
     let entities = "#9000=COORDINATES_LIST('',3,((0.,0.,20.),(8.,0.,20.),(8.,0.,240.)));\n\
@@ -2386,7 +2382,7 @@ fn drawings_of_a_step_file_are_rows_whose_eyes_show_them_on_the_model() {
          #9061=CAMERA_MODEL_D3('Top',#13,$);\n#9070=ANNOTATION_PLANE('',(),#9071,(#9020));\n#9071=PLANE('',#9072);\n\
          #9072=AXIS2_PLACEMENT_3D('',#9073,#9074,#9075);\n#9073=CARTESIAN_POINT('',(0.,0.,0.));\n#9074=DIRECTION('',(0.,-1.,0.));\n\
          #9075=DIRECTION('',(1.,0.,0.));\n";
-    let dir = solidcraft_engine::io::vfs::temp_dir().join(format!("solidcraft-drawn-step-{}", std::process::id()));
+    let dir = solidcraft_engine::io::vfs::temp_dir().join(format!("solidcraft-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("drawn.step");
     std::fs::write(&path, sample.replace(end, &format!("{entities}{end}"))).unwrap();
@@ -2395,6 +2391,17 @@ fn drawings_of_a_step_file_are_rows_whose_eyes_show_them_on_the_model() {
     h.app.ui.show_browser = true;
     h.app.run("file.insert_step", json!({"path": path, "link": false})).unwrap();
     let _ = std::fs::remove_dir_all(&dir);
+    h
+}
+
+/// #36564: the annotations a STEP file draws are rows of the Annotations folder, by file and by
+/// the views of the file. They start hidden, the eyes show them on the model, a click on a row
+/// lights the faces it points to without selecting them, and none of it changes the design.
+#[test]
+fn drawings_of_a_step_file_are_rows_whose_eyes_show_them_on_the_model() {
+    use crate::drawn_annotations::{lit_faces, settle};
+    use solidcraft_engine::Sel;
+    let mut h = window_with_drawn_step("drawn-step");
     settle(&mut h);
     let import = h.app.session.drawn_imports()[0].1;
     let on = |h: &Harness| [9010, 9020].map(|item| h.app.session.drawn_shown(import, item));
@@ -2454,6 +2461,12 @@ fn drawings_of_a_step_file_are_rows_whose_eyes_show_them_on_the_model() {
     h.step(&json!({"key": "Delete"})).unwrap();
     h.frames(3);
     assert!(std::sync::Arc::ptr_eq(&h.app.session.doc, &doc) && h.app.session.is_dirty() == dirty, "{:?}", h.app.status);
+    // Not on a body that is hidden meanwhile, and again once it is shown.
+    for visible in [false, true] {
+        h.app.run("browser.visibility", json!({"items": [body], "visible": visible})).unwrap();
+        h.frames(3);
+        assert_eq!(lit_faces(&h.app), if visible { lit.as_slice() } else { &[] }, "visible={visible}");
+    }
     // Another pick lets it go.
     h.app.run("select.set", json!({"items": [{"type": "body", "name": body}]})).unwrap();
     h.frames(3);
@@ -2467,4 +2480,40 @@ fn drawings_of_a_step_file_are_rows_whose_eyes_show_them_on_the_model() {
     click(&mut h, "eye:Annotations");
     assert_eq!(lines(&h), 0);
     assert_eq!(on(&h), [true, true], "each keeps its own eye");
+}
+
+/// #36564: a command that needs the drawings' list before it is read has it read beside the window,
+/// and Stop hides what waits to be read even while a file operation is under way.
+#[test]
+fn drawings_that_wait_to_be_read_are_read_or_let_go() {
+    use crate::drawn_annotations::{cancel, settle};
+    use solidcraft_engine::drawn_annotations::DrawnList;
+    const SHOW: &str = "annotation.graphics.visibility";
+    let mut h = window_with_drawn_step("drawn-wait");
+    settle(&mut h);
+    let import = h.app.session.drawn_imports()[0].1;
+    let one = json!({"visible": true, "feature": import, "items": [9010]});
+    let said = h.app.run(SHOW, one.clone()).unwrap_err().to_string();
+    assert!(said.contains("still being read"), "{said}");
+    settle(&mut h);
+    assert!(matches!(h.app.session.drawn_known(import), DrawnList::Read(_)));
+    h.app.run(SHOW, one).unwrap();
+    assert!(h.app.session.drawn_shown(import, 9010) && !h.app.session.drawn_shown(import, 9020));
+
+    let mut h = window_with_drawn_step("drawn-stop");
+    settle(&mut h);
+    let import = h.app.session.drawn_imports()[0].1;
+    h.app.run(SHOW, json!({"visible": true})).unwrap();
+    assert_eq!(h.app.session.drawn_waiting(), [import]);
+    h.app.begin_file_task(std::future::pending::<()>(), |_, ()| {});
+    assert!(h.app.run(SHOW, json!({"visible": false})).is_err(), "the command waits for the file operation");
+    cancel(&mut h.app);
+    assert!(!h.app.session.drawings_shown() && h.app.session.drawn_waiting().is_empty());
+    h.app.file_picker = None;
+    settle(&mut h);
+    assert!(!h.app.session.drawings_shown());
+    // It can be shown again.
+    h.app.run(SHOW, json!({"visible": true})).unwrap();
+    settle(&mut h);
+    assert!(h.app.session.drawn_shown(import, 9010) && h.app.session.drawn_waiting().is_empty());
 }

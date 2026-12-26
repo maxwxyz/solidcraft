@@ -382,7 +382,9 @@ fn bounds_by(s: &Session, warm: bool, of: impl Fn(&solidcraft_doc::ModelBody) ->
                 b.add(p);
             }
         }
-        b = b.union(&s.drawn_view().bounds());
+        if s.drawings_shown() {
+            b = b.union(&s.drawn_view_in(&st).bounds());
+        }
     }
     Ok(b)
 }
@@ -1713,8 +1715,8 @@ fn build_scene(
         tracked_ok = false;
         sc.lines.push(SceneLine { points: line.points.clone(), color: p.isocurve, alpha: 1.0, width: 1.4, on_top: false, motion_slot: 0 });
     }
-    // The annotations STEP files draw; out of the way while a sketch is edited, as the design's own.
-    if s.drawings_shown() && s.active_sketch.is_none() {
+    // The annotations STEP files draw.
+    if s.drawings_shown() {
         tracked_ok = false;
         let mut filled = solidcraft_geom::Mesh::default();
         for piece in &s.drawn_view().pieces {

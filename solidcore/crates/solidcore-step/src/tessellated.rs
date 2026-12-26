@@ -106,22 +106,18 @@ pub fn read(ex: &Exchange, id: u64, len: f64) -> R<Tessellation> {
     let mut reader = Reader { ex, len, out: Tessellation::default(), points: Vec::new(), index: HashMap::new(), full: false };
     match e.name() {
         _ if e.is_complex() => return Err(unsupported(e)),
-        "TRIANGULATED_SURFACE_SET" => reader.facets(e, 4, false)?,
+        "TRIANGULATED_SURFACE_SET" => reader.facets(after(e, 1), after(e, 4), false)?,
         _ if is_faced(e) => reader.faces(e)?,
         _ => return Err(unsupported(e)),
     }
     Ok(reader.out)
 }
 
-/// The triangles of surface set `e` of a drawing (strips and fans too), as [`read`] has them.
-pub(crate) fn drawn_triangles(ex: &Exchange, e: &Entity, len: f64) -> R<Tessellation> {
+/// The triangles of a drawing's surface set, as [`read`] has them. `common` is what every surface
+/// set has and `own` what its type adds; `runs`: strips and fans.
+pub(crate) fn drawn_triangles(ex: &Exchange, common: &[Param], own: &[Param], runs: bool, len: f64) -> R<Tessellation> {
     let mut reader = Reader { ex, len, out: Tessellation::default(), points: Vec::new(), index: HashMap::new(), full: false };
-    match e.name() {
-        _ if e.is_complex() => return Err(unsupported(e)),
-        "TRIANGULATED_SURFACE_SET" => reader.facets(e, 4, false)?,
-        "COMPLEX_TRIANGULATED_SURFACE_SET" => reader.facets(e, 4, true)?,
-        _ => return Err(unsupported(e)),
-    }
+    reader.facets(common, own, runs)?;
     Ok(reader.out)
 }
 
@@ -146,6 +142,11 @@ pub(crate) fn drawn_lines(ex: &Exchange, p: &[Param], len: f64) -> R<(Vec<Vec3>,
         }
     }
     Ok((reader.out.positions, pieces))
+}
+
+/// The parameters of simple instance `e` from place `at` on.
+fn after(e: &Entity, at: usize) -> &[Param] {
+    e.params().get(at..).unwrap_or(&[])
 }
 
 fn unsupported(e: &Entity) -> String {
@@ -210,8 +211,8 @@ impl<'a> Reader<'a> {
                 None => Err("it is not in the file".to_string()),
                 Some(f) if f.name().ends_with("_EDGE") || f.name().ends_with("_VERTEX") => continue,
                 Some(f) if f.is_complex() => Err(unsupported(f)),
-                Some(f) if f.name() == "TRIANGULATED_FACE" => self.facets(f, 5, false),
-                Some(f) if f.name() == "COMPLEX_TRIANGULATED_FACE" => self.facets(f, 5, true),
+                Some(f) if f.name() == "TRIANGULATED_FACE" => self.facets(after(f, 1), after(f, 5), false),
+                Some(f) if f.name() == "COMPLEX_TRIANGULATED_FACE" => self.facets(after(f, 1), after(f, 5), true),
                 Some(f) => Err(unsupported(f)),
             };
             let Err(why) = read else { continue };
@@ -253,23 +254,22 @@ impl<'a> Reader<'a> {
         Ok((id, points))
     }
 
-    /// The triangles of `e`, whose `pnindex` is its parameter `at` and whose triangles (`runs`:
-    /// strips, then fans) come after it.
-    fn facets(&mut self, e: &'a Entity, at: usize, runs: bool) -> R<()> {
-        let p = e.params();
-        let (id, points) = self.coordinates(p.get(1))?;
+    /// The triangles of a face or a surface set. `common` is its coordinates, `pnmax` and normals,
+    /// `own` its `pnindex` and its triangles (`runs`: strips, then fans).
+    fn facets(&mut self, common: &[Param], own: &[Param], runs: bool) -> R<()> {
+        let (id, points) = self.coordinates(common.first())?;
         let npoints = points.len();
-        let pnmax = count(p.get(2), MAX_VERTICES)?;
-        let normals = list(p.get(3))?;
+        let pnmax = count(common.get(1), MAX_VERTICES)?;
+        let normals = list(common.get(2))?;
         if !normals.is_empty() && normals.len() != 1 && normals.len() != pnmax {
             return Err("invalid tessellated normal count".into());
         }
-        let pnindex = list(p.get(at))?;
+        let pnindex = list(own.first())?;
         if (pnindex.is_empty() && pnmax != npoints) || (!pnindex.is_empty() && pnindex.len() != pnmax) {
             return Err("invalid tessellated coordinate mapping count".into());
         }
         let corners = Corners { list: id, points, pnindex, pnmax };
-        let first = list(p.get(at.saturating_add(1)))?;
+        let first = list(own.get(1))?;
         if !runs {
             self.room_for(first.len())?;
             for facet in first {
@@ -279,7 +279,7 @@ impl<'a> Reader<'a> {
             }
             return Ok(());
         }
-        let fans = list(p.get(at.saturating_add(2)))?;
+        let fans = list(own.get(2))?;
         let triangles = first.iter().chain(fans).map(|run| run.as_list().map_or(0, |r| r.len().saturating_sub(2)));
         self.room_for(triangles.fold(0, usize::saturating_add))?;
         for strip in first {
