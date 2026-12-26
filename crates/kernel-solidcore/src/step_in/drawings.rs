@@ -25,7 +25,12 @@ pub(super) fn summary(ex: &Exchange) -> String {
         [one] => format!(". Not read: {one}"),
         [first, rest @ ..] => format!(". Not read: {first} (and {} more)", rest.len()),
     };
-    format!(
-        "the file draws {count} annotations (tolerance frames, datums, dimensions, notes) and holds no value or other data for {only} of them. Drawings are not brought in as tolerances: annotation.graphics.list says what each one is{not_read}"
-    )
+    let kinds = "(tolerance frames, datums, dimensions, notes)";
+    let found = match (count, only) {
+        (0, _) => format!("none of the annotations {kinds} the file draws can be read"),
+        (1, 0) => format!("the file draws 1 annotation {kinds} and holds data for it too"),
+        (1, _) => format!("the file draws 1 annotation {kinds} and holds no value or other data for it"),
+        _ => format!("the file draws {count} annotations {kinds} and holds no value or other data for {only} of them"),
+    };
+    format!("{found}. Drawings are not brought in as tolerances: annotation.graphics.list says what each one is{not_read}")
 }
