@@ -1,6 +1,6 @@
 # Offene Punkte für 40634 (Issue 39296)
 
-Branch `claude/canvas-straighten-photo`, Kopf `db0dfd1f60`.
+Branch `claude/canvas-straighten-photo`, Kopf `01b09e94d0`.
 
 ## Angabe im Issue, die nicht passt
 
@@ -20,7 +20,7 @@ Alle anderen Sollwerte des Issues habe ich unabhängig nachgerechnet, sie stimme
 
 - Die App im Browser. Geprüft ist, dass alles für Wasm übersetzt, und ein Test nimmt den Weg ohne eigenen Thread.
 - Die vollständigen Testläufe. Clippy über die Bibliothekstests, an denen dieser PR nichts ändert.
-- Tests nach einem Merge mit `main`. Gegen `e0f9009c2c` gibt es keinen Konflikt.
+- `cargo xtask wasm` auf dem neuen Kopf. Auf `db0dfd1f60` lief es sauber durch.
 
 ## Commits
 
