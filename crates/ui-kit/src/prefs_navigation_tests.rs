@@ -150,9 +150,10 @@ fn choosing_a_preset_leaves_the_users_orbit_options_alone() {
 #[test]
 fn each_orbit_around_card_chooses_its_point() {
     let (ctx, mut host) = opened();
-    // A search brings the cards into view: the page is taller than the window.
-    host.window.filter = "orbit around".into();
-    for _ in 0..3 {
+    // A search brings the cards into view: the page is taller than the window. No catalogue
+    // here has their label, so it reads as its id. Wait for the scroll to end.
+    host.window.filter = "ui.orbit_around".into();
+    for _ in 0..60 {
         frame(&ctx, &mut host, Vec::new());
     }
     for (key, around, stored) in [
@@ -166,6 +167,8 @@ fn each_orbit_around_card_chooses_its_point() {
         assert_eq!(host.navigation, expected, "{key} changes only the point");
         assert_eq!(serde_json::to_value(around).unwrap(), stored, "{key}");
     }
+    let english: serde_json::Value = serde_json::from_str(solidcraft_ui_text::SHARED_ENGLISH).unwrap();
+    assert_eq!(english["nav.window_centre"], "Window center", "a card only the kit names has its text in the shared catalogue");
 }
 
 #[test]
