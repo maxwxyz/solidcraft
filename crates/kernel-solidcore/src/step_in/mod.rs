@@ -7,6 +7,7 @@
 //! untrusted: every count and nesting depth is capped, and what cannot be read becomes a
 //! warning rather than a failure wherever the rest of the file is still usable.
 
+mod attributes;
 mod checks;
 mod free_curves;
 pub mod p21;
@@ -31,7 +32,8 @@ pub use pmi::{ReadPmi, step_read_pmi};
 /// What an import brought in and its warnings, as values: kernel-api's, so a build without
 /// solidcore names them too.
 pub use solidcraft_kernel_api::import::{
-    ImportCheckProgress, ImportCheckStage, ImportCheckWait, ImportIssue, IssueKind, LeftOut, StepMetadata, StepNode,
+    AttributeClass, AttributeFate, AttributeOn, AttributeUnused, AttributeValue, FileAttribute, FileAttributes, ImportCheckProgress,
+    ImportCheckStage, ImportCheckWait, ImportIssue, IssueKind, LeftOut, StepMetadata, StepNode,
 };
 pub use store::{ImportStore, finish_kept_imports, set_import_store, wait_for_kept_imports, with_import_store};
 
@@ -207,17 +209,6 @@ fn places_component(e: &Entity) -> bool {
     let names = ["NEXT_ASSEMBLY_USAGE_OCCURRENCE", "ASSEMBLY_COMPONENT_USAGE", "QUANTIFIED_ASSEMBLY_COMPONENT_USAGE"];
     let others = ["PROMISSORY_USAGE_OCCURRENCE", "MULTI_LEVEL_REFERENCE_DESIGNATOR"];
     names.iter().any(|n| e.has(n)) && !names_deeper_placement(e) && !others.iter().any(|n| e.has(n))
-}
-
-/// The name of the unit `#id`, as the file gives it (`each`) or from its SI name (`metre`).
-fn unit_name(ex: &Exchange, id: u64) -> Option<String> {
-    let e = ex.get(id)?;
-    if let Some(si) = e.record("SI_UNIT") {
-        let part = |i: usize| si.get(i).and_then(Param::as_enum).unwrap_or("").to_ascii_lowercase();
-        return Some(part(0) + &part(1)).filter(|n| !n.is_empty());
-    }
-    let named = e.record("CONVERSION_BASED_UNIT").or_else(|| e.record("CONTEXT_DEPENDENT_UNIT"))?;
-    named.iter().find_map(Param::as_str).map(str::trim).filter(|n| !n.is_empty()).map(str::to_string)
 }
 
 /// Whether the unit `#id` counts pieces: it is `each`, or has no name.
@@ -423,8 +414,11 @@ struct Reader {
     pd_reps: HashMap<u64, Vec<u64>>,
     /// Product definition → child occurrences (NAUO ids).
     children: HashMap<u64, Vec<u64>>,
-    /// Product definition → its `PROPERTY_DEFINITION`s (name, text value), in file order.
-    pd_properties: HashMap<u64, Vec<(String, String)>>,
+    /// Product definition → its `PROPERTY_DEFINITION`s with a text value, in file order.
+    pd_properties: HashMap<u64, Vec<attributes::TextProperty>>,
+    /// Product definition → the metadata its component has: of each one the walk made a
+    /// component for.
+    metadata: HashMap<u64, StepMetadata>,
     /// NAUO → placement relationship entity.
     placements: HashMap<u64, u64>,
     /// Styled item → colour.
@@ -452,6 +446,9 @@ struct Reader {
     /// (Product definition, item) → the material a shape aspect of that part states for the item:
     /// it wins over the part's, where that part holds the item.
     aspect_materials: HashMap<(u64, u64), FileMaterial>,
+    /// The first body with the material of a part (product definition), or of a shape aspect of
+    /// it (with the aspect's item).
+    material_bodies: HashMap<(u64, Option<u64>), usize>,
     /// Representation → the product definitions whose own shape it is (one of their shape
     /// representations, or one linked to them), in id order; filled only when the file states a
     /// material.
@@ -551,6 +548,7 @@ impl Reader {
             pd_reps: HashMap::new(),
             children: HashMap::new(),
             pd_properties: HashMap::new(),
+            metadata: HashMap::new(),
             placements: HashMap::new(),
             colors: HashMap::new(),
             color_names: HashMap::new(),
@@ -562,6 +560,7 @@ impl Reader {
             layers: HashMap::new(),
             part_materials: HashMap::new(),
             aspect_materials: HashMap::new(),
+            material_bodies: HashMap::new(),
             rep_owner: HashMap::new(),
             walk_owner: None,
             unreadable: HashMap::new(),
@@ -693,8 +692,7 @@ impl Reader {
                         pds.insert(id, d);
                     }
                     if e.name() == "PROPERTY_DEFINITION" {
-                        let name = p.first().and_then(Param::as_str).unwrap_or("").trim().to_string();
-                        let description = p.get(1).and_then(Param::as_str).unwrap_or("").trim().to_string();
+                        let (name, description) = (attributes::text_of(p.first(), 1024), attributes::text_of(p.get(1), 1024));
                         if let Some(d) = rf(2) {
                             property_defs.insert(id, (name, description, d));
                         }
@@ -821,6 +819,7 @@ impl Reader {
         }
         // A property's value is the text of its representation's descriptive item; its product
         // is the definition its `PRODUCT_DEFINITION_SHAPE` (or `SHAPE_ASPECT`) names.
+        let (mut without_text, mut without_product) = (Vec::new(), Vec::new());
         for (property, (name, description, definition)) in property_defs {
             // A material property (its name and density, the CAx-IF practice) is the body's
             // physical material, read by `solidcore_step::material`, not a text property.
@@ -828,20 +827,20 @@ impl Reader {
                 continue;
             }
             let Some(representation) = property_reps.get(&property).copied() else { continue };
-            let Some(value) = self.property_value(representation) else {
+            let Some((item, value)) = self.property_value(representation) else {
                 if !name.eq_ignore_ascii_case("geometric validation property") {
-                    let shown = if name.is_empty() { description } else { name };
-                    self.warn(format!("property `{shown}` has no text value; skipped"));
+                    without_text.push(if name.is_empty() { description } else { name });
                 }
                 continue;
             };
             let Some(pd) = self.product_definition_of(definition, &pds) else {
-                let shown = if name.is_empty() { description } else { name };
-                self.warn(format!("property `{shown}` names no product; skipped"));
+                without_product.push(if name.is_empty() { description } else { name });
                 continue;
             };
-            self.pd_properties.entry(pd).or_default().push((name, value));
+            self.pd_properties.entry(pd).or_default().push(attributes::TextProperty { entity: property, item, name, value });
         }
+        self.say_skipped(&without_text, ("has no text value", "have no text value"));
+        self.say_skipped(&without_product, ("names no product", "name no product"));
         let mut styled: BTreeSet<u64> = BTreeSet::new(); // usages naming a deeper placement, with a style or an invisibility for it
         for (d, r) in sdrs {
             if let Some(&pd) = pds.get(&d) {
@@ -921,7 +920,7 @@ impl Reader {
             let Some((amount, unit)) = self.ex.get(*id).and_then(|usage| stated_quantity(&self.ex, usage)) else { continue };
             n += 1;
             if named.len() < NAMED_QUANTITIES {
-                let unit = unit.map_or_else(|| "pieces".into(), |unit| unit_name(&self.ex, unit).unwrap_or_default());
+                let unit = unit.map_or_else(|| "pieces".into(), |unit| solidcore_step::units::name(&self.ex, unit).unwrap_or_default());
                 named.push(format!("{amount} {unit} of \"{}\" (#{id})", self.product_name(*child)));
             }
         }
@@ -1537,7 +1536,7 @@ impl Reader {
             let Some(at) = self.plan.get(i).map(|p| p.batch) else { continue };
             let Some(batch) = self.batches.get(at) else { continue };
             let (m, path, product, instance) = (batch.m, batch.path.clone(), batch.product.clone(), batch.instance.clone());
-            let material = self.material_of(item, batch);
+            let (owner, material) = (batch.owner, self.material_of(item, batch));
             match made {
                 Ok(parallel::Made { body, missing, part, read }) => {
                     // What the read of the item found, reported once.
@@ -1638,6 +1637,10 @@ impl Reader {
                         }
                     }
                     self.instances.push((item, m));
+                    if let Some(pd) = owner.filter(|_| material.is_some()) {
+                        let aspect = Some(item).filter(|item| self.aspect_materials.contains_key(&(pd, *item)));
+                        self.material_bodies.entry((pd, aspect)).or_insert(self.bodies.len());
+                    }
                     self.bodies.push(ImportedBody {
                         name,
                         common_face_name,
@@ -1771,23 +1774,19 @@ impl Reader {
     }
 
     /// The text of the first descriptive item in representation `rep` (`None`: no text item).
-    fn property_value(&self, rep: u64) -> Option<String> {
+    fn property_value(&self, rep: u64) -> Option<(u64, String)> {
         let (items, _) = self.reps.get(&rep)?;
         for item in items {
             let Some(e) = self.ex.get(*item) else { continue };
             let p = e.params();
+            let text = |i: usize| Some(attributes::text_of(p.get(i), METADATA_MAX_TEXT_BYTES)).filter(|s| !s.is_empty());
             let text = match e.name() {
-                "DESCRIPTIVE_REPRESENTATION_ITEM" => p
-                    .get(1)
-                    .and_then(Param::as_str)
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-                    .or_else(|| p.first().and_then(Param::as_str).map(str::trim).filter(|s| !s.is_empty())),
-                "REPRESENTATION_ITEM" => p.first().and_then(Param::as_str).map(str::trim).filter(|s| !s.is_empty()),
+                "DESCRIPTIVE_REPRESENTATION_ITEM" => text(1).or_else(|| text(0)),
+                "REPRESENTATION_ITEM" => text(0),
                 _ => None,
             };
             if let Some(text) = text {
-                return Some(text.to_string());
+                return Some((*item, text));
             }
         }
         None
@@ -1832,13 +1831,13 @@ impl Reader {
         let fields = self.product_fields(pd);
         let mut props: BTreeMap<String, String> = BTreeMap::new();
         let mut seen: HashSet<String> = HashSet::new();
-        for (name, value) in self.pd_properties.get(&pd).cloned().unwrap_or_default() {
+        for attributes::TextProperty { name, value, .. } in self.pd_properties.get(&pd).cloned().unwrap_or_default() {
             let key = normalize_property_name(&name);
             if !seen.insert(key.to_ascii_lowercase()) {
                 self.warn(format!("property `{name}` is given more than once; the first is kept"));
                 continue;
             }
-            let is_field = matches!(key.as_str(), "part_number" | "description" | "revision" | "material" | "finish");
+            let is_field = attributes::FIELDS.contains(&key.as_str());
             if !is_field && METADATA_KNOWN.iter().any(|k| k.eq_ignore_ascii_case(&key)) {
                 self.warn(format!("property `{name}` is a SolidCraft property name; skipped"));
                 continue;
@@ -1877,7 +1876,7 @@ impl Reader {
             properties: BTreeMap::new(),
         };
         for (name, value) in props {
-            if matches!(name.as_str(), "part_number" | "description" | "revision" | "material" | "finish") {
+            if attributes::FIELDS.contains(&name.as_str()) {
                 continue;
             }
             if !metadata_name_ok(&name) {
@@ -2107,6 +2106,7 @@ impl Reader {
             return node;
         }
         node.metadata = self.product_metadata(pd);
+        self.metadata.entry(pd).or_insert_with(|| node.metadata.clone());
         stack.push(pd);
         let mut path = path.to_vec();
         path.push(name.clone());
@@ -2799,7 +2799,12 @@ impl LiveReading {
         let identity = IDENTITY;
         let mut tree = Vec::new();
         for pd in roots.into_iter().filter(|pd| !templates.contains(pd)) {
-            tree.push(rd.node(pd, identity, identity, &[], None, 0, &mut Vec::new()));
+            let node = rd.node(pd, identity, identity, &[], None, 0, &mut Vec::new());
+            if node.bodies.is_empty() && node.children.is_empty() {
+                // Left out of the tree in the end ([`Self::finish_checking`]).
+                rd.metadata.remove(&pd);
+            }
+            tree.push(node);
         }
         // Solids outside any product structure (bare geometry files).
         let mut loose: Vec<u64> = rd
@@ -3023,12 +3028,16 @@ impl LiveReading {
                 None => format!("STEP import: no bodies ({why})"),
             }));
         }
+        // A read of one body says what its part alone states.
+        let only = self.body_index.map(|_| rd.plan.first().and_then(|p| rd.batches.get(p.batch)?.owner));
+        let attributes = solidcraft_profile::scope("import", "step.attributes", || rd.file_attributes(only));
         let bodies = std::mem::take(&mut rd.bodies);
         Ok(StepImport {
             bodies,
             tree,
             warnings,
             report,
+            attributes,
             schema: ex.schemas.join(", "),
             system: ex.originating_system.clone(),
             preprocessor: ex.preprocessor.clone(),

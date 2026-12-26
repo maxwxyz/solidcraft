@@ -128,6 +128,39 @@ opened file's bodies get the material (`file_import.rs`, `file_material`). A STE
 the same form for every body whose material is not the Default one. Not read: the "material as
 product" form (their section 5), and materials through the cadmpeg reader.
 
+## Attributes of the file
+
+A STEP file can state more of a part than its shape: a part number, a revision and a description,
+attributes someone gave it (`coating` = `ZnNi`) and values of its material. Not all of it has a place
+in a design, so `file.insert_step` and `doc.open` answer with `attributes`: how many of them the
+design keeps (`kept`), how many it does not (`not_kept`), and `rows` with each one, the ones not kept
+first:
+
+```json
+{"part": "Housing", "on": "part", "name": "coat thickness", "class": "user", "type": "measure",
+ "value": 0.02, "unit": "millimetre", "kept": false, "reason": "not_text"}
+```
+
+- `value` and `unit` are what the file says, not converted. A text longer than 1024 bytes is
+  cut and ends in `…`.
+- `on` is `part`, `occurrence` (one placement, named in `occurrence`), `shape` (such as a face),
+  `pmi` or `other`; `class` is `user`, `pdm`, `system` or `material`.
+- `reason` says why a value is not kept: a part number, a revision, a description or a text attribute
+  is kept with `split_to_files` only (`only_with_split_to_files`), a material's name and density only
+  without it (`not_with_split_to_files`). Neither way keeps a number, a measure or a yes or no
+  (`not_text`), an attribute of a placement or a face (`not_on_a_part`), or a material value other
+  than the density (`material_value`), such as its thermal expansion. The schema of
+  `file.insert_step` lists them all.
+- At most 100 rows are listed; `rows_left_out` counts the rest. With `body_index` they are those of
+  that body's part.
+- The volume, area, centroid and other values a file gives to check its own shape by (validation
+  properties) are no attributes and are not listed.
+
+It is no warning: the status line and Messages say how many are not kept, with the first three names,
+and `solidcraft-cli` does so on stderr as `note: attributes not kept: 3 (…)`, which
+`--fail-on-import-warnings` does not stop at. A property left out used to give one warning each; those
+left out for one reason now share one. Only SolidCraft's own reader lists attributes.
+
 ## Imported appearances
 
 Imported body colours and face colours are retained through later features. Body

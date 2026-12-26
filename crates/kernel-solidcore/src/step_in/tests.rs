@@ -16,6 +16,7 @@ fn recent_step_lookups_survive_more_than_four_live_imports() {
             tree: Vec::new(),
             warnings: Vec::new(),
             report: ImportReport::default(),
+            attributes: FileAttributes::default(),
             schema: String::new(),
             system: String::new(),
             preprocessor: String::new(),
@@ -14024,7 +14025,7 @@ fn a_kept_import_reuses_exact_mass_properties_bounds_and_step_reading_across_val
     {
         let mut entries = store.entries.lock().unwrap();
         for bytes in entries.values_mut() {
-            *bytes = b"SCSTEPI4corrupt".to_vec();
+            *bytes = b"SCSTEPI5corrupt".to_vec();
         }
     }
     let recovered = super::with_import_store(store.clone(), || step_import_shared(&text)).unwrap();
@@ -14139,6 +14140,147 @@ fn step_import_skips_an_oversized_identifier_for_a_valid_fallback() {
     let imp = step_import(&text).unwrap();
     let root = imp.tree.first().expect("a root product");
     assert_eq!(root.metadata.part_number, "R-77", "the drawing number is the fallback when the product id exceeds the metadata limit");
+}
+
+/// A property of `of` as `#base` to `#base + 3`, with the value `item` (#base + 3).
+fn property(base: u64, name: &str, of: &str, item: &str) -> String {
+    format!(
+        "#{base}=PROPERTY_DEFINITION('{name}',$,{of});\n#{}=PROPERTY_DEFINITION_REPRESENTATION(#{base},#{});\n#{1}=REPRESENTATION('',(#{}),#20);\n#{2}={item};\n",
+        base + 1,
+        base + 2,
+        base + 3
+    )
+}
+
+/// What the import says it made of each attribute, by name.
+fn fates(attributes: &FileAttributes) -> Vec<(&str, AttributeFate)> {
+    attributes.listed.iter().map(|a| (a.name.as_str(), a.fate)).collect()
+}
+
+/// Every attribute, part number and material value of a file is listed with what became of it
+/// (#36637): a text of the part is in its metadata, its material in its body, and each other one
+/// has its reason. What is given twice is counted once as kept.
+#[test]
+fn every_attribute_a_file_states_says_what_became_of_it() {
+    use AttributeFate::{Material, Metadata, Unused};
+    let text = |value: &str| format!("DESCRIPTIVE_REPRESENTATION_ITEM('','{value}')");
+    let long = "x".repeat(5000);
+    let more = property(800, "coating", "#50", &text("ZnNi"))
+        + &property(810, "coating", "#50", &text("Zn"))
+        + &property(820, "coat thickness", "#50", "MEASURE_REPRESENTATION_ITEM('',LENGTH_MEASURE(0.02),#855)")
+        + &property(830, "license", "#50", &text("MIT"))
+        + &property(840, &"n".repeat(200), "#50", &text("x"))
+        + &property(850, "note", "#50", &text(&long))
+        + "#855=(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.));\n"
+        + &property(860, "coating", "#865", &text("none"))
+        + "#865=SHAPE_ASPECT('','',#54,.T.);\n"
+        + &material_property(700, "#50", "Steel", "7850.")
+        + &property(870, "material property", "#50", "MEASURE_REPRESENTATION_ITEM('expansion',RATIO_MEASURE(1.2E-05),#875)")
+            .replace("$", "'thermal expansion'")
+        + "#875=DERIVED_UNIT((#876));\n#876=DERIVED_UNIT_ELEMENT(#877,-1.);\n#877=(NAMED_UNIT(*)SI_UNIT($,.KELVIN.)THERMODYNAMIC_TEMPERATURE_UNIT());\n"
+        + "#880=MATERIAL_DESIGNATION('1.4301',(#50));\n"
+        + &MATERIAL_UNITS.lines().skip(2).map(|line| format!("{line}\n")).collect::<String>();
+    let file = product_with_metadata().replace(TAIL, &(more + TAIL));
+    let imp = step_import(&file).unwrap();
+    let meta = &imp.tree[0].metadata;
+    assert_eq!(meta.properties.get("coating").map(String::as_str), Some("ZnNi"));
+    assert_eq!(imp.bodies[0].material, file_material("Steel", 7.85));
+
+    let listed = &imp.attributes.listed;
+    let fate = |name: &str| listed.iter().filter(|a| a.name == name).map(|a| a.fate).collect::<Vec<_>>();
+    // `material` is also what the designation is called: the part's text, then the designation.
+    for (name, expected) in [
+        ("drawing_number", vec![Metadata]),
+        ("material", vec![Metadata, Unused(AttributeUnused::MaterialForm)]),
+        ("material name", vec![Material(0)]),
+        ("density", vec![Material(0)]),
+        ("thermal expansion", vec![Unused(AttributeUnused::MaterialValue)]),
+        ("coating", vec![Metadata, Unused(AttributeUnused::OtherValueKept), Unused(AttributeUnused::OtherValueKept)]),
+        ("coat thickness", vec![Unused(AttributeUnused::NotText)]),
+        ("license", vec![Unused(AttributeUnused::ReservedName)]),
+        ("note", vec![Unused(AttributeUnused::ValueNotUsable)]),
+        ("part_number", vec![Metadata]),
+        ("revision", vec![Metadata]),
+        // The part's own, the product's and the formation's.
+        ("description", vec![Metadata, Unused(AttributeUnused::OtherValueKept), Unused(AttributeUnused::OtherValueKept)]),
+    ] {
+        assert_eq!(fate(name), expected, "{name}");
+    }
+    assert_eq!(fate(&"n".repeat(200)), [Unused(AttributeUnused::NameNotUsable)]);
+    let total: usize = imp.attributes.counts.iter().map(|(_, n)| n).sum();
+    assert_eq!((listed.len(), total), (18, 18), "{listed:#?}");
+
+    let row = |name: &str| listed.iter().find(|a| a.name == name).unwrap();
+    let thickness = row("coat thickness");
+    assert_eq!((thickness.value.clone(), thickness.unit.as_deref()), (Some(AttributeValue::Measure(0.02)), Some("millimetre")));
+    assert_eq!((thickness.part.as_str(), thickness.on, thickness.class), ("Bracket", AttributeOn::Part, AttributeClass::User));
+    let expansion = row("thermal expansion");
+    assert_eq!((expansion.value.clone(), expansion.unit.as_deref()), (Some(AttributeValue::Measure(1.2e-5)), Some("kelvin^-1")));
+    let Some(AttributeValue::Text(note)) = &row("note").value else { panic!("the note is a text") };
+    assert!(note.len() < 1100 && note.ends_with("x…"), "a long text is cut: {} bytes", note.len());
+
+    // Kept with the import, as the list a read of the kept import answers with.
+    let kept = super::store::decode(&super::store::encode(&imp).unwrap()).unwrap();
+    assert_eq!(kept.attributes, imp.attributes);
+    // A file that states nothing has none.
+    let plain = step_export(&[&box_solid(Vec3::ZERO, Vec3::new(1.0, 1.0, 1.0)).unwrap()], "plain").unwrap();
+    assert_eq!(step_import(&plain).unwrap().attributes, FileAttributes::default());
+}
+
+/// Each part's attributes go by its own component and body: a material two parts share by name is
+/// each one's own, an attribute of a placement is on no part, and one of a part the file does not
+/// place has no component. A read of one body lists those of its part alone.
+#[test]
+fn attributes_are_told_by_part_and_for_one_body() {
+    use AttributeFate::{Material, Metadata, Unused};
+    let text = |value: &str| format!("DESCRIPTIVE_REPRESENTATION_ITEM('','{value}')");
+    let mut t = String::from(HEAD) + &cube_entities() + &context(20, "(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.))") + MATERIAL_UNITS;
+    t += &(product(50, "Steel part") + &product(70, "Light part") + &product(90, "Unplaced"));
+    t += "#60=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#101),#20);\n#61=SHAPE_DEFINITION_REPRESENTATION(#54,#60);\n\
+          #81=SHAPE_DEFINITION_REPRESENTATION(#74,#60);\n";
+    t += &(material_property(700, "#50", "Alloy", "7000.") + &material_property(720, "#70", "Alloy", "2000."));
+    t += &(property(800, "colour code", "#50", &text("RAL 7035")) + &property(810, "colour code", "#70", &text("RAL 9005")));
+    t += &(property(820, "colour code", "#90", &text("none")) + &property(830, "count", "#70", "INTEGER_REPRESENTATION_ITEM('',2)"));
+    t += TAIL;
+    let imp = step_import(&t).unwrap();
+    let by_part = |part: &str| imp.attributes.listed.iter().filter(|a| a.part == part).map(|a| (a.name.as_str(), a.fate)).collect::<Vec<_>>();
+    let steel = [("material name", Material(0)), ("density", Material(0)), ("colour code", Metadata)];
+    assert_eq!(by_part("Steel part"), steel);
+    let light = [("material name", Material(1)), ("density", Material(1)), ("colour code", Metadata), ("count", Unused(AttributeUnused::NotText))];
+    assert_eq!(by_part("Light part"), light);
+    assert_eq!(by_part("Unplaced"), [("colour code", Unused(AttributeUnused::NoComponent))]);
+
+    let one = step_import_selection_shared(&t, Some(1)).unwrap();
+    assert_eq!(fates(&one.attributes).iter().map(|(name, _)| *name).collect::<Vec<_>>(), ["material name", "density", "colour code", "count"]);
+    assert!(one.attributes.listed.iter().all(|a| a.part == "Light part"));
+    assert_eq!(one.attributes.listed[0].fate, Material(0), "the one body it brings in");
+}
+
+/// Thousands of properties that are left out for one reason share one warning, are all counted
+/// and only the first of them listed, long names and values cut: the list a hostile file gives
+/// stays short (#36637).
+#[test]
+fn thousands_of_attributes_are_counted_and_the_first_listed() {
+    let name = "é".repeat(2000);
+    let mut more = format!(
+        "#900=(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.));\n#901=DESCRIPTIVE_REPRESENTATION_ITEM('','{}');\n#902=REPRESENTATION('',(#901),#20);\n",
+        "ü".repeat(20_000)
+    );
+    const EACH: usize = 3000;
+    for k in 0..EACH as u64 {
+        more += &property(10_000 + 10 * k, &format!("{name}{k}"), "#50", "MEASURE_REPRESENTATION_ITEM('',LENGTH_MEASURE(0.02),#900)");
+        let note = 100_000 + 10 * k;
+        more += &format!("#{note}=PROPERTY_DEFINITION('note {k}',$,#50);\n#{}=PROPERTY_DEFINITION_REPRESENTATION(#{note},#902);\n", note + 1);
+    }
+    let imp = step_import(&product_with_metadata().replace(TAIL, &(more + TAIL))).unwrap();
+    let count = |why| imp.attributes.counts.iter().find(|(fate, _)| *fate == AttributeFate::Unused(why)).map(|(_, n)| *n);
+    assert_eq!(count(AttributeUnused::NotText), Some(EACH));
+    let unused = imp.attributes.listed.iter().filter(|a| matches!(a.fate, AttributeFate::Unused(_))).count();
+    assert_eq!(unused, FileAttributes::LISTED);
+    assert!(imp.attributes.listed.iter().all(|a| a.name.len() <= 260));
+    let grouped: Vec<&String> = imp.warnings.iter().filter(|w| w.contains("no text value")).collect();
+    let [one] = grouped[..] else { panic!("one warning for all of them: {}", grouped.len()) };
+    assert!(one.starts_with("3000 properties have no text value; skipped: `é") && one.ends_with(" …") && one.len() < 1000, "{one}");
 }
 
 /// A tapered tube, radius 4 at z = 0 and 1 at z = 14, its wall one closed cubic B-spline surface

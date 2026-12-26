@@ -889,6 +889,8 @@ pub(crate) struct Placed {
     pub slot_components: Vec<u64>,
     /// The rigid group holding its contents together, with how many occurrences it holds.
     pub rigid_group: Option<(u64, usize)>,
+    /// The file's bodies (by index) that have the material it states for them.
+    pub with_material: std::collections::BTreeSet<usize>,
 }
 
 /// The component an import makes: named `name`, in the active component at its origin.
@@ -1088,11 +1090,11 @@ pub(crate) fn add_into_component(
     }
     let layered: Vec<(&str, &str)> = built_names.iter().zip(layers).filter_map(|(name, layer)| Some((name.as_deref()?, layer.as_deref()?))).collect();
     put_in_folders(s, id, &layered)?;
-    let stated: Vec<(&str, &solidcraft_kernel::FileMaterial)> =
-        built_names.iter().zip(materials).filter_map(|(name, m)| Some((name.as_deref()?, m.as_ref()?))).collect();
-    assign_materials(s, id, &stated);
+    let stated: Vec<(usize, &str, &solidcraft_kernel::FileMaterial)> =
+        built_names.iter().zip(materials).enumerate().filter_map(|(k, (name, m))| Some((k, name.as_deref()?, m.as_ref()?))).collect();
+    let with_material = assign_materials(s, id, &stated);
     let name = s.doc.components.iter().find(|c| c.id == top).map(|c| c.name.clone()).unwrap_or_default();
-    Ok((id, Placed { component: top, occurrence: top_occ, name, components: comps.len(), slot_components: comps, rigid_group }))
+    Ok((id, Placed { component: top, occurrence: top_occ, name, components: comps.len(), slot_components: comps, rigid_group, with_material }))
 }
 
 /// Give each of the feature's bodies named in `stated` the physical material its file states
@@ -1100,22 +1102,28 @@ pub(crate) fn add_into_component(
 /// default, or for which none can be found or made, is left with the default. Each material is
 /// noted as the file's (`file_materials`), so that the body's file colour shows over its look
 /// until another material is assigned; a body of the feature the file gives none has no such note.
-fn assign_materials(s: &mut Session, feature: u64, stated: &[(&str, &solidcraft_kernel::FileMaterial)]) {
+/// Each comes with its index among the file's bodies; the ones that have their material now are
+/// returned.
+fn assign_materials(s: &mut Session, feature: u64, stated: &[(usize, &str, &solidcraft_kernel::FileMaterial)]) -> std::collections::BTreeSet<usize> {
+    let mut given = std::collections::BTreeSet::new();
     let built: Vec<String> = s.model.state().bodies.iter().filter(|b| b.feature == feature).map(|b| b.name.clone()).collect();
     for name in &built {
         if s.doc.file_materials.contains_key(name) {
             s.doc_mut().file_materials.remove(name);
         }
     }
-    for (name, m) in stated {
+    for (k, name, m) in stated {
         if !built.iter().any(|b| b == name) {
             continue;
         }
-        if let Some(material) = file_material(s.doc_mut(), m).filter(|m| m != solidcraft_doc::DEFAULT_MATERIAL) {
+        let Some(material) = file_material(s.doc_mut(), m) else { continue };
+        given.insert(*k);
+        if material != solidcraft_doc::DEFAULT_MATERIAL {
             s.doc_mut().materials.insert((*name).to_string(), material.clone());
             s.doc_mut().file_materials.insert((*name).to_string(), material);
         }
     }
+    given
 }
 
 /// The design's material for one a STEP file states, by name and density (g/cm³):

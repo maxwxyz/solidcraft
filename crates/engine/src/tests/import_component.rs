@@ -2777,6 +2777,107 @@ fn split_to_files_metadata_limits_and_bad_properties_warn() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// The reply names every attribute, part number and material value of the file that the design does
+/// not have, as the file writes it, and the design has the others (#36637): inserted, the material
+/// alone; split into files, the part number and the texts, and not the material.
+#[test]
+fn attributes_a_step_file_loses_are_named_with_their_values() {
+    let dir = temp_dir("attributes-named");
+    let path = bracket_step(&dir, StepHeader::default());
+    let property = |base: u32, name: &str, description: &str, item: &str| {
+        format!(
+            "#{base}=PROPERTY_DEFINITION('{name}','{description}',#{{pds}});\n#{}=REPRESENTATION('',(#{}),#{{ctx}});\n#{1}={item};\n\
+             #{}=PROPERTY_DEFINITION_REPRESENTATION(#{base},#{0});\n",
+            base + 1,
+            base + 2,
+            base + 3
+        )
+    };
+    let ratio = |value: &str, unit: u32| format!("MEASURE_REPRESENTATION_ITEM('',POSITIVE_RATIO_MEASURE({value}),#{unit})");
+    let properties = property(9010, "coating", "", "DESCRIPTIVE_REPRESENTATION_ITEM('','ZnNi')")
+        + &property(9020, "coat thickness", "", "MEASURE_REPRESENTATION_ITEM('',LENGTH_MEASURE(0.02),#9001)")
+        + &property(9030, "material property", "material name", "DESCRIPTIVE_REPRESENTATION_ITEM('','Housing alloy')")
+        + &property(9040, "material property", "density", &ratio("7.", 9002))
+        + &property(9050, "material property", "thermal expansion", &ratio("1.2E-05", 9003))
+        + "#9001=(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.));\n#9002=DERIVED_UNIT((#9004,#9005));\n\
+           #9003=DERIVED_UNIT((#9006));\n#9004=DERIVED_UNIT_ELEMENT(#9007,1.);\n#9005=DERIVED_UNIT_ELEMENT(#9008,-3.);\n\
+           #9006=DERIVED_UNIT_ELEMENT(#9009,-1.);\n#9007=(MASS_UNIT()NAMED_UNIT(*)SI_UNIT($,.GRAM.));\n\
+           #9008=(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.CENTI.,.METRE.));\n\
+           #9009=(NAMED_UNIT(*)SI_UNIT($,.KELVIN.)THERMODYNAMIC_TEMPERATURE_UNIT());\n";
+    patch_product(&path, "Bracket", "BR-7", "C", &properties);
+
+    let row = |name: &str, class: &str, kind: &str, value: Value, unit: Option<&str>, reason: Option<&str>| {
+        let mut row = json!({"part": "Bracket", "on": "part", "name": name, "class": class, "type": kind, "value": value, "kept": reason.is_none()});
+        for (key, text) in [("unit", unit), ("reason", reason)] {
+            if let Some(text) = text {
+                row[key] = json!(text);
+            }
+        }
+        row
+    };
+    let density = "gram centimetre^-3";
+    let lost = [
+        row("coat thickness", "user", "measure", json!(0.02), Some("millimetre"), Some("not_text")),
+        row("thermal expansion", "material", "measure", json!(1.2e-5), Some("kelvin^-1"), Some("material_value")),
+    ];
+    let texts = |reason: Option<&str>| {
+        [("coating", "user", "ZnNi"), ("part_number", "pdm", "BR-7"), ("revision", "pdm", "C"), ("description", "pdm", "Wspornik")]
+            .map(|(name, class, value)| row(name, class, "text", json!(value), None, reason))
+    };
+    let material = |reason: Option<&str>| {
+        [
+            row("material name", "material", "text", json!("Housing alloy"), None, reason),
+            row("density", "material", "measure", json!(7.0), Some(density), reason),
+        ]
+    };
+    let sorted = |rows: &[Value]| {
+        let mut rows: Vec<String> = rows.iter().map(Value::to_string).collect();
+        rows.sort();
+        rows
+    };
+    let check = |reply: &Value, kept: &[Value], not_kept: &[Value]| {
+        let attributes = &reply["attributes"];
+        assert_eq!((&attributes["kept"], &attributes["not_kept"]), (&json!(kept.len()), &json!(not_kept.len())), "{attributes}");
+        assert!(attributes.get("rows_left_out").is_none(), "{attributes}");
+        let rows = attributes["rows"].as_array().unwrap();
+        assert_eq!(sorted(&rows[..not_kept.len()]), sorted(not_kept), "the ones not kept come first");
+        assert_eq!(sorted(&rows[not_kept.len()..]), sorted(kept));
+    };
+
+    for command in ["file.insert_step", "doc.open"] {
+        let mut s = Session::default();
+        let r = run(&mut s, command, json!({"path": path}));
+        check(&r, &material(None), &[&lost[..], &texts(Some("only_with_split_to_files"))].concat());
+        let body = &s.world_state().unwrap().bodies[0].name;
+        assert_eq!(s.doc.materials.get(body).map(String::as_str), Some("Housing alloy"));
+        let c = s.doc.components.iter().find(|c| c.name.contains("racket")).unwrap();
+        assert!(c.metadata.text("part_number").is_none() && c.properties.is_empty(), "{c:?}");
+    }
+
+    let out = dir.join("parts");
+    let mut s = Session::default();
+    let r = run(&mut s, "file.insert_step", json!({"path": path, "split_to_files": true, "split_folder": out.to_string_lossy()}));
+    check(&r, &texts(None), &[&lost[..], &material(Some("not_with_split_to_files"))].concat());
+    let mut part = Session::default();
+    run(&mut part, "doc.open", json!({"path": out.join("bracket.sc").to_string_lossy()}));
+    let root = part.doc.components.iter().find(|c| c.parent == 0).expect("the root component");
+    for (key, value) in [("part_number", "BR-7"), ("revision", "C"), ("description", "Wspornik")] {
+        assert_eq!(root.metadata.text(key), Some(value));
+    }
+    assert_eq!(root.properties.get("coating").map(String::as_str), Some("ZnNi"));
+    assert!(part.doc.materials.is_empty(), "{:?}", part.doc.materials);
+
+    // A name alone, of a material the design does not have, gives the body none.
+    let text = std::fs::read_to_string(&path).unwrap().replace("'density',#", "'hardness',#").replace("#9002);", "#9003);");
+    std::fs::write(&path, text).unwrap();
+    let mut s = Session::default();
+    let r = run(&mut s, "file.insert_step", json!({"path": path}));
+    let name = r["attributes"]["rows"].as_array().unwrap().iter().find(|row| row["name"] == "material name").unwrap();
+    assert_eq!((&name["kept"], &name["reason"]), (&json!(false), &json!("material_not_used")), "{name}");
+    assert!(s.doc.materials.is_empty(), "{:?}", s.doc.materials);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn split_to_files_refuses_flatten_and_existing_files_without_overwrite() {
     let dir = temp_dir("split-refuse");
