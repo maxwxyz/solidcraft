@@ -1,6 +1,6 @@
 # Measure: arrowheads can mark the two ends of a measured distance
 
-Branch: `claude/measure-arrowheads-impl`, tested at `567ba366a2`
+Branch: `claude/measure-arrowheads-impl`, tested at `c144a226dc`
 
 ---
 
@@ -33,7 +33,7 @@ Changes a default: no
 
 ## Validation
 
-All of this ran on `567ba366a2`, on Linux, except where another commit is named.
+All of this ran on `c144a226dc`, on Linux, except where another commit is named.
 
 New tests, in the existing files `measurement_ui_tests.rs` and `canvas.rs` of `crates/ui-egui/src` and `label_place.rs` of `cad-geom`:
 
@@ -131,11 +131,10 @@ The same row running down the screen: the numbers stand beside the arrowheads.
 
 ## Integration status
 
-Based on #40717 at `9f5e7b323c`, which is based on `main` at `47d91ba1d8`. It merges without conflicts into `main` at `d1638ba19a`.
+Based on #40717 at `9f5e7b323c`, which is based on `main` at `47d91ba1d8`. It merges without conflicts into `main` at `dd5c945a08`.
 
 These open pull requests touch the same area. They were checked with `git merge-tree`, as text only; the merged code was not built.
 
-- [#38580, second moments of area of a planar face](https://github.com/tangency-labs/solidcraft/pull/38580) at `a3e70c9934`: no conflict.
-- [#37730, diameter and radius of flat round faces](https://github.com/tangency-labs/solidcraft/pull/37730) at `7554f22334`: no conflict.
+- [#37730, diameter and radius of flat round faces](https://github.com/tangency-labs/solidcraft/pull/37730) at `6fa198e509`: no conflict.
 - [#39703, driven angles of a sketch](https://github.com/tangency-labs/solidcraft/pull/39703) at `085ced8008`: no conflict.
 - [#32098, Capture Position asks only before a command that changes the design](https://github.com/tangency-labs/solidcraft/pull/32098) at `d156064278`: it conflicts with `main` in six files. With this change it is the same six files.
