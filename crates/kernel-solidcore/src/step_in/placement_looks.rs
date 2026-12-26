@@ -1,6 +1,6 @@
 //! The looks a STEP file gives a single placement of a part: a colour or transparency of its own,
-//! and whether it is hidden. A design keeps a look for a body and its faces, so the import has no
-//! use for them and says so ([`super::not_used`]).
+//! and whether it is hidden. The import reads the looks of bodies and faces only, so it says that
+//! it did not use these ([`super::not_used`]).
 //!
 //! They are over-riding styles that hold in a context, the placements from the top of the assembly
 //! down to the one they mean (chapter 5 of the CAx-IF recommended practices for model styling and
