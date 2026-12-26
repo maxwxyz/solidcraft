@@ -1721,16 +1721,16 @@ fn draw(app: &SolveApp, ui: &mut egui::Ui, painter: &egui::Painter, proj: &Proj,
     // diameter is typed in the box.
     let mut dir = dir;
     // Shell, Dome and Bounding Solid: one arrow for the one size, where this view shows its line.
-    let main_size = main_size::owns(&d.kind);
+    let main_arrow = main_size::owns(&d.kind);
     let wall = main_size::wall(&d.kind);
-    if main_size {
+    if main_arrow {
         let held = crate::motion::primary_dragging(ui.ctx(), egui::Id::unique("sc_manipulator"));
         dir = dir.filter(|n| held || main_size::faces_view(proj, half_height, base, bs, *n));
         if dir.is_some() && wall.is_none() {
             measure_end(painter, bs);
         }
     }
-    let dot_under = dot_under || main_size;
+    let dot_under = dot_under || main_arrow;
     // Extrude taper: a handle beside the arrow tip; dragging it sideways tilts the walls.
     let mut taper_grabbed = false;
     let cam_right = app.cam.basis().0;
@@ -1921,15 +1921,15 @@ fn draw(app: &SolveApp, ui: &mut egui::Ui, painter: &egui::Painter, proj: &Proj,
     let blend_cap = blend_drag_cap(app, d);
     // A fillet's or chamfer's arrow ends on its size's point ([`arrow_ends`]), as a shell's on the
     // wall's face and a dome's on its top.
-    let head_on_value = matches!(d.kind, Kind::Fillet { .. }) || main_size;
+    let head_on_value = matches!(d.kind, Kind::Fillet { .. }) || main_arrow;
     // What the arrow last wrote into this window's value: a drag let go past the largest size
     // that fits, before a preview could name it, ends there once one does (#18722).
     let left_by_drag = arrow_id.with(("left by drag", d.opened));
     // Read before `primary` borrows the dialog. Extrude, and Section which already did this, put
     // the box past the arrow. Other tools keep the old step up and to the right (#25902).
     let along_arrow =
-        main_size || matches!(d.kind, Kind::Extrude { .. } | Kind::Surface(crate::dialogs_surface::Surf::Extrude { .. }) | Kind::Section { .. });
-    let rests = main_size && d.drag_undo.rests();
+        main_arrow || matches!(d.kind, Kind::Extrude { .. } | Kind::Surface(crate::dialogs_surface::Surf::Extrude { .. }) | Kind::Section { .. });
+    let rests = main_arrow && d.drag_undo.rests();
     // The taper handle grabbed after the distance arrow: the box shows and edits Taper Angle (a
     // copy, written back below) until the arrow is grabbed again (#31135).
     let taper_box = taper_box_id(d.opened);
@@ -2015,7 +2015,7 @@ fn draw(app: &SolveApp, ui: &mut egui::Ui, painter: &egui::Painter, proj: &Proj,
             }
             let behind = pattern_split.map_or(half, |(_, behind)| l * behind);
             // A wall thinner than the arrow is long: the one arrow crosses all of it.
-            let crossed = main_size && l < px_length(proj, half_height, ARROW_STUB);
+            let crossed = main_arrow && l < px_length(proj, half_height, ARROW_STUB);
             if symmetric
                 && !crossed
                 && let Some(bt) = proj.to_screen(base - n * behind)
@@ -2098,7 +2098,7 @@ fn draw(app: &SolveApp, ui: &mut egui::Ui, painter: &egui::Painter, proj: &Proj,
             _ => false,
         };
     let select_all = focus || changed;
-    if main_size {
+    if main_arrow {
         main_size::pulled(ui.ctx(), &app.session.doc, d, arrow_id, &before);
     }
     let Some((_, _, value)) = d.primary() else { return };
