@@ -39,9 +39,10 @@ The reader's test also reads the five NIST AP203 files: 141 annotations, 141 dra
 - `cargo test -p solidcore-step --lib -- --include-ignored drawing tessellated`: 19 passed. They cover circles and ellipses, polylines, filled triangles, inches, nested placements, placeholders, each limit, and broken records. The ignored one is the NIST count above; it needs the files in `SOLIDCORE_STEP_CORPUS`.
 - `cargo test -p solidcraft-kernel-solidcore --lib -- step_in`: 335 passed, 6 ignored.
 - `cargo test -p solidcraft-engine --lib` with the filters `drawing_gdt`, `annotation`, `doc_open_says_what`, `hostile_params`, `schema`, `coverage`, `body_index`, `insert_step`, `label`: 570 passed. This includes `hostile_params_never_panic` and a new test that imports a file with a drawing with data, one without, a placeholder and a broken one, saves the design, opens it again and lists them.
+- `cargo test -p solidcraft-ui-egui --lib -- copy_read_audit`: 2 passed. The new command runs on a copy of the design, so it does not hold the window.
 - `cargo xtask wasm`: 61 crates build.
 - Clippy with `-D warnings`, all targets: `solidcore-step`, `solidcraft-kernel-solidcore`, `solidcraft-kernel`, `solidcraft-engine`, `solidcraft-ui-egui`. Library only: `solidcore-record`. Also `solidcraft-kernel` with `--no-default-features`.
-- `cargo fmt --all --check`, and `cargo xtask` with `lists`, `layers`, `app-geometry`, `mesh-decisions`, `maths-copies`, `ui-containers`, `ui-modules`, `raw-files`, `ui-text-ids`, `assets`, `icons`, `skills`, `licences --check`, `i18n --check`, `kernel-cases --coverage`: no findings.
+- `cargo fmt --all --check`, and `cargo xtask` with `lists`, `layers`, `app-geometry`, `mesh-decisions`, `maths-copies`, `ui-containers`, `ui-modules`, `raw-files`, `ui-text-ids`, `assets`, `icons`, `skills`, `licences --check`, `i18n --check`, `kernel-cases --coverage`: all pass.
 
 No line of an existing test changed.
 
