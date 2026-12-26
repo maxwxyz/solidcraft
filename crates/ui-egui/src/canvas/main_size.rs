@@ -74,6 +74,14 @@ pub(super) fn faces_view(proj: &Proj, half_height: f64, base: Vec3, bs: Pos2, di
     tip.is_some_and(|tip| (tip - bs).length() >= super::size_arrows::SHORTEST)
 }
 
+/// Whether the dot that marks the old face at `base` fits beside the head of an arrow that ends at
+/// `tip`: on a thin wall it would lie on the head and hide which way the arrow points.
+pub(super) fn shows_dot(base: Pos2, tip: Pos2) -> bool {
+    /// The head's length and the dot's radius (logical points).
+    const HEAD_AND_DOT: f32 = 15.0;
+    (tip - base).length() >= HEAD_AND_DOT
+}
+
 /// The dialog's arrow `arrow` has just been drawn and dragged, its value `before` that: Esc takes
 /// the pull back while it lasts, and the pull of a parameter's name goes to the parameter.
 pub(super) fn pulled(ctx: &egui::Context, doc: &solidcraft_engine::doc::Document, d: &mut Dialog, arrow: egui::Id, before: &str) {

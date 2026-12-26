@@ -1726,9 +1726,6 @@ fn draw(app: &SolveApp, ui: &mut egui::Ui, painter: &egui::Painter, proj: &Proj,
     if main_arrow {
         let held = crate::motion::primary_dragging(ui.ctx(), egui::Id::unique("sc_manipulator"));
         dir = dir.filter(|n| held || main_size::faces_view(proj, half_height, base, bs, *n));
-        if dir.is_some() && wall.is_none() {
-            measure_end(painter, bs);
-        }
     }
     let dot_under = dot_under || main_arrow;
     // Extrude taper: a handle beside the arrow tip; dragging it sideways tilts the walls.
@@ -1972,6 +1969,9 @@ fn draw(app: &SolveApp, ui: &mut egui::Ui, painter: &egui::Painter, proj: &Proj,
         let mut shown_value = format_len(&app.session.doc, half + baseline);
         let original_shown = shown_value.clone();
         let dragged = if to_span.is_some() || symmetric_scale != 1.0 { &mut shown_value } else { &mut *value };
+        if main_arrow && wall.is_none() && proj.to_screen(base + n * (half + baseline)).is_some_and(|tip| main_size::shows_dot(bs, tip)) {
+            measure_end(painter, bs);
+        }
         let drawn = drag_arrow_to(
             &app.session.doc,
             ui,

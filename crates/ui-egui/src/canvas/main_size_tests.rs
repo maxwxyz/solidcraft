@@ -523,3 +523,11 @@ fn the_arrow_its_value_and_the_window_do_not_cover_each_other() {
         }
     }
 }
+
+/// The dot on the old face leaves a short arrow's head alone.
+#[test]
+fn the_dot_does_not_cover_the_head_of_a_short_arrow() {
+    let base = egui::pos2(100.0, 100.0);
+    assert!(!super::main_size::shows_dot(base, base + egui::vec2(6.0, -4.0)));
+    assert!(super::main_size::shows_dot(base, base + egui::vec2(12.0, -9.0)));
+}
