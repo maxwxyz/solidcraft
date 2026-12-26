@@ -14471,7 +14471,7 @@ fn thousands_of_attributes_are_counted_and_the_first_listed() {
     );
     const EACH: usize = 3000;
     for k in 0..EACH as u64 {
-        more += &property(10_000 + 10 * k, &format!("{name}{k}"), "#50", "MEASURE_REPRESENTATION_ITEM('',LENGTH_MEASURE(0.02),#900)");
+        more += &property(10_000 + 10 * k, &format!("{k} {name}"), "#50", "MEASURE_REPRESENTATION_ITEM('',LENGTH_MEASURE(0.02),#900)");
         let note = 100_000 + 10 * k;
         more += &format!("#{note}=PROPERTY_DEFINITION('note {k}',$,#50);\n#{}=PROPERTY_DEFINITION_REPRESENTATION(#{note},#902);\n", note + 1);
     }
@@ -14483,7 +14483,7 @@ fn thousands_of_attributes_are_counted_and_the_first_listed() {
     assert!(imp.attributes.listed.iter().all(|a| a.name.len() <= 260));
     let grouped: Vec<&String> = imp.warnings.iter().filter(|w| w.contains("no text value")).collect();
     let [one] = grouped[..] else { panic!("one warning for all of them: {}", grouped.len()) };
-    assert!(one.starts_with("3000 properties have no text value; skipped: `é") && one.ends_with(" …") && one.len() < 1000, "{one}");
+    assert!(one.starts_with("3000 properties have no text value; skipped: `0 é") && one.ends_with(" …") && one.len() < 1000, "{one}");
 }
 
 /// A tapered tube, radius 4 at z = 0 and 1 at z = 14, its wall one closed cubic B-spline surface
