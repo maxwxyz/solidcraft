@@ -7091,7 +7091,8 @@ fn a_cut_only_section_marks_the_holes_in_its_cut_faces() {
 
 /// A section of its cut faces alone marks the circle the cut leaves of a round wall, whose radius need not
 /// be a rim's: a countersink narrowing from radius 6 to 3 over 3 mm has 4.5 halfway down, and the point of
-/// its hole, 2 mm deep, has 1.5 halfway though its cone has only one rim.
+/// its hole, 2 mm deep, has 1.5 halfway though its cone has only one rim. Center Mark names a model edge, so it
+/// is offered only the circle of a wall whose rims are the same circle.
 #[test]
 fn a_cut_only_section_marks_a_cone_with_its_radius_at_the_cut() {
     let mut s = block();
@@ -7116,6 +7117,11 @@ fn a_cut_only_section_marks_a_cone_with_its_radius_at_the_cut() {
         for ((center, r), wanted) in found.iter().zip(radius) {
             assert!((center.y - 20.0).abs() < 1e-9 && (center.z - 10.0).abs() < 1e-9 && (r - wanted).abs() < 1e-9, "at {x}: {found:?}");
         }
+        // A click takes the bore's circle, whose rims are as wide, and never a cone's, whose rims are not.
+        let (sheet, centre) = (s.drawing(CMD).unwrap().sheets[0].id, s.drawing(CMD).unwrap().view_centre(id).unwrap());
+        let on_circle = centre + Vec2::new(0.0, radius.unwrap_or(3.0));
+        let picked = crate::drawing_scene::lines_at(&mut s, sheet, on_circle, 0.2, true).unwrap();
+        assert_eq!(picked.iter().filter(|line| line.view == id).count(), usize::from(x == 10.0), "at {x}: {picked:?}");
     }
 }
 
