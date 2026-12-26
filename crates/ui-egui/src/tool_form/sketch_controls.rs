@@ -132,25 +132,27 @@ pub(super) fn show(ui: &mut egui::Ui, control: Control<'_>, scoped: Option<&str>
                         let key = format!("{}:{}", group.key, row.label);
                         let selected = row.pick.is_some() && picked.as_deref().is_some_and(|p| *p == row.pick);
                         let value_ink = ink(row.severity.unwrap_or(group.severity));
-                        let mut response = table.row(ui, &key, selected, |cells| {
+                        // The text of a cell can be marked, so it takes the click itself.
+                        let mut clicked = false;
+                        let response = table.row(ui, &key, selected, |cells| {
                             let label = cells.cell(|ui| ui_kit::text(ui, &row.label, ui_kit::Text::Cell));
                             let value = cells.cell(|ui| {
                                 ui.add(egui::Label::new(egui::RichText::new(&row.value).color(value_ink)).truncate()).backing_on_hover_text(&row.help)
                             });
+                            clicked |= label.clicked() || value.clicked();
                             crate::scenario::publish_rect(&format!("dialog:label:{}", row.label), label.rect);
                             crate::scenario::publish_rect(&format!("dialog:control:{}", row.label), value.rect);
                         });
                         crate::scenario::publish_target(&format!("dialog:row:{}", row.label), response.rect);
+                        clicked |= response.clicked();
                         if let Some(note) = &row.note {
-                            response |= table.note(ui, &format!("{key}:note"), selected, |cells| {
-                                cells.span(|ui| {
-                                    ui.add(egui::Label::new(egui::RichText::new(note).color(t.form_dim)).truncate()).backing_on_hover_text(note)
-                                });
+                            let line = table.note(ui, &format!("{key}:note"), selected, |cells| {
+                                let text = egui::Label::new(egui::RichText::new(note).color(t.form_dim)).truncate();
+                                clicked |= cells.span(|ui| ui.add(text).backing_on_hover_text(note)).clicked();
                             });
+                            clicked |= line.clicked();
                         }
-                        if response.clicked()
-                            && let (Some(_), Some(picked)) = (row.pick, picked.as_deref_mut())
-                        {
+                        if clicked && let (Some(_), Some(picked)) = (row.pick, picked.as_deref_mut()) {
                             *picked = row.pick;
                         }
                     }
