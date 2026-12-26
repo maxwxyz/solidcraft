@@ -19,7 +19,7 @@ use std::sync::{Arc, Weak};
 use cad_values::{Plane, Vec2};
 use solidcraft_doc::config::RowKey;
 use solidcraft_doc::drawing::cutting_line::SectionKind;
-use solidcraft_doc::drawing::view::{Cut, CutFaceView, ResolvedView, SetBy, View, ViewKind};
+use solidcraft_doc::drawing::view::{Cut, ResolvedView, SetBy, View, ViewKind};
 use solidcraft_doc::drawing::{Drawing, Sheet};
 use solidcraft_doc::drawing_view::{Exploded, HiddenBody, Pose, Shows, StudyStep, ViewConfiguration};
 use solidcraft_doc::{MAX_PLACEMENT_DEPTH, MAX_PLACEMENTS, ModelBody, ModelState, ids};
@@ -1080,8 +1080,7 @@ pub(crate) fn measured_with_section<'a>(
         return Ok((set, extents));
     };
     // Read before the cut: a revolved section is placed from what its parent shows.
-    let revolved = cut.faces_only.as_ref().filter(|_| cut.revolved());
-    let parent = revolved.map(|only| parent_middle(&set, cut, only)).transpose()?;
+    let parent = if cut.revolved() { Some(parent_middle(&set, cut)?) } else { None };
     let set = match section {
         Some(kept) => retained_section(&set, cut, kept)?,
         None => Cow::Owned(sectioned(&set, cut)?),
@@ -1093,15 +1092,12 @@ pub(crate) fn measured_with_section<'a>(
     Ok((set, extents))
 }
 
-/// The point of its parent's plane that is on the parent's centre, for a section along `cut` that shows
-/// its cut faces alone: the middle of a detail's region, else of what the parent shows of `set`. A
-/// revolved section takes every setting that chooses its parts from its parent, so `set` is the parent's
-/// own; a parent that is a section too shows what its cut keeps.
-fn parent_middle(set: &ShownSet, cut: &Cut, only: &CutFaceView) -> std::result::Result<Vec2, Unmeasured> {
-    if let Some(region) = &only.parent_region {
-        return Ok(region.centre());
-    }
-    let extents = match only.parent_cut.as_deref() {
+/// The middle of what the parent of a section along `cut` shows of `set`, on the parent's plane: the
+/// point on the parent's centre. A revolved section takes every setting that chooses its parts from its
+/// parent, so `set` is the parent's own; a parent that is a section too shows what its cut keeps.
+fn parent_middle(set: &ShownSet, cut: &Cut) -> std::result::Result<Vec2, Unmeasured> {
+    let above = cut.faces_only.as_ref().and_then(|only| only.parent_cut.as_deref());
+    let extents = match above {
         Some(above) => measure(&sectioned(set, above)?, &cut.parent)?,
         None => measure(set, &cut.parent)?,
     };

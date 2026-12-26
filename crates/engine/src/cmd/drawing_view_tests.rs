@@ -6441,8 +6441,7 @@ fn a_cut_only_section_shows_its_cut_face_and_follows_the_part() {
 /// A revolved section turns about its own line wherever the part lies in the model: on the block, whose
 /// front view at 1:2 (185..235 x 143.5..153.5) has none of its middles at the origin, an upright line at
 /// X = 80 puts the 50 x 20 face at 25 x 10 about the line, and a level one at Z = 5 the 100 x 50 face at
-/// 50 x 25 about its own. Turned about a line of a section view it is placed from that view's middle,
-/// and of a detail from its region's.
+/// 50 x 25 about its own. Turned about a line of a section view it is placed from that view's middle.
 #[test]
 fn a_revolved_section_sits_on_its_line() {
     let mut s = block_drawing();
@@ -6462,15 +6461,6 @@ fn a_revolved_section_sits_on_its_line() {
     let (_, section) = create(&mut s, SECTION, json!({"parent": ids::encode(front), "line": line, "place": {"at": [150.0, 60.0]}}));
     let (nested, _) = revolved(&mut s, section, json!([[30.0, -60.0], [30.0, 60.0]]));
     assert_box(&nested, [135.0, 47.5], [145.0, 72.5]);
-
-    // A detail at 1:1 has its region's middle, X = 80, on its centre, not the block's: the 50 x 20 face
-    // at X = 85 is 5 mm right of it.
-    let region = json!({"circle": {"centre": [80.0, 10.0], "radius": 18.0}});
-    let detail = json!({"parent": ids::encode(front), "boundary": region, "place": {"at": [320.0, 60.0]}, "scale": "1:1"});
-    let (_, detail) = create(&mut s, DETAIL, detail);
-    let (in_detail, id) = revolved(&mut s, detail, json!([[85.0, -10.0], [85.0, 30.0]]));
-    assert_box(&in_detail, [300.0, 50.0], [350.0, 70.0]);
-    assert_outline(&s, id, [300.0, 50.0], [350.0, 70.0]);
 }
 
 /// A bore through the bar along X cuts a round hole in the face: the outline keeps it as exact arcs, and
@@ -6519,8 +6509,8 @@ fn a_cut_only_section_keeps_holes_and_shows_only_the_bodies_it_cuts() {
 
 /// What can't be shown is said and changes nothing: a line beside the part or along its end face, which
 /// cuts nothing; a design with nothing but a mesh; a line that isn't straight; a place for a revolved
-/// section; a view made from one. A line moved off the part later is kept, and says what is wrong
-/// until it crosses the part again.
+/// section; a view made from one; one of a detail view. A line moved off the part later is kept, and
+/// says what is wrong until it crosses the part again.
 #[test]
 fn a_cut_only_section_says_why_it_has_nothing_to_show() {
     let (mut s, front) = bar_drawing();
@@ -6541,6 +6531,12 @@ fn a_cut_only_section_says_why_it_has_nothing_to_show() {
     let (_, id) = create(&mut s, SECTION, cut_only_at(front, 210.0, "revolved"));
     let why = create_refused(&mut s, SECTION, cut_only_at(id, 210.0, "removed"));
     assert!(why.contains("a view made from a revolved or removed section"), "{why}");
+    let region = json!({"circle": {"centre": [0.0, 0.0], "radius": 10.0}});
+    let (_, detail) = create(&mut s, DETAIL, json!({"parent": ids::encode(front), "boundary": region, "place": {"at": [300.0, 60.0]}}));
+    for only in ["revolved", "removed"] {
+        let why = create_refused(&mut s, SECTION, cut_only_at(detail, 300.0, only));
+        assert!(why.contains("a view made from a detail view"), "{only}: {why}");
+    }
     for set in [json!({"place": {"at": [300.0, 100.0]}}), json!({"scale": "2:1"}), json!({"rotation": 90})] {
         let why = edit_refused(&mut s, id, set.clone());
         assert!(why.contains("a revolved section"), "{set}: {why}");

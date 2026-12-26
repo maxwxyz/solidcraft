@@ -1279,7 +1279,7 @@ fn cut_only_sections_round_trip_by_view_id_and_leave_with_the_section() {
         for (view, only) in [(turned, CutOnly::Revolved), (apart, CutOnly::Removed)] {
             let cut = read.resolve_view(view).unwrap().cut.unwrap();
             assert_eq!(cut.revolved(), only == CutOnly::Revolved);
-            assert_eq!(cut.faces_only, Some(CutFaceView { place: only, parent_cut: None, parent_region: None }));
+            assert_eq!(cut.faces_only, Some(CutFaceView { place: only, parent_cut: None }));
         }
         assert_eq!(read.to_json().unwrap(), text);
     }

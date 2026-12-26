@@ -619,8 +619,6 @@ pub struct CutFaceView {
     /// The cut of the parent, when that is a section view itself: the parent's middle, which a revolved
     /// section is placed from, is then the middle of what that cut keeps.
     pub parent_cut: Option<Arc<Cut>>,
-    /// The region of the parent, when that is a detail view, whose centre is its region's.
-    pub parent_region: Option<Boundary>,
 }
 
 /// What a section view cuts with: its cutting line, and the plane it is drawn in, its parent's basis.
@@ -1296,17 +1294,12 @@ impl Drawing {
         };
         // The cut of the view just above in the chain, when that is a section view.
         let mut section_above: Option<Cut> = None;
-        // The region of the view just above, when that is a detail view.
-        let mut region_above: Option<&DetailBoundary> = None;
         for view in chain.iter().rev() {
-            let (parent_cut, parent_region) = (section_above.take(), region_above.take());
+            let parent_cut = section_above.take();
             match &view.kind {
                 ViewKind::Base { .. } | ViewKind::Flat { .. } => {}
                 // The parent's basis: only the view itself shows the region.
-                ViewKind::Detail { boundary, .. } => {
-                    detail = (view.id == id).then(|| boundary.geometry()).transpose()?;
-                    region_above = Some(boundary);
-                }
+                ViewKind::Detail { boundary, .. } => detail = (view.id == id).then(|| boundary.geometry()).transpose()?,
                 ViewKind::Projected { side, .. } => basis = Beside::Side(*side).basis(&basis, self.projection, Axonometry::Isometric)?,
                 ViewKind::Pictorial { diagonal, axonometry, .. } => {
                     basis = Beside::Diagonal(*diagonal).basis(&basis, self.projection, *axonometry)?
@@ -1314,14 +1307,13 @@ impl Drawing {
                 ViewKind::Section { line, .. } => {
                     let parent = basis;
                     basis = line.basis(&parent)?;
-                    let only = self.cut_only(view.id);
-                    let revolved = only == Some(CutOnly::Revolved);
-                    let parent_region = parent_region.filter(|_| revolved).map(DetailBoundary::geometry).transpose()?;
                     // Only the view itself and a detail of it are cut: a view projected from a section view isn't.
                     let whole = Cut { line: line.clone(), parent, hatch_thin_faces: false, faces_only: None };
                     cut = (view.id == id || detailed == Some(view.id)).then(|| Cut {
                         hatch_thin_faces: self.hatch_thin_faces(view.id).unwrap_or(false),
-                        faces_only: only.map(|place| CutFaceView { place, parent_cut: parent_cut.filter(|_| revolved).map(Arc::new), parent_region }),
+                        faces_only: self
+                            .cut_only(view.id)
+                            .map(|place| CutFaceView { place, parent_cut: parent_cut.filter(|_| place == CutOnly::Revolved).map(Arc::new) }),
                         ..whole.clone()
                     });
                     section_above = Some(whole);
