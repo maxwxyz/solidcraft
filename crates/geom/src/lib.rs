@@ -15,11 +15,7 @@ pub mod blend;
 pub mod brep;
 pub mod bspline;
 mod bvh;
-/// The centripetal Catmull–Rom spline: `cad_geom::catmull_rom`, moved there from here, under its old
-/// path while callers move.
-pub mod catmull_rom {
-    pub use cad_geom::catmull_rom::*;
-}
+pub mod catmull_rom;
 pub mod cell;
 pub mod compare;
 pub mod dimension_gap;

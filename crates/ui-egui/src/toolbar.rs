@@ -3843,7 +3843,6 @@ fn shortcuts_focused(app: &mut SolveApp, ctx: &egui::Context) {
             // As in a sketch: the first Esc drops the picks of the Dimension, Balloon or Center
             // Line tool, the next leaves it.
             if cancel_unfinished(app)
-                || crate::drawing_sheet_page::cancel_bend(app)
                 || crate::drawing_workspace::clear_picks(app)
                 || crate::drawing_workspace::escape_panel(app)
                 || crate::drawing_sheet_page::clear_view_selection(app)
@@ -4106,6 +4105,13 @@ fn shortcuts_focused(app: &mut SolveApp, ctx: &egui::Context) {
                     continue;
                 }
                 if cancel_unfinished(app) {
+                    continue;
+                }
+                // Only the pick ends: the Properties window that asked for it is drawn later in
+                // the frame and closes on Escape too.
+                if crate::inertia_about_row::escape(app) {
+                    ran.push(index);
+                    consumed.push(index);
                     continue;
                 }
                 if app.dialog.is_some() || app.pending_feature_edit.is_some() {

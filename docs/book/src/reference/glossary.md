@@ -653,18 +653,13 @@ The predominant pattern or direction of marks left on a manufactured surface.
 
 ### leader
 
-The line from a note to what it points at on the model. Where it ends is worked out from where that
-thing is now and is never saved: if the thing is lost, the note stays and has no leader. How it runs
-between its two ends is saved with the note: up to four *bends*, measured from the note's place, so
-they move with its text, joined by straight pieces or by one curve.
+The line from a note to what it points at on the model. It is worked out from where that thing is
+now and is never saved: if the thing is lost, the note stays and has no leader.
 
-- **In SolidCraft:** `drawing.note.inspect`'s `point`, where the leader ends, and `layout.leaders`, how
-  it runs; the `leaders` of `drawing.note.add` and `drawing.note.edit`, and of a note in the design file.
-- **Don't use:** arrow (the end of the line, on a balloon or a dimension); pointer; for a bend, corner,
-  vertex or kink.
+- **In SolidCraft:** `drawing.note.inspect`'s `point`, where the leader ends.
+- **Don't use:** arrow (the end of the line, on a balloon or a dimension); pointer.
 - **Elsewhere:** leader, leader line.
-- **For translators:** a drawn line; not a person who leads. A bend is a point where the line turns, not
-  the bend of a sheet metal part.
+- **For translators:** a drawn line; not a person who leads.
 
 ### library entry
 
@@ -881,7 +876,8 @@ that axis, summed over the body.
 
 SolidCraft reports the whole inertia tensor about the centre of mass in world axes, with its
 *principal moments* and *principal axes*: the three axes with no products of inertia between
-them. The *first moments* are the mass times the centre of mass.
+them. The *first moments* are the mass times the centre of mass. About one axis it is a single
+number, and the *radius of gyration* is how far from that axis the whole mass would sit for it.
 
 - **In SolidCraft:** `inertia_g_mm2`, `principal_moments_g_mm2`, `principal_axes`,
   `first_moment_g_mm` and `about` in `component.properties` and `occurrence.properties`; the
