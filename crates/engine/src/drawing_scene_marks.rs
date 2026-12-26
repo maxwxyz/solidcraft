@@ -3,12 +3,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use cad_values::{Plane, Seg2, Vec2, Vec3};
-use solidcraft_doc::ModelBody;
+use cad_values::{Seg2, Vec2, Vec3};
 use solidcraft_doc::drawing::Drawing;
 use solidcraft_doc::drawing::auto_marks::{
-    CircularEdge, LineCandidate, MAX_GROUP_EDGES, MarkCandidate, axis_lines, bolt_circles, circles_across, circular_edges, group_candidates,
-    resolve_exclusions,
+    CircularEdge, LineCandidate, MAX_GROUP_EDGES, MarkCandidate, axis_lines, bolt_circles, circular_edges, group_candidates, resolve_exclusions,
 };
 use solidcraft_doc::drawing::centre_line::ENDS;
 use solidcraft_doc::drawing::centre_mark::ARMS;
@@ -347,6 +345,7 @@ pub(super) fn groups(
     let mut out = super::gdt::groups(s, drawing, frames, dimensions);
     out.extend(centre_groups(s, drawing, frames, shown));
     out.extend(super::manual_weld::groups(s, drawing, frames, wait));
+    out.extend(super::edge_indication::groups(s, drawing, frames, wait));
     out
 }
 
@@ -451,6 +450,16 @@ pub(super) fn unframed(drawing: &Drawing, id: u64, status: &super::Status) -> Ve
         pending: false,
         rim: None,
     }));
+    marks.extend(drawing.edge_indications.iter().filter(|edge| edge.view == id).map(|edge| Mark {
+        object: edge.id,
+        view: id,
+        kind: ObjectKind::EdgeIndication,
+        group: None,
+        why: Some("its view has no frame".into()),
+        fonts: Vec::new(),
+        pending: false,
+        rim: None,
+    }));
     if drawing.view(id).is_some_and(|view| view.centre_marks.is_some()) {
         let reason = if let Some(apart) = apart {
             apart_why(apart)
@@ -491,18 +500,13 @@ fn scan(shown: &ShownSet, view: &ResolvedView) -> Result<(Vec<CircularEdge>, Vec
     let mut lines = Vec::new();
     for item in &shown.bodies {
         let Some(body) = shown.body(item) else { return Err(bad(CMD, "a shown body no longer exists")) };
-        // A section of its cut faces alone leaves out reference parts, as they aren't cut.
-        let alone = view.cut.as_ref().is_some_and(|cut| cut.faces_only.is_some());
-        if body.body.is_mesh() || (alone && item.reference) {
+        if body.body.is_mesh() {
             continue;
         }
         // A section view marks only what its cut keeps. A part drawn uncut keeps all of it.
         let cut = view.cut.as_ref().filter(|cut| !item.reference && drawing_view::not_cut_yet_kind(cut.line.kind()).is_none());
         let mut found = circular_edges(body, &item.path, &view.basis).map_err(|e| bad(CMD, e.to_string()))?;
-        match cut.filter(|cut| cut.faces_only.is_some()) {
-            Some(cut) => found = cut_circles(found, body, cut, &view.basis)?,
-            None => found.retain(|edge| cut_keeps(cut, view.basis.offset(edge.depth).to_world(edge.center))),
-        }
+        found.retain(|edge| cut_keeps(cut, view.basis.offset(edge.depth).to_world(edge.center)));
         edges.extend(found);
         if edges.len() > MAX_GROUP_EDGES {
             return Err(bad(CMD, format!("more than {MAX_GROUP_EDGES} automatic-mark edges to group")));
@@ -518,35 +522,11 @@ fn scan(shown: &ShownSet, view: &ResolvedView) -> Result<(Vec<CircularEdge>, Vec
 /// How near, in millimetres, a point and a cutting line count as the same place.
 const ON_CUT_MM: f64 = 1e-6;
 
-/// The circles that a section showing its cut faces alone marks, of `found`, the circular edges of `body`
-/// on its plane `basis`: those in the cutting plane, and every round wall the plane runs through, as the
-/// circle the cut leaves of it (a countersink's at that height, not a rim's). The wall's rims name it.
-fn cut_circles(found: Vec<CircularEdge>, body: &ModelBody, cut: &Cut, basis: &Plane) -> Result<Vec<CircularEdge>> {
-    let Some(on) = cut.line.points().first().map(|point| basis.height(cut.parent.to_world(*point))) else { return Ok(Vec::new()) };
-    let walls: BTreeSet<u32> = found.iter().flat_map(|edge| edge.faces.iter().copied()).collect();
-    let circles = circles_across(body, &basis.offset(on), &walls).map_err(|e| bad(CMD, e.to_string()))?;
-    let across = |edge: CircularEdge| {
-        if (edge.depth - on).abs() <= ON_CUT_MM {
-            return vec![edge];
-        }
-        let cut = edge.faces.iter().filter_map(|face| circles.get(face));
-        cut.map(|&(center, radius)| CircularEdge { center, radius, ..edge.clone() }).collect()
-    };
-    Ok(found.into_iter().flat_map(across).collect())
-}
-
 /// Whether a section view's `cut` keeps the model point `at`: it lies on the arrows' side of the
-/// cutting line, or on the line. A section of its cut faces alone keeps only what lies on the line, for
-/// nothing behind it is drawn. Without a cut everything is kept.
+/// cutting line, or on the line. Without a cut everything is kept.
 fn cut_keeps(cut: Option<&Cut>, at: Vec3) -> bool {
     let Some(cut) = cut else { return true };
     let p = cut.parent.to_local(at);
-    if cut.faces_only.is_some() {
-        return match cut.line.points() {
-            &[a, b, ..] => cad_geom::loop_lines::foot(p, [a, b]).is_some_and(|on_line| on_line.dist(p) <= ON_CUT_MM),
-            _ => false,
-        };
-    }
     let mut around = Aabb2::EMPTY;
     around.add(p);
     let Ok(region) = cut.line.kept(around) else { return true };

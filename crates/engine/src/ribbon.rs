@@ -70,7 +70,7 @@ pub const SECTIONS: &[Section] = &[
         tab: "DRAWING ANNOTATE",
         panel: "SYMBOLS",
         promoted: 4,
-        ids: &["drawing.centre_mark", "drawing.centre_line", "drawing.surface_texture", "drawing.weld"],
+        ids: &["drawing.centre_mark", "drawing.centre_line", "drawing.surface_texture", "drawing.edge_indication", "drawing.weld"],
     },
     Section {
         tab: "DRAWING ANNOTATE",

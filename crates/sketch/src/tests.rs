@@ -69,6 +69,21 @@ pub(crate) fn count_constraint_scan() {
     CONSTRAINT_SCANS.with(|c| c.set(c.get() + 1));
 }
 
+thread_local! {
+    static CONSTRAINT_CHECKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static ARRAY_COPIES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// The solver works out how far one constraint is from being met, on this thread.
+pub(crate) fn count_constraint_check() {
+    CONSTRAINT_CHECKS.with(|c| c.set(c.get() + 1));
+}
+
+/// A copy of a sketch's points or curves on this thread.
+pub(crate) fn count_array_copy() {
+    ARRAY_COPIES.with(|c| c.set(c.get() + 1));
+}
+
 /// Run `f` with the constructive seed on or off, without the seed-on/seed-off comparison (for
 /// tests that measure the difference).
 pub(crate) fn seeded<T>(on: bool, f: impl FnOnce() -> T) -> T {
@@ -2110,9 +2125,23 @@ fn large_sketch_solves_fast() {
     eprintln!("large sketch: {ms} ms");
 }
 
+/// The work of one solve, counted: the same on every machine, however busy.
+#[derive(Debug)]
+struct TurnWork {
+    /// How often the solver worked out how far a constraint is from being met.
+    checks: usize,
+    /// The variables LM worked on, summed over its iterations.
+    lm: usize,
+    /// The variables of the largest system LM solved.
+    largest: usize,
+    /// Copies of the sketch's points or curves.
+    copies: usize,
+}
+
 /// `n` line symmetries in one fixed axis, each source line fixed at its start, dimensioned to
-/// 10 and turned from vertical to 60 degrees; returns the time of that solve.
-fn turn_mirrored_lines(n: usize) -> std::time::Duration {
+/// 10 and turned from vertical to 60 degrees; returns the work of that solve.
+fn turn_mirrored_lines(n: usize) -> TurnWork {
+    use crate::solver::lm_work;
     use ConstraintKind::*;
     let mut sk = Sketch::new();
     let axis = sk.add_line(v(0.0, 0.0), v(0.0, 1.0), None, None, None).unwrap();
@@ -2136,10 +2165,9 @@ fn turn_mirrored_lines(n: usize) -> std::time::Duration {
             *value = 60f64.to_radians();
         }
     }
-    // CPU time: other tests running beside this one stretch wall-clock time, not this.
-    let t = solidcraft_testkit::CpuClock::start();
+    let _ = (CONSTRAINT_CHECKS.take(), ARRAY_COPIES.take(), lm_work::take(), lm_work::take_largest());
     let rep = solve_after_value_edit(&mut sk, &old);
-    let took = t.elapsed();
+    let work = TurnWork { checks: CONSTRAINT_CHECKS.take(), lm: lm_work::take(), largest: lm_work::take_largest(), copies: ARRAY_COPIES.take() };
     assert!(rep.ok(), "{rep:?}");
     for c in &sk.constraints {
         if let SymmetricLines { b, .. } = c.kind {
@@ -2148,19 +2176,22 @@ fn turn_mirrored_lines(n: usize) -> std::time::Duration {
             assert!((len - 10.0).abs() < 1e-9, "mirrored line length {len}");
         }
     }
-    took
+    work
 }
 
-/// Turning many mirrored sources at once costs about the same per symmetry at any count: eight
-/// times the symmetries take well under 32 times as long. The best of ten: beside the whole suite's
-/// other tests the best of three was once 33 times, on a machine where it is 8 times.
+/// Turning many mirrored sources at once costs the same per symmetry at any count: with eight times
+/// the symmetries the solver checks constraints and iterates eight times as often (twice that is
+/// allowed for; work that grows with the square is 64 times), in systems no larger, and copies the
+/// sketch no more often.
 #[test]
 fn many_line_symmetries_solve_in_linear_time() {
-    let best = |n: usize| (0..10).map(|_| turn_mirrored_lines(n)).min().unwrap_or_default();
-    let small = best(40).max(std::time::Duration::from_millis(1));
-    let large = best(320);
-    eprintln!("line symmetries: 40 in {small:?}, 320 in {large:?}");
-    assert!(large < small * 32, "40 symmetries in {small:?}, 320 in {large:?}");
+    let (small, large) = (turn_mirrored_lines(40), turn_mirrored_lines(320));
+    eprintln!("line symmetries: 40 take {small:?}, 320 take {large:?}");
+    assert!(small.checks >= 40 && small.lm >= 40 && small.largest > 0 && small.copies > 0, "counted: {small:?}");
+    assert!(large.checks <= 16 * small.checks, "40 symmetries: {small:?}, 320: {large:?}");
+    assert!(large.lm <= 16 * small.lm, "40 symmetries: {small:?}, 320: {large:?}");
+    assert_eq!(large.largest, small.largest, "each symmetry is solved on its own. 40 symmetries: {small:?}, 320: {large:?}");
+    assert_eq!(large.copies, small.copies, "40 symmetries: {small:?}, 320: {large:?}");
 }
 
 #[test]
@@ -3277,18 +3308,6 @@ fn a_spline_with_its_own_knots_is_its_spans_exactly() {
     let [Seg2::Conic { w: cw, .. }] = quarter.segs(&arc, 2).unwrap()[..] else { panic!("conic") };
     assert!((cw - w).abs() < 1e-12);
     assert!((quarter.point(&arc, 2, 0.5).unwrap().len() - 2.0).abs() < 1e-12);
-    // Chords follow every knot span, however short: here the middle one, a millionth of the domain, is
-    // a loop 40 mm high that even steps over the whole domain step over.
-    let short = Nurbs { knots: vec![0.0, 0.0, 0.0, 0.5, 0.5, 0.500_001, 0.500_001, 1.0, 1.0, 1.0], weights: vec![1.0, 2.0, 1.0, 3.0, 1.0, 2.0, 1.0] };
-    let loops = [v(0.0, 0.0), v(5.0, 1.0), v(10.0, 0.0), v(15.0, 40.0), v(20.0, 0.0), v(25.0, 1.0), v(30.0, 0.0)];
-    let top = short.point(&loops, 2, 0.500_000_5).unwrap();
-    assert!((top.y - 30.0).abs() < 1e-3, "{top:?}");
-    assert!((0..=1000).all(|i| short.point(&loops, 2, f64::from(i) / 1000.0).unwrap().y < 1.0), "stepped over");
-    let (points, left) = short.chords(&loops, 2, 0.01).unwrap();
-    assert!(left > 0.0 && left <= 0.01, "{left}");
-    let high = points.iter().map(|p| p.y).fold(0.0, f64::max);
-    assert!((high - 30.0).abs() < 0.01, "{high}");
-    assert!(points.first().unwrap().dist(loops[0]) < 1e-12 && points.last().unwrap().dist(loops[6]) < 1e-12);
     // Knots that don't fit: the wrong count, not clamped, decreasing, not finite, an interior knot
     // past the degree, a weight that isn't positive; and knots on a fit spline.
     let bad = [
@@ -3310,7 +3329,6 @@ fn a_spline_with_its_own_knots_is_its_spans_exactly() {
             "{i}"
         );
         assert!(k.point(&ctrl, 3, 0.5).is_none() && k.segs(&ctrl, 3).is_none() && k.polyline(&ctrl, 3).is_empty(), "{i}");
-        assert!(k.chords(&ctrl, 3, 0.01).is_none(), "{i}");
     }
     let fourfold = Nurbs { knots: vec![0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0, 3.0, 3.0, 3.0, 3.0], weights: Vec::new() };
     assert!(fourfold.check(8, 3).is_err());

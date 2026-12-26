@@ -38,6 +38,8 @@ pub(super) enum Tool {
     PartsList(Option<u64>),
     Balloon(Option<u64>),
     RevisionTag(Option<u64>),
+    /// An edge indication: the tool, or the card of a placed one.
+    EdgeIndication(Option<u64>),
     CentreMark,
     CentreLine,
     Image,
@@ -54,7 +56,14 @@ impl Tool {
     pub(super) fn carded(self) -> bool {
         matches!(
             self,
-            Self::PartsList(_) | Self::Detail(_) | Self::Balloon(_) | Self::RevisionTag(_) | Self::CentreMark | Self::CentreLine | Self::Image
+            Self::PartsList(_)
+                | Self::Detail(_)
+                | Self::Balloon(_)
+                | Self::RevisionTag(_)
+                | Self::EdgeIndication(_)
+                | Self::CentreMark
+                | Self::CentreLine
+                | Self::Image
         )
     }
 
@@ -70,6 +79,7 @@ impl Tool {
             | Self::PartsList(object)
             | Self::Balloon(object)
             | Self::RevisionTag(object)
+            | Self::EdgeIndication(object)
             | Self::Detail(object) => object,
         }
     }
@@ -87,6 +97,7 @@ impl Tool {
             "drawing.parts_list" => Some(Self::PartsList(None)),
             "drawing.balloon" => Some(Self::Balloon(None)),
             "drawing.revision.tag.add.planned" => Some(Self::RevisionTag(None)),
+            "drawing.edge_indication" => Some(Self::EdgeIndication(None)),
             "drawing.centre_mark" => Some(Self::CentreMark),
             "drawing.centre_line" => Some(Self::CentreLine),
             "drawing.image" => Some(Self::Image),
@@ -110,6 +121,7 @@ impl Tool {
             Self::PartsList(_) => tr!("ui.drawing_panel.parts_list"),
             Self::Balloon(_) => tr!("ui.drawing_panel.balloon"),
             Self::RevisionTag(_) => tr!("ui.drawing_panel.revision_tag"),
+            Self::EdgeIndication(_) => tr!("cmd.drawing.edge_indication"),
             Self::CentreMark => tr!("ui.drawing_panel.center_mark"),
             Self::CentreLine => tr!("ui.drawing_panel.center_line"),
             Self::Image => tr!("ui.drawing_panel.image"),
@@ -192,6 +204,7 @@ pub(super) fn tool_body(app: &SolveApp, ui: &mut egui::Ui, tool: Tool) {
         | Tool::Datum(_)
         | Tool::Balloon(_)
         | Tool::RevisionTag(_)
+        | Tool::EdgeIndication(_)
         | Tool::CentreMark
         | Tool::CentreLine
         | Tool::Image
