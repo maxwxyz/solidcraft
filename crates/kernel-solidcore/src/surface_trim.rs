@@ -1018,7 +1018,7 @@ fn whole(x: &Body) -> Body {
 }
 
 /// How near a surface ends on the other: a millionth of its size.
-pub(crate) fn touch_of(x: &Body) -> f64 {
+fn touch_of(x: &Body) -> f64 {
     x.size() * 1e-6 + 1e-9
 }
 

@@ -451,9 +451,7 @@ pub(crate) fn smlib_shared_operand_ordered(body: &Body) -> Result<Option<(solidc
 pub(crate) fn smlib_record_ordered(
     record: &solidcore_record::brep::Brep,
 ) -> Result<(solidcraft_smlib::Brep, Option<solidcraft_smlib::history::Order>)> {
-    let brep = import_record(record, false)?;
-    let order = numbering(record, &brep);
-    Ok((brep, order))
+    smlib_record_ordered_with(record, false)
 }
 
 /// [`smlib_record_ordered`] of a record whose faces `unchecked` (record face indices, sorted) are
@@ -470,17 +468,21 @@ pub(crate) fn smlib_record_ordered_unchecked(
     Ok((brep, order))
 }
 
-/// Import without exporting just to determine numbering. A caller that needs
-/// the canonical record can use the order from its own export.
-pub(crate) fn import_record(record: &solidcore_record::brep::Brep, enclosing_first: bool) -> Result<solidcraft_smlib::Brep> {
-    let _span = solidcraft_profile::span("kernel", "smlib_import_record");
+/// [`smlib_record_ordered`], keeping the record's shell order as proven where `enclosing_first`
+/// ([`solidcraft_smlib::Brep::from_record_enclosing_first`]).
+pub(crate) fn smlib_record_ordered_with(
+    record: &solidcore_record::brep::Brep,
+    enclosing_first: bool,
+) -> Result<(solidcraft_smlib::Brep, Option<solidcraft_smlib::history::Order>)> {
+    let _span = solidcraft_profile::span("kernel", "smlib_record_ordered");
     let brep = if enclosing_first {
         solidcraft_smlib::Brep::from_record_enclosing_first(record, true)
     } else {
         solidcraft_smlib::Brep::from_record(record, true)
     }
     .map_err(|e| crate::smlib_error("SMLib", e))?;
-    Ok(brep)
+    let order = numbering(record, &brep);
+    Ok((brep, order))
 }
 
 /// Where SMLib's faces and edges of `brep` (imported from `record`) are in the record's order:
@@ -494,25 +496,18 @@ pub(crate) fn import_record(record: &solidcore_record::brep::Brep, enclosing_fir
 /// `record` does, and SMLib's face and edge `i` are the record's `i`.
 fn numbering(record: &solidcore_record::brep::Brep, brep: &solidcraft_smlib::Brep) -> Option<solidcraft_smlib::history::Order> {
     match brep.to_native_ordered() {
-        Ok((back, order)) => exported_numbering(record, &back, &order),
+        Ok((back, order)) => {
+            if same_numbering(record, &back) {
+                return Some(order);
+            }
+            let in_smlib_order = in_smlib_order(&back, &order)?;
+            same_numbering(record, &in_smlib_order).then(solidcraft_smlib::history::Order::default)
+        }
         Err(e) => {
             log::debug!(target: "smlib", "no order for an operand: {e}");
             None
         }
     }
-}
-
-/// Resolve the input numbering from the canonical export, including split edges.
-pub(crate) fn exported_numbering(
-    record: &solidcore_record::brep::Brep,
-    back: &solidcore_record::brep::Brep,
-    order: &solidcraft_smlib::history::Order,
-) -> Option<solidcraft_smlib::history::Order> {
-    if same_numbering(record, back) {
-        return Some(order.clone());
-    }
-    let in_smlib_order = in_smlib_order(back, order)?;
-    same_numbering(record, &in_smlib_order).then(solidcraft_smlib::history::Order::default)
 }
 
 /// The canonical record `back` with its faces and edges in SMLib's own order (`order`: where
@@ -689,27 +684,6 @@ mod tests {
         let read = back(&record);
         assert_eq!(read.face_count(), 6);
         assert!(read.import_note.is_some_and(|n| n.contains("more than 1 mm apart")));
-    }
-
-    #[test]
-    fn prepared_export_preserves_the_two_export_record_and_numbering() {
-        let block = crate::box_solid(Vec3::ZERO, Vec3::new(40., 30., 10.)).unwrap();
-        let bore = crate::cylinder(Vec3::new(10., 10., -1.), Vec3::Z, 3., 12.).unwrap();
-        let cut = crate::boolean(&block, &bore, crate::BoolOp::Cut).unwrap().unwrap();
-        for body in [block, bore, cut] {
-            for enclosing in [false, true] {
-                let input = body.record();
-                let old = import_record(input, enclosing).unwrap();
-                let expected = numbering(input, &old);
-                let (before, indices, _, report) = old.to_native_prepared().unwrap();
-                let fresh = import_record(input, enclosing).unwrap();
-                let (after, order, _, actual) = fresh.to_native_prepared().unwrap();
-                assert_eq!(exported_numbering(input, &after, &order), expected);
-                assert_eq!(order, indices);
-                assert_eq!(actual, report);
-                assert_eq!(serde_json::to_vec(&after).unwrap(), serde_json::to_vec(&before).unwrap());
-            }
-        }
     }
 
     #[test]

@@ -131,7 +131,6 @@ pub(crate) fn run(app: &mut SolveApp, item: &Item, p: &Value, bodies: &[String],
                 app.tree.picked_components.clear();
             }
             app.start("solid.move");
-            crate::dialogs_move::start_at_menu_point(app);
         }
         "ui.rename" => {
             let several: Option<Vec<String>> =
