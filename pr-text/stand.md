@@ -3,7 +3,9 @@
 - #41203 (Hinweise 1 bis 3): Kopf `6f520b5f561fe1795fe000e5928808a0db1f7c03`, drei Commits auf `5f40407086`.
 - #41533 (Hinweise 4 bis 6 und der Alt-Satz im Bohrungsabschnitt): Kopf `6099234159316e3ffab221938f304a11528af363`, Fast-Forward von `593f49603c`, #41203 ist darin gemergt.
 
-Alle sechs Hinweise sind umgesetzt und am Stand von #41533 geprüft. Es fehlt noch ein eigener Testlauf auf dem Kopf von #41203.
+Alle sechs Hinweise sind umgesetzt und auf beiden Köpfen geprüft. Am Kopf von #41203 bestanden: `primitive` 128, `undo_` 192, `escape` 134, `typing` 32, `canvas::tests` 152, `dialog_drag` 1, `size_arrows` 1.
+
+**Es fehlt nur noch der neue Hinweis zu #41533** (der gezogene Parameter verschiebt auch die Fläche der Bohrung): beim Lesen bestätigt, Test und Lösung sind in Arbeit und noch nicht auf dem Zweig.
 
 ## Antwortsätze
 
