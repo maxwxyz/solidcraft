@@ -26,6 +26,12 @@ Limits are worked out only for the fits `H` and `h`, in grades 6 to 11, up to 50
 
 Not supported yet, and refused with that wording: angles, arc lengths, dimensions on a section through a body, and a dimension that runs straight from one corner to another when `to` is an edge.
 
+The review of this step also led to corrections in the commands it builds on:
+
+- what was picked on a deleted placement of a part is `lost`, also while the step that made the part is suppressed. It was `suppressed`, with the advice to unsuppress the step, which doesn't bring the placement back,
+- `annotation.check` says that it couldn't tell whether a tolerance names its own feature as datum, also when it has another finding about its datums, such as one that isn't found,
+- whether an edge only moved is told by its own length. An edge that went far and changed its length a little was taken for one that only moved.
+
 First step of [repairing a lost PMI reference](https://github.com/tangency-labs/solidcraft/issues/36556). The issue stays open for saving the repair. It builds on [asking which PMI is on a face](https://github.com/tangency-labs/solidcraft/pull/39068), which has to land first.
 
 Changes a default: no
@@ -34,10 +40,12 @@ Changes a default: no
 
 Run on Linux:
 
-- At `6603b15d9c`, all 106 tests of `crates/engine/src/cmd/drawing_gdt_tests.rs`: pass, among them the 7 new ones of the preview. Four older tests of the file were corrected on [the pull request this builds on](https://github.com/tangency-labs/solidcraft/pull/39068), without a change to an expected value.
-- At `6603b15d9c`, `hostile_params_never_panic` for the `annotation.*` commands: pass.
+- At `5f3089ce99`, all 108 tests of `crates/engine/src/cmd/drawing_gdt_tests.rs`: pass, 9 of them new here.
+- At `5f3089ce99`, `hostile_params_never_panic` for the `annotation.*` commands: pass.
+- At `5f3089ce99`, all tests of `cad-geom`: 631 passed, 1 ignored.
+- At `5f3089ce99`, clippy with `-D warnings` on the libraries of the doc crate, the engine and `cad-geom`, and `rustfmt --check` on the changed files: pass.
 - At `90ca8f010c`, 72 schema tests, 12 schema coverage tests, `feature_params_docs_list_shared_keys` and the 20 fit tests of the sketch crate, 2 of them new: pass.
-- At `e347fb0526`, `cargo clippy --lib -- -D warnings` for the sketch, doc and engine crates, `cargo fmt --all --check`, `cargo xtask lists` and `cargo xtask app-geometry`: pass.
+- Before the review, at `e347fb0526`, `cargo clippy --lib -- -D warnings` for the sketch, doc and engine crates, `cargo fmt --all --check`, `cargo xtask lists` and `cargo xtask app-geometry`: pass.
 - At `90ca8f010c`, `cargo xtask maths-copies`, `raw-files` and `ui-text-ids`: pass.
 - At `ea8d56f852`, `cargo xtask mesh-decisions`, `layers`, `package-includes`, `ui-containers`, `skills` and `i18n --check --no-registry`: pass.
 
@@ -50,7 +58,7 @@ Run on Linux:
 
 The limits are those of ISO 286-1 for IT7: 21 µm over 18 to 30 mm and 25 µm over 30 to 50 mm. The test in `fit.rs` compares all 78 widths, six grades in 13 size steps.
 
-The tests also check that a preview and a refusal leave the design as it was and add no undo step, that a part placed twice keeps the placement, and that very long names, huge numbers and unknown placements are refused.
+The tests also check that a preview and a refusal leave the design as it was and add no undo step, that a part placed twice keeps the placement, also when the old body is gone, and that very long names, huge numbers and unknown placements are refused.
 
 ## Before and after
 
@@ -67,4 +75,4 @@ There is no window for this yet, so these are commands and their replies. An 80 
 
 ## Integration status
 
-On top of [asking which PMI is on a face](https://github.com/tangency-labs/solidcraft/pull/39068), which has to land first. Until then the diff on GitHub shows its changes too. This change alone is 17 files, 1616 lines added and 34 removed. No conflicts.
+On top of [asking which PMI is on a face](https://github.com/tangency-labs/solidcraft/pull/39068), which has to land first. Until then the diff on GitHub shows its changes too. This change alone is 19 files, 1794 lines added and 61 removed. No conflicts.
