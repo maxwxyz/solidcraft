@@ -2122,6 +2122,58 @@ fn a_later_body_of_a_dropped_parts_name_is_still_removed() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A part an older reader placed for a record that only names one deeper down can have the name and
+/// the place in the tree of one the older reader missed (#40820). The products are the same by
+/// their names then, and still each plate stays where the design has it: the one 250 mm along x
+/// went to the other's place.
+#[test]
+fn an_older_readers_part_stays_in_place_where_the_file_has_another_of_its_name() {
+    let dir = temp_dir("older-assembly-same-names");
+    let plate = box_solid(Vec3::ZERO, Vec3::new(20.0, 20.0, 5.0)).unwrap();
+    let part =
+        |name: &str, bodies, children| ExportProduct { part_number: String::new(), revision: String::new(), name: name.into(), bodies, children };
+    let place = |name: &str| match name {
+        "Frame-1" => (2, at(0.0, 0.0, 50.0)),
+        "Plate-2" => (1, at(250.0, 0.0, 0.0)),
+        "Plate-3" => (1, at(0.0, 100.0, 0.0)),
+        _ => (1, at(0.0, 200.0, 0.0)),
+    };
+    for order in [&["Frame-1", "Plate-2", "Plate-3"][..], &["Frame-1", "Plate-2", "Plate-4", "Plate-3"], &["Plate-2", "Plate-3", "Frame-1"]] {
+        let children = order.iter().map(|name| (place(name).0, place(name).1, name.to_string())).collect();
+        let products = [
+            part("Rack", Vec::new(), children),
+            part("Plate", vec![ExportBody { name: "Plate".into(), body: &plate, color: None }], Vec::new()),
+            part("Frame", Vec::new(), vec![(1, at(0.0, 0.0, 0.0), "Plate-1".into())]),
+        ];
+        let rack = step_export_products(&products, 0, &StepHeader::default()).unwrap();
+        let ends = |line: &str| line.split([',', ')']).filter(|p| p.starts_with('#') && !p.contains('=')).map(str::to_string).collect::<Vec<_>>();
+        // The file's second plate is the frame's, named from the rack, and its third has a quantity.
+        let ((_, named), (_, counted)) = (usage_line(&rack, "Plate-2"), usage_line(&rack, "Plate-3"));
+        let (frame, inner) = (usage_line(&rack, "Frame-1").0, usage_line(&rack, "Plate-1").0);
+        let (of, by) = (ends(named), ends(counted));
+        let deeper = format!("SPECIFIED_HIGHER_USAGE_OCCURRENCE('Plate-2','','',{},{},$,{frame},{inner})", of[0], of[1]);
+        let quantity = format!("QUANTIFIED_ASSEMBLY_COMPONENT_USAGE('Plate-3','Plate-3','',{},{},$,#90001)", by[0], by[1]);
+        let measure = "#90001=MEASURE_WITH_UNIT(COUNT_MEASURE(1.),#90002);\n#90002=NAMED_UNIT($);\nENDSEC;\nEND-ISO";
+        let file = with_record(&with_record(&rack, named, &deeper), counted, &quantity).replace("ENDSEC;\nEND-ISO", measure);
+        let seen = with_record(&rack, counted, "UNREAD()");
+        let names = |tree: &[solidcraft_kernel::StepNode]| tree[0].children.iter().map(|n| n.name.clone()).collect::<Vec<_>>();
+        let read = |text: &str| names(&solidcraft_kernel::step_import(text).unwrap().tree);
+        assert_eq!(read(&seen), read(&file), "{order:?}: the names say nothing");
+        for flatten in [false, true] {
+            let what = format!("{order:?}, flatten {flatten}");
+            let (older, doc) = saved_by_an_older_reader(&dir, &seen, &file, flatten);
+            let expected = shown_bodies(&older);
+            assert!(expected.iter().any(|(_, at)| at[0] == 250_000), "{what}: {expected:?}");
+            let opened = opened_clean(doc, &what);
+            assert_eq!(shown_bodies(&opened), expected, "{what}");
+            let again = opened_clean((*opened.doc).clone(), &what);
+            assert_eq!(shown_bodies(&again), expected, "{what}, opened again");
+            assert_eq!(again.doc.features, opened.doc.features, "{what}, opened again");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Which place of a solid a design's body goes on with (#40820): the first one where the design
 /// has it, else the first left, the built bodies choosing first. A solid placed 100,000 times, no
 /// place of which is where the design has it, took minutes: each was compared with all the others.

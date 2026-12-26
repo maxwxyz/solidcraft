@@ -41979,24 +41979,14 @@ pub fn import_tree_bodies(tree: &[kernel::StepNode]) -> Option<Vec<(usize, u64, 
 
 /// What takes bodies of an import from where its file has them to where the design does, by index
 /// (#40820). An older reader took a record that only names a part for one more part, or missed that
-/// a part sits in an assembly: the tree the import keeps (`components`) then has other products than
-/// `imp`, the same file read now, and the design's components, places and steps go by the kept
-/// one. So a body that tree has elsewhere stays there. Made from the import alone, for its own
-/// bodies: an offset the design has for one of them (`Document::body_offsets`) goes on from there,
-/// and no other body of that name is moved. Trees of the same products give nothing: their bodies
-/// are where the file has them now.
+/// a part sits in an assembly: the tree the import keeps (`components`) then has other placements
+/// than `imp`, the same file read now, and the design's components, places and steps go by the kept
+/// one. So a body that tree has elsewhere stays there, also when the products have the same names:
+/// the place can be another usage's. Made from the import alone, for its own bodies: an offset the
+/// design has for one of them (`Document::body_offsets`) goes on from there, and no other body of
+/// that name is moved. A difference of rounding moves nothing.
 fn import_moves(components: &[kernel::StepNode], imp: &kernel::StepImport) -> BTreeMap<usize, Mat> {
-    let same_products = || {
-        let mut pending = vec![(components, imp.tree.as_slice())];
-        while let Some((was, is)) = pending.pop() {
-            if was.len() != is.len() || was.iter().zip(is).any(|(a, b)| a.name != b.name) {
-                return false;
-            }
-            pending.extend(was.iter().zip(is).map(|(a, b)| (a.children.as_slice(), b.children.as_slice())));
-        }
-        true
-    };
-    if components.is_empty() || components == imp.tree || same_products() {
+    if components.is_empty() || components == imp.tree {
         return BTreeMap::new();
     }
     let (Some(was), Some(now)) = (import_tree_bodies(components), import_tree_bodies(&imp.tree)) else { return BTreeMap::new() };
@@ -42004,9 +41994,11 @@ fn import_moves(components: &[kernel::StepNode], imp: &kernel::StepImport) -> BT
     was.into_iter()
         .filter_map(|(index, item, at)| {
             let (_, read) = now.get(&index).filter(|(read, _)| *read == item)?;
+            if at.iter().flatten().zip(read.iter().flatten()).all(|(a, b)| (a - b).abs() < 1e-6) {
+                return None;
+            }
             Some((index, crate::mat_mul(&at, &crate::mat_inverse(read)?)))
         })
-        .filter(|(_, by)| !crate::is_identity(by))
         .collect()
 }
 

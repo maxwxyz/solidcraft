@@ -700,8 +700,8 @@ fn state_before(doc: &Document, idx: usize, model: &mut Model) -> Option<std::sy
 /// the reader's name, and is skipped when a new insert would skip it. A stored body `imp`
 /// doesn't have keeps its name in a slot after `imp`'s bodies, which nothing builds, so its
 /// name goes to no other body and comes back with the solid when a reader reads it again.
-/// Returns whether anything changed, or `None` when the trees have other products, for
-/// [`realign_by_solid`].
+/// Returns whether anything changed, or `None` when the trees have other products, or a product
+/// of the same name in another place, for [`realign_by_solid`].
 fn realign_import(f: &mut solidcraft_doc::Feature, imp: &StepImport) -> Option<bool> {
     let FeatureKind::Import { components, skip, .. } = &f.kind else { return Some(false) };
     if components.is_empty() || *components == imp.tree {
@@ -709,6 +709,9 @@ fn realign_import(f: &mut solidcraft_doc::Feature, imp: &StepImport) -> Option<b
     }
     let count = imp.bodies.len();
     let matched = matched_bodies(components, imp, &f.body_names)?;
+    if !in_place(components, imp, &matched) {
+        return None;
+    }
     let stored_count = {
         let mut all = Vec::new();
         for n in components {
@@ -769,6 +772,20 @@ fn realign_import(f: &mut solidcraft_doc::Feature, imp: &StepImport) -> Option<b
         *stored = skip;
     }
     Some(true)
+}
+
+/// Whether each body `matched` pairs is where the stored tree has it. One product can stand in the
+/// tree for another's usage: an older reader placed a part for a record that only names one
+/// deeper down, and missed another of the same name (#40820).
+fn in_place(stored: &[StepNode], imp: &StepImport, matched: &Matched) -> bool {
+    let (Some(was), Some(now)) = (solidcraft_doc::import_tree_bodies(stored), solidcraft_doc::import_tree_bodies(&imp.tree)) else {
+        return true;
+    };
+    let was: HashMap<usize, Mat> = was.into_iter().map(|(index, _, at)| (index, at)).collect();
+    now.iter().all(|(new, _, at)| {
+        let old = matched.by_new.get(*new).copied().flatten().and_then(|old| was.get(&old));
+        old.is_none_or(|old| same_placement(old, at))
+    })
 }
 
 /// The node at `path` (child indices from the roots).
