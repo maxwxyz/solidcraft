@@ -1411,7 +1411,8 @@ fn look(h: &mut Harness, degrees: f64, perspective: bool) {
     h.frames(3);
     h.app.cam.distance *= 0.25 / pixel(h);
     h.frames(3);
-    assert!((pixel(h) - 0.25).abs() < 1e-6);
+    // Screen points are f32: near x = 640 they are 6e-5 apart, of the 4 a millimetre covers.
+    assert!((pixel(h) - 0.25).abs() < 2e-5, "{} mm a pixel", pixel(h));
 }
 
 /// The length one pixel covers at the cut.
