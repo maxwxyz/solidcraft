@@ -98,14 +98,16 @@ Run at 40240c1a5d:
 - `solidcraft-geom`, filters `edge_indication` and `paper`: 97 passed
 - `solidcraft-io`, filter `paper`: 119 passed
 - `cargo clippy --all-targets -- -D warnings` for `solidcraft-ui-egui`: clean
-- `cargo xtask` `fmt --check`, `assets`, `icons`, `licences --check`, `lists`, `skills`, `layers`, `package-includes`, `ui-containers`, `mesh-decisions`, `app-geometry`, `maths-copies`, `raw-files`, `ui-text-ids` and `i18n --check`: all passed
 - the check that pending design format changes merge and fold: passed
 
 Run at 2979291667, which registers the tool with the command registry instead of adding it to the frozen viewport inventory:
 
-- `cargo xtask` `ui-modules`, `fmt --check`, `lists`, `layers`, `ui-containers`, `app-geometry`, `ui-text-ids` and `raw-files`: all passed
+- `solidcraft-ui-egui`, the same tests, the command registry checks and the tool panel tests: 865 passed, 2 marked ignored
+- `solidcraft-ui-egui`, `icon_audit`: 5 passed
+- `cargo clippy --all-targets -- -D warnings` for `solidcraft-ui-egui`: clean
+- `cargo xtask` `fmt --check`, `assets`, `icons`, `licences --check`, `lists`, `skills`, `layers`, `package-includes`, `ui-containers`, `ui-modules`, `mesh-decisions`, `app-geometry`, `maths-copies`, `raw-files`, `ui-text-ids` and `i18n --check`: all passed
 
-Still running at 2979291667, results to be added here: the `solidcraft-ui-egui` tests with the command registry check, `icon_audit`, Clippy for `solidcraft-ui-egui`, and then all library tests of `solidcraft-ui-egui`.
+Still running at 2979291667, results to be added here: all library tests of `solidcraft-ui-egui` and of `solidcraft-engine`.
 
 Not run here: the full workspace test run and the browser build. A drawing with these symbols was not opened in an older release; a test covers what this version does with data from a newer one.
 
