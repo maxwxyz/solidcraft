@@ -341,7 +341,7 @@ impl Grip {
         let mut turned = text.clone();
         let square = Plane { origin: edge, x: axis, y: away }.normal();
         let (low, high) = self.sides.range;
-        let tip = crate::canvas::rotation_handle_in(
+        let tip = crate::canvas::rotation_handle(
             ui,
             painter,
             proj,

@@ -1113,6 +1113,7 @@ fn draw_move_rotation(app: &SolveApp, ui: &mut egui::Ui, painter: &egui::Painter
         (offset - span, offset + span),
         name,
         angle,
+        size_arrows::first_inks(),
     )?;
     Some((end, *angle != before))
 }
@@ -4691,6 +4692,7 @@ fn draw_revolve(
                         (range.0 - other_angle, range.1 - other_angle),
                         "revolve",
                         angle,
+                        size_arrows::first_inks(),
                     ) {
                         box_at = end + vec2(14.0, -12.0);
                         handles.push(egui::Rect::from_center_size(end, vec2(20.0, 20.0)));
@@ -4711,6 +4713,7 @@ fn draw_revolve(
                             range,
                             "revolve2",
                             angle,
+                            size_arrows::first_inks(),
                         )
                     {
                         handles.push(egui::Rect::from_center_size(end, vec2(20.0, 20.0)));
@@ -4735,6 +4738,7 @@ fn draw_revolve(
                         (range.0 - first_angle, range.1 - first_angle),
                         "revolve2",
                         &mut value,
+                        size_arrows::first_inks(),
                     ) {
                         handles.push(egui::Rect::from_center_size(end, vec2(20.0, 20.0)));
                     }
@@ -4931,6 +4935,7 @@ fn draw_angle_plane(app: &SolveApp, ui: &mut egui::Ui, painter: &egui::Painter, 
             (-std::f64::consts::TAU, std::f64::consts::TAU),
             "angle_plane",
             angle,
+            size_arrows::first_inks(),
         );
     }
     // A box over a handle takes the press meant for the handle (#6608): the box moves aside.
@@ -5176,29 +5181,6 @@ fn revolve_display_extent(app: &SolveApp, d: &Dialog, axis: (Vec3, Vec3)) -> Opt
 
 #[allow(clippy::too_many_arguments)]
 fn rotation_handle(
-    ui: &mut egui::Ui,
-    painter: &egui::Painter,
-    proj: &Proj,
-    centre: Vec3,
-    e1: Vec3,
-    e2: Vec3,
-    axis: Vec3,
-    radius: f64,
-    boundary: f64,
-    scale: f64,
-    offset: f64,
-    range: (f64, f64),
-    name: &str,
-    value: &mut String,
-) -> Option<Pos2> {
-    let t = Tokens::get();
-    let ink = [t.manipulator, t.accent];
-    rotation_handle_in(ui, painter, proj, centre, e1, e2, axis, radius, boundary, scale, offset, range, name, value, ink)
-}
-
-/// [`rotation_handle`] in its own colours, at rest and while hovered or dragged.
-#[allow(clippy::too_many_arguments)]
-fn rotation_handle_in(
     ui: &mut egui::Ui,
     painter: &egui::Painter,
     proj: &Proj,

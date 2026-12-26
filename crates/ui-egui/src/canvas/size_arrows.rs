@@ -242,7 +242,7 @@ fn stands(app: &SolveApp, ctx: &egui::Context, proj: &Proj, d: &Dialog, sizes: &
 }
 
 /// An arrow's colours at rest and while hovered or pulled, as every tool's main arrow has them.
-fn first_inks() -> [egui::Color32; 2] {
+pub(super) fn first_inks() -> [egui::Color32; 2] {
     let t = Tokens::get();
     [t.manipulator, t.accent]
 }
