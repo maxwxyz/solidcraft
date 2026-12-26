@@ -5558,7 +5558,8 @@ fn an_edge_note_previews_exactly_as_it_is_placed() {
 
 /// The edge indications of the drawing in front (#37705).
 fn edge_indications(h: &Harness) -> Vec<solidcraft_engine::doc::drawing::edge_indication::EdgeIndication> {
-    h.app.session.drawing("drawing.inspect").unwrap().edge_indications.clone()
+    let drawing = h.app.session.drawing("drawing.inspect").unwrap();
+    drawing.edge_indications.iter().map(|indication| (**indication).clone()).collect()
 }
 
 /// Chooses the row reading `row` of the edge indication card's `list`.
