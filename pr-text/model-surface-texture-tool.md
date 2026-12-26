@@ -35,20 +35,22 @@ Test change: `the_annotate_tab_mirrors_the_drawings_and_its_tools_enter_annotate
 
 ## Validation
 
-All on commit `70cb9989e8` (code head, with `main` at `3ba7be6849` merged), except where another commit is named. 7 tests are new, all in existing files: 1 for the symbol, 4 for the tool, the Browser and the view, 1 for the STEP message, 1 in `cad-geom`.
+All on commit `9dc56edbb7` (code head, with `main` at `211dcabe10` merged), except where another commit is named. 7 tests are new, all in existing files: 1 for the symbol, 4 for the tool, the Browser and the view, 1 for the STEP message, 1 in `cad-geom`.
 
 | What ran | Result |
 |---|---|
-| Engine crate, filters `drawing_gdt`, `annotation`, `surface_texture`, `insert_step`, `schema::file`, `step_export` and two tests of `doc.open` | 113 passed, 0 failed |
-| App crate, filters `annotat`, `copy_read_audit`, `model_gdt`, `joint_browser`, `pmi`, `step_export`, `placed_command`, `surface_texture`, `small_window`, `drawing_sheet_page`, `drawing_workspace` | 567 passed, 0 failed, 3 ignored |
+| Engine crate, filters `drawing_gdt`, `annotation`, `surface_texture`, `insert_step`, `schema::file`, `step_export` and two tests of `doc.open` | 140 passed, 0 failed |
+| App crate, filters `annotat`, `copy_read_audit`, `model_gdt`, `joint_browser`, `pmi`, `step_export`, `placed_command`, `surface_texture`, `small_window`, `drawing_sheet_page`, `drawing_workspace` | 571 passed, 0 failed, 3 ignored |
 | App crate, tests of the texts, languages, command names and icons | 221 passed, 0 failed |
-| App crate, filters `context_menu`, `command_help`, `ribbon` | 259 passed, 0 failed |
+| App crate, filters `context_menu`, `command_help`, `ribbon` | 261 passed, 0 failed |
 | Engine crate, general tests about commands, parameters and undo, among them `hostile_params_never_panic` and `registry_is_consistent` | 70 passed, 0 failed |
-| `cad-geom`, all unit tests, and Clippy with `-D warnings` | 689 passed, 0 failed, 1 ignored; no warning |
+| `cad-geom`, all unit tests, and Clippy with `-D warnings`, on `70cb9989e8` | 689 passed, 0 failed, 1 ignored; no warning |
 | Engine integration tests, filters `coverage_tests` and `annotation`, on `0b3eda44e6`, before `main` was merged | 14 passed, 0 failed |
 | Clippy for the app and engine crates with their unit tests, `-D warnings` | no warning |
 | `cargo fmt --all -- --check` in the repository and in `solidcore/`, `git diff --check` | clean |
 | `cargo xtask lists`, `assets`, `icons`, `i18n --no-registry --check`, `ui-containers`, `skills`, `mesh-decisions`, `layers`, `app-geometry` | ok |
+
+The pictures are from `70cb9989e8`. After it only `main` was merged again; the files that draw the symbol are the same.
 
 What the new tests check:
 
@@ -96,7 +98,7 @@ In a small window, 800 × 600:
 
 ## Integration status
 
-Builds on #40681 (head `bd47b49bdd`, merged here) and needs it merged first. `main` at `3ba7be6849` is merged here, with #39631's dot at the end of a leader. A trial merge with `main` at `dd5c945a08` has no conflicts.
+Builds on #40681 (`6b8117cda4`, its head `bd47b49bdd` with `main` at `211dcabe10`, merged here) and needs it merged first. `main` brings #39631's dot at the end of a leader and #38946's tolerance rules: `annotation.check` keeps the rules of both. A trial merge with `main` at `df64041cc9` has no conflicts.
 
 #39701 makes the leaders of frames and datums follow their face. Until then a surface texture's leader stays where it was picked when the face moves, as a frame's does today. Whichever is merged second adds the surface textures to the list in `Document::resolve_annotations`, `.chain(plane.textures.iter().map(|t| (t.id, &t.controls)))`. Without that line it builds, but the surface textures are missing from the view. In a trial merge of both with the line, on `23aeafe7e7`, the leader followed a plate that became higher and a component that was moved. Both change the same places in `dimension.rs`, `model_annotations.rs` and `model_gdt.rs`, so there are conflicts to resolve.
 
