@@ -23,4 +23,4 @@ Voller Kopf: `e8df18b489c7db8659e42a266c23798085347cd7`. Das sind zwei Commits d
 
 ## 41666 (Undo nach dem Bearbeiten von Move/Copy, Issue 41665)
 
-Ein eigener Commit auf diesem Sitzungszweig: `538ffb659df3d0ff2e6ca1620fda6a4903f1d0e9`. Er lässt sich ohne Konflikt auf `main` 950f1bcde1 übernehmen. Auf 950f1bcde1: 1.646 Fenster-Tests ausgewählt, 1.642 bestanden, 0 fehlgeschlagen, 4 ignoriert. Text: `pr-text/41666.md`. Es fehlt noch: die Engine-Tests auf 950f1bcde1, Clippy und das Bild nach dem Undo mit der Korrektur.
+Ein eigener Commit auf diesem Sitzungszweig: `538ffb659df3d0ff2e6ca1620fda6a4903f1d0e9`. Er lässt sich ohne Konflikt auf `main` 950f1bcde1 übernehmen. Auf 950f1bcde1: 1.646 Fenster-Tests ausgewählt, 1.642 bestanden, 0 fehlgeschlagen, 4 ignoriert. Text: `pr-text/41666.md`. Es fehlt noch: die Engine-Tests auf 950f1bcde1 und Clippy. Die Bilder nach dem Undo liegen in `pr-text/bilder/`, in der laufenden App stimmen Marke, Lage und Volumen.
