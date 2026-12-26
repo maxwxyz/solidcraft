@@ -70,7 +70,7 @@ pub const SECTIONS: &[Section] = &[
         tab: "DRAWING ANNOTATE",
         panel: "SYMBOLS",
         promoted: 4,
-        ids: &["drawing.centre_mark", "drawing.centre_line", "drawing.surface_texture", "drawing.edge_indication", "drawing.weld"],
+        ids: &["drawing.centre_mark", "drawing.centre_line", "drawing.surface_texture", "drawing.weld", "drawing.edge_indication"],
     },
     Section {
         tab: "DRAWING ANNOTATE",
@@ -588,7 +588,6 @@ pub const RIBBON_LABELS: &[(&str, &str)] = &[
     ("drawing.datum", "Datum"),
     ("drawing.dimension", "Dimension"),
     ("drawing.dimension.from_model.planned", "Model Dims."),
-    ("drawing.edge_indication", "Edge Indic."),
     ("drawing.export", "Export"),
     ("drawing.gdt", "GD&T"),
     ("drawing.hole_callout.planned", "Hole Callout"),
