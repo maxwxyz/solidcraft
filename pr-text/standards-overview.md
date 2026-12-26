@@ -14,11 +14,11 @@ A design can be read by different standards in different places, and SolidCraft 
 
 The window only shows things. It changes nothing in the design, makes no undo step and saves nothing new.
 
-Scripts and agents get the same list from the new read-only command `document.standards`: `standards` with `area`, `value`, `edition`, `source` and the ids of the component, drawing or welds it applies to, and `findings` with `kind`, `drawing`, `value`, `against`, `why` and `fix` (the commands that make the two match). The window shows this reply and works nothing out itself.
+Scripts and agents get the same list from the new read-only command `document.standards`: `standards` with `area`, `value`, `edition`, `source` and the ids of the component, drawing or welds it applies to, and `findings` with `kind`, `drawing`, `value`, `against`, the components or weld symbols concerned, `why` and `fix` (the commands that make the two match). The window shows this reply and works nothing out itself.
 
 The command and its reply types are new, so their shape is what to look at first. Some choices in it:
 
-- The model and a drawing are compared only when the model has PMI (a dimension, a datum or a tolerance) in a component the drawing draws. Without any, nothing on the two can be read differently.
+- The model and a drawing are compared only when the model has PMI (a dimension, a datum or a tolerance) in a component the drawing draws. Without any, nothing on the two can be read differently. Which components it draws is asked of each view's own filter, the one it is drawn with, so a part that every view hides or leaves out isn't compared. Parts count where the design places them, also for a view of another configuration. A drawing with no view yet is compared with every component.
 - A design with no weld standard has `value: null` and `source: preference`. The personal setting isn't in the design, so the command doesn't return it.
 - A projection always has `source: chosen`, because every drawing saves one. The window says "Set in the drawing", since the drawing's template may have set it.
 - The editions say which rules SolidCraft follows. Neither the window nor the command says that a design meets a standard.
@@ -34,19 +34,21 @@ Changes a default: no
 
 ## Validation
 
-The branch starts at `47d91ba1d8` on `main`. The last code commit is `927a557a6a`. It differs from `fce85d4ddf`, which the UI tests and the app were built from, by one line break.
+The branch starts at `47d91ba1d8` on `main`. Everything below ran at `5f60fd1fc1`, the last code commit, unless it says otherwise.
 
-- `cargo clippy -D warnings` for the document, engine and UI crates with their tests, at `927a557a6a`: no warnings.
-- Engine, built at `7afe227b23` (engine and document code are unchanged since): 512 tests of the new command, schemas, annotations, drawing tolerances, weld symbols and the control channel passed, 0 failed. 67 more passed, 0 failed, among them `hostile_params_never_panic`.
-- The new command has 5 tests in `crates/engine/src/cmd/standards_tests.rs`. They check the reply against its schema and that the design is the same before and after:
+- `cargo clippy -D warnings` for the document, engine and UI crates with their tests: no warnings.
+- Engine: 577 tests of the new command, schemas, annotations, drawing tolerances, weld symbols, the control channel and hostile parameters (`hostile_params_never_panic`) passed, 0 failed.
+- The new command has 7 tests in `crates/engine/src/cmd/standards_tests.rs`. They check the reply against its schema and that the design is the same before and after:
   - An inch design with a datum and an A3 drawing: ASME from the units, ISO from the paper, one finding. The same in millimetres: no finding. An inch design without PMI: no finding.
   - A component with its own standard is listed separately, and a view of one component is compared with that one only.
+  - A component with ASME tolerances on an ISO drawing: one finding while the view draws it, none when its occurrence or its only body is hidden, when it isn't among the chosen ones, or when it is hidden in the Browser and the view follows that. At `fce85d4ddf`, hiding the occurrence or the body still gave a finding.
+  - Weld symbols drawn by another system of ISO 2553, or by AWS, than the design's welds: the finding lists the symbols concerned, and doing what it says removes it.
   - Weld symbols and limits, with a weld that names the aluminium limits and with welds of two standards.
-  - A number style that differs from the tolerances, one of the shop's own, and one this version can't read.
-- UI, built at `fce85d4ddf`: 1387 library tests of the new window, Browser, toolbar, translations, control channel, drawing workspace, command search and keys passed, 0 failed, 4 ignored (measurements). `icon_audit` 5 of 5, `window_widths` 4 of 4.
-- The window has 2 tests (it shows the command's reply and follows an edit, an undo and **Open Drawing**; it fits 800×600 with five drawings). The Browser test for a second click on a Document Settings entry now covers this one too.
-- `cargo xtask` `fmt --check`, `lists`, `i18n --check`, `ui-containers`, `ui-modules`, `layers`, `app-geometry`, `mesh-decisions`, `assets`, `icons`, `package-includes`, `kernel-cases --coverage` and `skills` passed.
-- In the app on Linux (virtual display, software Vulkan): the whole flow at 1280×720 and 800×600, in the dark and the light theme, in English, German, Japanese and Hebrew. With the keyboard, S, "standards" and Enter open the window and Esc closes it. Tab did not visibly reach **Open Drawing** within 90 presses; it goes through the title bar and the ribbon first, as it does with Design Properties open.
+  - A number style that differs from the tolerances, and one of the shop's own.
+- UI: 1389 library tests of the new window, Browser, toolbar, translations, control channel, drawing workspace, command search and keys passed, 0 failed, 4 ignored (measurements). At `fce85d4ddf`: `icon_audit` 5 of 5, `window_widths` 4 of 4.
+- The window has 4 tests: it shows the command's reply and follows an edit, an undo and **Open Drawing**; it names the edition each drawing saved, also when two number styles share a name; it follows what the Browser hides; it fits 800×600 with five drawings. The Browser test for a second click on a Document Settings entry now covers this one too.
+- `cargo xtask` `fmt --check`, `lists`, `ui-containers`, `ui-modules`, `layers`, `app-geometry`, `mesh-decisions`, `package-includes` and `skills` passed. At `fce85d4ddf`, `i18n --check`, `assets`, `icons` and `kernel-cases --coverage` passed too.
+- In the app on Linux (virtual display, software Vulkan), built at `fce85d4ddf`: the whole flow at 1280×720 and 800×600, in the dark and the light theme, in English, German, Japanese and Hebrew. With the keyboard, S, "standards" and Enter open the window and Esc closes it. Tab did not visibly reach **Open Drawing** within 90 presses; it goes through the title bar and the ribbon first, as it does with Design Properties open.
 
 Not run: the full test suites, the wasm build, Windows and macOS.
 
