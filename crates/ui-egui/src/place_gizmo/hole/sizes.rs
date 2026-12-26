@@ -9,12 +9,13 @@
 use cad_geom::size_walls::{Bore, Cone, SizeWall};
 use cad_geom::symmetry::MirrorPlane;
 use cad_values::Vec3;
-use solidcraft_engine::Sel;
-use solidcraft_engine::doc::Document;
 use solidcraft_engine::doc::expr::Kind as ValueKind;
+use solidcraft_engine::doc::{ModelBody, Operation};
+use solidcraft_engine::{Sel, Session};
 
 use crate::SolveApp;
-use crate::dialogs::{Dialog, Kind, TO_OBJECT, to_object_on};
+use crate::dialogs::targets::TARGETS;
+use crate::dialogs::{Dialog, Kind, TO_OBJECT, resolve_sel_body_names, sels, to_object_on};
 use crate::dialogs_hole::{Dim, bore_diameter, far_side_offered};
 use crate::place_gizmo::primitive::sizes::{Range, Size};
 
@@ -26,8 +27,9 @@ pub(crate) const CS_DIAMETER: &str = "cs_diameter";
 pub(crate) const CS_ANGLE: &str = "cs_angle";
 pub(crate) const KEYS: [&str; 5] = [DIAMETER, CB_DIAMETER, CB_DEPTH, CS_DIAMETER, CS_ANGLE];
 
-/// Seats nearer to each other than this (mm) meet, and leave no bore between them.
-const TOUCHING: f64 = 1e-3;
+/// How much of the bore (mm) a pull leaves at least between the seats at its two ends. Those
+/// within a micrometre of each other meet for the command; twice that is left for rounding.
+const BETWEEN: f64 = 2e-3;
 
 /// How much wider (mm) than its hole a counterbore with bridge layers is at least: the layers
 /// need an edge to lie on.
@@ -68,19 +70,59 @@ impl Seat {
     }
 }
 
-/// The narrowest hole in which two seats leave a bore between them in the length `room`: their
-/// cones go deeper the narrower it is.
-fn narrowest(seats: [Seat; 2], room: f64) -> f64 {
+/// The narrowest hole in which two seats touch in the length `room`, as their cones go deeper the
+/// narrower it is, and how much wider it is for each mm between them. None where neither is a cone.
+fn narrowest(seats: [Seat; 2], room: f64) -> Option<(f64, f64)> {
     let (flat, slope) = seats.iter().fold((0.0, 0.0), |(flat, slope), s| (flat + s.flat + s.wide * s.slope, slope + s.slope));
-    if slope > 0.0 { (flat - room) / slope } else { 0.0 }
+    (slope > 0.0).then(|| ((flat - room) / slope, slope.recip()))
 }
 
-/// How far below the face a hole at `centre` that goes through comes out: at the last face its
-/// axis meets.
-fn exit(app: &SolveApp, centre: Vec3, out: Vec3) -> Option<f64> {
+/// The names of the bodies the hole cuts, as the command chooses them (`solid.hole`): those in
+/// Target Bodies; with none there, the body on whose face the points were drawn or, in another
+/// component, the place is; else the component's that are shown. None: every body.
+fn cut(s: &Session, d: &Dialog) -> Option<Vec<String>> {
+    let st = s.model.state();
+    let targets = d.inputs.iter().find(|i| i.label == TARGETS).map(|i| i.items.as_slice()).unwrap_or_default();
+    if !targets.is_empty() {
+        return Some(resolve_sel_body_names(&s.doc, &st, targets));
+    }
+    if d.extra.contains_key("participants") {
+        return None;
+    }
+    let own = |b: &&ModelBody| !b.envelope && s.doc.model_body_component(b) == s.active_component;
+    let place = sels(d, 0).first();
+    if let Some(Sel::SketchPoint { id }) = place
+        && let Some(sketch) = id.split_once(':').and_then(|(sketch, _)| sketch.parse().ok())
+        && let Some(body) = solidcraft_engine::sketch_join_target(s, sketch)
+        && st.body(&body).is_some_and(|b| own(&b))
+    {
+        return Some(vec![body]);
+    }
+    let picked = match place {
+        Some(Sel::Face { body, .. }) if !body.is_empty() => {
+            let world = s.world_state().ok()?;
+            world.body(body).map(|b| b.definition_name().to_owned())
+        }
+        _ => None,
+    };
+    if let Some(body) = picked.as_ref().and_then(|name| st.body(name))
+        && !own(&body)
+    {
+        return Some(vec![body.name.clone()]);
+    }
+    match solidcraft_engine::shown_scope_for(s, Operation::Cut).filter(|shown| !shown.is_empty()) {
+        Some(shown) => Some(shown.into_iter().chain(picked).collect()),
+        None => Some(st.bodies.iter().filter(own).map(|b| b.name.clone()).collect()),
+    }
+}
+
+/// How far below the face a hole at `centre` that goes through comes out: at the last face of the
+/// bodies it cuts that its axis meets.
+fn exit(s: &Session, d: &Dialog, centre: Vec3, out: Vec3) -> Option<f64> {
     let (from, along) = ([centre.x, centre.y, centre.z], [-out.x, -out.y, -out.z]);
-    let state = app.session.world_state().ok()?;
-    let hits = state.bodies.iter().filter(|b| !b.body.is_mesh()).filter_map(|b| b.body.face_hits_by_ray(from, along).ok());
+    let (state, cut) = (s.world_state().ok()?, cut(s, d));
+    let cuts = |b: &&ModelBody| cut.as_ref().is_none_or(|names| names.iter().any(|n| *n == b.name || n == b.definition_name()));
+    let hits = state.bodies.iter().filter(|b| !b.body.is_mesh() && !b.envelope).filter(cuts).filter_map(|b| b.body.face_hits_by_ray(from, along).ok());
     hits.flatten().map(|hit| hit.distance).filter(|v| *v > 0.0).max_by(f64::total_cmp)
 }
 
@@ -152,11 +194,9 @@ pub(crate) fn sizes(app: &SolveApp, d: &Dialog, centre: Vec3, out: Vec3, seen: S
     let Kind::Hole { diameter, depth, kind, cb_diameter, cb_depth, cs_diameter, cs_angle, opts } = &d.kind else { return Sizes::default() };
     let doc = &app.session.doc;
     let plain = |text: &str, kind: ValueKind| crate::hole_params::plain(doc, &d.kind, text, kind);
-    // The other fields as the parameters pulled so far leave them; one that reads what only the
-    // design itself knows is as it is there.
+    // The other fields as the parameters pulled so far leave them.
     let changed = crate::hole_params::values(doc, &d.kind);
-    let read = |doc: &Document, text: &str, kind: ValueKind| crate::length_input::eval(doc, text, kind).ok().filter(|v| v.is_finite());
-    let eval = |text: &str, kind: ValueKind| changed.as_ref().and_then(|now| read(now, text, kind)).or_else(|| read(doc, text, kind));
+    let eval = |text: &str, kind: ValueKind| crate::hole_params::read(doc, changed.as_ref(), text, kind);
     let length = |text: &str| eval(text, ValueKind::Length).filter(|v| *v > 0.0);
     let mut sizes = Sizes::default();
     let mut add = |key: &'static str, text: &str, mm: Option<f64>, wall: SizeWall, range: Range| {
@@ -176,13 +216,12 @@ pub(crate) fn sizes(app: &SolveApp, d: &Dialog, centre: Vec3, out: Vec3, seen: S
     // The length the hole has for its seats: down to its bottom, or to where it comes out, asked
     // only where the seat there or a bridge needs it. The counterbore of a hole through all that is
     // deeper than the part is only a wider hole.
-    let long = if opts.all || to_object {
-        // A pull in steps ends a step short of it, a free one much nearer.
-        let short = if crate::tool_modifiers::manipulator_free() { TOUCHING } else { 0.0 };
-        let end = to_object.then(|| object(d, centre, out)).flatten();
-        end.or_else(|| (to_object || far.is_some() || layers > 0.0).then(|| exit(app, centre, out)).flatten()).map(|end| end - short)
-    } else {
-        length(depth)
+    let bottom = if to_object { object(d, centre, out) } else { length(depth).filter(|_| !opts.all) };
+    let through = bottom.is_none() && (to_object || opts.all && layers > 0.0);
+    let comes_out = (far.is_some() || through).then(|| exit(&app.session, d, centre, out)).flatten();
+    let long = match (bottom, comes_out) {
+        (Some(bottom), Some(exit)) => Some(bottom.min(exit)),
+        (bottom, exit) => bottom.or(exit),
     };
     let room = long.map(|long| long - layers - far_seat.depth(bore.diameter));
     // Where the bore starts below the face, and the widest its recesses leave it.
@@ -196,7 +235,7 @@ pub(crate) fn sizes(app: &SolveApp, d: &Dialog, centre: Vec3, out: Vec3, seen: S
             let (edge, reached) = if layers > 0.0 { (BRIDGED, true) } else { (0.0, false) };
             add(CB_DIAMETER, cb_diameter, top, bore.edge(seen.sight, seen.up), Range::ABOVE_ZERO.from(bore.diameter + edge, reached));
             // The hole goes on below its counterbore, under the two layers of a bridge.
-            let floor = room.map_or(Range::ABOVE_ZERO, |room| Range::ABOVE_ZERO.to(room, false));
+            let floor = room.map_or(Range::ABOVE_ZERO, |room| Range::ABOVE_ZERO.to(room, false).short(BETWEEN));
             add(CB_DEPTH, cb_depth, deep, bore.floor(top.unwrap_or(bore.diameter)), floor);
             from = deep.unwrap_or(0.0);
             near = Some(Seat { flat: from, ..Seat::default() });
@@ -213,7 +252,7 @@ pub(crate) fn sizes(app: &SolveApp, d: &Dialog, centre: Vec3, out: Vec3, seen: S
             let room = room.filter(|_| far.is_some());
             let mut edge = Range::ABOVE_ZERO.from(bore.diameter, wide.is_some());
             if let (Some(seat), Some(room)) = (seat, room) {
-                edge = edge.to(bore.diameter + ((room - pocket) / seat.slope).max(0.0), false);
+                edge = edge.to(bore.diameter + ((room - pocket) / seat.slope).max(0.0), false).short(BETWEEN / seat.slope);
             }
             add(CS_DIAMETER, cs_diameter, top, bore.edge(seen.sight, seen.up), edge);
             from = pocket;
@@ -222,7 +261,7 @@ pub(crate) fn sizes(app: &SolveApp, d: &Dialog, centre: Vec3, out: Vec3, seen: S
                 let cone = angle.and_then(|angle| bore.cone(top, angle, pocket));
                 from = cone.map_or(pocket, |cone| cone.end);
                 let fits = |degrees: &f64| match (bore.cone(top, degrees.to_radians(), pocket), room) {
-                    (Some(cone), Some(room)) => cone.end < room,
+                    (Some(cone), Some(room)) => cone.end < room - BETWEEN,
                     (cone, _) => cone.is_some(),
                 };
                 let sharpest = ANGLES.into_iter().find(fits).unwrap_or(FLATTEST);
@@ -236,8 +275,10 @@ pub(crate) fn sizes(app: &SolveApp, d: &Dialog, centre: Vec3, out: Vec3, seen: S
     if let Some((Some(wide), _)) = far {
         range = range.to(wide, opts.far == 2);
     }
-    if let (Some(_), Some(long)) = (far, long) {
-        range = range.from(narrowest([near.unwrap_or_default(), far_seat], long), false);
+    if let (Some(_), Some(long)) = (far, long)
+        && let Some((low, wider)) = narrowest([near.unwrap_or_default(), far_seat], long)
+    {
+        range = range.from(low, false).short(BETWEEN * wider);
     }
     // A tapped hole's diameter comes from its thread, a clearance hole's from its bolt.
     if !opts.tapped && !opts.clearance {
