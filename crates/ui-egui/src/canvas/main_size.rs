@@ -77,10 +77,9 @@ pub(super) fn faces_view(proj: &Proj, half_height: f64, base: Vec3, bs: Pos2, di
 /// the pull back while it lasts, and the pull of a parameter's name goes to the parameter.
 pub(super) fn pulled(ctx: &egui::Context, doc: &solidcraft_engine::doc::Document, d: &mut Dialog, arrow: egui::Id, before: &str) {
     let moved = ctx.data(|m| m.get_temp::<bool>(arrow.with("stem moved"))).unwrap_or(false);
-    if !moved || d.drag_undo.rests() || !crate::motion::primary_dragging(ctx, arrow) {
-        return;
+    if moved && !d.drag_undo.rests() && crate::motion::primary_dragging(ctx, arrow) {
+        d.drag_undo.pulls();
     }
-    d.drag_undo.pulls();
     crate::dialog_pulled_parameter::pulled(doc, d, before);
 }
 
