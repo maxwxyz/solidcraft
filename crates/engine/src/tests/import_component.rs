@@ -2795,16 +2795,20 @@ fn attributes_a_step_file_loses_are_named_with_their_values() {
         )
     };
     let ratio = |value: &str, unit: u32| format!("MEASURE_REPRESENTATION_ITEM('',POSITIVE_RATIO_MEASURE({value}),#{unit})");
-    let properties = property(9010, "coating", "", "DESCRIPTIVE_REPRESENTATION_ITEM('','ZnNi')")
-        + &property(9020, "coat thickness", "", "MEASURE_REPRESENTATION_ITEM('',LENGTH_MEASURE(0.02),#9001)")
-        + &property(9030, "material property", "material name", "DESCRIPTIVE_REPRESENTATION_ITEM('','Housing alloy')")
-        + &property(9040, "material property", "density", &ratio("7.", 9002))
-        + &property(9050, "material property", "thermal expansion", &ratio("1.2E-05", 9003))
-        + "#9001=(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.));\n#9002=DERIVED_UNIT((#9004,#9005));\n\
+    let properties = [
+        property(9010, "coating", "", "DESCRIPTIVE_REPRESENTATION_ITEM('','ZnNi')"),
+        property(9020, "coat thickness", "", "MEASURE_REPRESENTATION_ITEM('',LENGTH_MEASURE(0.02),#9001)"),
+        property(9030, "material property", "material name", "DESCRIPTIVE_REPRESENTATION_ITEM('','Housing alloy')"),
+        property(9040, "material property", "density", &ratio("7.", 9002)),
+        property(9050, "material property", "thermal expansion", &ratio("1.2E-05", 9003)),
+        "#9001=(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.));\n#9002=DERIVED_UNIT((#9004,#9005));\n\
            #9003=DERIVED_UNIT((#9006));\n#9004=DERIVED_UNIT_ELEMENT(#9007,1.);\n#9005=DERIVED_UNIT_ELEMENT(#9008,-3.);\n\
            #9006=DERIVED_UNIT_ELEMENT(#9009,-1.);\n#9007=(MASS_UNIT()NAMED_UNIT(*)SI_UNIT($,.GRAM.));\n\
            #9008=(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.CENTI.,.METRE.));\n\
-           #9009=(NAMED_UNIT(*)SI_UNIT($,.KELVIN.)THERMODYNAMIC_TEMPERATURE_UNIT());\n";
+           #9009=(NAMED_UNIT(*)SI_UNIT($,.KELVIN.)THERMODYNAMIC_TEMPERATURE_UNIT());\n"
+            .to_string(),
+    ]
+    .concat();
     patch_product(&path, "Bracket", "BR-7", "C", &properties);
 
     let row = |name: &str, class: &str, kind: &str, value: Value, unit: Option<&str>, reason: Option<&str>| {
