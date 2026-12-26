@@ -1075,9 +1075,13 @@ fn keep_is_off_and_says_why_for_what_a_design_cant_keep() {
     let mut h = plate_pin_and_stop();
     let corner = Sel::Vertex { body: "Plate".into(), point: cad_values::Vec3::new(0.0, 0.0, 10.0) };
     let plane = Sel::Plane { name: "XY".into(), feature: None };
+    h.app.run("inspect.section", json!({"plane": "XZ", "at": 20})).unwrap();
+    let cut = Sel::CutFace { body: "Plate".into(), plane: 1, point: cad_values::Vec3::new(5.0, 20.0, 5.0) };
     for (picks, row, why) in [
         (vec![corner.clone()], "measure_item_0_0", "Points can't be kept yet"),
         (vec![plane.clone()], "measure_item_0_0", "Planes, axes and construction points can't be kept yet"),
+        (vec![cut.clone()], "measure_item_0_0", "The cut face of a section can't be kept"),
+        (vec![plane.clone(), cut], "distance", "Planes, axes and construction points can't be kept yet"),
         (vec![corner, plane], "distance", "Points can't be kept yet"),
     ] {
         press(&mut h, "measure:spacing");
@@ -1262,4 +1266,90 @@ fn a_kept_measurement_is_lit_renamed_picked_again_and_deleted_from_its_list() {
     h.app.run("edit.undo", json!({})).unwrap();
     crate::kept_measurements::settle(&mut h);
     assert_painted(&mut h, &["KEPT (3)", "Stop gap", "0.300 mm"], &[]);
+}
+
+/// With another row picked in the list, the view lights what that one measures from the first
+/// frame on, never what the row before measured.
+#[test]
+fn picking_another_kept_measurement_lights_it_at_once() {
+    let mut h = plate_pin_and_stop();
+    keep_the_three(&mut h);
+    let ids: Vec<_> = h.app.session.doc.measurements.iter().map(|m| m.id).collect();
+    let lit = |h: &Harness| -> Vec<String> {
+        let faces = h.app.highlighted().into_iter().filter_map(|s| if let Sel::Face { body, .. } = s { Some(body) } else { None });
+        faces.collect::<std::collections::BTreeSet<_>>().into_iter().collect()
+    };
+    let bodies = [["Pin", "Plate"], ["Plate", "Stop"]];
+    press(&mut h, &format!("dialog:list:kept_{}", ids[0]));
+    assert_eq!((crate::kept_measurements::chosen(&h), lit(&h)), (Some(ids[0]), bodies[0].map(String::from).to_vec()));
+    for next in [1, 0] {
+        let row = json!({"handle": format!("dialog:list:kept_{}", ids[next])});
+        h.step(&json!({"move": row})).unwrap();
+        let [x, y] = h.at(&row).unwrap();
+        let pos = egui::pos2(x as f32, y as f32);
+        let button = |pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        let mut events = vec![vec![button(true)], vec![button(false)], vec![], vec![], vec![]];
+        for (i, events) in events.drain(..).enumerate() {
+            h.frame_with(events);
+            let now = crate::kept_measurements::chosen(&h).unwrap();
+            let which = usize::from(now == ids[1]);
+            assert_eq!(lit(&h), bodies[which], "frame {i} with measurement {which} picked");
+        }
+        assert_eq!(crate::kept_measurements::chosen(&h), Some(ids[next]));
+        h.frames(30);
+    }
+}
+
+/// Measure's "Area inside several edges" option (#37717): off, a third pick starts over; on, the
+/// edges round an opening add up to the area inside and the perimeter. It and the spacing option
+/// turn each other off.
+#[test]
+fn measure_area_option_gives_the_area_inside_an_opening() {
+    let mut h = Harness::new();
+    h.app.home.open = false;
+    h.app.preferences.length_decimals = 2;
+    h.app.set_origin_shown(false);
+    h.app.run("solid.box", json!({"length":40,"width":24,"height":5,"corner":[-20,-12,0],"body_name":"Plate"})).unwrap();
+    h.app.run("solid.box", json!({"length":10,"width":6,"height":5,"corner":[-5,-3,0],"operation":"cut"})).unwrap();
+    h.app.start("inspect.measure");
+    h.call("ui.view", json!({"view":"top"}));
+    h.call("ui.view", json!({"view":"fit"}));
+    let pick = |h: &mut Harness, [x, y]: [f64; 2]| {
+        let point = cad_values::Vec3::new(x, y, 5.0);
+        let index = {
+            let st = crate::open_meshing::session_world(&h.app.session);
+            let mesh = st.body("Plate").unwrap().mesh();
+            mesh.edges.iter().position(|e| e.windows(2).any(|w| point.dist_to_segment(w[0], w[1]) < 1e-6)).unwrap()
+        };
+        let mut d = h.app.dialog.take().unwrap();
+        d.pick(&h.app.session, Sel::Edge { body: "Plate".into(), index, point });
+        h.app.dialog = Some(d);
+    };
+    let sides = [[-5.0, 0.0], [5.0, 0.0], [0.0, 3.0], [0.0, -3.0]];
+    for side in &sides[..3] {
+        pick(&mut h, *side);
+    }
+    assert_eq!(measure_picks(&h), 1, "off, a third pick starts over from itself");
+
+    h.step(&json!({"click":{"handle":"measure:spacing"}})).unwrap();
+    h.step(&json!({"click":{"handle":"measure:enclosed"}})).unwrap();
+    h.frames(3);
+    assert!(matches!(&h.app.dialog.as_ref().unwrap().kind, Kind::Measure { spacing: false, enclosed: true, .. }));
+    for side in [sides[0], sides[1]] {
+        pick(&mut h, side);
+    }
+    h.frames(2);
+    let text = painted_text(&mut h);
+    assert!(text.iter().any(|s| s.contains("one closed loop")), "three sides: {text:?}");
+    pick(&mut h, sides[3]);
+    h.frames(2);
+    let text = painted_text(&mut h);
+    for want in ["Enclosed area", "60.00 mm²", "Perimeter", "32.00 mm"] {
+        assert!(text.iter().any(|s| s == want), "{want}: {text:?}");
+    }
+    let place = |of: &str| text.iter().position(|s| s.starts_with(of)).unwrap();
+    assert!(place("Enclosed area") < place("Item 1"), "the area comes before the edges' lengths: {text:?}");
+    h.step(&json!({"click":{"handle":"measure:spacing"}})).unwrap();
+    h.frames(3);
+    assert!(matches!(&h.app.dialog.as_ref().unwrap().kind, Kind::Measure { spacing: true, enclosed: false, .. }));
 }

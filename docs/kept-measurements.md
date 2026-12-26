@@ -6,7 +6,7 @@ A distance, a diameter or another figure that the design remembers and measures 
 
 Every result in **Measure** that a design can keep has a **Keep** button: a pair's distance, centre distance, closest and farthest distance and angle, and each picked item's own diameter, radius, length, area or arc angle. A click keeps that value under a default name, such as `Distance 1`.
 
-The button is off where the design has no lasting way back to what was picked, and says why: a point, sketch geometry, a plane, an axis, a construction point, or a face or edge of a mesh body. Offsets in X, Y and Z, perimeters, slot sizes, second moments of area and positions are no kept values and have no button.
+The button is off where the design has no lasting way back to what was picked, and says why: a point, sketch geometry, a plane, an axis, a construction point, a face or edge of a mesh body, or the cut face of a section, which goes with the section. Offsets in X, Y and Z, perimeters, the area inside several edges, slot sizes, second moments of area and positions are no kept values and have no button.
 
 Under the results, **Kept** lists every kept measurement of the design with its value in the design's units:
 
@@ -39,7 +39,7 @@ Adding, editing and deleting are one undo step each. All four need no window and
 ]}
 ```
 
-An item is a `face`, an `edge` or a whole `body`. A face or an edge is picked by a point on it (`at`, where the design shows it) or by its `index`; which one a point lies on is decided with exact geometry. Points of a sketch, vertices, construction geometry and the faces and edges of a mesh body have no lasting name yet and are refused.
+An item is a `face`, an `edge` or a whole `body`. A face or an edge is picked by a point on it (`at`, where the design shows it) or by its `index`; which one a point lies on is decided with exact geometry. Points of a sketch, vertices, construction geometry and the faces and edges of a mesh body have no lasting name yet and are refused. So is the cut face of a section, which goes with the section.
 
 ## What is measured
 
@@ -71,7 +71,7 @@ Faces, edges and bodies are found as a [review markup](review-markups.md) finds 
 
 The point goes with the body. It is kept where the feature that made the body put it, and the steps after that which move the body, a Move in place or a move to another component, are applied to it as they are in the design now. So a step that is suppressed, rolled back, edited or deleted takes the point along. What is joined into another body goes where that body goes from then on, not where it went before. A face that became one with a face of that body is not the one measured any more, so its measurement is lost. It matters where several edges have one name, as the four edges of a flat surface do: of those, the middle of the one picked is kept. When a change of the shape leaves the point beside them, the nearest one is taken only if every other is at least twice as far. Else, and where two of them meet at the point, the measurement is lost rather than read off the wrong edge.
 
-They are looked up in the body's own component, then measured in the placement they were picked in, kept with its full path. So a moved component keeps its measurements and gives the new distance, and two placements of one component stay two things. A placement moved into another component takes them along. A part extracted to a file of its own, replaced with a link, or brought back by Break Link keeps them too, as do the parts inside it. A body of separate pieces is a body for each piece in a link: its faces and edges are measured on the piece that has them, and a measurement of the whole body is lost. Where the placement can't be told any more, the measurement is lost: it never takes the number of another placement, also when a subassembly is placed twice and the same part is in both. A position not captured yet counts, as does an exploded view: the number belongs to what is shown.
+They are looked up in the body's own component, then measured in the placement they were picked in, kept with its full path. So a moved component keeps its measurements and gives the new distance, and two placements of one component stay two things. A placement moved into another component takes them along. A part extracted to a file of its own, replaced with a link, or brought back by Break Link keeps them too, as do the parts inside it. A body of separate pieces is a body for each piece in a link: its faces and edges are measured on the piece that has them, and a measurement of the whole body is lost. Several placements of a part at one place are a body each in the link, and each measurement stays with its own. Where the placement can't be told any more, the measurement is lost: it never takes the number of another placement, also when a subassembly is placed twice and the same part is in both. A position not captured yet counts, as does an exploded view: the number belongs to what is shown.
 
 ## What is saved
 
