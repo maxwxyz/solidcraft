@@ -1707,6 +1707,35 @@ fn annotation_compare_carries_a_datum_that_is_open_or_moved_to_the_frames_that_n
     assert!(row["causes"][0]["why"].as_str().unwrap().starts_with("datum C: "), "{row}");
 }
 
+/// A datum that only one of the two frames names is open as well when it isn't found: what that frame
+/// asks for isn't known then. Found, it is one more datum.
+#[test]
+fn annotation_compare_opens_a_frame_with_a_datum_of_its_own_that_is_not_found() {
+    let (mut s, _, _, [_, profile, _]) = annotated_plate();
+    let saved = SavedVersion::of(&s, "one_datum");
+    let row = |s: &mut Session, saved: &SavedVersion| compared(&run(s, "annotation.compare", json!({"path": saved.path})), "frame", profile);
+    let name = |s: &mut Session, letters: &[&str]| {
+        let datums: Vec<Value> = letters.iter().map(|l| json!({"letters": l})).collect();
+        run(s, "annotation.frame.edit", json!({"frame": profile, "set": {"datums": datums}}));
+    };
+    name(&mut s, &["A", "B"]);
+    let other = reason("datums", "changed");
+    let found = row(&mut s, &saved);
+    assert_eq!((found["change"].as_str(), reasons(&found)), (Some("changed"), vec![other.clone()]), "{found}");
+
+    let left = s.doc.annotations.planes[0].datums[1].id;
+    run(&mut s, "annotation.datum.delete", json!({"datum": left}));
+    let gone = SavedVersion::of(&s, "datum_gone");
+    let causes = vec![other, reason("datum_feature", "unresolved")];
+    let added = row(&mut s, &saved);
+    assert_eq!((added["change"].as_str(), reasons(&added)), (Some("unresolved"), causes.clone()), "{added}");
+    assert_eq!(added["causes"][1]["why"], "in the open design: no datum feature B", "{added}");
+    name(&mut s, &["A"]);
+    let dropped = row(&mut s, &gone);
+    assert_eq!((dropped["change"].as_str(), reasons(&dropped)), (Some("unresolved"), causes), "{dropped}");
+    assert_eq!(dropped["causes"][1]["why"], "in the saved design: no datum feature B", "{dropped}");
+}
+
 /// One face, but another side of it, and corners that moved together: the size and the names stay.
 #[test]
 fn annotation_compare_sees_another_side_of_a_face_and_corners_that_moved() {
@@ -1812,6 +1841,110 @@ fn annotation_compare_sees_a_size_that_measures_another_way_on_a_turned_plane() 
     along[2..].iter().for_each(|row| is(row, "presentation_only", vec![turned.clone()]));
     is(&across, "tighter", vec![turned.clone(), tighter]);
     is(&face, "presentation_only", vec![turned]);
+}
+
+/// A plate with two bores of radius 5, 40 apart along X, and an annotation plane through three points on
+/// its top.
+fn two_equal_bores() -> (Session, u64) {
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length": 80, "width": 40, "height": 10, "body_name": "Plate"}));
+    for (x, name) in [(20, "Left"), (60, "Right")] {
+        let bore = json!({"radius": 5, "height": 12, "base": [x, 20, -1], "operation": "cut", "targets": ["Plate"], "name": name});
+        run(&mut s, "solid.cylinder", bore);
+    }
+    let point = |p: [i32; 3]| json!({"point": p});
+    let axes = json!({"a": point([0, 0, 10]), "b": point([80, 0, 10]), "c": point([0, 40, 10]), "name": "Reading"});
+    run(&mut s, "construct.plane.three_points", axes);
+    let plane = run(&mut s, "annotation.plane.add", json!({"on": {"plane": "Reading"}}))["plane"].as_u64().unwrap();
+    (s, plane)
+}
+
+/// From the far edge of one bore to the near edge of another: the order the two were picked in is no
+/// change, and the far edge of the other one is, though it is 40 off between equal bores too. It is so
+/// for their rims and for the circles of a face projected whole.
+#[test]
+fn annotation_compare_tells_which_of_two_circles_is_measured_to_its_far_edge() {
+    let (s, plane) = two_equal_bores();
+    // The dimension from the far edge of one of the two to the other, and a frame on it.
+    let measure = |s: &mut Session, two: [&Value; 2], far: &Value| {
+        let size = json!({"sketch": plane, "entities": two, "far": [far], "type": "aligned", "text_at": [40, 50]});
+        run(s, "sketch.dimension", size);
+        let id = s.doc.annotations.planes[0].sketch.constraints.last().unwrap().id.clone();
+        let frame = json!({"plane": plane, "controls": {"dimension": id}, "at": [40, 60], "characteristic": "position", "tolerance_mm": 0.1});
+        (id, run(s, "annotation.frame.add", frame)["id"].clone())
+    };
+    let change = |row: &Value| (row["change"].as_str().unwrap().to_owned(), reasons(row));
+    let is = |change: &str, causes: Vec<(String, String)>| (change.to_owned(), causes);
+    let other = reason("measures", "changed");
+
+    let rim = |x: i32| json!({"edge": [x, 20, 10], "body": "Plate"});
+    let whole = {
+        let mut s = s.scratch();
+        run(&mut s, "sketch.project", json!({"sketch": plane, "refs": [{"face": [40, 20, 10], "body": "Plate"}]}));
+        let sketch = &s.doc.annotations.planes[0].sketch;
+        let at = |x: f64| {
+            let round = |c: &&solidcraft_sketch::Curve| matches!(c.kind, solidcraft_sketch::CurveKind::Circle { c, .. } if sketch.point(c).is_some_and(|p| (p.x - x).abs() < 1e-6));
+            json!(sketch.curves.iter().find(round).unwrap().id)
+        };
+        let two = [at(20.0), at(60.0)];
+        (s, two)
+    };
+    for (what, (base, [left, right])) in [("rims", (s, [rim(25), rim(65)])), ("a face", whole)] {
+        let mut s = base.scratch();
+        measure(&mut s, [&left, &right], &left);
+        let saved = SavedVersion::of(&s, "far_edge");
+        for (two, far, expected) in [
+            ([&right, &left], &left, is("unchanged", vec![])),
+            ([&left, &right], &right, is("changed", vec![other.clone()])),
+            ([&right, &left], &right, is("changed", vec![other.clone()])),
+        ] {
+            let mut s = base.scratch();
+            let (size, frame) = measure(&mut s, two, far);
+            let reply = run(&mut s, "annotation.compare", json!({"path": saved.path}));
+            let (size, frame) = (compared(&reply, "dimension", size), compared(&reply, "frame", frame));
+            assert_eq!(size["after"]["text"], "40", "{size}");
+            assert_eq!((change(&size), change(&frame)), (expected.clone(), expected), "{what}, {two:?}, {far}: {reply}");
+        }
+    }
+}
+
+/// Without an id in common a dimension to the far edge of a bore goes with the one to the same bore's,
+/// in whichever order the two were picked, and only without such a one with the other's. Where the bores
+/// are on the plane doesn't matter: turned by half a turn it shows each where the other was.
+#[test]
+fn annotation_compare_finds_a_far_edge_by_its_own_circle() {
+    let (mut s, plane) = two_equal_bores();
+    let rim = |x: i32| json!({"edge": [x, 20, 10], "body": "Plate"});
+    let (left, right) = (rim(25), rim(65));
+    let far = |s: &mut Session, two: [&Value; 2], far: &Value| {
+        run(s, "sketch.dimension", json!({"sketch": plane, "entities": two, "far": [far], "type": "aligned", "text_at": [40, 50]}));
+    };
+    let base = s.scratch();
+    far(&mut s, [&left, &right], &left);
+    let saved = SavedVersion::of(&s, "far_circle");
+    let row = |s: &mut Session, id: &str| {
+        let row = compared(&run(s, "annotation.compare", json!({"path": saved.path})), "dimension", id);
+        (row["change"].as_str().unwrap().to_owned(), row["matched_by"].as_str().map(str::to_owned), reasons(&row))
+    };
+    let is = |change: &str, by: Option<&str>, causes: Vec<(String, String)>| (change.to_owned(), by.map(str::to_owned), causes);
+
+    // The plate's front edge takes the id the saved dimension had.
+    let mut other = base.scratch();
+    run(&mut other, "sketch.dimension", json!({"sketch": plane, "entities": [{"edge": [40, 0, 10], "body": "Plate"}], "text_at": [40, -10]}));
+    far(&mut other, [&left, &right], &right);
+    assert_eq!(row(&mut other, "k2"), is("changed", Some("type_and_faces"), vec![reason("measures", "changed")]));
+    far(&mut other, [&right, &left], &left);
+    assert_eq!(row(&mut other, "k3"), is("unchanged", Some("type_and_faces"), vec![]));
+    assert_eq!((row(&mut other, "k1"), row(&mut other, "k2")), (is("added", None, vec![]), is("added", None, vec![])));
+
+    let turned = json!({"feature": "Reading", "set": {"plane": {"a": {"p": [80, 40, 10]}, "b": {"p": [0, 40, 10]}, "c": {"p": [80, 0, 10]}}}});
+    let plane_turned = reason("plane", "presentation_only");
+    run(&mut s, "timeline.edit", turned.clone());
+    assert_eq!(row(&mut s, "k1"), is("presentation_only", Some("id"), vec![plane_turned.clone()]));
+    let mut other = base.scratch();
+    far(&mut other, [&left, &right], &right);
+    run(&mut other, "timeline.edit", turned);
+    assert_eq!(row(&mut other, "k1"), is("changed", Some("id"), vec![reason("measures", "changed"), plane_turned]));
 }
 
 /// A projection whose placement was deleted keeps its last geometry: the dimension on it, and the datum
