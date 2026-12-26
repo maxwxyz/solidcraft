@@ -86,7 +86,7 @@ New tests:
 - `solidcraft-engine`: 9, for the four commands with undo, refused input, a lost edge, units and number formats, following the view and the part, moving, deleting and the four export formats, turning a view, copying a view, and a view of another design
 - `solidcraft-ui-egui`: 3, for placing, editing with another edge picked, and the preview being what is placed
 
-Run at 6c8cb4ff91; the two commits after it change only the panel of the tool, its labels and interface tests:
+Run at 6c8cb4ff91; the commits after it change only the panel of the tool, its labels and interface tests:
 
 - `solidcraft-engine`, filters `drawing` and `schema::`: 2257 passed, 4 marked ignored
 - `solidcraft-doc`, filter `drawing`: 519 passed, 2 marked ignored
@@ -96,11 +96,16 @@ Run at 40240c1a5d:
 
 - `solidcraft-ui-egui`, the drawing workspace, message catalogue, translation and icon tests: 815 passed, 2 marked ignored
 - `solidcraft-geom`, filters `edge_indication` and `paper`: 97 passed
+- `solidcraft-io`, filter `paper`: 119 passed
 - `cargo clippy --all-targets -- -D warnings` for `solidcraft-ui-egui`: clean
 - `cargo xtask` `fmt --check`, `assets`, `icons`, `licences --check`, `lists`, `skills`, `layers`, `package-includes`, `ui-containers`, `mesh-decisions`, `app-geometry`, `maths-copies`, `raw-files`, `ui-text-ids` and `i18n --check`: all passed
 - the check that pending design format changes merge and fold: passed
 
-Open: `cargo xtask ui-modules` fails at 40240c1a5d with "new legacy handler drawing_workspace/edge_indication.rs" and is being fixed. The `solidcraft-io` tests for paper and `icon_audit` are still running.
+Run at 2979291667, which registers the tool with the command registry instead of adding it to the frozen viewport inventory:
+
+- `cargo xtask` `ui-modules`, `fmt --check`, `lists`, `layers`, `ui-containers`, `app-geometry`, `ui-text-ids` and `raw-files`: all passed
+
+Still running at 2979291667, results to be added here: the `solidcraft-ui-egui` tests with the command registry check, `icon_audit`, Clippy for `solidcraft-ui-egui`, and then all library tests of `solidcraft-ui-egui`.
 
 Not run here: the full workspace test run and the browser build. A drawing with these symbols was not opened in an older release; a test covers what this version does with data from a newer one.
 
