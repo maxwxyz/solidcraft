@@ -583,6 +583,55 @@ fn run_update_links_saves_design_when_chamfer_loses_reference_but_refuses_step_e
     assert!((actual_volume - expected_volume).abs() < 1.0, "expected {expected_volume}, got {actual_volume}");
 }
 
+/// `component.update_links` goes on past a linked design it cannot read: the step succeeds, and that
+/// component keeps its old bodies. (With no link readable the step fails instead.) `run` and `eval` name it on stderr, `--quiet` included.
+#[test]
+fn a_link_update_links_could_not_update_is_named_on_stderr() {
+    let dir = Scratch::new();
+    let part = dir.0.join("part.sc");
+    let other = dir.0.join("other.sc");
+    let design = dir.0.join("asm.sc");
+    let script = |name: &str, commands: Value| {
+        let path = dir.0.join(name);
+        std::fs::write(&path, json!({ "commands": commands }).to_string()).unwrap();
+        path
+    };
+
+    let make_part = script("part.json", json!([{"command": "solid.box", "params": {"length": 2, "width": 3, "height": 4}}]));
+    for path in [&part, &other] {
+        let output = cli().arg("run").arg(&make_part).arg("--save").arg(path).arg("--quiet").output().unwrap();
+        assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    }
+    let insert = script(
+        "asm.json",
+        json!([
+            {"command": "component.insert_design", "params": {"path": &part, "name": "Pin"}},
+            {"command": "component.insert_design", "params": {"path": &other, "name": "Cap"}},
+        ]),
+    );
+    let output = cli().arg("run").arg(&insert).arg("--save").arg(&design).arg("--quiet").output().unwrap();
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+
+    let update = script("update.json", json!([{"command": "component.update_links", "params": {}}]));
+    let note = "warning: component.update_links: Pin keeps its bodies: ";
+    let run = |extra: &[&str]| cli().arg("run").arg(&update).arg("--in").arg(&design).args(extra).output().unwrap();
+    let readable = run(&["--quiet"]);
+    assert!(readable.status.success(), "{}", String::from_utf8_lossy(&readable.stderr));
+    assert!(!String::from_utf8_lossy(&readable.stderr).contains("keeps its bodies"));
+
+    std::fs::remove_file(&part).unwrap();
+    for extra in [&["--quiet"][..], &["--results"][..]] {
+        let output = run(extra);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{extra:?}: {stderr}");
+        assert!(stderr.contains(note), "{extra:?}: {stderr}");
+    }
+    let output = cli().arg("eval").arg(&update).arg("--in").arg(&design).arg("--quiet").output().unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "{stderr}");
+    assert!(stderr.contains(note), "{stderr}");
+}
+
 /// #25680: a body the kernel cannot measure is left out of every total, so the measurement reads as
 /// an empty part (`total` holds `-0.0` and no faces) while every step of the script worked. Only
 /// `unmeasured_bodies` and that body's own `error` said so, and the run exited 0; `run` and `eval`
@@ -747,36 +796,4 @@ fn grazing_cut_names_the_original_selectable_face() {
         }
     }
     assert!(missing_hints.is_empty(), "missing or incorrect grazing-cut face hints:\n{}", missing_hints.join("\n"));
-}
-
-/// What a STEP file states about its handling is a note on stderr for each rule and no warning, so
-/// `--fail-on-import-warnings` goes on; a class that says nothing is no note (#40825).
-#[test]
-fn what_a_step_file_states_about_its_handling_is_a_note_and_no_warning() {
-    let dir = Scratch::new();
-    let part = dir.0.join("part.step");
-    let mut session = solidcraft_engine::Session::default();
-    session.execute("solid.box", &json!({"length": 40, "width": 30, "height": 10})).unwrap();
-    session.execute("file.export", &json!({"path": part})).unwrap();
-    let text = std::fs::read_to_string(&part).unwrap();
-    let (head, tail) = text.rsplit_once("ENDSEC;").unwrap();
-    let class = |k: usize, name: &str, purpose: &str| format!("#{}=SECURITY_CLASSIFICATION('{name}','{purpose}',#90001);\n", 90_002 + k);
-    let eval = |classes: &str, after: &str| {
-        let level = "#90001=SECURITY_CLASSIFICATION_LEVEL('confidential');\n";
-        std::fs::write(&part, format!("{head}{level}{classes}ENDSEC;{tail}{after}")).unwrap();
-        let output = cli().args(["eval", "--fail-on-import-warnings"]).arg(&part).output().unwrap();
-        let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
-        assert!(output.status.success(), "{stderr}");
-        stderr
-    };
-    assert!(!eval(&class(0, "", ""), "").contains("states"), "a class that says nothing");
-    let stderr = eval(&class(0, "", "export controlled"), "SIGNATURE;\nAAAA\nENDSEC;\n");
-    for rule in ["security class \"confidential\", purpose \"export controlled\", for no part the file names", "1 signature, not checked"] {
-        assert_eq!(stderr.matches(&format!("part.step: note: the file states {rule}\n")).count(), 1, "{stderr}");
-    }
-    // More classes than are listed are no warning either.
-    let many: String = (0..101).map(|k| class(k, &format!("Rule {k}"), "")).collect();
-    let stderr = eval(&many, "");
-    assert_eq!(stderr.matches("part.step: note: the file states security class ").count(), 100, "{stderr}");
-    assert!(stderr.contains("part.step: note: the file states 1 more security class, not listed\n"), "{stderr}");
 }

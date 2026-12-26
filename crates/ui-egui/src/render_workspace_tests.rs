@@ -340,7 +340,7 @@ fn environment_ring_fixture() -> Harness {
     let mut h = environment_editor_fixture();
     enter(&mut h.app, true).unwrap();
     inspector::select_editor(&mut h.app, inspector::Editor::Environment);
-    h.app.preferences.nav = crate::prefs::OPENSCAD_NAV.into();
+    h.app.preferences.navigation.nav = crate::prefs::OPENSCAD_NAV.into();
     h.app.cam.fit(&solidcraft_engine::render::view_bounds(&solidcraft_engine::product_scene::extract(&h.app.session).unwrap().bounds));
     environment_ring_frame(&mut h, egui::Modifiers::NONE, vec![]);
     h
@@ -2769,8 +2769,8 @@ fn result_navigation_uses_shared_pan_zoom_and_leaves_product_camera_unchanged() 
     enter(&mut h.app, true).unwrap();
     inspector::select_editor(&mut h.app, inspector::Editor::Output);
     h.app.ui.perspective = true;
-    h.app.preferences.smooth_wheel_zoom = false;
-    h.app.preferences.zoom_reverse = false;
+    h.app.preferences.navigation.smooth_wheel_zoom = false;
+    h.app.preferences.navigation.zoom_reverse = false;
     let preview = h.app.cam;
     let draft = serde_json::to_value(&h.app.render_workspace.view.draft).unwrap();
     let dirty = h.app.render_workspace.view.dirty;
@@ -3491,9 +3491,9 @@ fn nav_app(render: bool, preset: &str, around: crate::prefs::OrbitAround) -> cra
         enter(&mut app, true).unwrap();
         assert!(active(&app));
     }
-    app.preferences.nav = preset.into();
-    app.preferences.orbit_around = around;
-    app.preferences.zoom_to_cursor = true;
+    app.preferences.navigation.nav = preset.into();
+    app.preferences.navigation.orbit_around = around;
+    app.preferences.navigation.zoom_to_cursor = true;
     app.ui.perspective = true;
     let mut cam = Camera { fov: 0.6, ..Default::default() };
     cam.set_view(solidcraft_viewport::StandardView::Iso);
@@ -3509,7 +3509,8 @@ fn render_preview_navigates_like_the_modelling_viewport_in_every_preset() {
     use egui::{Event, Modifiers, PointerButton, pos2, vec2};
     let none = Modifiers::NONE;
     let chords = [none, Modifiers::SHIFT, Modifiers::CTRL, Modifiers::ALT, Modifiers::SHIFT | Modifiers::ALT];
-    let arounds = [crate::prefs::OrbitAround::ViewCentre, crate::prefs::OrbitAround::Cursor, crate::prefs::OrbitAround::Origin];
+    use crate::prefs::OrbitAround;
+    let arounds = [OrbitAround::ModelCentre, OrbitAround::ViewportCentre, OrbitAround::Cursor, OrbitAround::Origin];
     for preset in crate::prefs::NAV_PRESETS.iter().map(|p| p.id) {
         for around in arounds {
             let (design_ctx, render_ctx) = (crate::fonts::test_context(), crate::fonts::test_context());
@@ -3544,7 +3545,7 @@ fn render_preview_navigates_like_the_modelling_viewport_in_every_preset() {
                     for _ in 0..30 {
                         both(vec![], none, &mut design, &mut render);
                     }
-                    if around == crate::prefs::OrbitAround::ViewCentre {
+                    if around == crate::prefs::OrbitAround::ModelCentre {
                         // The modelling viewport turns about the point Home centres the model on (#14651), a
                         // little below the view's centre; the Render preview frames its own picture and turns
                         // about its target. The turn itself is the same, only the point it holds still differs.
@@ -3583,7 +3584,7 @@ fn render_preview_navigates_like_the_modelling_viewport_in_every_preset() {
                 both(vec![Event::PointerMoved(empty)], mods, &mut design, &mut render);
                 both(vec![Event::PointerMoved(empty + vec2(25.0, 15.0))], mods, &mut design, &mut render);
                 both(vec![Event::PointerMoved(empty)], none, &mut design, &mut render);
-                if around == crate::prefs::OrbitAround::ViewCentre {
+                if around == crate::prefs::OrbitAround::ModelCentre {
                     // As for the drags above: same turn, different point held still.
                     let (d, r) = (design.cam, render.cam);
                     assert!(
@@ -3605,8 +3606,8 @@ fn render_preview_navigates_like_the_modelling_viewport_in_every_preset() {
 fn render_workspace_view_keys_double_middle_click_and_navigators_work() {
     for style in [crate::prefs::NavigatorStyle::Axes, crate::prefs::NavigatorStyle::Custom] {
         let mut h = Harness::new();
-        h.app.preferences.navigator_style = style;
-        h.app.preferences.look_at_anim = false;
+        h.app.preferences.navigation.navigator_style = style;
+        h.app.preferences.navigation.look_at_anim = false;
         h.app.run("solid.box", json!({"length":40,"width":30,"height":20,"body_name":"Product"})).unwrap();
         enter(&mut h.app, true).unwrap();
         inspector::select_editor(&mut h.app, inspector::Editor::Output);
@@ -3816,6 +3817,8 @@ fn render_only_revisions_preserve_model_source_bindings() {
     setups::persist_editor(&mut h.app, &before).unwrap();
     assert_ne!(h.app.session.design_token(), token, "saved Render settings are a committed edit");
     assert!(setups::same_model_source(&h.app, &Arc::downgrade(&source)), "history tracking does not change derived geometry");
+    h.app.run("appearance.identification_color", json!({"body":"Target","color":"#ff0000"})).unwrap();
+    assert!(setups::same_model_source(&h.app, &Arc::downgrade(&source)), "identification colours leave the rendered finish unchanged");
     h.app.run("appearance.assign", json!({"bodies":["Target"],"color":"#123456"})).unwrap();
     assert!(!setups::same_model_source(&h.app, &Arc::downgrade(&source)), "material changes still invalidate the source");
 }
@@ -6425,7 +6428,7 @@ fn render_workspace_pick_filter_rejects_invalid_requests_atomically() {
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn render_workspace_product_pass_draws_only_requested_face_or_body_overlay() {
-    let mut app = nav_app(true, "fusion", crate::prefs::OrbitAround::ViewCentre);
+    let mut app = nav_app(true, "fusion", crate::prefs::OrbitAround::ModelCentre);
     let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(256.0, 256.0));
     app.viewport.rect = Some(rect);
     let proj = crate::viewport::projection(&app, rect);
@@ -6466,7 +6469,7 @@ fn render_workspace_pick_projection_matches_orthographic_and_custom_perspective_
     use cad_values::Vec3;
     use egui::{Event, Modifiers, PointerButton};
     for fov in [0.0, 0.6, 1.1] {
-        let mut app = nav_app(true, "fusion", crate::prefs::OrbitAround::ViewCentre);
+        let mut app = nav_app(true, "fusion", crate::prefs::OrbitAround::ModelCentre);
         app.cam.fov = fov;
         let ctx = crate::fonts::test_context();
         let mut time = 0.0;
@@ -6519,7 +6522,7 @@ fn navigation_bar_render_canvases_filter_slots_and_keep_product_fit() {
     let mut h = Harness::new();
     h.app.run("solid.box", json!({"length":10,"width":20,"height":5})).unwrap();
     enter(&mut h.app, true).unwrap();
-    h.app.preferences.look_at_anim = false;
+    h.app.preferences.navigation.look_at_anim = false;
     h.settle();
     assert_eq!(crate::navigation_bar_view::canvas_caps(&h.app), crate::navigation::NavCaps::RENDER);
     // The product preview picks (#6426), so the slots that need a pick are on the bar there too.
@@ -8472,7 +8475,7 @@ fn render_results_compare_divider_drag_clamps_and_blocks_all_camera_input() {
     let pending = h.app.run("render.start", json!({"settings":{"width":16,"height":16}})).unwrap()["job"].clone();
     assert!(!h.app.render_workspace.view.follow_job, "new job previews must not replace comparison framing");
     h.frames(3);
-    h.app.preferences.nav = "maya".into();
+    h.app.preferences.navigation.nav = "maya".into();
     h.app.render_workspace.view.result_scale = ResultScale::Free;
     let product = h.app.cam;
     let result = h.app.render_workspace.view.result_camera;
@@ -12311,8 +12314,8 @@ fn gray_canvas_empty_space_orbit_ignores_cropped_geometry_and_its_hidden_surface
         h.app.render_workspace.view.live_paused = true;
         h.app.render_workspace.view.draft.width = 160;
         h.app.render_workspace.view.draft.height = 120;
-        h.app.preferences.nav = preset.into();
-        h.app.preferences.orbit_around = crate::prefs::OrbitAround::Cursor;
+        h.app.preferences.navigation.nav = preset.into();
+        h.app.preferences.navigation.orbit_around = crate::prefs::OrbitAround::Cursor;
         h.app.viewport.nav = None;
         h.app.cancel_view_animation();
         h.app.cam = Camera { target: Vec3::ZERO, distance: 100.0, fov: 0.0, yaw: 0.0, pitch: std::f64::consts::FRAC_PI_2, ..h.app.cam };
@@ -15968,7 +15971,7 @@ fn host_result_controls_shield_wheel_and_comparison_divider_keeps_capture() {
     crate::panel_runtime::enable_host_specimen(&mut h.app, "docks").unwrap();
     h.app.run("render.compare", json!({"left":0,"right":1})).unwrap();
     h.frames(4);
-    h.app.preferences.nav = "maya".into();
+    h.app.preferences.navigation.nav = "maya".into();
     h.app.render_workspace.view.result_scale = ResultScale::Free;
     let product = h.app.cam;
     let image = h.app.render_workspace.view.result_camera;
@@ -16030,8 +16033,8 @@ fn host_panel_capture_blocks_result_navigation_through_release() {
             h.frames(4);
             h.app.pending_fit = None;
             h.app.cancel_view_animation();
-            h.app.preferences.nav = "maya".into();
-            h.app.preferences.smooth_wheel_zoom = false;
+            h.app.preferences.navigation.nav = "maya".into();
+            h.app.preferences.navigation.smooth_wheel_zoom = false;
             h.app.render_workspace.view.result_scale = ResultScale::Free;
             let product = h.app.cam;
             let image = h.app.render_workspace.view.result_camera;

@@ -9,7 +9,6 @@
 
 mod checks;
 mod free_curves;
-mod handling;
 pub mod p21;
 mod parallel;
 mod pmi;
@@ -32,7 +31,7 @@ pub use pmi::{ReadPmi, step_read_pmi};
 /// What an import brought in and its warnings, as values: kernel-api's, so a build without
 /// solidcore names them too.
 pub use solidcraft_kernel_api::import::{
-    Handling, ImportCheckProgress, ImportCheckStage, ImportCheckWait, ImportIssue, IssueKind, LeftOut, StepMetadata, StepNode,
+    ImportCheckProgress, ImportCheckStage, ImportCheckWait, ImportIssue, IssueKind, LeftOut, StepMetadata, StepNode,
 };
 pub use store::{ImportStore, finish_kept_imports, set_import_store, wait_for_kept_imports, with_import_store};
 
@@ -425,9 +424,6 @@ struct Reader {
     node_placed: HashSet<(u64, [u64; 16])>,
     /// Occurrences and mapped representations visited so far.
     visits: usize,
-    /// How many times the walk placed each product definition, and each usage its component. What
-    /// it left out at one of its limits is not in it.
-    placed: HashMap<u64, usize>,
     /// Items whose meshing was checked.
     unmeshed_checked: HashSet<u64>,
     /// Edges split for sheet faces (`ImportReport::split_edges`), over the parts read.
@@ -513,7 +509,6 @@ impl Reader {
             node_items: HashSet::new(),
             node_placed: HashSet::new(),
             visits: 0,
-            placed: HashMap::new(),
             unmeshed_checked: HashSet::new(),
             split_edges: 0,
             modelling_checked: HashSet::new(),
@@ -1616,7 +1611,7 @@ impl Reader {
     }
 
     fn product_name(&self, pd: u64) -> String {
-        self.given_product_name(pd).unwrap_or("Import").to_string()
+        self.given_product_name(pd).unwrap_or_else(|| "Import".into())
     }
 
     /// The name (else the id) the file gives the product of definition `pd`; `None` when it
@@ -1624,7 +1619,7 @@ impl Reader {
     /// name of the product's shape representation, where the file names it: Onshape writes each
     /// part's and sub-assembly's own name there. Any other name, a placeholder such as
     /// `(unnamed)` included, is the product's as the file gives it.
-    fn given_product_name(&self, pd: u64) -> Option<&str> {
+    fn given_product_name(&self, pd: u64) -> Option<String> {
         let pdf = self.ex.get(self.ex.get(pd)?.params().get(2)?.as_ref_id()?)?;
         let prod = self.ex.get(pdf.params().get(2)?.as_ref_id()?)?;
         let p = prod.params();
@@ -1636,16 +1631,16 @@ impl Reader {
             .map(str::trim)
             .filter(|n| !n.is_empty());
         match given {
-            Some(n) if bare_number(n) => self.shape_name(pd).or(given),
-            given => given,
+            Some(n) if bare_number(n) => self.shape_name(pd).or_else(|| Some(n.to_string())),
+            given => given.map(str::to_string),
         }
     }
 
     /// The name of the first of `pd`'s shape representations that has a usable one.
-    fn shape_name(&self, pd: u64) -> Option<&str> {
+    fn shape_name(&self, pd: u64) -> Option<String> {
         self.pd_reps.get(&pd)?.iter().find_map(|rep| {
             let name = representation_params(self.ex.get(*rep)?)?.first()?.as_str()?.trim();
-            usable_identifier(name).then_some(name)
+            usable_identifier(name).then(|| name.to_string())
         })
     }
 
@@ -1820,7 +1815,7 @@ impl Reader {
                     .map(|(b, item)| PartItem { item, body: Some(*b) });
                 let left_out = left_out.iter().filter(|l| !self.shown_exactly.contains_key(&l.item));
                 let items = shown.chain(left_out.map(|l| PartItem { item: l.item, body: None })).collect();
-                Part { definition: *pd, name: self.given_product_name(*pd).unwrap_or_default().to_string(), assembly: *assembly, items }
+                Part { definition: *pd, name: self.given_product_name(*pd).unwrap_or_default(), assembly: *assembly, items }
             })
             .collect();
         // Each covered body in its part's coordinates (its part's first place is the one checked).
@@ -1961,13 +1956,11 @@ impl Reader {
         (left, peeled < inside.len())
     }
 
-    /// The product `pd` and what is below it, where `usage` places it (`None`: a top-level one).
-    fn node(&mut self, pd: u64, local: M4, world: M4, path: &[String], usage: Option<u64>, depth: usize, stack: &mut Vec<u64>) -> StepNode {
+    fn node(&mut self, pd: u64, local: M4, world: M4, path: &[String], instance: Option<&str>, depth: usize, stack: &mut Vec<u64>) -> StepNode {
         let name = self.product_name(pd);
-        let instance = usage.and_then(|usage| self.occurrence_name(usage));
         let mut node = StepNode {
             name: name.clone(),
-            occurrence: instance.clone(),
+            occurrence: instance.map(str::to_string),
             transform: local,
             metadata: StepMetadata::default(),
             bodies: Vec::new(),
@@ -1998,15 +1991,9 @@ impl Reader {
         self.node_placed.clear();
         self.walk_owner = Some(pd);
         for r in &reps {
-            self.rep_bodies(*r, &world, &path, &name, instance.as_deref(), &mut bodies, 0);
+            self.rep_bodies(*r, &world, &path, &name, instance, &mut bodies, 0);
         }
         self.walk_owner = None;
-        // Placed, unless a limit was reached before its own shape was read.
-        if self.visits <= MAX_VISITS && !self.bodies_cut {
-            for id in usage.into_iter().chain([pd]) {
-                *self.placed.entry(id).or_default() += 1;
-            }
-        }
         let children = self.children.get(&pd).cloned().unwrap_or_default();
         if !self.stated.is_empty() {
             self.read_parts.push((pd, !children.is_empty(), world, bodies.clone()));
@@ -2018,7 +2005,8 @@ impl Reader {
             let child_reps = self.rep_closure(&child_own);
             let m = self.occurrence_matrix(nauo, &child_reps);
             let w = mat_mul(&world, &m);
-            let c = self.node(child, m, w, &path, Some(nauo), depth + 1, stack);
+            let instance = self.occurrence_name(nauo);
+            let c = self.node(child, m, w, &path, instance.as_deref(), depth + 1, stack);
             node.children.push(c);
         }
         stack.pop();
@@ -2541,6 +2529,9 @@ struct LiveReading {
     single: bool,
     /// Heal the parts the checks fail ([`crate::heals_tolerance_defects`] when the read began).
     heal: bool,
+    /// The parts' checks wait for this thread to run them after the read
+    /// ([`ImportChecks::defer_on_this_thread`], the browser's page): not in the steps either.
+    defer: bool,
     /// Installed import store and key to populate once checks end.
     stored: Option<(Arc<dyn ImportStore>, String)>,
 }
@@ -2587,7 +2578,9 @@ impl StepReading {
     /// watch cancelled the import).
     ///
     /// With no worker threads, the steps after the last conversion check the parts in SMLib, one
-    /// part a step ([`checks`]); with them, [`Self::finish_shared`] leaves the checks running.
+    /// part a step ([`checks`]); with them, or when the checks wait for this thread to run them
+    /// later ([`ImportChecks::defer_on_this_thread`]), [`Self::finish_shared`] leaves the checks
+    /// running.
     pub fn step(&mut self) -> bool {
         match &mut self.state {
             ReadingState::Cached(_) => false,
@@ -2770,6 +2763,7 @@ impl LiveReading {
             small: text.len() <= KEEP_SMALL_BYTES,
             single,
             heal: crate::heals_tolerance_defects(),
+            defer: checks::defers(),
             stored,
         })
     }
@@ -2778,13 +2772,14 @@ impl LiveReading {
     /// watch cancelled the import).
     ///
     /// With no worker threads, the steps after the last conversion check the parts in SMLib, one
-    /// part a step ([`checks`]); with them, [`Self::finish_shared`] leaves the checks running.
+    /// part a step ([`checks`]); with them, or when the checks wait for this thread to run them
+    /// later, [`Self::finish_shared`] leaves the checks running.
     fn step(&mut self) -> bool {
         let _span = solidcraft_profile::span("import", "step.convert_batch");
         if self.rd.convert_next(self.single) {
             return true;
         }
-        if !self.single || self.rd.cancelled || self.rd.watch.as_ref().is_some_and(|w| w.cancelled()) {
+        if !self.single || self.defer || self.rd.cancelled || self.rd.watch.as_ref().is_some_and(|w| w.cancelled()) {
             return false;
         }
         let Some(job) = self.rd.check_jobs.get(self.rd.check_outcomes.len()) else { return false };
@@ -2857,7 +2852,6 @@ impl LiveReading {
         if let Some(note) = &note {
             rd.warn(note.clone());
         }
-        let handling = rd.handling();
         let warnings: Vec<String> = rd.warnings.iter().map(|(m, n)| if n.times > 1 { format!("{m} (×{})", n.times) } else { m.clone() }).collect();
         let single_root = if self.body_index.is_some() { self.source_single_root } else { tree.len() == 1 };
         let mut report = rd.report(&warnings, single_root);
@@ -2878,7 +2872,7 @@ impl LiveReading {
                 uses: rd.uses.clone(),
             }
         };
-        report.checks = if self.single {
+        report.checks = if self.single && !self.defer {
             let checks = checks::ImportChecks::ran(&jobs, std::mem::take(&mut rd.check_outcomes), &heals);
             // The heal runs here, under the caller's token: a heal it stopped stops the import
             // too, so no stopped run is kept for the next read of the same text (#7167).
@@ -2917,7 +2911,6 @@ impl LiveReading {
             tree,
             warnings,
             report,
-            handling,
             schema: ex.schemas.join(", "),
             system: ex.originating_system.clone(),
             preprocessor: ex.preprocessor.clone(),
