@@ -48,8 +48,8 @@ pub(in crate::canvas) struct Drawn {
     /// What the handles and the recess's value box cover on the screen, for the other boxes to
     /// keep clear of.
     pub covered: Vec<egui::Rect>,
-    /// The tail and the tip of the Diameter arrow, where its value box hangs.
-    pub bore: Option<(Pos2, Pos2)>,
+    /// The tip of the Diameter arrow, where its value box hangs.
+    pub bore_tip: Option<Pos2>,
     /// The Depth arrow gives way to the handle of the value that has the keyboard.
     pub no_depth: bool,
     /// The diameter is being pulled: its value box keeps the keyboard.
@@ -111,7 +111,7 @@ pub(in crate::canvas) fn show(
         });
         drawn.covered.extend(line.map(|(tail, tip)| arrow_grab(tail, tip)));
         if size.key == DIAMETER {
-            drawn.bore = line;
+            drawn.bore_tip = line.map(|(_, tip)| tip);
         }
         if pulling(&ctx, d, arrow_id(size.key)) {
             pulled = Some(Pulled { opened: d.opened, key: size.key, held: true });
