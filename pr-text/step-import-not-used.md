@@ -18,6 +18,8 @@ Closes #39233. Builds on #38945.
 
 Changes a default: no
 
+Test change: two lists of PMI cases are longer, and the test that damages a kept import writes the new format tag `SCSTEPI5`. No expected result changed.
+
 ### Reply before and after
 
 `file.insert_step` of a block with a hinge, two placed holes and five records no standard names:
@@ -46,36 +48,39 @@ hinge.step: note: not used from the file: joints (1), hole features (2), other r
 
 ## Validation
 
-All on `db3f00a035` unless a line says otherwise, Linux, `ci` profile. Only the new tests and the tests of the touched areas ran, not the full suites.
+Linux, `ci` profile. Only the new tests and the tests of the touched areas ran, not the full suites. The head is `60495a7a50`; it changes one page of the manual after `642aa68b14`, the last commit with code. The engine tests ran on `e480de5ff9`, which is that code merged with the command of #39239.
 
-| What | Result |
-|---|---|
-| Kernel, `solidcraft-kernel-solidcore --lib` (`step_in::not_used`, `step_in::pmi`, kept imports, free curves) | 32 passed, 8 of them new |
-| Engine, `solidcraft-engine --lib` (`schema::insert_step`, `split_to_files`, PMI on open, reused imports) | 39 passed, 1 of them new, 1 extended |
-| Engine, schema and command checks from the same build (`schema::file`, `schema::tests`, `params::`, `doc_open`) | 90 passed |
-| Window, `solidcraft-ui-egui --lib` (`file_load`, `toolbar::tests`, the two status line tests) | 158 passed, 3 ignored, 1 new |
-| Window, `i18n` and `messages` tests | 183 passed |
-| Command line, `run_strict` | 14 passed, 1 new |
-| `solidcore-record --lib`, short names (dev profile) | 2 passed, 1 extended |
-| `cargo clippy --all-targets -D warnings` for the five touched app crates | clean, on `7d5f687ca4`; the commit after it changes one constant and two comments |
-| `cargo fmt --check`, `cargo xtask lists`, `layers`, `mesh-decisions`, `git diff --check` | clean |
+| What | Commit | Result |
+|---|---|---|
+| Kernel, `solidcraft-kernel-solidcore --lib` (`step_in::not_used`, `step_in::pmi`, kept imports) | `642aa68b14` | 30 passed, 9 of them new |
+| Engine, `solidcraft-engine --lib` (`schema::insert_step`, `schema::file`, `schema::tests`, `split`, `doc_open`, PMI on open) | `e480de5ff9` | 324 passed; 2 new and 1 extended by this PR, 5 belong to #39239 |
+| `cargo clippy --all-targets -D warnings`, kernel adapter and engine | `642aa68b14` | clean |
+| `cargo fmt --check`, `cargo xtask lists`, `layers`, `mesh-decisions`, `git diff --check` | `60495a7a50` merged with #39239 | clean |
+| Window, `solidcraft-ui-egui --lib` (`file_load`, `toolbar::tests`, the two status line tests) | `db3f00a035` | 158 passed, 3 ignored, 1 new |
+| Window, `i18n` and `messages` tests | `db3f00a035` | 183 passed |
+| Command line, `run_strict` | `db3f00a035` | 14 passed, 1 new |
+| `solidcore-record --lib`, short names (dev profile) | `db3f00a035` | 2 passed, 1 extended |
 
 What the new tests check:
 
 - One file with a hinge, a counterbored hole, a harness segment, a ply table, an additive setup, a process plan, a requirement and a point cloud gives these eight kinds, each with count 1. Its body and warnings are those of the block without them.
+- Two records of a kind are one thing only when the file ties them. A joint without a pair, a hole that is only defined, a document without a file and an assignment without its requirement count beside others that have theirs. A hole in a part and one made in the assembly are two.
 - A plain part, also with approvals, people, dates, units and an unnamed camera, gives nothing.
 - 100,000 records under names nobody knows give one entry with three names and the number of further ones. A name of 10,000 characters is cut.
 - `docs/formats/samples/pmi-block.step` has two datums and four tolerances. Read without PMI the list says 6 PMI items. With `pmi: true` two datums and three tolerances come in, one is in `pmi.not_read`, and `not_used` is absent.
+- With `split_to_files` the same sample lists its 6 PMI items as not used, with `pmi: true` too, and the reply has no `pmi`.
 - `file.insert_step`, the same with `split_to_files`, and `doc.open` twice give the same list. A read with `body_index` gives none.
 
 Checked by hand with the built command line program: the list is the same in `run --results`, in the note of `eval` and in the reply of the MCP tool `open`, there also with a reused import.
 
-A temporary test, not part of this PR, ran the count over the 115 STEP files in the repository: 114 give nothing, the PMI sample gives its 6 PMI items. It also timed the count, which goes through the parsed records and does not read the file again. The times grow in line with the number of records:
+A temporary test, not part of this PR, ran the count over the 115 STEP files in the repository: 114 give nothing, the PMI sample gives its 6 PMI items. It also timed the count, which goes through the parsed records and does not read the file again. It ran on `e480de5ff9`. The times grow in line with the number of records:
 
 | Records | 250,000 | 500,000 | 1,000,000 | reading 1,000,000 |
 |---|---|---|---|---|
-| points | 0.07 s | 0.12 s | 0.32 s | 1.59 s |
-| each under a different unknown name | 0.28 s | 0.81 s | 1.87 s | 0.46 s |
+| points | 0.07 s | 0.14 s | 0.26 s | 0.98 s |
+| each under a different unknown name | 0.24 s | 0.52 s | 1.02 s | 0.30 s |
+| holes, each definition placed twice | 0.14 s | 0.30 s | 0.60 s | 0.57 s |
+| documents, each tied to its file by a product | 0.16 s | 0.30 s | 0.69 s | 0.63 s |
 
 The records in the tests are written by hand after ISO's published AP242 schema; no file from another program was read. The new messages are in English, Arabic, Chinese, German, Hebrew, Japanese, Korean and Vietnamese; no native speaker has checked the translations.
 
@@ -93,9 +98,9 @@ After: the status line names the first four kinds, and Messages lists all of the
 
 ![The same window without the Messages list](images/step-import-not-used-after-status.png)
 
-The pictures after come from a window test build of `a6aacf11fc`. Its code is `db3f00a035` plus the command of #39239, which changes nothing in what an import says. It draws with a software renderer. A test build has no window buttons and shows the version of the source tree, 0.71.0.
+The pictures after come from a window test build of `a6aacf11fc`. Its code is `db3f00a035` plus the command of #39239, which changes nothing in what an import says. The counting changed after that; the command line gives the same kinds and counts for this file with the new code. It draws with a software renderer. A test build has no window buttons and shows the version of the source tree, 0.71.0.
 
-The command line, `solidcraft-cli eval hinge-plate.step`, prints nothing on stderr with release 0.72.1. Built from `db3f00a035` it prints:
+The command line, `solidcraft-cli eval hinge-plate.step`, prints nothing on stderr with release 0.72.1. Built from `e480de5ff9` it prints:
 
 ```text
 note: not used from the file: joints (1), hole features (2), wire harness segments (1), additive manufacturing setups (1), process plans (1), requirements (1)
