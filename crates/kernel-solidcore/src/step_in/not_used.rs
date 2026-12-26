@@ -649,9 +649,6 @@ fn counted<'a>(ex: &'a Exchange, stopped: &dyn Fn() -> bool) -> Option<Vec<Count
     }
     found.extend(requirements.into_iter().map(|id| (Class::Main(NotUsedKind::Requirement, 0), CATEGORY, id)));
     found.extend(placement_looks::find(ex).into_iter().map(|(kind, name, id)| (Class::Main(kind, 0), name, id)));
-    if stopped() {
-        return None;
-    }
     let same = Same::new(ex, &found);
     let kinds: BTreeSet<NotUsedKind> = found.iter().filter_map(|(class, ..)| class.main_kind()).collect();
     if stopped() {
