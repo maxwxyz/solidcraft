@@ -8,10 +8,12 @@ Scale can take bodies of several parts at once, about the design's origin, about
 Now the bodies are scaled as one, where their parts are placed: one point for all of them, and each keeps its place to the others.
 
 - **Origin**, also with no point given: the design's origin.
-- **Centre**: the centre of the box round all the bodies as they are shown.
+- **Centre**: the centre of the box round all the bodies as they are shown. With one factor for every direction the box is along the design's axes, so the centre is the same whichever body is selected first. With a factor per axis it is along the axes of the first body's part, as those factors are.
 - **A typed point** (`origin`): the place as it is shown, in the design's coordinates. Before, it was that place only for the first body named. It is saved in the coordinates of that body's part and moves with it.
 
 One body alone and bodies of one part give what they gave before.
+
+A Scale that is given other bodies later, by an edit, is as a new one made of them: about the design's origin when no point is given and the bodies are of several parts. A Scale pasted without its bodies stays about the point it was about; pasted with them, the point goes with the copies.
 
 Designs saved earlier keep their result. A new Scale saves `placed`, the mark #40476 and #40626 save with a picked point, now also for the bodies' centre and for a point given by numbers; without it a Scale is read as before, also when it is edited without choosing another point or other bodies (`crates/doc/src/format/pending/scale-parts-together.rs`).
 
@@ -21,7 +23,7 @@ Changes a default: no
 
 ## Validation
 
-Head `ce0b6d9ed6`.
+Head `f3c4de6e68`. The table was measured on `ce0b6d9ed6`; the parts in it are not turned, so the later changes do not touch it.
 
 A plate of 40 x 30 x 10 mm at the origin and a post of 10 x 10 x 20 mm in another part, its corner made at (60, 0, 0) and the part moved by 100 mm along X, so that it is shown from x = 160 to 170. Both are scaled by 2 with one `solid.scale`. A scale by 2 about `b` puts a point `p` at `2p - b`. Along X, measured by command with the nightly `0.72.0-nightly.20261225.242.1` (`main` at `26dd4cd048`) and with the app of this branch:
 
@@ -35,17 +37,24 @@ With the post named first, the nightly gives other values for the typed points (
 
 The other axes and the volumes (96000 mm³ and 16000 mm³) are as expected too.
 
-- The engine's tests filtered to `scale`, `schema::tests`, `references_match`, `construct`, `perforat`, `timeline_edit`, `redefine`, `replace_face`, `cmd::face`, `clipboard`, `component_transfer`, `component_clone`, `hole` and `frames::`: 1543 passed, 0 failed. They ran on `cd37b08dee`; the commit after it changes one line of a test of the window.
-- The app crate's tests filtered to `scale`, `only_scale`, `fields_of_one_purpose`, `round_pick_tests`, `snap_wake`, `clipboard`, `replace_face`, `dialogs_move` and `dialogs_align`, on the head: 365 passed, 0 failed. Both ran with a 32 MB thread stack.
-- The `doc` crate's tests filtered to `scale`, `placement_reuse`, `construct`, `pending`, `cost_tests` and `clipboard`, on the head: 429 passed, 0 failed.
-- `cargo fmt --all -- --check`, `git diff --check`, `scripts/test-format-pending.sh` and `cargo xtask lists`, `assets`, `layers`, `app-geometry` and `mesh-decisions`: clean.
+On `f3c4de6e68`, with a 32 MB thread stack:
 
-Not run: the new tests against the code before this change, whose values are measured in the table instead; the whole test suite and Clippy; CI does that.
+- The engine's tests filtered to `scale`, `schema::tests`, `references_match`, `construct`, `perforat`, `timeline_edit`, `redefine`, `replace_face`, `cmd::face`, `clipboard`, `component_transfer`, `component_clone`, `hole` and `frames::`: 1549 passed, 0 failed.
+- The app crate's tests filtered to `scale`, `only_scale`, `fields_of_one_purpose`, `round_pick_tests`, `snap_wake`, `clipboard`, `replace_face`, `dialogs_move` and `dialogs_align`: 376 passed, 0 failed.
+- The `doc` crate's tests filtered to `scale`, `placement_reuse`, `construct`, `pending`, `cost_tests` and `clipboard`: 424 passed, 0 failed.
+- Clippy with warnings as errors for the `doc` and the `engine` crate, all targets: clean.
+- `cargo fmt --all -- --check`, `git diff --check`, the check of the pending format notes and `cargo xtask lists`, `layers`, `app-geometry` and `mesh-decisions`: clean.
+- The four tests of the last commit against the code before it (`ca22575543`): all four fail.
+
+Not run: the whole test suite, and Clippy for the other crates; CI does that.
 
 New, in `crates/engine/src/frames_tests.rs`:
 
 - The rows of the table with either body named first and with the root and the post's part active, undo and redo, saving and opening, and the post's part moved by 30 mm more after the Scale.
 - A copy of both bodies and their Scale, pasted 500 mm further, is the original 500 mm further.
+- Bodies of two parts, one of them turned by 45 degrees, have one centre whichever is named first, also after both parts are turned together, and so do two bodies of one part when one of them is kept turned in it.
+- A Scale pasted without its bodies, or with one of the two, stays about the design's origin.
+- A Scale of one body that is edited or redefined to bodies of two parts is about the origin a new one is about; a point given with the bodies counts.
 - One body alone gives the values of 0.72.0, written into the test. Two bodies of one part, moved and turned, come out the same to the last bit with `placed` and without it.
 - A design saved by 0.72.0 with the three cases (`scale-of-bodies-of-two-parts-0.72.0.sc`) opens with its bodies where they were, computes to the same again, and keeps them when a Scale is edited with the same point and bodies. With another point it is scaled as one.
 
@@ -58,7 +67,7 @@ Release 0.72.0 opens a design saved with this change with a warning, builds the 
 What stays as it is:
 
 - An older Scale over several parts opened in the window keeps its old reading until its point or its bodies are changed.
-- A typed `origin` moves with the part of the first body named. The design's origin and the common centre do not depend on the order.
+- A typed `origin` moves with the part of the first body named. The design's origin does not depend on the order, and neither does the common centre with one factor for every direction.
 - A corner picked on the second placement of a part is still read on the first one, as noted in #40626.
 
 ## Screenshots of the behavior (when observable)
