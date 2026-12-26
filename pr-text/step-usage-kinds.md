@@ -12,8 +12,9 @@ Three kinds of assembly records in STEP files gave a wrong model on import, two 
 
 Now the number of parts, the assembly and the positions are those of the file. What SolidCraft cannot keep is said in a warning:
 
-- a quantity: `1 component(s) state a quantity, and each is placed once: the file gives 4 pieces of "Screw" (#189)`
-- a position or colour given for one deeper placement only, or one that is hidden there only (`INVISIBILITY`, a hidden layer or `CONTEXT_DEPENDENT_INVISIBILITY`)
+- a quantity: `1 component(s) state a quantity, and each is placed once: the file gives 4 pieces of "Screw" (#189)`. A dozen is named as `1 dozen`, and an amount whose unit can't be read is given as that, not as pieces.
+- a position or colour given for one deeper placement only, or one that is hidden there only (`INVISIBILITY`, a hidden layer or `CONTEXT_DEPENDENT_INVISIBILITY`). A position is used instead where the file gives it only there: neither usage on the way has one, and the sub-assembly is used once.
+- a part whose own assembly is missing from the file, also when a deeper name mentions it: its solids come in without the assembly, and the warning names the part
 
 | File (one plate or screw is 10 × 20 × 5 mm) | Before | Now |
 |---|---|---|
@@ -26,9 +27,10 @@ Now the number of parts, the assembly and the positions are those of the file. W
 An Import feature keeps the text of its STEP file and stores names, components and positions by body number. This change numbers the bodies of such a file differently. Without the new matching, parts of such a design would be missing when it is opened.
 
 - **Opening the design:** each stored name, component and position now follows its own solid. Components, placements and bodies stay as saved, also an extra placement from the old reading. One exception: in an import made with `flatten: true`, the extra body of a deeper name goes, because the file has no such body. A Remove step that names it loses the name, and is suppressed when it removed nothing else. A placement the old reading missed is not added on opening.
+- **Position:** where the file has a part elsewhere than the design does, the import builds it where the design has it. It works this out from the product tree it already stores, so it holds for this import's own bodies only. A later body of the same name is not moved, and a part that was moved in the design stays where it was moved to.
 - **One body of a file (`body_index`):** the import keeps the body it was made with, and its index becomes the one that body has now.
-- **With the model saved in the file:** a design from another version is compared with that model after opening. The comparison now takes into account that a part's position in the file changed. A part that differs for another reason is kept as saved, in its place.
-- **Undo and Redo:** steps taken before that comparison ends keep the parts in place too.
+- **With the model saved in the file:** a design from another version is compared with that model after opening. The parts are where that model has them, so none counts as changed because of its position in the file. A part that differs for another reason is kept as saved, in its place.
+- **Undo and Redo:** steps taken before that comparison ends have the parts in place too.
 - **Update Links, file unchanged:** nothing changes. The reply lists the link under `unchanged` and repeats the new warning.
 - **Update Links, file changed:** the design gets the bodies of a new insert, in number and place. If the import had components, they follow the file, and the reply names what goes, for example `rig: the linked file no longer has these placements, so they were removed: Pin-3`. If it had none, it still has none: all bodies sit in the import's own component. This is so for the documents file above and for an assembly with a single part and a quantity.
 - To get the right structure from an unchanged file, insert it again.
