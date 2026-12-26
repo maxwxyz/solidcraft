@@ -27,7 +27,7 @@ An Import feature keeps the text of its STEP file and stores names, components a
 
 - **Opening the design:** each stored name, component and position now follows its own solid. Components, placements and bodies stay as saved, also an extra placement from the old reading. One exception: in an import made with `flatten: true`, the extra body of a deeper name goes, because the file has no such body. A placement the old reading missed is not added on opening.
 - **Update Links, file unchanged:** nothing changes. The reply lists the link under `unchanged` and repeats the new warning.
-- **Update Links, file changed:** the design gets the structure of a new insert. The reply names what goes, for example `rig: the linked file no longer has these placements, so they were removed: Pin-3`.
+- **Update Links, file changed:** the design gets the bodies of a new insert, in number and place. If the import had components, they follow the file, and the reply names what goes, for example `rig: the linked file no longer has these placements, so they were removed: Pin-3`. If it had none, it still has none: all bodies sit in the import's own component. This is so for the documents file above and for an assembly with a single part and a quantity.
 - To get the right structure from an unchanged file, insert it again.
 
 The new matching runs only when the stored product tree differs from the one read now and the existing matching (#13382) gives up because the products differ.
@@ -36,7 +36,7 @@ Changes a default: no
 
 ## Validation
 
-All of this ran at `d3015117a9`. I did not run the full `cargo xtask ci` or build `main` for comparison. The "Before" values are from the issue, measured with the reader at `47d91ba1d8`.
+All of this ran at `d3015117a9`; the commit after it changes one sentence in `docs/step-import.md`. I did not run the full `cargo xtask ci` or build `main` for comparison. The "Before" values are from the issue, measured with the reader at `47d91ba1d8`.
 
 - **Values from the CLI** (`solidcraft-cli run` with `inspect.measure` on the three new files, volume 1000 mm³ for each body):
 
@@ -49,6 +49,7 @@ All of this ran at `d3015117a9`. I did not run the full `cargo xtask ci` or buil
 - **Reader:** `step_in` tests of `solidcraft-kernel-solidcore`: 340 passed, 0 failed, 6 ignored. Six are new. One is a car with two equal axles and four named wheels: it has four wheels, the same result as the car without the names.
 - **Older designs:** two new tests in `import_component.rs` cover five misread files, each nested and flattened. One opens the design and opens it again, the other runs Update Links with the file unchanged and changed. Both pass.
 - **Counter-check:** with the new matching switched off, both tests fail. The first design they open then shows 4 bodies instead of 6: two of the three pins are missing.
+- **Components after Update Links:** checked with the CLI. I inserted a variant of the documents file and of the quantity file that this reader reads as the old one read the real file, saved, put the real file in its place and ran `component.update_links` and `component.list`. Result: both plates, or the screw, in the import's own component, no components below it.
 - **Engine:** the tests matching `import_component`, `component_link`, `file_import`, `open_saved_model`, `realign` and `step_`: 819 passed, 1 failed, 11 ignored. The failure is `a_join_right_after_the_first_open_of_a_step_file_works_on_the_part_its_check_healed`. It passes alone (4 of 4 runs). I ran the test binary directly, with all tests in one process, and a test beside it holds all import checks open for the whole process (`hold_open_for_tests`).
 - `cargo clippy --all-targets -- -D warnings` for `solidcraft-kernel-solidcore`, `solidcraft-doc` and `solidcraft-engine`: no warnings. `cargo fmt --check`: clean.
 - `cargo xtask` `lists`, `assets`, `licences --check`, `layers`, `app-geometry`, `mesh-decisions`, `maths-copies`, `raw-files`, `ui-text-ids`, `skills`, and `scripts/test-result-versions-pending.sh`: pass.
