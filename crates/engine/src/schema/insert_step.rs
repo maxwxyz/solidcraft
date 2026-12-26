@@ -533,9 +533,9 @@ pub struct HandlingTarget {
     /// The part's version, when the file gives one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub revision: Option<String>,
-    /// How many times the file places the part, or for `placement` how many of its placements have
-    /// the class. An assembly inside itself is not placed again. Absent when no top-level product
-    /// leads to it, and when assemblies that contain one another have too many placements to count.
+    /// How many times the import places the part, or for `placement` how many of its placements
+    /// have the class. What the import leaves out is not counted: an assembly inside itself, more
+    /// than 32 levels, and what is past 100,000 products and shapes. Absent when it places none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub placements: Option<usize>,
 }

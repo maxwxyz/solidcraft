@@ -14,8 +14,30 @@ use solidcraft_ui_text::Locale;
 
 use crate::SolveApp;
 
-/// How many security classes the message names.
-const CLASSES: usize = 3;
+/// How much of the security classes the message tells: how many of them, how many of the things
+/// each is on, and how many characters of a text.
+#[derive(Clone, Copy)]
+struct Form {
+    classes: usize,
+    targets: usize,
+    chars: usize,
+}
+
+/// The message takes the first of these that keeps it within [`MESSAGE_WIDTH`], else the last: one
+/// taller than the window is not drawn at all, and what stands behind it with it.
+const FORMS: [Form; 4] = [
+    Form { classes: 3, targets: TARGETS, chars: TEXT_CHARS },
+    Form { classes: 3, targets: TARGETS, chars: 40 },
+    Form { classes: 3, targets: 1, chars: 40 },
+    Form { classes: 1, targets: 1, chars: 20 },
+];
+/// In characters of Latin text ([`width`]): about twelve lines in the narrowest place it is drawn.
+const MESSAGE_WIDTH: usize = 450;
+/// How many characters of what is said about the file already stay behind the message. Messages has
+/// it whole.
+const BEHIND_CHARS: usize = 160;
+/// A security class with all the reply has of it.
+const WHOLE: Form = Form { classes: usize::MAX, targets: usize::MAX, chars: usize::MAX };
 /// How many entries of Messages the details of one file may take, of the
 /// [`crate::messages::KEEP`] it holds, and how many characters of a text go in one: a little under
 /// what an entry holds, for its number.
@@ -28,14 +50,15 @@ const ENTRY_CHARS: usize = crate::messages::MAX_CHARS - 20;
 pub(crate) fn say(app: &mut SolveApp, reply: &Value, joins: bool) {
     let language = Locale::for_language(&app.preferences.language);
     let rules = rules(reply);
+    let form = form(language, &rules);
     let mut details: Vec<String> = Vec::new();
     // What the message leaves out is there in full, in the order of the file.
     let named = rules.iter().filter(|rule| is_class(rule) && !rule.bare).enumerate();
-    let cut = named.map(|(i, class)| (i, class, whole_line(language, class)));
-    let cut = cut.filter(|(i, class, whole)| *i >= CLASSES || *whole != short_line(language, class));
+    let cut = named.map(|(i, class)| (i, class, class_line(language, class, WHOLE)));
+    let cut = cut.filter(|(i, class, whole)| *i >= form.classes || *whole != class_line(language, class, form));
     details.extend(cut.flat_map(|(.., whole)| entries(&whole)));
     let bare = rules.iter().filter(|rule| is_class(rule) && rule.bare);
-    details.extend(bare.flat_map(|class| entries(&tr!(language, "handling.bare", class = &whole_line(language, class)))));
+    details.extend(bare.flat_map(|class| entries(&tr!(language, "handling.bare", class = &class_line(language, class, WHOLE)))));
     if details.len() > ENTRIES {
         details.truncate(ENTRIES);
         details.push(tr!(language, "handling.messages_part").to_string());
@@ -49,7 +72,7 @@ pub(crate) fn say(app: &mut SolveApp, reply: &Value, joins: bool) {
     for line in details.iter().rev() {
         app.messages.push(line, false, crate::now_ms());
     }
-    let Some((message, stays)) = message(language, &rules) else { return };
+    let Some((message, stays)) = message(language, &rules, form) else { return };
     if joins && app.status.is_some() {
         app.messages.push(&message, false, crate::now_ms());
         put_in_front(app, &message, stays);
@@ -62,7 +85,8 @@ pub(crate) fn say(app: &mut SolveApp, reply: &Value, joins: bool) {
 /// After [`say`] and more messages about the same file: its message stands above them again, and
 /// Messages does not get it a second time.
 pub(crate) fn keep_in_front(app: &mut SolveApp, reply: &Value) {
-    if let Some((message, stays)) = message(Locale::for_language(&app.preferences.language), &rules(reply)) {
+    let (language, rules) = (Locale::for_language(&app.preferences.language), rules(reply));
+    if let Some((message, stays)) = message(language, &rules, form(language, &rules)) {
         put_in_front(app, &message, stays);
     }
 }
@@ -70,7 +94,8 @@ pub(crate) fn keep_in_front(app: &mut SolveApp, reply: &Value) {
 fn put_in_front(app: &mut SolveApp, message: &str, stays: bool) {
     let Some((text, at, _)) = app.status.as_mut() else { return };
     if !text.starts_with(message) {
-        *text = format!("{message} · {text}");
+        let behind = if text.chars().count() > BEHIND_CHARS { quote(text, BEHIND_CHARS) } else { std::mem::take(text) };
+        *text = format!("{message} · {behind}");
     }
     if stays {
         app.status_sticky_at = Some(*at);
@@ -85,12 +110,25 @@ fn is_class(rule: &HandlingRule) -> bool {
     rule.kind == "security_class"
 }
 
+/// How much the message tells of `rules`.
+fn form(language: Locale, rules: &[HandlingRule]) -> Form {
+    let fits = |form: &Form| message(language, rules, *form).is_none_or(|(text, _)| width(&text) <= MESSAGE_WIDTH);
+    let [.., last] = FORMS;
+    FORMS.into_iter().find(fits).unwrap_or(last)
+}
+
+/// About how wide `text` is, in characters of Latin text: those of East Asian scripts are twice as
+/// wide.
+fn width(text: &str) -> usize {
+    text.chars().map(|c| if c >= '\u{2e80}' { 2 } else { 1 }).sum()
+}
+
 /// The message for the status line, and whether it stays until it is dismissed: it does when it
 /// names a security class. `None` when the file states nothing to say there.
-fn message(language: Locale, rules: &[HandlingRule]) -> Option<(String, bool)> {
+fn message(language: Locale, rules: &[HandlingRule], form: Form) -> Option<(String, bool)> {
     let count = |kind: &str| rules.iter().find(|rule| rule.kind == kind).and_then(|rule| rule.count).unwrap_or(0);
     let named: Vec<&HandlingRule> = rules.iter().filter(|rule| is_class(rule) && !rule.bare).collect();
-    let short: Vec<String> = named.iter().take(CLASSES).map(|class| short_line(language, class)).collect();
+    let short: Vec<String> = named.iter().take(form.classes).map(|class| class_line(language, class, form)).collect();
     let mut said: Vec<String> = Vec::new();
     match named.len() - short.len() {
         _ if named.is_empty() => {}
@@ -128,17 +166,9 @@ fn entries(line: &str) -> Vec<String> {
     parts.into_iter().enumerate().map(|(i, part)| format!("({}/{count}) {part}", i + 1)).collect()
 }
 
-fn short_line(language: Locale, class: &HandlingRule) -> String {
-    class_line(language, class, TARGETS, TEXT_CHARS)
-}
-
-fn whole_line(language: Locale, class: &HandlingRule) -> String {
-    class_line(language, class, usize::MAX, usize::MAX)
-}
-
-/// A security class with at most `targets` of the things it is given to, each text cut at `chars`
-/// characters.
-fn class_line(language: Locale, class: &HandlingRule, targets: usize, chars: usize) -> String {
+/// A security class with as much of its texts, and of the things it is given to, as `form` has.
+fn class_line(language: Locale, class: &HandlingRule, form: Form) -> String {
+    let Form { targets, chars, .. } = form;
     let text = |text: &Option<String>| quote(text.as_deref().unwrap_or_default(), chars);
     let (level, name, purpose) = (text(&class.level), text(&class.name), text(&class.purpose));
     let line = match (name.is_empty(), purpose.is_empty()) {
@@ -272,6 +302,58 @@ mod tests {
         assert!(messages[4].contains("rule 4") && messages[5].contains("rule 5"));
         assert_eq!(messages[1..4].concat().matches('x').count(), 10_000);
         assert!(messages.iter().all(|m| !m.ends_with('…')));
+    }
+
+    /// Three classes with long texts, each on three parts with long names, are told so briefly that
+    /// the message is drawn in a small window too, with what was said about the file behind it. A
+    /// message taller than the window is not drawn at all. Messages has every text whole.
+    #[test]
+    fn long_classes_leave_the_message_low_enough_to_be_drawn() {
+        for wide in ["W", "規"] {
+            let long = |name: &str| format!("{name} {}", wide.repeat(140));
+            let parts = |k: usize| -> Vec<Value> {
+                (1..=3).map(|p| json!({"kind": "part", "name": long(&format!("Part {k}.{p}")), "revision": long("rev"), "placements": 12})).collect()
+            };
+            let rules: Vec<Value> = (1..=3)
+                .map(|k| {
+                    let mut class = class(&long("secret"), &long(&format!("purpose {k}")), json!(parts(k)));
+                    class["name"] = json!(long(&format!("rule {k}")));
+                    class
+                })
+                .collect();
+            let reply = json!({"handling": rules});
+            let mut h = crate::scenario::Harness::new();
+            h.app.preferences.language = "en".into();
+            let opened = format!("Opened bracket.step: {}", "9 bodies ".repeat(40));
+            h.app.set_status(opened.clone(), false);
+            say(&mut h.app, &reply, true);
+            keep_in_front(&mut h.app, &reply);
+            let said = h.app.status.as_ref().map(|s| s.0.clone()).unwrap();
+            assert!(said.starts_with(&format!("This file states handling rules: security class \"secret {wide}")), "{said}");
+            assert!(said.contains(", and 2 more in Messages. · Opened bracket.step: 9 bodies 9 bodies"), "{said}");
+            let messages = messages(&h.app).concat();
+            assert!(messages.contains(opened.trim_end()), "Messages has all of what stands behind it");
+            for k in 1..=3 {
+                for text in [format!("purpose {k}"), format!("rule {k}"), format!("Part {k}.1"), format!("Part {k}.3")] {
+                    assert!(messages.contains(&long(&text)), "Messages has all of {text}");
+                }
+            }
+            // The longest form of the same message is not drawn.
+            let (longest, _) = message(Locale::for_language("en"), &super::rules(&reply), FORMS[0]).unwrap();
+            let shown = h.app.status.replace((longest, h.app.status_now_ms(), false));
+            h.call("ui.resize", json!({"width": 1280, "height": 720}));
+            h.frames(3);
+            assert!(crate::scenario::rect_of("toast").is_none());
+            h.app.status = shown;
+            for mode in [crate::ui_kit::LayoutMode::Floating, crate::ui_kit::LayoutMode::Docked] {
+                h.call("ui.set", json!({"layout": mode}));
+                for (width, height) in [(1280, 720), (900, 600), (700, 475)] {
+                    h.call("ui.resize", json!({"width": width, "height": height}));
+                    h.frames(3);
+                    assert!(crate::scenario::rect_of("toast").is_some(), "{mode:?}, {width}x{height}: {said}");
+                }
+            }
+        }
     }
 
     /// More than Messages has room for, and classes the reply doesn't list: both are said, and what

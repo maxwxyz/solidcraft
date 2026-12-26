@@ -76,7 +76,7 @@ After a file is opened or inserted, one message above the others names each secu
 
 > This file states handling rules: security class "confidential", purpose "export controlled", for Bracket (revision C, placements: 10).
 
-The message stays until it is dismissed when it names a security class. Long texts and lists are cut in it. Messages has them whole, a long one in several numbered entries, up to 50 entries for a file, and says so when there is more. A file that a script, a command or an agent opens or inserts in the window gets the same message. Many older files give every part a security class without a name and a purpose, because AP203 asks for one. Such a class is only in Messages. So are the `ANCHOR` and `REFERENCE` sections of the file, which SolidCraft doesn't read.
+The message stays until it is dismissed when it names a security class. Long texts and lists are cut in it, the more of them the shorter, so that it fits in the window. Messages has them whole, a long one in several numbered entries, up to 50 entries for a file, and says so when there is more. A file that a script, a command or an agent opens or inserts in the window gets the same message. Many older files give every part a security class without a name and a purpose, because AP203 asks for one. Such a class is only in Messages. So are the `ANCHOR` and `REFERENCE` sections of the file, which SolidCraft doesn't read.
 
 `file.insert_step` and `doc.open` give the same as `handling` and `skipped_sections`, each absent when there is nothing to say:
 
@@ -94,7 +94,7 @@ The message stays until it is dismissed when it names a security class. Long tex
 "skipped_sections": {"anchor": 1, "reference": 0}
 ```
 
-A class with the same level, name and purpose is one entry with everything it is on: a `part` or an assembly, a `placement` of a part, a `document` or another `record`. `bare` is true for a class without a name and a purpose. `targets` has the first 100, and `more_targets` says how many more there are. `placements` is how many times the import places the part. It is absent when no top-level product leads to the part, and in a file whose assemblies contain one another with more than 100,000 placements. A read with `body_index` lists the whole file's rules.
+A class with the same level, name and purpose is one entry with everything it is on: a `part` or an assembly, a `placement` of a part, a `document` or another `record`. `bare` is true for a class without a name and a purpose. `targets` has the first 100, and `more_targets` says how many more there are. `placements` is how many times the import places the part. What the import leaves out isn't counted: an assembly inside itself, more than 32 levels of assemblies, and what is past 100,000 products and shapes. It is absent when the import places the part nowhere, for example when no top-level product leads to it. A read with `body_index` lists the whole file's rules.
 
 The reply lists the first 100 security classes. When there are more, an entry `{"kind": "more_security_classes", "text": "31 more security classes, not listed", "count": 31}` says how many. Texts are whole up to 1 MiB for all of a file's together. Past that, a text is cut after 100 characters and ends in `…`, and its rule has `shortened: true`.
 

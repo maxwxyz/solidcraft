@@ -425,6 +425,9 @@ struct Reader {
     node_placed: HashSet<(u64, [u64; 16])>,
     /// Occurrences and mapped representations visited so far.
     visits: usize,
+    /// How many times the walk placed each product definition, and each usage its component. What
+    /// it left out at one of its limits is not in it.
+    placed: HashMap<u64, usize>,
     /// Items whose meshing was checked.
     unmeshed_checked: HashSet<u64>,
     /// Edges split for sheet faces (`ImportReport::split_edges`), over the parts read.
@@ -510,6 +513,7 @@ impl Reader {
             node_items: HashSet::new(),
             node_placed: HashSet::new(),
             visits: 0,
+            placed: HashMap::new(),
             unmeshed_checked: HashSet::new(),
             split_edges: 0,
             modelling_checked: HashSet::new(),
@@ -1957,11 +1961,13 @@ impl Reader {
         (left, peeled < inside.len())
     }
 
-    fn node(&mut self, pd: u64, local: M4, world: M4, path: &[String], instance: Option<&str>, depth: usize, stack: &mut Vec<u64>) -> StepNode {
+    /// The product `pd` and what is below it, where `usage` places it (`None`: a top-level one).
+    fn node(&mut self, pd: u64, local: M4, world: M4, path: &[String], usage: Option<u64>, depth: usize, stack: &mut Vec<u64>) -> StepNode {
         let name = self.product_name(pd);
+        let instance = usage.and_then(|usage| self.occurrence_name(usage));
         let mut node = StepNode {
             name: name.clone(),
-            occurrence: instance.map(str::to_string),
+            occurrence: instance.clone(),
             transform: local,
             metadata: StepMetadata::default(),
             bodies: Vec::new(),
@@ -1992,9 +1998,15 @@ impl Reader {
         self.node_placed.clear();
         self.walk_owner = Some(pd);
         for r in &reps {
-            self.rep_bodies(*r, &world, &path, &name, instance, &mut bodies, 0);
+            self.rep_bodies(*r, &world, &path, &name, instance.as_deref(), &mut bodies, 0);
         }
         self.walk_owner = None;
+        // Placed, unless a limit was reached before its own shape was read.
+        if self.visits <= MAX_VISITS && !self.bodies_cut {
+            for id in usage.into_iter().chain([pd]) {
+                *self.placed.entry(id).or_default() += 1;
+            }
+        }
         let children = self.children.get(&pd).cloned().unwrap_or_default();
         if !self.stated.is_empty() {
             self.read_parts.push((pd, !children.is_empty(), world, bodies.clone()));
@@ -2006,8 +2018,7 @@ impl Reader {
             let child_reps = self.rep_closure(&child_own);
             let m = self.occurrence_matrix(nauo, &child_reps);
             let w = mat_mul(&world, &m);
-            let instance = self.occurrence_name(nauo);
-            let c = self.node(child, m, w, &path, instance.as_deref(), depth + 1, stack);
+            let c = self.node(child, m, w, &path, Some(nauo), depth + 1, stack);
             node.children.push(c);
         }
         stack.pop();
