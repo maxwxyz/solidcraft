@@ -3,24 +3,26 @@
 //!
 //! The face is cut into [`PARTS`] by [`PARTS`] equal parts of the box around it in its own plane,
 //! so a placed copy is cut as the part itself is. A part the face doesn't reach, in a hole or
-//! outside its outline, needs no point.
+//! outside its outline, needs no point. Nor does one it reaches by less than a hundredth of a part:
+//! that is where a face ends that ends where two parts meet.
 
 use std::sync::Arc;
 
 use cad_geom::plane_geom::PlaneGeom as _;
 use cad_geom::{Aabb2, box_parts::BoxParts};
-use cad_values::{Plane, Vec3};
-use solidcraft_kernel::{KernelError, Result};
+use cad_values::{Loop2, Plane, Region2, Vec2, Vec3};
+use solidcraft_kernel::{Body, KernelError, Result};
 
 use crate::assembly::{Mat, apply_point, mat_inverse};
 use crate::drawing::dimension::FlatFace;
-use crate::{Model, ModelBody, ModelState};
+use crate::{Model, ModelState};
 
 /// How many parts a face is cut into each way.
 pub const PARTS: usize = 3;
 
-/// How many places are tried each way in a part, after its middle, to see whether the face reaches
-/// it: the face's own place nearest each. So a rim far thinner than the gaps between them is found.
+/// How many places are tried each way in a part, after its middle, for one on the face to measure:
+/// the face's own place nearest each. A part where none is found is empty only once the face is
+/// shown not to reach it.
 const TRIED: usize = 4;
 
 /// How clear of the face's edges a place to measure is kept, as a share of the box's diagonal, where
@@ -55,7 +57,8 @@ impl MeasuredFace {
         let (plane, frame) = face.own;
         let found = state.bodies.get(body).ok_or_else(|| KernelError::Invalid("its body no longer exists".into()))?;
         let to_body = mat_inverse(&frame).ok_or_else(|| KernelError::Invalid("its occurrence flattens it".into()))?;
-        let bounds = bounds(found, index, &plane)?;
+        let alone = solidcraft_kernel::copy_faces(&found.body, &[found.body.point_inside_face(index)?])?;
+        let bounds = bounds(&alone, &plane)?;
         let parts = BoxParts::new(bounds, PARTS).ok_or_else(|| KernelError::Invalid("the face has no area".into()))?;
         let tried = |part: usize| parts.points_in(part, 1).chain(parts.points_in(part, TRIED)).map(move |at| (part, plane.to_world(at)));
         let tried: Vec<(usize, Vec3)> = (0..parts.count()).flat_map(tried).collect();
@@ -71,6 +74,11 @@ impl MeasuredFace {
                 {
                     *place = Some(on);
                 }
+            }
+        }
+        for (part, place) in face.places.iter_mut().enumerate() {
+            if place.is_none() {
+                *place = reached(&alone, &plane, parts.inside(part))?;
             }
         }
         if face.places.iter().all(Option::is_none) {
@@ -131,10 +139,19 @@ fn unmeasured() -> KernelError {
     KernelError::Failed("the kernel gave no exact distance to the face".into())
 }
 
-/// The box around face `index` of `b` in its `plane`, from its exact outline.
-fn bounds(b: &ModelBody, index: usize, plane: &Plane) -> Result<Aabb2> {
-    let alone = solidcraft_kernel::copy_faces(&b.body, &[b.body.point_inside_face(index)?])?;
-    let along = |axis: Vec3| solidcraft_kernel::levels_along_direction(&alone, plane.origin, axis);
+/// The box around the face `alone` in its `plane`, from its exact outline.
+fn bounds(alone: &Body, plane: &Plane) -> Result<Aabb2> {
+    let along = |axis: Vec3| solidcraft_kernel::levels_along_direction(alone, plane.origin, axis);
     let ([left, right], [low, high]) = (along(plane.x)?, along(plane.y)?);
-    Ok([[left, low], [right, high]].into_iter().map(|[x, y]| cad_values::Vec2::new(x, y)).collect())
+    Ok([[left, low], [right, high]].into_iter().map(|[x, y]| Vec2::new(x, y)).collect())
+}
+
+/// A place of the face `alone` in the box `inside` of its `plane`; `None` when it has none there,
+/// by the exact distance between the two.
+fn reached(alone: &Body, plane: &Plane, inside: Aabb2) -> Result<Option<Vec3>> {
+    let Aabb2 { min, max } = inside;
+    let outer = Loop2::polygon(&[min, Vec2::new(max.x, min.y), max, Vec2::new(min.x, max.y)]);
+    let patch = solidcraft_kernel::patch_region(plane, &Region2 { outer, holes: Vec::new() })?;
+    let nearest = solidcraft_kernel::faces_closest(alone, &[0], &patch, &[0])?.ok_or_else(unmeasured)?;
+    Ok((nearest.distance <= TOLERANCE).then_some(nearest.from))
 }

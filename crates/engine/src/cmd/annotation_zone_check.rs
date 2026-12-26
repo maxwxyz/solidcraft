@@ -10,13 +10,12 @@
 //! it, and neither their uncertainty nor the search leaves the limit open. Otherwise the reply says
 //! what is missing, with the width as far as it is known.
 
-use cad_geom::least_width::{Facing, LeastWidth, NoWidth, least_width, square_to};
+use cad_geom::least_width::{Facing, LeastWidth, NoWidth, least_width};
 use cad_geom::vector::{distance_along, dot};
 use cad_values::Vec3;
 use serde_json::Value;
 use solidcraft_doc::annotations::ModelFrame;
 use solidcraft_doc::measured_face::MeasuredFace;
-use solidcraft_geom::gdt::Characteristic;
 
 use super::CommandSpec;
 use super::annotation_zone::{NoZone, Place, ZoneParts, letters};
@@ -34,7 +33,7 @@ pub static COMMANDS: &[CommandSpec] = &[CommandSpec::new(CHECK, "Check Points in
     .read_only()
     .contract(&CONTRACT)
     .output(output_schema_for::<ZoneCheckResult>)
-    .params("frame: id; points: [[x, y, z]] measured on the frame's face, in mm in the design's frame, already aligned to the part's datums as the model has them (at most 100000); occurrence?: [occurrence ids from the top down] the placement of the frame's component they were measured on (default: where the frame's face stands); point_uncertainty_mm? (0 to 1000: how far a point can be from the place it stands for, any way; default: the points count as exact) → {frame, verdict: fits|does_not_fit|undecided, reason?, why?, datums, held, free, tolerance_mm, width_mm, width_at_least_mm?, middle: {point, normal}, points, coverage: {parts, measured, empty: [a place on the face in each part without a point]}, worst: [{index, point, deviation_mm}] (up to 10, from the middle plane, positive out of the material)}. width_mm is the least width of a zone with every point in it that keeps what the datums hold (held) and turns and moves only by what they leave free: for flatness any way, for perpendicularity and angularity to one datum about that datum's normal. It fits up to and including the tolerance. For the zones annotation.zone describes. undecided is never a guess, its reason is one of: the status of annotation.zone when it has no zone, too_few_points (fewer than 4, or all on one line), off_the_face (a point is farther than 1 mm and 10 times the tolerance from the face), not_along_the_face (the points are too narrow a strip), missing_sector (a part of the face, of 3 by 3, has no point), uncertainty (it covers the limit), not_settled. Read-only.")];
+    .params("frame: id; points: [[x, y, z]] measured on the frame's face, in mm in the design's frame, already aligned to the part's datums as the model has them (at most 100000); occurrence?: [occurrence ids from the top down] the placement of the frame's component they were measured on (default: where the frame's face stands); point_uncertainty_mm? (0 to 1000: how far a point can be from the place it stands for, any way; default: the points count as exact) → {frame, verdict: fits|does_not_fit|undecided, reason?, why?, datums, held, free, tolerance_mm, width_mm, width_at_least_mm?, middle: {point, normal}, points, coverage: {parts, measured, empty: [a place on the face in each part without a point]}, worst: [{index, point, deviation_mm}] (up to 10, from the middle plane, positive out of the material)}. width_mm is the least width of a zone with every point in it that keeps what the datums hold (held) and turns and moves only by what they leave free: for flatness any way, for perpendicularity and angularity to one datum about that datum's normal. It fits up to and including the tolerance. For the zones annotation.zone describes. undecided is never a guess, its reason is one of: the status of annotation.zone when it has no zone, too_few_points (fewer than 4, or all on one line), off_the_face (a point is farther than 1 mm and 10 times the tolerance from the face), not_along_the_face (the points are too narrow a strip), missing_sector (a part of the face, of 3 by 3, has no point), uncertainty (it covers the limit), not_settled (the search stopped with the limit between its bounds, or the coordinates have too few digits to tell). Read-only.")];
 
 /// The fewest points a plane can be checked with: any three lie on one.
 const FEWEST_POINTS: usize = 4;
@@ -44,10 +43,11 @@ const OFF_THE_FACE_MM: f64 = 1.0;
 const OFF_THE_FACE_TOLERANCES: f64 = 10.0;
 /// The least cosine of the angle between the zone found and the face: 45°.
 const ALONG_THE_FACE: f64 = std::f64::consts::FRAC_1_SQRT_2;
-/// How closely the least width is searched for, in mm.
-const ACCURACY: f64 = 1e-10;
-/// What rounding can add to a width, in mm: a width so little over the limit is on it.
-const ROUNDING: f64 = 1e-9;
+/// How closely the least width is searched for, as a share of the tolerance.
+const ACCURACY: f64 = 1e-9;
+/// A share of the tolerance that is next to nothing of it. A width over the limit by no more than
+/// rounding can have put it there is on the limit while that is less than this share.
+const NEXT_TO_NOTHING: f64 = 1e-6;
 /// How many of the worst points are listed.
 const WORST: usize = 10;
 /// The most threads the points are measured on, and how many points one measures before it looks
@@ -116,12 +116,16 @@ fn judge(place: &Place, frame: &ModelFrame, points: &[Vec3], reply: &mut ZoneChe
     let missing = (coverage.empty.len(), coverage.parts);
     reply.coverage = Some(coverage);
 
-    let found = narrowest(frame, &parts, points)?;
+    let accuracy = ACCURACY * reply.tolerance_mm;
+    let found = narrowest(&parts, points, accuracy)?;
     reply.width_mm = Some(found.width);
-    reply.width_at_least_mm = (found.width - found.at_least > ACCURACY).then_some(found.at_least);
+    reply.width_at_least_mm = (found.width - found.at_least > accuracy.max(found.rounding)).then_some(found.at_least);
     // `+ 0.0` turns a negative zero into a plain one.
     reply.middle = Some(FoundPlane { point: found.middle.map(|c| c + 0.0), normal: found.normal.map(|c| c + 0.0) });
     reply.worst = worst(points, &found);
+    if cancelled() {
+        return Err(NoVerdict::Cancelled);
+    }
 
     if missing.0 > 0 {
         return Err(undecided(
@@ -129,22 +133,28 @@ fn judge(place: &Place, frame: &ModelFrame, points: &[Vec3], reply: &mut ZoneChe
             format!("no point in {} of the {} parts of the face, and it may be off there", missing.0, missing.1),
         ));
     }
-    let open = 2.0 * reply.point_uncertainty_mm.unwrap_or(0.0);
-    let (least, most, limit) = (found.at_least - open, found.width + open, reply.tolerance_mm + ROUNDING);
-    if most <= limit {
-        Ok(ZoneVerdict::Fits)
-    } else if least > limit {
-        Ok(ZoneVerdict::DoesNotFit)
-    } else {
-        let between =
-            format!("the width is between {} and {} mm, and the limit of {} mm lies in that", mm(least.max(0.0)), mm(most), reply.tolerance_mm);
-        let settled = found.width <= limit || found.at_least > limit;
-        Err(if settled {
-            undecided("uncertainty", format!("with points up to {} mm off {between}", mm(open / 2.0)))
-        } else {
-            undecided("not_settled", format!("the search for the least width stopped at its limit: {between}"))
-        })
+    let (limit, uncertainty) = (reply.tolerance_mm, reply.point_uncertainty_mm.unwrap_or(0.0));
+    let open = 2.0 * uncertainty;
+    if let Some(verdict) = verdict(&found, open, limit) {
+        return Ok(verdict);
     }
+    let (least, most) = (found.at_least - open - found.rounding, found.width + open + found.rounding);
+    let between = format!("the width is between {} and {} mm, and the limit of {limit} mm lies in that", mm(least.max(0.0)), mm(most));
+    Err(if verdict(&found, 0.0, limit).is_some() {
+        undecided("uncertainty", format!("with points up to {} mm off {between}", mm(uncertainty)))
+    } else if reply.width_at_least_mm.is_some() {
+        undecided("not_settled", format!("the search for the least width stopped at its limit: {between}"))
+    } else {
+        undecided("not_settled", format!("the points' coordinates have too few digits to tell: {between}"))
+    })
+}
+
+/// Whether the width `found`, which can be up to `open` more or less, is within `limit`; `None` when
+/// that can't be told.
+fn verdict(found: &LeastWidth, open: f64, limit: f64) -> Option<ZoneVerdict> {
+    let (least, most, rounding) = (found.at_least - open, found.width + open, found.rounding);
+    let on_the_limit = most - rounding <= limit && rounding <= NEXT_TO_NOTHING * limit;
+    if most + rounding <= limit || on_the_limit { Some(ZoneVerdict::Fits) } else { (least - rounding > limit).then_some(ZoneVerdict::DoesNotFit) }
 }
 
 /// That every one of `points` is on the face or near it, and which parts of the face have one.
@@ -197,15 +207,13 @@ fn on_the_face(place: &Place, parts: &ZoneParts, points: &[Vec3], tolerance_mm: 
     })
 }
 
-/// The narrowest zone the datums allow with every one of `points` in it.
-fn narrowest(frame: &ModelFrame, parts: &ZoneParts, points: &[Vec3]) -> std::result::Result<LeastWidth, NoVerdict> {
-    let unmeasurable = || undecided("unmeasurable", "the way the zone faces can't be told".into());
-    let (normal, facing) = facing(frame, parts).ok_or_else(unmeasurable)?;
+/// The narrowest zone the datums allow with every one of `points` in it, to within `accuracy`.
+fn narrowest(parts: &ZoneParts, points: &[Vec3], accuracy: f64) -> std::result::Result<LeastWidth, NoVerdict> {
     let points: Vec<[f64; 3]> = points.iter().map(|&p| p.into()).collect();
-    let found = least_width(&points, parts.own.middle.into(), normal, facing, ACCURACY, cancelled).map_err(|none| match none {
+    let found = least_width(&points, parts.own.middle.into(), parts.normal, facing(parts), accuracy, cancelled).map_err(|none| match none {
         NoWidth::Stopped => NoVerdict::Cancelled,
         NoWidth::OnOneLine => undecided("too_few_points", "the points all lie on one line, and planes facing many ways hold them".into()),
-        NoWidth::NoPoints | NoWidth::NoDirection => unmeasurable(),
+        NoWidth::NoPoints | NoWidth::NoDirection => undecided("unmeasurable", "the way the zone faces can't be told".into()),
     })?;
     if dot(found.normal, parts.own.normal.into()) < ALONG_THE_FACE {
         let why = "the narrowest zone of these points doesn't lie along the face: they are too narrow a strip";
@@ -214,21 +222,13 @@ fn narrowest(frame: &ModelFrame, parts: &ZoneParts, points: &[Vec3]) -> std::res
     Ok(found)
 }
 
-/// The way the zone of `frame` faces, on the side of the face's outward normal, and what it may turn
-/// by. The 0° of a parallelism and the 90° of a perpendicularity are exact, however little the
-/// model's own face is off them. Any other angle is the model's.
-fn facing(frame: &ModelFrame, parts: &ZoneParts) -> Option<([f64; 3], Facing)> {
-    let own: [f64; 3] = parts.own.normal.into();
-    let Some(first) = parts.datums.first() else { return Some((own, Facing::Any)) };
-    let datum = first.face.normal;
-    let normal = match frame.characteristic {
-        Characteristic::Parallelism if dot(own, datum.into()) < 0.0 => (-datum).into(),
-        Characteristic::Parallelism => datum.into(),
-        Characteristic::Perpendicularity => square_to(own, datum.into())?,
-        _ => own,
-    };
-    let turns = parts.free.contains(&ZoneFreedom::Turn);
-    Some((normal, if turns { Facing::About(datum.into()) } else { Facing::Held }))
+/// How the zone may turn from the way it faces on the model.
+fn facing(parts: &ZoneParts) -> Facing {
+    match parts.datums.first() {
+        None => Facing::Any,
+        Some(first) if parts.free.contains(&ZoneFreedom::Turn) => Facing::About(first.face.normal.into()),
+        Some(_) => Facing::Held,
+    }
 }
 
 /// The points farthest from the middle of the zone `found`, the farthest first, equally far ones by
@@ -244,7 +244,7 @@ fn worst(points: &[Vec3], found: &LeastWidth) -> Vec<ZonePoint> {
     worst
 }
 
-/// A length for a reason, to a millionth of a mm.
+/// A length for a reason, to seven digits however small it is.
 fn mm(value: f64) -> f64 {
-    (value * 1e6).round() / 1e6
+    format!("{value:.6e}").parse().unwrap_or(value)
 }

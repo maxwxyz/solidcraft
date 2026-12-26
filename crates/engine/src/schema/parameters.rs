@@ -969,6 +969,8 @@ pub enum ParameterUser {
         name: String,
         row: String,
     },
+    /// A weld sized by an expression (`field` says which of its settings, e.g. `size.a`).
+    Weld { weld: u64, name: String, field: String },
 }
 
 impl From<ParamUser> for ParameterUser {
@@ -986,6 +988,7 @@ impl From<ParamUser> for ParameterUser {
             ParamUser::Occurrence { occurrence, name, input } => ParameterUser::Occurrence { occurrence, name, input },
             ParamUser::PartNumber { component, name } => ParameterUser::PartNumber { component, name },
             ParamUser::ToleranceStudy { study, name, row } => ParameterUser::ToleranceStudy { study, name, row },
+            ParamUser::Weld { weld, name, field } => ParameterUser::Weld { weld, name, field },
         }
     }
 }

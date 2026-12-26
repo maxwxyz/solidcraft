@@ -1,10 +1,10 @@
 //! Contract and reply for `annotation.zone.check` (`cmd/annotation_zone_check.rs`, #36630): whether
 //! points measured on a flat face lie within the tolerance a feature control frame asks for.
 
-use schemars::JsonSchema;
+use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use super::annotation_zone::ZoneFreedom;
 use super::component::OccurrencePath;
@@ -32,13 +32,25 @@ pub struct ZoneCheckParams {
     /// part's datums as the model has them. At most 100000, each coordinate from -1000000 to
     /// 1000000.
     #[serde(deserialize_with = "points")]
-    #[schemars(length(max = 100000))]
+    #[schemars(schema_with = "points_schema")]
     pub points: Vec<Point3>,
     /// How far a measured point can be from the place on the surface it stands for, any way, in mm:
     /// 0 to 1000. The width can then be wrong by twice that. Default: the points count as exact.
     #[serde(default, deserialize_with = "uncertainty")]
     #[schemars(range(min = 0.0, max = 1000.0))]
     pub point_uncertainty_mm: Option<f64>,
+}
+
+/// What [`points`] takes: points as elsewhere, each coordinate within [`MAX_COORDINATE`].
+fn points_schema(generator: &mut SchemaGenerator) -> Schema {
+    let near = json!({"minimum": -MAX_COORDINATE, "maximum": MAX_COORDINATE});
+    // The first of these is for a point given as a list, the second for one given as an object.
+    let within = json!({"items": near, "properties": {"x": near, "y": near, "z": near}});
+    json_schema!({
+        "type": "array",
+        "items": {"allOf": [generator.subschema_for::<Point3>(), within]},
+        "maxItems": MAX_POINTS
+    })
 }
 
 fn points<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Point3>, D::Error> {
@@ -76,8 +88,9 @@ pub struct ZoneCheckResult {
     /// Why the verdict is `undecided`. A status of `annotation.zone` when there is no zone to check
     /// against, `unmeasurable` too for a point that can't be measured to the face; else
     /// `too_few_points`, `off_the_face`, `not_along_the_face`, `missing_sector`, `uncertainty` (the
-    /// points' uncertainty covers the limit) or `not_settled` (the search for the least width
-    /// stopped at its limit, with the tolerance between its two bounds).
+    /// points' uncertainty covers the limit) or `not_settled` (the tolerance is between the two
+    /// bounds the search for the least width stopped at, or closer to the width than the points'
+    /// coordinates have digits for).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
     /// The same in words.
@@ -135,7 +148,7 @@ pub struct FoundPlane {
 }
 
 /// Which parts of the face have a measured point. The box around the face, in its own plane, is cut
-/// into 3 by 3 equal parts, and those the face reaches count.
+/// into 3 by 3 equal parts, and those the face reaches by more than a hundredth of a part count.
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct ZoneCoverage {
     /// How many of the parts the face reaches, up to 9.
