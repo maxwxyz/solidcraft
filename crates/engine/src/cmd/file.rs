@@ -1001,8 +1001,9 @@ fn add_read_step(
     let folder = if options.folder { import_folder(s, id, &placed)? } else { None };
     let fname = s.doc.feature(id).map(|f| f.name.clone()).unwrap_or_default();
     let known = exporter_up(&sf.import);
+    let keeps_properties = |component| split_step::keeps_properties(s, component);
     let came_in = attributes::CameIn {
-        metadata: options.seed_metadata && !options.flatten,
+        metadata: (options.seed_metadata && !options.flatten).then_some((&placed.with_metadata, &keeps_properties)),
         materials: (!options.split_to_files).then_some(&placed.with_material),
     };
     let reply = StepInserted {
@@ -1458,6 +1459,7 @@ fn add_usd_exact(s: &mut Session, path: &str, name: Option<&str>, y_up: Option<b
             slot_components: Vec::new(),
             rigid_group: None,
             with_material: Default::default(),
+            with_metadata: Default::default(),
         };
         if let Some(shift) = import::move_to_origin(s, &placed)? {
             out["moved_to_origin"] = json!([shift.x, shift.y, shift.z]);

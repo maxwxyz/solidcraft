@@ -185,16 +185,22 @@ impl Plan {
         Some(Plan { slots, places, bodies, skip: Vec::new() })
     }
 
-    /// `selected`: the import reads one body occurrence of the file (`body_index`), so a root it
-    /// keeps is the import's own component only when the file had no other root.
+    /// The root product of the file's tree that is the import's own component: the only one with
+    /// bodies. `selected`: the import reads one body occurrence of the file (`body_index`), so a
+    /// root it keeps is that only when the file had no other root.
+    fn own_root(imp: &StepImport, selected: bool) -> Option<&StepNode> {
+        let mut roots = imp.tree.iter().filter(|n| has_bodies(n, 0));
+        roots.next().filter(|_| roots.next().is_none() && (!selected || imp.report.single_root))
+    }
+
+    /// `selected`: as for [`Self::own_root`].
     fn of(imp: &StepImport, selected: bool) -> Plan {
         let mut plan = Plan::default();
         // One root product is the import's own component; several are components under it.
         // (A root whose solids all failed holds no component.)
-        let roots: Vec<&StepNode> = imp.tree.iter().filter(|n| has_bodies(n, 0)).collect();
-        let nodes: Vec<&StepNode> = match roots.as_slice() {
-            [root] if !selected || imp.report.single_root => root.children.iter().collect(),
-            roots => roots.to_vec(),
+        let nodes: Vec<&StepNode> = match Plan::own_root(imp, selected) {
+            Some(root) => root.children.iter().collect(),
+            None => imp.tree.iter().collect(),
         };
         let mut seen: HashMap<u64, usize> = HashMap::new();
         for n in nodes {
@@ -1061,6 +1067,11 @@ pub(crate) struct Placed {
     pub rigid_group: Option<(u64, usize)>,
     /// The file's bodies (by index) that have the material it states for them.
     pub with_material: std::collections::BTreeSet<usize>,
+    /// The products of the file's tree (by their place in [`solidcraft_kernel::tree_nodes`]) whose
+    /// metadata went to components, with these. A product that is no component's, because its
+    /// placement can't be an occurrence or it has no body, is not among them, unless one of the
+    /// same name and metadata is.
+    pub with_metadata: BTreeMap<usize, Vec<u64>>,
 }
 
 /// The component an import makes: named `name`, in the active component at its origin.
@@ -1108,13 +1119,37 @@ pub(crate) fn add_in_component(
 ) -> Result<(u64, Placed)> {
     let (top, top_occ) = new_component(s, name)?;
     // A single root product is the import's own component; seed it with the root's metadata.
-    if seed_metadata
-        && let Tree::Step(imp) = &tree
-        && let [root] = imp.tree.as_slice()
-    {
+    let selected = matches!(kind, FeatureKind::Import { body_index: Some(_), .. });
+    let own = match &tree {
+        Tree::Step(imp) if seed_metadata => match imp.tree.as_slice() {
+            [root] => Some((*imp, root)),
+            _ => Plan::own_root(imp, selected).map(|root| (*imp, root)),
+        },
+        _ => None,
+    };
+    if let Some((_, root)) = own {
         seed_component_metadata(s.doc_mut(), top, &root.metadata);
     }
-    add_into_component(s, top, top_occ, kind, feature_name, body_names, hidden, layers, materials, tree, seed_metadata)
+    let (id, mut placed) = add_into_component(s, top, top_occ, kind, feature_name, body_names, hidden, layers, materials, tree, seed_metadata)?;
+    if let Some((imp, root)) = own {
+        note_metadata(&mut placed.with_metadata, imp, [(root.name.as_str(), &root.metadata, top)]);
+    }
+    Ok((id, placed))
+}
+
+/// Note in `with` the products of `imp`'s tree whose metadata is on a component: `made` gives each
+/// component with the name and metadata of the product it was made for.
+fn note_metadata<'a>(with: &mut BTreeMap<usize, Vec<u64>>, imp: &'a StepImport, made: impl IntoIterator<Item = (&'a str, &'a StepMetadata, u64)>) {
+    let mut components: HashMap<(&str, &StepMetadata), Vec<u64>> = HashMap::new();
+    for (name, metadata, component) in made {
+        components.entry((name.trim(), metadata)).or_default().push(component);
+    }
+    for (k, node) in solidcraft_kernel::tree_nodes(&imp.tree).into_iter().enumerate() {
+        // Only the first product of one name and metadata is asked for.
+        if let Some(components) = components.remove(&(node.name.trim(), &node.metadata)) {
+            with.entry(k).or_default().extend(components);
+        }
+    }
 }
 
 /// [`add_in_component`] into the component `top` that already exists (placed by `top_occ`), empty
@@ -1263,8 +1298,17 @@ pub(crate) fn add_into_component(
     let stated: Vec<(usize, &str, &solidcraft_kernel::FileMaterial)> =
         built_names.iter().zip(materials).enumerate().filter_map(|(k, (name, m))| Some((k, name.as_deref()?, m.as_ref()?))).collect();
     let with_material = assign_materials(s, id, &stated);
+    let mut with_metadata = BTreeMap::new();
+    if let Some(imp) = imp.filter(|_| seed_metadata) {
+        note_metadata(
+            &mut with_metadata,
+            imp,
+            plan.slots.iter().zip(&comps).map(|(slot, component)| (slot.name.as_str(), &slot.metadata, *component)),
+        );
+    }
     let name = s.doc.components.iter().find(|c| c.id == top).map(|c| c.name.clone()).unwrap_or_default();
-    Ok((id, Placed { component: top, occurrence: top_occ, name, components: comps.len(), slot_components: comps, rigid_group, with_material }))
+    let components = comps.len();
+    Ok((id, Placed { component: top, occurrence: top_occ, name, components, slot_components: comps, rigid_group, with_material, with_metadata }))
 }
 
 /// Give each of the feature's bodies named in `stated` the physical material its file states
@@ -1507,6 +1551,7 @@ pub(crate) fn add_design(s: &mut Session, design: &solidcraft_io::NativeDesign, 
             slot_components: Vec::new(),
             rigid_group: None,
             with_material: Default::default(),
+            with_metadata: Default::default(),
         },
     ))
 }

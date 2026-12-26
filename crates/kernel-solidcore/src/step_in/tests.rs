@@ -14601,7 +14601,7 @@ fn fates(attributes: &FileAttributes) -> Vec<(&str, AttributeFate)> {
 /// has its reason. What is given twice is counted once as kept.
 #[test]
 fn every_attribute_a_file_states_says_what_became_of_it() {
-    use AttributeFate::{Material, Metadata, Unused};
+    use AttributeFate::{Material, Metadata, Property, Unused};
     let text = |value: &str| format!("DESCRIPTIVE_REPRESENTATION_ITEM('','{value}')");
     let long = "x".repeat(5000);
     let more = property(800, "coating", "#50", &text("ZnNi"))
@@ -14629,19 +14629,19 @@ fn every_attribute_a_file_states_says_what_became_of_it() {
     let fate = |name: &str| listed.iter().filter(|a| a.name == name).map(|a| a.fate).collect::<Vec<_>>();
     // `material` is also what the designation is called: the part's text, then the designation.
     for (name, expected) in [
-        ("drawing_number", vec![Metadata]),
-        ("material", vec![Metadata, Unused(AttributeUnused::MaterialForm)]),
+        ("drawing_number", vec![Property(0)]),
+        ("material", vec![Metadata(0), Unused(AttributeUnused::MaterialForm)]),
         ("material name", vec![Material(0)]),
         ("density", vec![Material(0)]),
         ("thermal expansion", vec![Unused(AttributeUnused::MaterialValue)]),
-        ("coating", vec![Metadata, Unused(AttributeUnused::OtherValueKept), Unused(AttributeUnused::OtherValueKept)]),
+        ("coating", vec![Property(0), Unused(AttributeUnused::OtherValueKept), Unused(AttributeUnused::OtherValueKept)]),
         ("coat thickness", vec![Unused(AttributeUnused::NotText)]),
         ("license", vec![Unused(AttributeUnused::ReservedName)]),
         ("note", vec![Unused(AttributeUnused::ValueNotUsable)]),
-        ("part_number", vec![Metadata]),
-        ("revision", vec![Metadata]),
+        ("part_number", vec![Metadata(0)]),
+        ("revision", vec![Metadata(0)]),
         // The part's own, the product's and the formation's.
-        ("description", vec![Metadata, Unused(AttributeUnused::OtherValueKept), Unused(AttributeUnused::OtherValueKept)]),
+        ("description", vec![Metadata(0), Unused(AttributeUnused::OtherValueKept), Unused(AttributeUnused::OtherValueKept)]),
     ] {
         assert_eq!(fate(name), expected, "{name}");
     }
@@ -14671,7 +14671,7 @@ fn every_attribute_a_file_states_says_what_became_of_it() {
 /// place has no component. A read of one body lists those of its part alone.
 #[test]
 fn attributes_are_told_by_part_and_for_one_body() {
-    use AttributeFate::{Material, Metadata, Unused};
+    use AttributeFate::{Material, Property, Unused};
     let text = |value: &str| format!("DESCRIPTIVE_REPRESENTATION_ITEM('','{value}')");
     let mut t = String::from(HEAD) + &cube_entities() + &context(20, "(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.))") + MATERIAL_UNITS;
     t += &(product(50, "Steel part") + &product(70, "Light part") + &product(90, "Unplaced"));
@@ -14683,9 +14683,9 @@ fn attributes_are_told_by_part_and_for_one_body() {
     t += TAIL;
     let imp = step_import(&t).unwrap();
     let by_part = |part: &str| imp.attributes.listed.iter().filter(|a| a.part == part).map(|a| (a.name.as_str(), a.fate)).collect::<Vec<_>>();
-    let steel = [("material name", Material(0)), ("density", Material(0)), ("colour code", Metadata)];
+    let steel = [("material name", Material(0)), ("density", Material(0)), ("colour code", Property(0))];
     assert_eq!(by_part("Steel part"), steel);
-    let light = [("material name", Material(1)), ("density", Material(1)), ("colour code", Metadata), ("count", Unused(AttributeUnused::NotText))];
+    let light = [("material name", Material(1)), ("density", Material(1)), ("colour code", Property(1)), ("count", Unused(AttributeUnused::NotText))];
     assert_eq!(by_part("Light part"), light);
     assert_eq!(by_part("Unplaced"), [("colour code", Unused(AttributeUnused::NoComponent))]);
 
@@ -14714,12 +14714,110 @@ fn thousands_of_attributes_are_counted_and_the_first_listed() {
     let imp = step_import(&product_with_metadata().replace(TAIL, &(more + TAIL))).unwrap();
     let count = |why| imp.attributes.counts.iter().find(|(fate, _)| *fate == AttributeFate::Unused(why)).map(|(_, n)| *n);
     assert_eq!(count(AttributeUnused::NotText), Some(EACH));
-    let unused = imp.attributes.listed.iter().filter(|a| matches!(a.fate, AttributeFate::Unused(_))).count();
-    assert_eq!(unused, FileAttributes::LISTED);
+    // The first of the measures, and then the first of the texts, which are left out for another reason.
+    let listed = |why| imp.attributes.listed.iter().filter(|a| a.fate == AttributeFate::Unused(why)).count();
+    assert_eq!(listed(AttributeUnused::NotText), FileAttributes::LISTED);
+    assert_eq!(listed(AttributeUnused::ValueNotUsable), FileAttributes::LISTED_EACH);
     assert!(imp.attributes.listed.iter().all(|a| a.name.len() <= 260));
     let grouped: Vec<&String> = imp.warnings.iter().filter(|w| w.contains("no text value")).collect();
     let [one] = grouped[..] else { panic!("one warning for all of them: {}", grouped.len()) };
     assert!(one.starts_with("3000 properties have no text value; skipped: `0 é") && one.ends_with(" …") && one.len() < 1000, "{one}");
+}
+
+/// A shape aspect's material is on the body that has it, whichever of the aspect's solids that is
+/// (#36637 review): the first one here has another aspect's material, and a surface model comes in as
+/// its shells, a closed one beside an open one, each a body of its own.
+#[test]
+fn a_shape_aspects_material_is_found_on_any_of_its_bodies() {
+    use AttributeFate::{Material, Unused};
+    let aspect = |id: u64, items: &str| {
+        format!(
+            "#{id}=SHAPE_ASPECT('','',#54,.F.);\n#{}=PROPERTY_DEFINITION('','',#{id});\n#{}=SHAPE_REPRESENTATION('',({items}),#20);\n\
+             #{}=SHAPE_DEFINITION_REPRESENTATION(#{0},#{1});\n",
+            id + 1,
+            id + 2,
+            id + 3
+        )
+    };
+    let read = |entities: &str| {
+        let head = String::from(HEAD) + &cube_entities() + &context(20, "(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.))");
+        let imp = step_import(&(head + MATERIAL_UNITS + &product(50, "Plate") + entities + TAIL)).unwrap();
+        let bodies: Vec<_> = imp.bodies.iter().map(|b| (b.source_item, b.material.clone())).collect();
+        let fates: Vec<_> = imp.attributes.listed.iter().map(|a| a.fate).collect();
+        (bodies, fates)
+    };
+    let two = "#102=MANIFOLD_SOLID_BREP('',#100);\n#60=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#101,#102),#20);\n\
+               #61=SHAPE_DEFINITION_REPRESENTATION(#54,#60);\n"
+        .to_string()
+        + &aspect(40, "#101")
+        + &aspect(45, "#101,#102")
+        + &material_property(700, "#40", "Brass", "8500.")
+        + &material_property(720, "#45", "Steel", "7850.")
+        + &material_property(740, "#45", "Lead", "11340.");
+    let (bodies, fates) = read(&two);
+    assert_eq!(bodies, [(101, file_material("Brass", 8.5)), (102, file_material("Steel", 7.85))]);
+    let other = Unused(AttributeUnused::MaterialValue);
+    assert_eq!(fates, [Material(0), Material(0), Material(1), Material(1), other, other]);
+
+    let cube = cube_entities();
+    let face = cube.lines().find(|l| l.contains("=ADVANCED_FACE(")).and_then(|l| l.split('=').next()).unwrap();
+    let model = format!(
+        "#130=OPEN_SHELL('',({face}));\n#110=SHELL_BASED_SURFACE_MODEL('Plate',(#100,#130));\n\
+         #60=MANIFOLD_SURFACE_SHAPE_REPRESENTATION('',(#110),#20);\n#61=SHAPE_DEFINITION_REPRESENTATION(#54,#60);\n"
+    ) + &aspect(40, "#110")
+        + &material_property(700, "#40", "Brass", "8500.");
+    let (bodies, fates) = read(&model);
+    assert_eq!(bodies, [(100, file_material("Brass", 8.5)), (110, file_material("Brass", 8.5))]);
+    assert_eq!(fates, [Material(0), Material(0)]);
+
+    // An aspect of nothing that came in as a body has its material on none.
+    let none = "#60=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#101),#20);\n#61=SHAPE_DEFINITION_REPRESENTATION(#54,#60);\n".to_string()
+        + &aspect(40, &face)
+        + &material_property(700, "#40", "Brass", "8500.");
+    assert_eq!(read(&none).1, [Unused(AttributeUnused::NoBody); 2]);
+}
+
+/// Every body's and every product's values are listed, however many there are before them, so what
+/// the design loses of a late part can be named (#36637 review).
+#[test]
+fn the_values_of_a_part_after_many_others_are_listed() {
+    const PARTS: usize = 130;
+    let mut t = String::from(HEAD) + &cube_entities() + &context(20, "(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.))") + MATERIAL_UNITS;
+    t += "#60=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#101),#20);\n";
+    for k in 0..PARTS as u64 {
+        let pd = 10_000 + 100 * k;
+        t += &product(pd, &format!("Part {k}"));
+        t += &format!("#{}=SHAPE_DEFINITION_REPRESENTATION(#{},#60);\n", pd + 10, pd + 4);
+        t += &material_property(pd + 20, &format!("#{pd}"), "Steel", "7850.");
+        t += &property(pd + 30, "colour code", &format!("#{pd}"), "DESCRIPTIVE_REPRESENTATION_ITEM('','RAL 7035')");
+    }
+    let imp = step_import(&(t + TAIL)).unwrap();
+    assert_eq!((imp.bodies.len(), imp.tree.len()), (PARTS, PARTS));
+    let listed: std::collections::BTreeSet<AttributeFate> = imp.attributes.listed.iter().map(|a| a.fate).collect();
+    for k in 0..PARTS {
+        assert!(listed.contains(&AttributeFate::Material(k)) && listed.contains(&AttributeFate::Property(k)), "part {k}");
+    }
+}
+
+/// The values of a representation that are not looked at one by one are still counted, and the text
+/// the part's metadata has is told as kept wherever it is among them (#36637 review).
+#[test]
+fn values_that_are_not_listed_are_counted() {
+    const EACH: usize = 1000;
+    let mut more = String::from("#900=DESCRIPTIVE_REPRESENTATION_ITEM('','x');\n#901=BOOLEAN_REPRESENTATION_ITEM('',.T.);\n");
+    more += &format!("#902=REPRESENTATION('',({},#900),#20);\n", vec!["#901"; EACH - 1].join(","));
+    for k in 0..EACH as u64 {
+        let id = 10_000 + 2 * k;
+        more += &format!("#{id}=PROPERTY_DEFINITION('note {k}',$,#50);\n#{}=PROPERTY_DEFINITION_REPRESENTATION(#{id},#902);\n", id + 1);
+    }
+    let plain = step_import(&product_with_metadata()).unwrap();
+    let imp = step_import(&product_with_metadata().replace(TAIL, &(more + TAIL))).unwrap();
+    let total = |imp: &crate::StepImport| imp.attributes.counts.iter().map(|(_, n)| n).sum::<usize>();
+    assert_eq!(total(&imp) - total(&plain), EACH * EACH);
+    let of = |imp: &crate::StepImport| imp.attributes.counts.iter().find(|(fate, _)| *fate == AttributeFate::Property(0)).map_or(0, |(_, n)| *n);
+    let kept = imp.tree[0].metadata.properties.len();
+    assert!(kept > 100, "{kept}");
+    assert_eq!(of(&imp), kept, "as many as the metadata has");
 }
 
 /// A tapered tube, radius 4 at z = 0 and 1 at z = 14, its wall one closed cubic B-spline surface

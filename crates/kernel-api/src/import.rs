@@ -53,7 +53,7 @@ pub struct LeftOut {
 
 /// Product metadata read from a STEP file: the product definition's own fields and its
 /// `PROPERTY_DEFINITION`s, already checked and mapped to SolidCraft's names.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct StepMetadata {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub part_number: String,
@@ -149,8 +149,11 @@ pub enum AttributeValue {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AttributeFate {
-    /// It is in the metadata of its part ([`StepNode::metadata`]).
-    Metadata,
+    /// It is a field of its part's metadata ([`StepNode::metadata`]): the first product of the
+    /// tree with that name and metadata, by its place in [`tree_nodes`].
+    Metadata(usize),
+    /// It is one of the free properties there ([`StepMetadata::properties`]).
+    Property(usize),
     /// It is in the material of this body (an index into [`StepImport::bodies`]).
     Material(usize),
     /// It is nowhere in the import.
@@ -171,7 +174,7 @@ pub enum AttributeUnused {
     NotOnAPart,
     /// The file gives no value.
     NoValue,
-    /// Its value is of a kind that is not read.
+    /// Its value is of a kind that is not read, or one of more than the reader looks at.
     NotRead,
     /// Its part has another value of that name, which is kept.
     OtherValueKept,
@@ -193,8 +196,10 @@ pub enum AttributeUnused {
 /// The values a file states ([`FileAttribute`]).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct FileAttributes {
-    /// The first of them of each kind of [`AttributeFate`] ([`Self::LISTED`]), in the file's order
-    /// and then each part's own fields. A long text is cut and ends in `…`.
+    /// The first [`Self::LISTED`] of those in the metadata, of those in a material and of the rest,
+    /// and the first [`Self::LISTED_EACH`] of every other fate: a part or a body whose values the
+    /// design does not take is named wherever the file has it. In the file's order, and then each
+    /// part's own fields. A long text is cut and ends in `…`.
     pub listed: Vec<FileAttribute>,
     /// How many there are of each fate, the listed ones too, in the order of the fates.
     pub counts: Vec<(AttributeFate, usize)>,
@@ -203,6 +208,22 @@ pub struct FileAttributes {
 impl FileAttributes {
     /// How many are listed of those in the metadata, of those in a material, and of the rest.
     pub const LISTED: usize = 100;
+    /// How many are listed of each fate past that, up to [`Self::LISTED_MOST`] of the three kinds
+    /// each.
+    pub const LISTED_EACH: usize = 4;
+    /// The most that are listed of a kind.
+    pub const LISTED_MOST: usize = 5000;
+}
+
+/// The products of an import's `tree`, each before those it holds, in the file's order.
+pub fn tree_nodes(tree: &[StepNode]) -> Vec<&StepNode> {
+    let mut out = Vec::new();
+    let mut pending: Vec<&StepNode> = tree.iter().rev().collect();
+    while let Some(node) = pending.pop() {
+        out.push(node);
+        pending.extend(node.children.iter().rev());
+    }
+    out
 }
 
 /// What an import warning is about, so a window can word a summary of them (the warning's

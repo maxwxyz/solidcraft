@@ -837,6 +837,7 @@ impl Reader {
         // A property's value is the text of its representation's descriptive item; its product
         // is the definition its `PRODUCT_DEFINITION_SHAPE` (or `SHAPE_ASPECT`) names.
         let (mut without_text, mut without_product) = (Vec::new(), Vec::new());
+        let mut texts: HashMap<u64, Option<(u64, String)>> = HashMap::new();
         for (property, (name, description, definition)) in property_defs {
             // A material property (its name and density, the CAx-IF practice) is the body's
             // physical material, read by `solidcore_step::material`, not a text property.
@@ -844,7 +845,9 @@ impl Reader {
                 continue;
             }
             let Some(representation) = property_reps.get(&property).copied() else { continue };
-            let Some((item, value)) = self.property_value(representation) else {
+            // Thousands of properties can share one long representation.
+            let text = texts.entry(representation).or_insert_with(|| self.property_value(representation));
+            let Some((item, value)) = text.clone() else {
                 if !name.eq_ignore_ascii_case("geometric validation property") {
                     without_text.push(if name.is_empty() { description } else { name });
                 }
@@ -3120,7 +3123,7 @@ impl LiveReading {
         }
         // A read of one body says what its part alone states.
         let only = self.body_index.map(|_| rd.plan.first().and_then(|p| rd.batches.get(p.batch)?.owner));
-        let attributes = solidcraft_profile::scope("import", "step.attributes", || rd.file_attributes(only));
+        let attributes = solidcraft_profile::scope("import", "step.attributes", || rd.file_attributes(&tree, only));
         let bodies = std::mem::take(&mut rd.bodies);
         Ok(StepImport {
             bodies,

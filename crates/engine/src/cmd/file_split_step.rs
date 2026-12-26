@@ -592,6 +592,15 @@ fn product_metadata(source: &Session, component: u64) -> (Metadata, BTreeMap<Str
     source.doc.components.iter().find(|c| c.id == component).map(|c| (c.metadata.clone(), c.properties.clone())).unwrap_or_default()
 }
 
+/// Whether the file `component` is split into keeps its free properties: on the component of a part
+/// file, else only in the design's metadata, which has none when they are too large for it.
+pub(super) fn keeps_properties(source: &Session, component: u64) -> bool {
+    let Some(c) = source.doc.components.iter().find(|c| c.id == component) else { return false };
+    c.properties.is_empty()
+        || c.metadata.get("step.properties").is_some()
+        || (children_of(&source.doc, component).is_empty() && !owned_body_names(source, component).is_empty())
+}
+
 /// Put the product's metadata on a split file's design and its own component, and the STEP
 /// header on the top-level file.
 fn apply_metadata(
@@ -604,7 +613,14 @@ fn apply_metadata(
 ) {
     doc.metadata = metadata.clone();
     if !properties.is_empty() && metadata.get("step.properties").is_none() {
-        warnings.push("the free properties are too large to mirror in the design metadata; they are kept on the component".into());
+        warnings.push(if component.is_some() {
+            "the free properties are too large to mirror in the design metadata; they are kept on the component".into()
+        } else {
+            format!(
+                "the free properties of `{}` are too large for the design metadata, and its file has no component for them; they were not kept",
+                doc.name
+            )
+        });
     }
     if let Some(component) = component
         && let Some(c) = doc.components.iter_mut().find(|c| c.id == component)

@@ -3,16 +3,17 @@
 //! reader says what it made of each ([`AttributeFate`]); whether the design has it depends on how
 //! the file came in.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
-use solidcraft_kernel::{AttributeFate, AttributeOn, AttributeValue, FileAttribute, FileAttributes};
+use solidcraft_kernel::{AttributeFate, AttributeOn, AttributeUnused, AttributeValue, FileAttribute, FileAttributes};
 
 use crate::schema::insert_step::{AttributeRow, AttributesRead, FileValue};
 
 /// How a file came in, as far as its attributes go.
 pub(super) struct CameIn<'a> {
-    /// Its parts' metadata went to their components.
-    pub metadata: bool,
+    /// The products of the file's tree whose metadata went to components, with these, and whether
+    /// what is made of a component keeps its free properties. `None`: no metadata was kept.
+    pub metadata: Option<(&'a BTreeMap<usize, Vec<u64>>, &'a dyn Fn(u64) -> bool)>,
     /// The import's bodies that were given the material the file states for them. `None`: the
     /// files the import is split into keep no material.
     pub materials: Option<&'a BTreeSet<usize>>,
@@ -22,7 +23,16 @@ impl CameIn<'_> {
     /// Why the design has nothing of an attribute of `fate`; `None` when it keeps it.
     fn lost(&self, fate: AttributeFate) -> Option<String> {
         match fate {
-            AttributeFate::Metadata => (!self.metadata).then(|| "only_with_split_to_files".into()),
+            AttributeFate::Metadata(product) | AttributeFate::Property(product) => {
+                let Some((made, keeps_properties)) = self.metadata else { return Some("only_with_split_to_files".into()) };
+                match made.get(&product) {
+                    None => Some(word(&AttributeUnused::NoComponent)),
+                    Some(components) if matches!(fate, AttributeFate::Property(_)) && !components.iter().any(|c| keeps_properties(*c)) => {
+                        Some(word(&AttributeUnused::TooMany))
+                    }
+                    Some(_) => None,
+                }
+            }
             AttributeFate::Material(body) => match self.materials {
                 Some(given) => (!given.contains(&body)).then(|| "material_not_used".into()),
                 None => Some("not_with_split_to_files".into()),
@@ -38,17 +48,33 @@ fn word(x: &impl serde::Serialize) -> String {
 }
 
 /// The reply for the attributes `stated` by a file that came in as `how`; `None` when it states
-/// none. The ones not kept come first.
+/// none. The ones not kept come first, and each reason has the first of its own.
 pub(super) fn attributes_read(stated: &FileAttributes, how: &CameIn<'_>) -> Option<AttributesRead> {
-    let count = |kept: bool| stated.counts.iter().filter(|(fate, _)| how.lost(*fate).is_none() == kept).map(|(_, n)| n).sum::<usize>();
-    let (kept, not_kept) = (count(true), count(false));
-    if kept + not_kept == 0 {
+    // Each fate is asked for once: several values share one.
+    let lost: BTreeMap<AttributeFate, Option<String>> = stated.counts.iter().map(|(fate, _)| (*fate, how.lost(*fate))).collect();
+    let (mut kept, mut not_kept) = (0usize, 0usize);
+    for (fate, n) in &stated.counts {
+        let count = if lost.get(fate).is_some_and(Option::is_none) { &mut kept } else { &mut not_kept };
+        *count = count.saturating_add(*n);
+    }
+    if kept == 0 && not_kept == 0 {
         return None;
     }
-    let mut rows: Vec<AttributeRow> = stated.listed.iter().map(|a| row(a, how.lost(a.fate))).collect();
-    rows.sort_by_key(|row| row.kept);
-    rows.truncate(FileAttributes::LISTED);
-    let left_out = (kept + not_kept).saturating_sub(rows.len());
+    // Each reason has rows, however many values are lost for another one.
+    let mut of_reason: BTreeMap<Option<&str>, usize> = BTreeMap::new();
+    let mut listed: Vec<(bool, bool, usize)> = Vec::with_capacity(stated.listed.len());
+    for (k, a) in stated.listed.iter().enumerate() {
+        let reason = lost.get(&a.fate).and_then(Option::as_deref);
+        let of_reason = of_reason.entry(reason).or_default();
+        *of_reason += 1;
+        listed.push((reason.is_none(), *of_reason > FileAttributes::LISTED_EACH, k));
+    }
+    listed.sort_unstable();
+    listed.truncate(FileAttributes::LISTED);
+    listed.sort_unstable_by_key(|(kept, _, k)| (*kept, *k));
+    let rows: Vec<AttributeRow> =
+        listed.into_iter().filter_map(|(_, _, k)| stated.listed.get(k)).map(|a| row(a, lost.get(&a.fate).cloned().flatten())).collect();
+    let left_out = kept.saturating_add(not_kept).saturating_sub(rows.len());
     Some(AttributesRead { kept, not_kept, rows, rows_left_out: (left_out > 0).then_some(left_out) })
 }
 

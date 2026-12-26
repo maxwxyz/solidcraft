@@ -544,12 +544,14 @@ pub struct AttributeRow {
     pub kept: bool,
     /// Why it does not: `only_with_split_to_files` (part numbers and text attributes),
     /// `not_with_split_to_files` (materials), `not_text` (a number, a measure or a yes or no),
-    /// `not_on_a_part`, `no_component` (its part is not placed, or has no body), `no_body`,
-    /// `no_value`, `not_read` (a value of another kind), `other_value_kept` (another of that name),
-    /// `reserved_name`, `name_not_usable`, `value_not_usable` (too long, a control character or a
-    /// placeholder), `too_many`, `material_value` (other than the name and density a body keeps),
-    /// `material_form` (a designation, or a material given as a product) or `material_not_used`
-    /// (a name the design has no material of and no density, or a density without a name).
+    /// `not_on_a_part`, `no_component` (its part is not placed, has no body, or is placed as no
+    /// component can be, such as mirrored), `no_body`, `no_value`, `not_read` (a value of another
+    /// kind), `other_value_kept` (another of that name), `reserved_name`, `name_not_usable`,
+    /// `value_not_usable` (too long, a control character or a placeholder), `too_many` (or, for the
+    /// file of an assembly, too large together), `material_value` (other than the name and density
+    /// a body keeps), `material_form` (a designation, or a material given as a product) or
+    /// `material_not_used` (a name the design has no material of and no density, or a density
+    /// without a name).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
 }

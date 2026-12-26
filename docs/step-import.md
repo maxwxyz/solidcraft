@@ -149,10 +149,12 @@ first:
   is kept with `split_to_files` only (`only_with_split_to_files`), a material's name and density only
   without it (`not_with_split_to_files`). Neither way keeps a number, a measure or a yes or no
   (`not_text`), an attribute of a placement or a face (`not_on_a_part`), or a material value other
-  than the density (`material_value`), such as its thermal expansion. The schema of
-  `file.insert_step` lists them all.
-- At most 100 rows are listed; `rows_left_out` counts the rest. With `body_index` they are those of
-  that body's part.
+  than the density (`material_value`), such as its thermal expansion. A part that is no component of
+  the design, having no body or being placed mirrored or at another size, keeps none
+  (`no_component`), and the file of an assembly keeps text attributes of up to 64 KiB together
+  (`too_many`). The schema of `file.insert_step` lists them all.
+- At most 100 rows are listed, the first of each reason among them; `rows_left_out` counts the
+  rest. With `body_index` they are those of that body's part.
 - The volume, area, centroid and other values a file gives to check its own shape by (validation
   properties) are no attributes and are not listed.
 
