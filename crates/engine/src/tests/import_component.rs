@@ -3203,7 +3203,7 @@ fn step_export_of_chosen_bodies_can_omit_the_instance_suffix() {
 /// `Holder` holds a mesh and is placed twice; with a box of another component chosen beside both
 /// placements of the mesh, the reply names each placement's mesh, not the mesh's own name once.
 /// With a sketch's curves to write (#40200) a mesh chosen alone is noted the same way, and the
-/// curves are in the component at that placement.
+/// curves are in its component at that placement.
 #[test]
 fn step_export_of_chosen_bodies_notes_each_placed_mesh_by_its_name() {
     let dir = tempfile::tempdir().unwrap();
@@ -3233,8 +3233,9 @@ fn step_export_of_chosen_bodies_notes_each_placed_mesh_by_its_name() {
     let written = std::fs::read_to_string(&path).unwrap();
     assert_eq!(written.matches("MANIFOLD_SOLID_BREP").count(), 1, "{written}");
 
+    // The mesh is in a component of its own, `Scan`, in `Holder`.
     let copy = meshes.iter().find(|name| name.contains("Holder:2")).unwrap();
-    run(&mut s, "component.activate", json!({"component": "Holder"}));
+    run(&mut s, "component.activate", json!({"component": "Scan"}));
     run(&mut s, "sketch.create3d", json!({"name": "Rim line"}));
     run(&mut s, "sketch.line3d", json!({"points": [[1, 2, 3], [11, 22, 23]]}));
     run(&mut s, "sketch.finish", json!({}));
@@ -3244,7 +3245,8 @@ fn step_export_of_chosen_bodies_notes_each_placed_mesh_by_its_name() {
     assert!(matches!(warnings[..], [note] if note.starts_with(&format!("{copy}: skipped"))), "{warnings:?}");
     let written = std::fs::read_to_string(&path).unwrap();
     let count = |entity: &str| written.matches(entity).count();
-    assert_eq!([count("NEXT_ASSEMBLY_USAGE_OCCURRENCE('Holder:2'"), count("NEXT_ASSEMBLY_USAGE_OCCURRENCE(")], [1, 1], "{written}");
+    let link = |name: &str| count(&format!("NEXT_ASSEMBLY_USAGE_OCCURRENCE('{name}"));
+    assert_eq!([link("Holder:2"), link("Scan:1"), link("")], [1, 1, 2], "{written}");
     assert_eq!([count("GEOMETRIC_CURVE_SET('Rim line'"), count("MANIFOLD_SOLID_BREP")], [1, 0], "{written}");
 }
 

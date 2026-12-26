@@ -3675,18 +3675,24 @@ fn a_world_curve_beside_chosen_bodies_is_where_it_stands_or_said_to_be_missing()
     run(&mut s, "solid.box", json!({"length":2,"width":2,"height":2,"body_name":"Block"}));
     let path = std::env::temp_dir().join(format!("solidcraft-world-curve-chosen-{}.step", std::process::id()));
     let file = path.to_string_lossy().into_owned();
-    // Which lines the file has by their first point, each with how often, and whether the reply
-    // says that one is missing.
-    let mut export = |s: &mut Session, bodies: &[&str]| {
+    // The first point of each line of each part's curve set, and whether the reply says that one is
+    // missing.
+    let export = |s: &mut Session, bodies: &[&str]| {
         let reply = run(s, "file.export_step", json!({"path": file, "bodies": bodies, "sketch_curves": true}));
-        let text = std::fs::read_to_string(&path).unwrap();
-        let starts: std::collections::BTreeMap<&str, &str> = text.lines().filter_map(|l| l.split_once("=CARTESIAN_POINT('',")).collect();
-        let point = |at: &str| -> Vec<i64> {
-            let numbers = starts[at].trim_matches(|c| "();".contains(c)).split(',');
-            numbers.map(|x| (x.parse::<f64>().unwrap() * 1e6).round() as i64 / 1_000_000).collect()
+        let text = std::fs::read_to_string(&path).unwrap().replace('\n', "");
+        let entity: std::collections::BTreeMap<&str, &str> = text.split(';').filter_map(|e| e.split_once('=')).collect();
+        // The references in one entity's text, in order.
+        let refs = |of: &str| -> Vec<String> {
+            let ids = of.split('#').skip(1).map(|x| x.chars().take_while(char::is_ascii_digit).collect::<String>());
+            ids.map(|id| format!("#{id}")).collect()
         };
-        let trimmed = text.lines().filter_map(|l| l.split_once("=TRIMMED_CURVE(")).map(|(_, p)| p);
-        let mut lines: Vec<Vec<i64>> = trimmed.map(|p| point(p.split("((").nth(1).unwrap().split(',').next().unwrap())).collect();
+        // `TRIMMED_CURVE(name, basis, (first point, parameter), …)`
+        let first = |line: &str| -> Vec<i64> {
+            let point = entity[refs(entity[line])[1].as_str()].strip_prefix("CARTESIAN_POINT('',(").unwrap();
+            point.trim_end_matches(')').split(',').map(|x| x.parse::<f64>().unwrap().round() as i64).collect()
+        };
+        let sets = entity.values().filter(|e| e.starts_with("GEOMETRIC_CURVE_SET("));
+        let mut lines: Vec<Vec<i64>> = sets.flat_map(|set| refs(set)).map(|line| first(&line)).collect();
         lines.sort();
         (lines, reply["warnings"].to_string().contains("so they are left out"))
     };
