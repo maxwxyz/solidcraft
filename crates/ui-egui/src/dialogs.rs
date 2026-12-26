@@ -11606,15 +11606,15 @@ pub fn apply_commands(app: &SolveApp, d: &Dialog) -> Result<Vec<(String, Value)>
 fn commands_for_apply(app: &SolveApp, d: &Dialog, preview: bool) -> Result<Vec<(String, Value)>, String> {
     // A parameter an arrow was pulled on is set first: the feature is made with its new value.
     let Some((own, parameter)) = crate::dialog_pulled_parameter::split(&app.session.doc, d) else {
-        return feature_commands(app, d, preview);
+        return commands_without_parameter(app, d, preview);
     };
-    let mut cmds = feature_commands(app, &own, preview)?;
+    let mut cmds = commands_without_parameter(app, &own, preview)?;
     cmds.insert(0, parameter);
     Ok(cmds)
 }
 
 /// [`commands_for_apply`] for the dialog's own feature.
-fn feature_commands(app: &SolveApp, d: &Dialog, preview: bool) -> Result<Vec<(String, Value)>, String> {
+fn commands_without_parameter(app: &SolveApp, d: &Dialog, preview: bool) -> Result<Vec<(String, Value)>, String> {
     if let Some(matches) = &d.align_matches {
         return matches.commands(app, d, preview);
     }

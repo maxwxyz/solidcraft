@@ -16,6 +16,7 @@
 
 use std::sync::{Arc, Weak};
 
+use cad_values::Vec3;
 use egui::Pos2;
 use solidcraft_engine::Sel;
 use solidcraft_engine::doc::{ModelBody, ModelState, apply_point, apply_vector};
@@ -116,7 +117,8 @@ fn bounding_solid(app: &SolveApp, d: &Dialog) -> Option<Stand> {
     if names.is_empty() && !picks.is_empty() {
         return None;
     }
-    let bodies = s.model.state().bodies.iter().filter(|b| picks.is_empty() || names.contains(&b.name.as_str()));
+    let model = s.model.state();
+    let bodies = model.bodies.iter().filter(|b| picks.is_empty() || names.contains(&b.name.as_str()));
     let bounds = bodies.fold(solidcraft_engine::geom::Aabb3::EMPTY, |all, b| all.union(&b.mesh().bounds()));
     if bounds.is_empty() {
         return None;
