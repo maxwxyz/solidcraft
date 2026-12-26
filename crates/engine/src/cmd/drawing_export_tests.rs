@@ -970,9 +970,6 @@ fn a_sheet_with_an_offset_section_draws_only_the_jog_beside_a_blind_pocket() {
 /// The cubic side of a 100 × 40 × 1 mm plate's round lies a little off its circular rims.
 #[test]
 fn a_thin_section_across_a_spline_round_fills_and_exports() {
-    use solidcraft_geom::Region2Geom;
-    use solidcraft_geom::paper::{Item, ObjectKind};
-
     let folder = Folder::new("drawing-thin-section-spline-round");
     let step = folder.path("plate.step");
     std::fs::write(&step, include_bytes!("../../../../tests/step-regressions/thin_plate_spline_round.step")).unwrap();
@@ -986,14 +983,26 @@ fn a_thin_section_across_a_spline_round_fills_and_exports() {
         "drawing.view.section",
         json!({"parent": std["top"], "line": {"kind": "full", "points": [[-10, 37], [110, 37]], "arrows": "left"}}),
     );
-    let reply = run(&mut s, "drawing.scene", json!({"sheet": "Sheet 1"}));
+    let (solid, pdf, dxf) = thin_section_exports(&mut s, &section, false);
+    assert_eq!(solid, 0);
+    run(&mut s, "drawing.view.edit", json!({"view": section["view"], "set": {"hatch_thin_faces": true}}));
+    let (strokes, hatched_pdf, hatched_dxf) = thin_section_exports(&mut s, &section, true);
+    assert_eq!((hatched_pdf, hatched_dxf), (pdf + strokes, dxf + strokes));
+}
+
+/// Compare the number of new strokes in both vector exports with the sheet's hatching.
+fn thin_section_exports(s: &mut Session, section: &Value, lines: bool) -> (usize, usize, usize) {
+    use solidcraft_geom::Region2Geom;
+    use solidcraft_geom::paper::{Item, ObjectKind};
+
+    let reply = run(s, "drawing.scene", json!({"sheet": "Sheet 1"}));
     let view = reply["views"].as_array().unwrap().iter().find(|v| v["view"] == section["view"]).unwrap();
     assert_eq!(view["status"], "drawn", "{view}");
-    assert_eq!(view["hatches"][0]["filled"], true, "{view}");
+    assert_eq!(view["hatches"][0]["filled"], !lines, "{view}");
 
     let sheet = s.drawing("test").unwrap().sheets[0].id;
     let id = ids::decode(section["view"].as_str().unwrap()).unwrap();
-    let scene = sheet_scene(&s, sheet);
+    let scene = sheet_scene(s, sheet);
     let group = scene.groups.iter().find(|g| g.object == id && g.kind == ObjectKind::View).unwrap();
     let fills: Vec<_> = group
         .items
@@ -1003,16 +1012,35 @@ fn a_thin_section_across_a_spline_round_fills_and_exports() {
             _ => None,
         })
         .collect();
-    assert_eq!(fills.len(), 1);
     // The cut is a 1 mm tall rectangle ending where y = 37 meets the r = 10 round centered at (90, 30).
     let expected_area = 90.0 + 51.0_f64.sqrt();
-    let area = fills[0].area();
-    assert!((area - expected_area).abs() < 1e-4, "filled area {area} mm², expected {expected_area} mm²");
+    let area = if lines {
+        use crate::drawing_view::{drawn_view, hatches, measured, shown, view_frame};
 
-    let pdf = exported(&mut s, json!({"sheet": "Sheet 1", "format": "pdf"}));
+        assert!(fills.is_empty());
+        assert!(view["hatches"][0]["strokes"].as_u64().is_some_and(|n| n > 0), "{view}");
+        // Strokes carry no area in the paper scene. Measure the projected section that supplied them.
+        let section = drawn_view(s, s.drawing("test").unwrap(), id).unwrap();
+        let source = shown(s);
+        let (set, extents) = measured(&source, &section).unwrap();
+        let frame = view_frame(&section, &extents.model, cad_values::Vec2::ZERO, "test").unwrap();
+        let hatch = hatches(&set, section.cut.as_ref().unwrap(), &frame, section.line_group.value);
+        assert_eq!(hatch.bodies.len(), 1);
+        assert_eq!(hatch.bodies[0].regions.len(), 1);
+        hatch.bodies[0].regions[0].area()
+    } else {
+        assert_eq!(fills.len(), 1);
+        fills[0].area()
+    };
+    assert!((area - expected_area).abs() < 1e-4, "section area {area} mm², expected {expected_area} mm²");
+
+    let pdf = exported(s, json!({"sheet": "Sheet 1", "format": "pdf"}));
     assert!(pdf.starts_with(b"%PDF-"));
-    let dxf = exported(&mut s, json!({"sheet": "Sheet 1", "format": "dxf"}));
-    solidcraft_io::read_dxf_file(std::str::from_utf8(&dxf).unwrap()).unwrap();
+    let dxf = exported(s, json!({"sheet": "Sheet 1", "format": "dxf"}));
+    let dxf = solidcraft_io::read_dxf_file(std::str::from_utf8(&dxf).unwrap()).unwrap();
+    let thin = dxf.entities().iter().filter(|entry| dxf.layer(entry.layer()).unwrap().name() == "THIN").count();
+    let pdf_strokes = pdf_pages(&pdf)[0].1.lines().filter(|line| *line == "S").count();
+    (view["hatches"][0]["strokes"].as_u64().unwrap() as usize, pdf_strokes, thin)
 }
 
 /// Intersect the rendered hatch strokes with two horizontal lines through a blind pocket.
@@ -2092,8 +2120,8 @@ fn the_milestone_plate_runs_the_m2_checkpoint_by_commands_alone() {
     run(&mut s, "drawing.sheet.set", json!({"sheet": "Sheet 1", "documents": null}));
     let dimensions: Vec<Value> = made.into_iter().map(|(id, ..)| id).collect();
     let texts = |given: [Option<&str>; 3]| given.map(|t| t.map(str::to_string)).to_vec();
-    let plate = texts([Some("100.00"), Some("80.00"), Some("Ø10.00")]);
-    let wide = texts([Some("100.00"), Some("100.00"), Some("Ø10.00")]);
+    let plate = texts([Some("100.00"), Some("80.00"), Some("⌀10.00")]);
+    let wide = texts([Some("100.00"), Some("100.00"), Some("⌀10.00")]);
 
     // Made, then deferred and updated: the same files.
     assert_eq!(read_and_shown(&mut s, &dimensions), (plate.clone(), plate.clone()));
@@ -2134,7 +2162,7 @@ fn the_milestone_plate_runs_the_m2_checkpoint_by_commands_alone() {
     let steps = s.undo.len();
     let pick = json!({"dimension": dimensions[2], "slot": "edge", "pick": {"edge": [25, 20, 20]}});
     let repaired = run(&mut s, "drawing.dimension.repair", pick);
-    assert_eq!((&repaired["status"], &repaired["text"], s.undo.len()), (&json!("ok"), &json!("Ø10.00"), steps + 1), "{repaired}");
+    assert_eq!((&repaired["status"], &repaired["text"], s.undo.len()), (&json!("ok"), &json!("⌀10.00"), steps + 1), "{repaired}");
     let (fixed, waiting) = sheet_1_exported(&mut s);
     assert!(waiting == 0 && fixed != unrepaired, "the repaired dimension is drawn");
     assert_eq!(read_and_shown(&mut s, &dimensions), (wide.clone(), wide.clone()));
@@ -2431,6 +2459,39 @@ fn a_sheet_exports_as_dxf_with_a_layer_for_each_kind_of_line() {
     run(&mut s, "drawing.view.edit", json!({"view": ids::encode(top), "set": {"visual_style": "shaded"}}));
     let shaded = run(&mut s, CMD, json!({"sheet": ids::encode(sheet), "format": "dxf"}));
     assert_eq!(shaded["report"]["pictures_left_out"], json!(1), "{}", shaded["report"]);
+}
+
+/// A note's curved leader (#37703) is in a sheet's PDF and DXF the curve the sheet draws: with two bends,
+/// three curves more than the same leader straight, in a PDF curve operators and in a DXF SPLINEs on
+/// the layer its lines were on, instead of the three lines. Everything else is the same.
+#[test]
+fn a_curved_leader_exports_as_the_curve_the_sheet_draws() {
+    let (mut s, sheet, [front, _]) = front_and_top();
+    let anchor = json!({"edge": {"view": ids::encode(front), "edge": [50, 0, 0]}});
+    let leaders = json!([{"bends": [[-60, 10], [-30, 15]]}]);
+    let note = run(&mut s, "drawing.note.add", json!({"anchor": anchor, "at": [60, -60], "content": "Deburr", "leaders": leaders}))["note"].clone();
+    let exports = |s: &mut Session| {
+        let dxf = run(s, CMD, json!({"sheet": ids::encode(sheet), "format": "dxf"}));
+        let (entities, _) = dxf_entities(dxf["dxf"].as_str().unwrap());
+        let pdf = pdf_pages(&exported(s, json!({"sheet": ids::encode(sheet), "format": "pdf"}))).remove(0).1;
+        let ending = |op: &str| pdf.split_whitespace().filter(|word| *word == op).count();
+        (entities, [ending("c"), ending("l")])
+    };
+    let (straight, [curves, lines]) = exports(&mut s);
+    run(&mut s, "drawing.note.edit", json!({"note": note, "set": {"leaders": [{"shape": "curve"}]}}));
+    let (curved, [curves_now, lines_now]) = exports(&mut s);
+    assert_eq!((curves_now, lines_now), (curves + 3, lines - 3));
+    // The text's outlines are SPLINEs too, on a layer of their own.
+    let drawn = |entities: &[(String, String, Option<i32>)]| {
+        entities.iter().filter(|(kind, layer, _)| kind == "SPLINE" && layer != "TEXT").cloned().collect::<Vec<_>>()
+    };
+    let splines = drawn(&curved);
+    assert_eq!((splines.len(), drawn(&straight).len()), (3, 0), "{splines:?}");
+    let count = |entities: &[(String, String, Option<i32>)], layer: &str| entities.iter().filter(|(_, l, _)| l == layer).count();
+    let layer = &splines[0].1;
+    assert!(splines.iter().all(|(_, l, w)| l == layer && *w == splines[0].2) && count(&straight, layer) >= 4, "{splines:?} {straight:?}");
+    let others = |entities: &[(String, String, Option<i32>)]| entities.iter().filter(|(_, l, _)| l != layer).cloned().collect::<Vec<_>>();
+    assert_eq!(others(&curved), others(&straight));
 }
 
 /// `drawing.print` is the whole drawing's PDF, as `drawing.export` makes it with no sheet named:

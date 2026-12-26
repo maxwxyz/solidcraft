@@ -97,15 +97,14 @@ use super::flat_ref::{self, FlatFeatures, FlatPlace, FlatRef};
 use super::length_format::{LengthFormat, fractional_inches, rounded_to_fraction};
 use super::view::{MAX_BODY_BYTES, ResolvedView, ViewKind};
 use super::{Drawing, Units, add_by_id, in_id_order, require};
-use crate::annotations::LeaderEnd;
 use crate::config::MAX_REFERENCE_NAME_BYTES;
 use crate::construct::{MAX_VERTEX_EDGES, point_tolerance, shared_ends};
 use crate::display_units::{NumberFormat, decimal_text, format_value, unit_scale};
 use crate::expr;
 use crate::format::MAX_REAL;
 use crate::tolerance::{
-    DimensionStyle, DimensionValue, DimensionWarning, Repeat, Role, Tolerance, TolerancePresentation, ToleranceText, format_dimension,
-    format_limits_pair,
+    DIAMETER_SIGN, DimensionStyle, DimensionValue, DimensionWarning, Repeat, Role, SPHERICAL_DIAMETER, Tolerance, TolerancePresentation,
+    ToleranceText, format_dimension, format_limits_pair,
 };
 use solidcraft_feature_drawing::arc_span::{CircleArc, arcs_span_across};
 use solidcraft_feature_drawing::line_intersection::{self, Line3};
@@ -216,7 +215,7 @@ fn profiled_label(kind: LabelKind, value: f64, units: &str, decimals: u8, format
         LabelKind::Radius => format!("R{}", length()),
         LabelKind::Diameter => format!("{DIAMETER_SIGN}{}", length()),
         LabelKind::SphericalRadius => format!("SR{}", length()),
-        LabelKind::SphericalDiameter => format!("S{DIAMETER_SIGN}{}", length()),
+        LabelKind::SphericalDiameter => format!("{SPHERICAL_DIAMETER}{}", length()),
     }
 }
 
@@ -308,9 +307,6 @@ pub const MAX_CHAIN_POINTS: usize = 64;
 pub const MAX_MODEL_NAME_BYTES: usize = 256;
 /// The most targets a set of dimensions from one origin measures.
 pub const MAX_SET_TARGETS: usize = 64;
-/// What a diameter's number follows: Ø (U+00D8), as tolerance texts write it. The diameter sign
-/// U+2300 isn't in the bundled fonts, so it would print as a missing glyph.
-pub(crate) const DIAMETER_SIGN: &str = "Ø";
 
 /// A tolerance or ISO 286 fit code on a single dimension (#26390): the one type sketch dimensions,
 /// model annotations and drawing dimensions share (RFC 0025, §4.3), saved as drawings always saved it.
@@ -876,6 +872,9 @@ fn check_body(body: &str, origin_feature: u64, path: &[u64]) -> Result<()> {
 /// every edge's name. A longer one couldn't be read to find the edge again.
 pub const MAX_REFERENCE_EDGE_NAME_BYTES: usize = MAX_NAME_LEN;
 
+/// How near, in mm, the points of [`Document::torus_face_edges`] keep their edge's curve.
+const OUTLINE_EDGE_SAG_MM: f64 = 1e-3;
+
 /// An edge's name in a reference, alone or as one of a corner's edges.
 fn check_edge_name(name: &str) -> Result<()> {
     require(!name.is_empty() && name.len() <= MAX_REFERENCE_EDGE_NAME_BYTES && !name.chars().any(char::is_control), || {
@@ -1201,6 +1200,26 @@ impl Document {
             [a, b] => Some([*a, *b]),
             _ => None,
         }
+    }
+
+    /// Each edge of face `face` (its index among body `body`'s faces, placed through `path`) that lies
+    /// on a torus: the edge's index among the body's edges and points along it in the design's frame,
+    /// for display. None for a face of another surface, or one that can't be read.
+    pub fn torus_face_edges(&self, model: &Model, body: &str, face: usize, path: &[u64]) -> Vec<(usize, Vec<Vec3>)> {
+        let mut picker = Picker::new(self, model, path);
+        let pick = EdgePick::Index { body: body.to_owned(), index: face };
+        let Ok((body, face)) = picker.face(&pick) else { return Vec::new() };
+        let Some(b) = picker.state.bodies.get(body) else { return Vec::new() };
+        if !matches!(face_surface(&b.body, face), Some(FaceSurface::Torus { .. })) {
+            return Vec::new();
+        }
+        let Ok(frame) = self.body_frame_at(b, path) else { return Vec::new() };
+        let query = solidcraft_kernel::query::Query::of(&b.body);
+        let points = |edge| {
+            let along = query.edge_points(edge, OUTLINE_EDGE_SAG_MM)?;
+            Some((edge, along.into_iter().map(|(_, p)| apply_point(&frame, p)).collect()))
+        };
+        solidcraft_kernel::face_edge_indices(&b.body, face).into_iter().filter_map(points).collect()
     }
 
     /// The surface the named `face` lies on, found on `model` as a dimension finds it and read
@@ -1616,13 +1635,6 @@ impl Document {
     /// dimension lost.
     pub fn finds_one(&self, model: &Model, reference: Reference<'_>) -> bool {
         Lookup::new(self, model).finds_one(reference)
-    }
-
-    /// The one face each of `asked` names on `model` (this design's), at the point of it nearest the
-    /// point beside it: where a leader that ended there ends now. None when the name finds no face, or
-    /// several.
-    pub fn points_on_faces(&self, model: &Model, asked: &[(&ModelFace, Vec3)]) -> Vec<Option<LeaderEnd>> {
-        Lookup::new(self, model).points_on_faces(asked)
     }
 
     /// Whether `reference` names, on `model`, the wall or a rim of one whole round hole or boss:
@@ -2734,33 +2746,6 @@ impl<'a> Lookup<'a> {
         }
     }
 
-    /// [`Document::points_on_faces`]: [`LeaderEnd::on_faces`] of each body, where the faces stand in the
-    /// design. The given point itself when the kernel finds no closest one.
-    fn points_on_faces(&mut self, asked: &[(&ModelFace, Vec3)]) -> Vec<Option<LeaderEnd>> {
-        // Each body's: the place in `asked`, the frame, and the face's index with the point in the body's own.
-        let mut on_body: BTreeMap<usize, Vec<(usize, Mat, (usize, Vec3))>> = BTreeMap::new();
-        let mut placed = |(place, &(face, near)): (usize, &(&ModelFace, Vec3))| {
-            let (body, frame) = self.body(&face.body, face.origin_feature, &face.path).ok()?;
-            let (named, _) = faces_named(self.state.bodies.get(body)?, &face.name);
-            let &[index] = named.as_slice() else { return None };
-            if let Some(back) = mat_inverse(&frame) {
-                on_body.entry(body).or_default().push((place, frame, (index, apply_point(&back, near))));
-            }
-            Some(LeaderEnd { at: near, normal: None, face: Some(index) })
-        };
-        let mut ends: Vec<_> = asked.iter().enumerate().map(&mut placed).collect();
-        for (body, places) in on_body {
-            let Some(b) = self.state.bodies.get(body) else { continue };
-            let faces: Vec<_> = places.iter().map(|(.., on)| *on).collect();
-            for ((place, frame, _), found) in places.iter().zip(LeaderEnd::on_faces(&b.body, &faces)) {
-                if let (Some(end), Some(found)) = (ends.get_mut(*place), found) {
-                    *end = Some(LeaderEnd { at: apply_point(frame, found.at), normal: found.normal.map(|n| apply_vector(frame, n)), ..found });
-                }
-            }
-        }
-        ends
-    }
-
     /// [`Document::whole_round`]: the faces or edges `reference` finds, on its body, are walls of one
     /// whole round hole or boss, or pieces of its rims, as the kernel finds them
     /// ([`solidcraft_kernel::like_features`]: cylinder faces joined along edges and bounded only by
@@ -3857,7 +3842,7 @@ fn label_prefix(kind: LabelKind) -> &'static str {
         LabelKind::Radius => "R",
         LabelKind::Diameter => DIAMETER_SIGN,
         LabelKind::SphericalRadius => "SR",
-        LabelKind::SphericalDiameter => "SØ",
+        LabelKind::SphericalDiameter => SPHERICAL_DIAMETER,
     }
 }
 

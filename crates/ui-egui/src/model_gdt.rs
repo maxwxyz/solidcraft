@@ -27,7 +27,7 @@ use cad_values::{Plane, Vec2, Vec3};
 use egui::Pos2;
 use serde_json::{Value, json};
 use solidcraft_engine::Sel;
-use solidcraft_engine::doc::annotations::{AnnotationPlane, LeaderEnd};
+use solidcraft_engine::doc::annotations::AnnotationPlane;
 use solidcraft_engine::drawing_scene;
 use solidcraft_engine::geom::gdt::{self as rules, Standard, Style};
 use solidcraft_engine::geom::prelude::*;
@@ -156,7 +156,7 @@ impl Tool {
     }
 
     /// Whether the next click in the view places it: once what it controls is known, until placed.
-    fn placing(&self, inputs: &[SelInput]) -> bool {
+    pub(crate) fn placing(&self, inputs: &[SelInput]) -> bool {
         if self.what == What::Plane {
             return false;
         }
@@ -459,26 +459,16 @@ pub(crate) fn picked(d: &mut Dialog, hit: &Hit) {
 }
 
 /// Where the leader ends on the model: the point clicked for the pick in Feature, else that pick's
-/// own point.
-fn leader_end(k: &Tool, sel: &Sel) -> Option<Vec3> {
-    match (&k.clicked, sel) {
-        (Some((clicked, [x, y, z])), _) if clicked == sel => Some(Vec3::new(*x, *y, *z)),
-        (_, Sel::Face { point, .. } | Sel::Edge { point, .. }) => Some(*point),
-        _ => None,
+/// own point; a placed one being edited keeps its own until Feature picks again.
+fn leader_end(app: &SolveApp, k: &Tool, inputs: &[SelInput]) -> Option<Vec3> {
+    match selection::items(inputs, 0).first() {
+        Some(sel) => match (&k.clicked, sel) {
+            (Some((clicked, [x, y, z])), _) if clicked == sel => Some(Vec3::new(*x, *y, *z)),
+            (_, Sel::Face { point, .. } | Sel::Edge { point, .. }) => Some(*point),
+            _ => None,
+        },
+        None => k.editing.and_then(|id| model_annotations::end_of(app, id)),
     }
-}
-
-/// The leader's end for `sel`, the pick in Feature, as the placed one will have it: on a face its exact
-/// point nearest [`leader_end`], which is on the facets the view draws, with the face's normal there
-/// ([`LeaderEnd::on_face`], which asks the kernel only when the pick or its body changed, not at every
-/// frame).
-fn end_as_placed(app: &SolveApp, k: &Tool, sel: &Sel) -> Option<LeaderEnd> {
-    let at = leader_end(k, sel)?;
-    let Sel::Face { body, index, .. } = sel else { return Some(LeaderEnd { at, normal: None, face: None }) };
-    let picked = LeaderEnd { at, normal: None, face: Some(*index) };
-    let world = crate::open_meshing::shown_world(app);
-    let Some(body) = world.body(body).map(|b| &b.body) else { return Some(picked) };
-    Some(LeaderEnd::on_face(body, *index, at).unwrap_or(picked))
 }
 
 /// What it controls, as `annotation.*.add` takes it: a face by the point picked on it (where its
@@ -574,7 +564,7 @@ pub fn rows(app: &mut SolveApp, host: &mut impl ToolBody, k: &mut Tool, inputs: 
     let naming = own
         .as_ref()
         .map_or(0, |old| app.session.doc.annotations.frames_of(component).filter(|f| f.datums.iter().any(|d| &d.identifier == old)).count());
-    let given = Given { standard, letters: &letters, own, naming, on_model: true };
+    let given = Given { standard, letters: &letters, own, naming, on_model: true, old_zones: false };
     k.fields.refused = None;
     if let Some(chosen) = host.gdt_fields(&mut k.fields, &given)
         && let Err(error) = app.run("annotation.standard", json!({"component": component, "standard": chosen}))
@@ -840,18 +830,8 @@ pub(crate) fn show(app: &SolveApp, painter: &egui::Painter, proj: &Proj, pointer
     let Some(at) = proj.to_screen(plane.to_world(local)) else { return };
     let scale = model_annotations::view_pixels_per_mm(app, proj);
     let rect = model_annotations::box_rect(kind, at, layout.size_mm, scale);
-    let picked = selection::items(&d.inputs, 0).first();
-    let picked_end = picked.and_then(|sel| end_as_placed(app, k, sel));
-    // A placed one being edited keeps its own end until Feature picks again.
-    let end = match picked {
-        Some(_) => picked_end.and_then(|e| proj.to_screen(e.at)).map(Into::into),
-        None => k.editing.and_then(|id| model_annotations::end_of(app, id, proj, painter.clip_rect(), rect)),
-    };
-    let on_face = match picked {
-        Some(_) => picked_end.is_some_and(|e| e.face.is_some() && !model_annotations::seen_edge_on(proj, Some(e.at), e.normal)),
-        None => k.editing.is_some_and(|id| model_annotations::on_face_of(app, id, proj)),
-    };
-    model_annotations::paint_box(painter, rect, end, on_face, kind, &layout, Tokens::get().accent, 1.0, scale);
+    let end = leader_end(app, k, &d.inputs).and_then(|e| proj.to_screen(e));
+    model_annotations::paint_box(painter, rect, end, kind, &layout, Tokens::get().accent, 1.0, scale);
     crate::scenario::publish_rect("viewport:model_gdt_preview", rect);
 }
 
@@ -936,6 +916,28 @@ mod tests {
         assert_eq!(h.app.session.undo.len(), steps + 1, "one undo step");
         h.app.run("edit.undo", json!({})).unwrap();
         assert!(h.app.session.doc.annotations.planes.is_empty(), "undo takes the plane and the datum");
+    }
+
+    /// #39530: before the text is placed OK waits, and neither it nor Enter reports a failure.
+    #[test]
+    fn ok_waits_for_the_place_without_an_error() {
+        let mut h = Harness::new();
+        h.app.run("solid.box", json!({"length": 80, "width": 40, "height": 30, "body_name": "Box"})).unwrap();
+        h.app.ui.tab = "ANNOTATE".into();
+        h.app.start(DIMENSION);
+        h.app.dialog.as_mut().unwrap().inputs[0].items = vec![Sel::Edge { body: "Box".into(), index: 0, point: Vec3::new(40.0, 0.0, 30.0) }];
+        h.frames(2);
+        crate::dialogs::confirm(&mut h.app);
+        h.frames(3);
+        let d = h.app.dialog.as_ref().expect("the tool stays open");
+        assert!(d.error.is_none(), "{:?}", d.error);
+        assert!(!h.app.viewport.corner_ok, "OK is greyed out");
+        if let Some(DialogKind::ModelGdt(k)) = h.app.dialog.as_mut().map(|d| &mut d.kind) {
+            k.at = Some([40.0, -10.0]);
+            k.on = Some(On::View("top"));
+        }
+        h.frames(2);
+        assert!(h.app.viewport.corner_ok, "placed: OK is offered");
     }
 
     /// An annotation plane on a picked construction plane is named after it, as before the pick

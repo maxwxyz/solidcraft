@@ -98,7 +98,7 @@ const TOL_MM: f64 = 2.5;
 const STACK_GAP_MM: f64 = 0.6;
 /// Horizontal gap beside stacked deviations or suffixes.
 const TOL_HORIZ_GAP_MM: f64 = 0.7;
-/// Horizontal gap between an indicator prefix (like `Ø`) and stacked limits.
+/// Horizontal gap between an indicator prefix (like `⌀`) and stacked limits.
 const LIMIT_PREFIX_GAP_MM: f64 = 0.4;
 /// How close two points of a layout are when they are one point.
 const SAME_POINT_MM: f64 = 1e-6;
@@ -303,6 +303,8 @@ pub struct Layout {
     /// in reading order: start and end on the line's side, then end and start on the far side. A
     /// text that isn't set has none.
     pub text_boxes: Vec<[Vec2; 4]>,
+    /// Each of a note's leaders as laid out, in the order of its `lines`. Empty for anything else.
+    pub leaders: Vec<crate::drawing_note_paper::NoteLeader>,
 }
 
 /// A dimension's lines, arrowheads and texts as its layout gives them, before its lines are stroked,
