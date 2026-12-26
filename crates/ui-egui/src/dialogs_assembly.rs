@@ -3140,7 +3140,7 @@ fn interference_rows(
     let columns = [tr!("ui.bodies"), solidcraft_ui_text::tr_label("Value")];
     host.show([Field::control(
         "interference_results",
-        Control::Results { id: "interference_results", columns, groups, rows: dialogs_clash::rows(app), picked: Some(&mut picked) },
+        Control::Results { id: "interference_results", columns, groups, picked: Some(&mut picked), reveal: Some(&mut decide.reveal) },
     )]);
     if picked != before
         && let Some(pair) = picked.and_then(|i| pairs.get(i))

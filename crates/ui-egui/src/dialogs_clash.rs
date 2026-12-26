@@ -19,6 +19,8 @@ pub struct Decide {
     pair: Option<(String, String)>,
     /// Why, as typed for the next decision.
     reason: String,
+    /// The list is to scroll to the pair: a decision selected it.
+    pub reveal: bool,
     /// The clearance the check listed ran with (mm): a decision and a saved check take the same.
     pub clearance: f64,
 }
@@ -149,26 +151,26 @@ impl Pair<'_> {
         Some((State::of(&from["decision"])?, from["reason"].as_str().map(str::trim).unwrap_or_default()))
     }
 
-    /// What became of the pair since it was decided on or saved.
+    /// What became of the pair since it was decided on or saved, and what it was then.
     fn change(&self, app: &SolveApp) -> Option<String> {
         let was = measure(app, self.was());
-        match self.state {
+        let (became, was) = match self.state {
             State::Changed => {
                 let moved =
                     self.row["review"]["moved_mm"].as_f64().map(|by| tr!("dialog.clash_moved", distance = &crate::prefs::show_mm(app, by, 1)));
                 // The same volume at another place says nothing more.
                 let was = was.filter(|was| moved.is_none() || measure(app, self.row).as_ref() != Some(was));
-                let was = was.map(|was| tr!("dialog.clash_was", value = &was));
-                let parts: Vec<String> = moved.into_iter().chain(was).collect();
-                (!parts.is_empty()).then(|| parts.join(" · "))
+                (moved, was)
             }
             State::Fixed => {
                 let gone: Vec<&str> = self.row["gone"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
-                (!gone.is_empty()).then(|| tr!("dialog.clash_gone", bodies = &gone.join(", ")))
+                ((!gone.is_empty()).then(|| tr!("dialog.clash_gone", bodies = &gone.join(", "))), was)
             }
-            State::NotChecked => self.row["why"].as_str().or_else(|| self.row["reason"].as_str()).map(str::to_owned),
-            _ => None,
-        }
+            State::NotChecked => (self.row["why"].as_str().or_else(|| self.row["reason"].as_str()).map(str::to_owned), was),
+            _ => return None,
+        };
+        let parts: Vec<String> = became.into_iter().chain(was.map(|was| tr!("dialog.clash_was", value = &was))).collect();
+        (!parts.is_empty()).then(|| parts.join(" · "))
     }
 
     /// The line under the pair's row: what changed, then what was decided and why.
@@ -185,17 +187,13 @@ impl Pair<'_> {
     }
 
     fn row(&self, app: &SolveApp, pick: usize) -> ResultRow {
-        let now = measure(app, self.row);
-        let value = match self.state {
-            State::Fixed | State::NotChecked => measure(app, self.was()).map(|was| tr!("dialog.clash_was", value = &was)),
-            _ => now,
-        };
+        // A pair that is clear or was not measured has none; its note says what it was.
+        let value = measure(app, self.row).unwrap_or_default();
         let severity = match (self.state, self.row["volume_mm3"].is_number()) {
             (State::Accepted | State::Fixed, _) => ResultSeverity::Normal,
             (State::NotChecked, _) | (_, false) => ResultSeverity::Warning,
             (_, true) => ResultSeverity::Error,
         };
-        let value = value.unwrap_or_default();
         ResultRow { label: self.label(), help: value.clone(), value, note: self.note(app), severity: Some(severity), pick: Some(pick) }
     }
 }
@@ -235,15 +233,6 @@ pub fn groups(app: &SolveApp, pairs: &[Pair<'_>]) -> Vec<ResultGroup> {
         ResultGroup { key, label, rows, folded: state == State::Accepted, severity: ResultSeverity::Normal }
     };
     State::ALL.into_iter().map(group).filter(|g| !g.rows.is_empty()).collect()
-}
-
-/// How many rows of the list show at once: ten, and fewer in a low window, where the list and the
-/// buttons that decide on its selected row have to fit into the card together.
-pub fn rows(app: &SolveApp) -> usize {
-    /// What the card needs of the view's height beside the list: its frame and the decision.
-    const BESIDE: f32 = 380.0;
-    let room = app.viewport.rect.map_or(f32::INFINITY, |view| view.height() - BESIDE);
-    ((room / crate::ui_kit::table_row_height()) as usize).clamp(5, 10)
 }
 
 /// What the check was compared with, above the list.
@@ -395,6 +384,7 @@ impl Decide {
                     self.advance(pairs, pair);
                 }
                 self.reason.clear();
+                self.reveal = true;
                 true
             }
             Err(e) => {

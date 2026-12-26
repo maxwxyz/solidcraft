@@ -1388,8 +1388,8 @@ pub fn rows(app: &mut SolveApp, host: &mut impl ToolBody, k: &mut Mo, inputs: &m
                                 rows,
                                 ..Default::default()
                             }],
-                            rows: 10,
                             picked: None,
+                            reveal: None,
                         },
                     )
                 };

@@ -110,11 +110,11 @@ pub(super) fn show(ui: &mut egui::Ui, control: Control<'_>, scoped: Option<&str>
                 }
             });
         }
-        Control::Results { id, columns: [first, second], groups, rows, mut picked } => {
+        Control::Results { id, columns: [first, second], groups, mut picked, mut reveal } => {
             use solidcraft_ui_intent::form::ResultSeverity;
             let t = solidcraft_theme::Tokens::get();
             let columns = [ui_kit::Column::new(first, 1.5).flex(), ui_kit::Column::new(second, 1.0).flex()];
-            ui_kit::report_list(ui, id, ui_kit::table_row_height() * rows.clamp(2, 24) as f32, &columns, "", |ui, table| {
+            ui_kit::report_list(ui, id, ui_kit::table_row_height() * 10.0, &columns, "", |ui, table| {
                 for group in groups {
                     let fold = ui.make_persistent_id((id, &group.key));
                     let mut open = ui.data(|data| data.get_temp(fold)).unwrap_or(!group.folded);
@@ -145,12 +145,23 @@ pub(super) fn show(ui: &mut egui::Ui, control: Control<'_>, scoped: Option<&str>
                         });
                         crate::scenario::publish_target(&format!("dialog:row:{}", row.label), response.rect);
                         clicked |= response.clicked();
+                        let mut lines = response.rect;
                         if let Some(note) = &row.note {
                             let line = table.note(ui, &format!("{key}:note"), selected, |cells| {
                                 let text = egui::Label::new(egui::RichText::new(note).color(t.form_dim)).truncate();
                                 clicked |= cells.span(|ui| ui.add(text).backing_on_hover_text(note)).clicked();
                             });
                             clicked |= line.clicked();
+                            lines = lines.union(line.rect);
+                        }
+                        // Until it is seen, not once: the first pass can be laid out in a card that is
+                        // not as high yet.
+                        if selected && let Some(reveal) = reveal.as_deref_mut().filter(|reveal| **reveal) {
+                            if ui.clip_rect().contains(response.rect.center()) {
+                                *reveal = false;
+                            } else {
+                                table.reveal_row(lines);
+                            }
                         }
                         if clicked && let (Some(_), Some(picked)) = (row.pick, picked.as_deref_mut()) {
                             *picked = row.pick;

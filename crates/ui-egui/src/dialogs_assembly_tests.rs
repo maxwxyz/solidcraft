@@ -7633,14 +7633,49 @@ fn interference_window_lists_fixed_and_unchecked_pairs_with_why() {
     h.settle();
     compute_clashes(&mut h);
     assert_eq!(clash_groups(), ["clash_fixed", "clash_not_checked"]);
-    assert!(h.widget("No longer in the design: Pin").is_some());
+    let was = |h: &crate::scenario::Harness, mm3: f64| format!("Was {}", crate::prefs::show_mm(&h.app, mm3, 3));
+    let gone = format!("No longer in the design: Pin · {}", was(&h, 80.0));
+    assert!(h.widget(&gone).is_some(), "{gone}");
     for pair in ["Plate · Pin", "Plate · Clash"] {
         h.step(&json!({"click": {"handle": format!("dialog:row:{pair}")}})).unwrap();
         h.settle();
         assert!(crate::scenario::rect_of("dialog:button:clash_accept").is_none(), "{pair}: nothing to decide on now");
     }
     let why = h.app.run("inspect.clearance", json!({"review": true})).unwrap()["review"]["not_checked"][0]["why"].as_str().unwrap().to_owned();
+    let why = format!("{why} · {}", was(&h, 500.0));
     assert!(why.contains("suppressed") && h.widget(&why).is_some(), "{why}");
+}
+
+/// #39281: the pair selected after a decision is scrolled into the list's view, also in a list
+/// much longer than it.
+#[test]
+fn interference_window_shows_the_pair_selected_after_a_decision() {
+    let mut h = crate::scenario::Harness::new();
+    h.app.run("solid.box", json!({"length": 200, "width": 20, "height": 10, "operation": "new", "body_name": "Plate"})).unwrap();
+    for i in 0..16 {
+        let p = json!({"corner": [2 + 12 * i, 5, 5], "length": 4, "width": 4, "height": 10, "operation": "new", "body_name": format!("Pin{i}")});
+        h.app.run("solid.box", p).unwrap();
+    }
+    h.app.start("inspect.interference");
+    h.settle();
+    compute_clashes(&mut h);
+    let selected_in_view = |h: &crate::scenario::Harness| {
+        let list = crate::scenario::rect_of("dialog:list:interference_results:viewport").unwrap();
+        clash_row(&selected_clash(h)).is_some_and(|row| list.expand(1.0).contains_rect(row))
+    };
+    assert_eq!(selected_clash(&h), "Plate · Pin0");
+    if let Some(Kind::Assembly(Asm::Interference { result: Some(r), decide, .. })) = h.app.dialog.as_mut().map(|d| &mut d.kind) {
+        let pairs = crate::dialogs_clash::pairs(r, false);
+        decide.pick(pairs.iter().find(|p| p.b == "Pin12").unwrap());
+    }
+    h.settle();
+    assert!(!selected_in_view(&h), "far down the list");
+    h.step(&json!({"click": {"handle": "dialog:button:clash_to_fix"}})).unwrap();
+    h.settle();
+    assert_eq!(selected_clash(&h), "Plate · Pin13");
+    // The list glides there.
+    h.frames(60);
+    assert!(selected_in_view(&h), "{:?}", clash_row("Plate · Pin13"));
 }
 
 /// #39281: a check of picked bodies is no check of the design, so it can't be saved as one. The

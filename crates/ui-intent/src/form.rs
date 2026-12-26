@@ -796,10 +796,10 @@ pub enum Control<'a> {
         id: &'a str,
         columns: [&'a str; 2],
         groups: Vec<ResultGroup>,
-        /// How many rows it is high at most, its header counted; more of them scroll.
-        rows: usize,
         /// The row picked, by its [`ResultRow::pick`]; `None`: a list to read only.
         picked: Option<&'a mut Option<usize>>,
+        /// Whether to scroll to the picked row, as one picked for the user; off once it is seen.
+        reveal: Option<&'a mut bool>,
     },
     FocusedExpression {
         id: &'a str,
