@@ -2213,6 +2213,31 @@ fn a_solid_left_out_keeps_its_place_beside_an_older_readers_part() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// An import that is suppressed when the design is opened goes on as the older reader left it once
+/// it is brought back (#40820): its names and places went by the older reader's numbers, to other
+/// parts.
+#[test]
+fn a_suppressed_import_of_an_older_reader_comes_back_with_its_parts_in_place() {
+    let dir = temp_dir("older-assembly-suppressed");
+    for (what, seen, file) in misread_rigs(&dir) {
+        for flatten in [false, true] {
+            let what = format!("{what}, flatten {flatten}");
+            let (older, mut doc) = saved_by_an_older_reader(&dir, &seen, &file, flatten);
+            let mut expected = shown_bodies(&older);
+            if flatten && what.starts_with("a deeper name") {
+                expected.retain(|(_, at)| *at != extra_pin(&what));
+            }
+            doc.features[0].suppressed = true;
+            let feature = doc.features[0].id;
+            let mut opened = opened_clean(doc, &what);
+            assert!(shown_bodies(&opened).is_empty(), "{what}");
+            run(&mut opened, "timeline.suppress", json!({"feature": feature, "suppressed": false}));
+            assert_eq!(shown_bodies(&opened), expected, "{what}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Which place of a solid a design's body goes on with (#40820): the first one where the design
 /// has it, else the first left, the built bodies choosing first. A solid placed 100,000 times, no
 /// place of which is where the design has it, took minutes: each was compared with all the others.

@@ -918,10 +918,16 @@ fn realign_feature(doc: &mut Document, idx: usize, imp: Option<std::sync::Arc<St
     imp
 }
 
-/// [`realign_feature`] for every Import feature of `doc` that is not suppressed, read with the
-/// reader that will build it. The reads are returned so the caller can hold them while it
-/// evaluates `doc` on `model`: the evaluation then finds each file read already instead of
-/// reading it again.
+/// The records this reader takes otherwise than an older one did, so that a file with one of them
+/// can have other products or places now (#40820).
+const READ_OTHERWISE: [&str; 3] =
+    ["SPECIFIED_HIGHER_USAGE_OCCURRENCE", "QUANTIFIED_ASSEMBLY_COMPONENT_USAGE", "PRODUCT_DEFINITION_WITH_ASSOCIATED_DOCUMENTS"];
+
+/// [`realign_feature`] for every Import feature of `doc`, read with the reader that will build it.
+/// One that is suppressed builds nothing yet, but nothing realigns it when a configuration, a rule
+/// or an undo brings it back: it is read too, only when its file has one of [`READ_OTHERWISE`].
+/// The reads are returned so the caller can hold them while it evaluates `doc` on `model`: the
+/// evaluation then finds each file read already instead of reading it again.
 pub(crate) fn realign_imports(doc: &mut solidcraft_doc::Document, model: &mut Model) -> Vec<std::sync::Arc<StepImport>> {
     let targets: Vec<usize> = doc
         .features
@@ -930,7 +936,9 @@ pub(crate) fn realign_imports(doc: &mut solidcraft_doc::Document, model: &mut Mo
         .filter_map(|(i, f)| match &f.kind {
             // Records hold one chosen body itself, whatever its index in the file.
             FeatureKind::Import { step, components, records, body_index, .. }
-                if !f.suppressed && !components.is_empty() && if records.is_some() { body_index.is_none() } else { !step.is_empty() } =>
+                if !components.is_empty()
+                    && if records.is_some() { body_index.is_none() } else { !step.is_empty() }
+                    && (!f.suppressed || READ_OTHERWISE.iter().any(|name| step.contains(name))) =>
             {
                 Some(i)
             }
