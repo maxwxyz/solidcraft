@@ -13,7 +13,7 @@ Three kinds of assembly records in STEP files gave a wrong model on import, two 
 Now the number of parts, the assembly and the positions are those of the file. What SolidCraft cannot keep is said in a warning:
 
 - a quantity: `1 component(s) state a quantity, and each is placed once: the file gives 4 pieces of "Screw" (#189)`
-- a position, colour or visibility given for one deeper placement only
+- a position or colour given for one deeper placement only, or one that is hidden there only (`INVISIBILITY`, a hidden layer or `CONTEXT_DEPENDENT_INVISIBILITY`)
 
 | File (one plate or screw is 10 × 20 × 5 mm) | Before | Now |
 |---|---|---|
@@ -25,7 +25,10 @@ Now the number of parts, the assembly and the positions are those of the file. W
 
 An Import feature keeps the text of its STEP file and stores names, components and positions by body number. This change numbers the bodies of such a file differently. Without the new matching, parts of such a design would be missing when it is opened.
 
-- **Opening the design:** each stored name, component and position now follows its own solid. Components, placements and bodies stay as saved, also an extra placement from the old reading. One exception: in an import made with `flatten: true`, the extra body of a deeper name goes, because the file has no such body. A placement the old reading missed is not added on opening.
+- **Opening the design:** each stored name, component and position now follows its own solid. Components, placements and bodies stay as saved, also an extra placement from the old reading. One exception: in an import made with `flatten: true`, the extra body of a deeper name goes, because the file has no such body. A Remove step that names it loses the name, and is suppressed when it removed nothing else. A placement the old reading missed is not added on opening.
+- **One body of a file (`body_index`):** the import keeps the body it was made with, and its index becomes the one that body has now.
+- **With the model saved in the file:** a design from another version is compared with that model after opening. The comparison now takes into account that a part's position in the file changed. A part that differs for another reason is kept as saved, in its place.
+- **Undo and Redo:** steps taken before that comparison ends keep the parts in place too.
 - **Update Links, file unchanged:** nothing changes. The reply lists the link under `unchanged` and repeats the new warning.
 - **Update Links, file changed:** the design gets the bodies of a new insert, in number and place. If the import had components, they follow the file, and the reply names what goes, for example `rig: the linked file no longer has these placements, so they were removed: Pin-3`. If it had none, it still has none: all bodies sit in the import's own component. This is so for the documents file above and for an assembly with a single part and a quantity.
 - To get the right structure from an unchanged file, insert it again.
@@ -36,7 +39,7 @@ Changes a default: no
 
 ## Validation
 
-All of this ran at `d3015117a9`; the commit after it changes one sentence in `docs/step-import.md`. I did not run the full `cargo xtask ci` or build `main` for comparison. The "Before" values are from the issue, measured with the reader at `47d91ba1d8`.
+The tests, clippy and the `xtask` checks ran at `d685f8949b`. The values from the CLI, the pictures and the check of components after Update Links are from `d3015117a9`; the commits since then do not change what these files give. I did not run the full `cargo xtask ci` or build `main` for comparison. The "Before" values are from the issue, measured with the reader at `47d91ba1d8`.
 
 - **Values from the CLI** (`solidcraft-cli run` with `inspect.measure` on the three new files, volume 1000 mm³ for each body):
 
@@ -46,11 +49,19 @@ All of this ran at `d3015117a9`; the commit after it changes one sentence in `do
   | `assembly_usage_with_quantity.step` | 1 body from (50, 0, 0) to (60, 20, 5) mm | the same, message with 4 pieces |
   | `assembly_top_part_with_documents.step` | 2 bodies at x = 0 and x = 50 mm | the same, no message |
 
-- **Reader:** `step_in` tests of `solidcraft-kernel-solidcore`: 340 passed, 0 failed, 6 ignored. Six are new. One is a car with two equal axles and four named wheels: it has four wheels, the same result as the car without the names.
-- **Older designs:** two new tests in `import_component.rs` cover five misread files, each nested and flattened. One opens the design and opens it again, the other runs Update Links with the file unchanged and changed. Both pass.
-- **Counter-check:** with the new matching switched off, both tests fail. The first design they open then shows 4 bodies instead of 6: two of the three pins are missing.
+- **Reader:** `step_in` tests of `solidcraft-kernel-solidcore`: 342 passed, 0 failed, 6 ignored. Eight are new. One is a car with two equal axles and four named wheels: it has four wheels, the same result as the car without the names.
+  Another reads one part with 10,000 usages and a name of 1 MiB; it passes with the memory limited to 6 GB (`ulimit -v`).
+- **Older designs:** seven new tests in `import_component.rs` cover six misread files, all pass:
+  - opening the design and opening it again, nested and flattened
+  - a suppressed import, removed bodies or boxes with the same names before the import, and all, one or none of its names stored
+  - Undo and Redo while the design is still rebuilt beside the window
+  - each single body of the file (`body_index`)
+  - a pocket and a round made on the parts
+  - the model saved in the file, with a part that matches it and one that does not
+  - Update Links with the file unchanged and changed
+- **Counter-check:** with the new matching switched off, the tests for opening and Update Links fail. The first design they open then shows 4 bodies instead of 6: two of the three pins are missing. With the code from before `d685f8949b`, a `body_index` import fails (`STEP body_index 5 is out of range`), `Base` comes back as `Base (2)` after a suppressed import, and Undo moves the screw of the quantity file by 50 mm.
 - **Components after Update Links:** checked with the CLI. I inserted a variant of the documents file and of the quantity file that this reader reads as the old one read the real file, saved, put the real file in its place and ran `component.update_links` and `component.list`. Result: both plates, or the screw, in the import's own component, no components below it.
-- **Engine:** the tests matching `import_component`, `component_link`, `file_import`, `open_saved_model`, `realign` and `step_`: 819 passed, 1 failed, 11 ignored. The failure is `a_join_right_after_the_first_open_of_a_step_file_works_on_the_part_its_check_healed`. It passes alone (4 of 4 runs). I ran the test binary directly, with all tests in one process, and a test beside it holds all import checks open for the whole process (`hold_open_for_tests`).
+- **Engine:** the tests matching `import_component`, `component_link`, `file_import`, `open_saved_model`, `realign`, `step_`, `open_kept`, `kept_body` and `piece_names`: 878 passed, 1 failed, 11 ignored. The failure is `a_join_right_after_the_first_open_of_a_step_file_works_on_the_part_its_check_healed`. It passes alone (3 of 3 runs). I ran the test binary directly, with all tests in one process, and a test beside it holds all import checks open for the whole process (`hold_open_for_tests`).
 - `cargo clippy --all-targets -- -D warnings` for `solidcraft-kernel-solidcore`, `solidcraft-doc` and `solidcraft-engine`: no warnings. `cargo fmt --check`: clean.
 - `cargo xtask` `lists`, `assets`, `licences --check`, `layers`, `app-geometry`, `mesh-decisions`, `maths-copies`, `raw-files`, `ui-text-ids`, `skills`, and `scripts/test-result-versions-pending.sh`: pass.
 
