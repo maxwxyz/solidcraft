@@ -40,10 +40,10 @@ Changes a default: no
 
 Run on Linux:
 
-- At `5f3089ce99`, all 108 tests of `crates/engine/src/cmd/drawing_gdt_tests.rs`: pass, 9 of them new here.
-- At `5f3089ce99`, `hostile_params_never_panic` for the `annotation.*` commands: pass.
+- At `cb890f7c40`, all 108 tests of `crates/engine/src/cmd/drawing_gdt_tests.rs`: pass, 9 of them new here.
+- At `cb890f7c40`, `hostile_params_never_panic` for the `annotation.*` commands: pass.
 - At `5f3089ce99`, all tests of `cad-geom`: 631 passed, 1 ignored.
-- At `5f3089ce99`, clippy with `-D warnings` on the libraries of the doc crate, the engine and `cad-geom`, and `rustfmt --check` on the changed files: pass.
+- Clippy with `-D warnings` on the library of the engine at `cb890f7c40`, and on those of the doc crate and `cad-geom` at `5f3089ce99`, which has the same code of the two: pass. `rustfmt --check` on the changed files: pass.
 - At `90ca8f010c`, 72 schema tests, 12 schema coverage tests, `feature_params_docs_list_shared_keys` and the 20 fit tests of the sketch crate, 2 of them new: pass.
 - Before the review, at `e347fb0526`, `cargo clippy --lib -- -D warnings` for the sketch, doc and engine crates, `cargo fmt --all --check`, `cargo xtask lists` and `cargo xtask app-geometry`: pass.
 - At `90ca8f010c`, `cargo xtask maths-copies`, `raw-files` and `ui-text-ids`: pass.

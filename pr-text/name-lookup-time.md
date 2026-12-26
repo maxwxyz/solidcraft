@@ -6,7 +6,7 @@ Commands and designs name an edge by its two faces, as in `F1:+z|F1:-y`. Looking
 
 The time grew with the square of the name's length. A face name may hold a `|`, so the lookup split the edge name at every one of them, and each half of each split was read and compared with the faces of the body. The splits are made in `crates/doc/src/name_lookup.rs` at lines 1858, 1907, 2001, 2085 and 2222 of [`df6894798a`](https://github.com/tangency-labs/solidcraft/commit/df6894798a), and most of the time is spent in `history_names::matches`, which reads the half again for each face.
 
-Now a name whose splits would hold more than 64 KB of text together (its length times the number of `|`) is split only where both halves read as the name of a face. The parser for face names tells these places from one reading of the whole name, so a curve with `:blend:` in its id and the older, numbered blends (`F3:blend:3`) are split where they were. A shorter name is split as before. The longest name in the test files and sample designs of the repository needs 21 KB, a third of the limit.
+Now a name whose splits would hold more than 64 KB of text together (its length times the number of `|`) is split only where both halves read as the name of a face. The parser for face names tells these places from a few readings of the name, so a curve with `:blend:` in its id and the older, numbered blends (`F3:blend:3`) are split where they were. A shorter name is split as before. The longest name in the test files and sample designs of the repository needs 21 KB, a third of the limit.
 
 What changes for a name past the limit: if it doesn't read as two faces, for example as the edges where three faces meet, it is no longer found by its name.
 
@@ -43,20 +43,22 @@ The second commit, `6190ea0e59`, finds the splits with the parser instead of by 
 | | 10,000 | 308,881 | not run | 2.6 s | 2.7 s |
 | the same face beside the curve `x:blend:y` | 300 | 8,893 | 5.7 s, found | 12.9 ms, not found | 76.6 ms, found |
 
-Four new tests in `crates/doc/src/name_lookup_parse_tests.rs`:
+The third commit, `f5607638b0`, reads each side by itself, so that it nests as deep as a name may. In a debug build that takes the face with 10,000 `|` from 2.9 s to 3.2 s. A made-up name can be read as an edge at up to 16 places, and each of them is compared with the body: 14 places in 28 KB take 4.8 s in that build. The time still grows with the length and not with its square.
+
+Five new tests, the last one in `crates/doc/src/persistent_name/tests.rs` and the others in `crates/doc/src/name_lookup_parse_tests.rs`:
 
 - `an_edge_name_finds_the_faces_it_found_split_at_every_bar` takes the edge names out of seven existing test files. Each is split exactly as before. It also checks the shorter way on them: it gives the same splits as reading both halves of each, and no body made of the faces of the names around it has a face for each half of a split that is left out.
 - `a_long_edge_name_is_compared_once_for_each_edge` counts comparisons, not time. An edge beside 3000 fillets costs as many as one beside 300, and is found. A name of 20,000 `|` that isn't two faces costs none.
-
-- `a_name_read_once_is_split_where_both_halves_read` compares the two ways over 50,000 texts put together at random, among them curves with `:blend:` in their id, numbered blends and nested blends in the older form.
+- `a_name_read_once_is_split_where_both_halves_read` compares the two ways over 30,000 texts put together at random, among them names that nest about as deep as they may, curves with `:blend:` in their id, numbered blends and nested blends in the older form.
 - `a_long_edge_name_finds_its_edge_beside_any_face_that_reads` finds the edge between a face with 300 fillets around it and each of these forms, with either face first.
+- `each_side_of_an_edge_nests_as_deep_as_a_name` puts a face with up to 32 nested `inner(...)` before and after a blend in the older form, and counts the readings of names made of many such blends: at most 64, however long the name is.
 
-At `6190ea0e59`, in the `solidcraft-doc` crate: filter `name_lookup` 26 passed, 1 ignored; filter `persistent_name` 17 passed; filter `naming` 50 passed, 1 ignored. None failed.
+At `f5607638b0`, in the `solidcraft-doc` crate: filter `name_lookup` 26 passed, 1 ignored; filter `persistent_name` 18 passed; filter `naming` 50 passed, 1 ignored. None failed.
 
 All tests of the crate ran at the first commit only: 3109 passed, 41 ignored, 1 failed. The one is `every_change_file_is_listed_in_name_order`. It reads a list that Cargo makes during the build, and this build had borrowed the list of another branch with one more file. On that branch, with its own list, it passes.
 
-Clippy with `-D warnings` on the library of `solidcraft-doc` and `cargo fmt --all --check` at `6190ea0e59`: pass. `cargo xtask lists` and `cargo xtask app-geometry` at the first commit: pass.
+Clippy with `-D warnings` on the library of `solidcraft-doc` at `f5607638b0`, `cargo fmt --all --check` at `6190ea0e59` and `rustfmt --check` on the files changed since: pass. `cargo xtask lists` and `cargo xtask app-geometry` at the first commit: pass.
 
 ## Integration status
 
-Two commits, three files in `crates/doc/src`: `name_lookup.rs`, `persistent_name/parser.rs` and `name_lookup_parse_tests.rs`. They are on `df6894798a`.
+Three commits, four files in `crates/doc/src`: `name_lookup.rs`, `persistent_name/parser.rs` and the tests in `name_lookup_parse_tests.rs` and `persistent_name/tests.rs`. They are on `df6894798a`.
