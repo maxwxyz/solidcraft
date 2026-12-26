@@ -41,7 +41,7 @@ Changes a default: no
 
 ## Validation
 
-The tests, clippy and the `xtask` checks ran at `d685f8949b`. The values from the CLI, the pictures and the check of components after Update Links are from `d3015117a9`; the commits since then do not change what these files give. I did not run the full `cargo xtask ci` or build `main` for comparison. The "Before" values are from the issue, measured with the reader at `47d91ba1d8`.
+The tests, clippy and the `xtask` checks ran on this branch, with `main` at `636b9e4f9f` merged, together with the follow-up for #36637, which adds three reader tests and one engine test to the numbers below. The values from the CLI, the pictures and the check of components after Update Links are from `d3015117a9`; the commits since then do not change what these files give. I did not run the full `cargo xtask ci` or build `main` for comparison. The "Before" values are from the issue, measured with the reader at `47d91ba1d8`.
 
 - **Values from the CLI** (`solidcraft-cli run` with `inspect.measure` on the three new files, volume 1000 mm³ for each body):
 
@@ -51,9 +51,9 @@ The tests, clippy and the `xtask` checks ran at `d685f8949b`. The values from th
   | `assembly_usage_with_quantity.step` | 1 body from (50, 0, 0) to (60, 20, 5) mm | the same, message with 4 pieces |
   | `assembly_top_part_with_documents.step` | 2 bodies at x = 0 and x = 50 mm | the same, no message |
 
-- **Reader:** `step_in` tests of `solidcraft-kernel-solidcore`: 342 passed, 0 failed, 6 ignored. Eight are new. One is a car with two equal axles and four named wheels: it has four wheels, the same result as the car without the names.
+- **Reader:** `step_in` tests of `solidcraft-kernel-solidcore`: 353 passed, 0 failed, 6 ignored. Ten are new in this PR. One is a car with two equal axles and four named wheels: it has four wheels, the same result as the car without the names. Two are about a deeper name that has the only position, and one whose assembly is missing.
   Another reads one part with 10,000 usages and a name of 1 MiB; it passes with the memory limited to 6 GB (`ulimit -v`).
-- **Older designs:** seven new tests in `import_component.rs` cover six misread files, all pass:
+- **Older designs:** ten new tests in `import_component.rs` cover six misread files and three more cases, all pass:
   - opening the design and opening it again, nested and flattened
   - a suppressed import, removed bodies or boxes with the same names before the import, and all, one or none of its names stored
   - Undo and Redo while the design is still rebuilt beside the window
@@ -61,9 +61,23 @@ The tests, clippy and the `xtask` checks ran at `d685f8949b`. The values from th
   - a pocket and a round made on the parts
   - the model saved in the file, with a part that matches it and one that does not
   - Update Links with the file unchanged and changed
+  - a part of the same name from a later file, and the file inserted again after the first import was deleted
+  - a part moved in the design before it is opened again (numbers in the table)
+- **Positions of the screw** (10 × 20 × 5 mm, the design from the old reading has it at the origin, the file at x = 50 mm), lower corner in mm:
+
+  | Case | In the saved design | Opened now |
+  |---|---|---|
+  | not moved | (0, 0, 0) | (0, 0, 0) |
+  | its stored place moved by 30 in y | (0, 30, 0) | (0, 30, 0) |
+  | its component moved by 40 in z | (0, 0, 40) | (0, 0, 40) |
+  | a Move step by 7 in x | (7, 0, 0) | (7, 0, 0) |
+  | removed, then a `Screw` from another file at the origin | (0, 0, 0) | (0, 0, 0) |
+  | import deleted, file inserted again | | (50, 0, 0), as in the file |
+
+  The first five are the same when the design is opened a second time.
 - **Counter-check:** with the new matching switched off, the tests for opening and Update Links fail. The first design they open then shows 4 bodies instead of 6: two of the three pins are missing. With the code from before `d685f8949b`, a `body_index` import fails (`STEP body_index 5 is out of range`), `Base` comes back as `Base (2)` after a suppressed import, and Undo moves the screw of the quantity file by 50 mm.
 - **Components after Update Links:** checked with the CLI. I inserted a variant of the documents file and of the quantity file that this reader reads as the old one read the real file, saved, put the real file in its place and ran `component.update_links` and `component.list`. Result: both plates, or the screw, in the import's own component, no components below it.
-- **Engine:** the tests matching `import_component`, `component_link`, `file_import`, `open_saved_model`, `realign`, `step_`, `open_kept`, `kept_body` and `piece_names`: 878 passed, 1 failed, 11 ignored. The failure is `a_join_right_after_the_first_open_of_a_step_file_works_on_the_part_its_check_healed`. It passes alone (3 of 3 runs). I ran the test binary directly, with all tests in one process, and a test beside it holds all import checks open for the whole process (`hold_open_for_tests`).
+- **Engine:** the tests matching `import_component`, `component_link`, `file_import`, `open_saved_model`, `realign`, `step_`, `open_kept`, `kept_body`, `piece_names` and `join_copies_saved`: 925 passed, 2 failed, 11 ignored. The two are `a_join_right_after_the_first_open_of_a_step_file_works_on_the_part_its_check_healed` and `joins_switched_on_before_the_rebuild_ends_store_the_names_of_the_pieces`. Each passes alone (3 of 3 runs). I ran the test binary directly, with all tests in one process, and a test beside them holds all import checks open for the whole process (`hold_open_for_tests`).
 - `cargo clippy --all-targets -- -D warnings` for `solidcraft-kernel-solidcore`, `solidcraft-doc` and `solidcraft-engine`: no warnings. `cargo fmt --check`: clean.
 - `cargo xtask` `lists`, `assets`, `licences --check`, `layers`, `app-geometry`, `mesh-decisions`, `maths-copies`, `raw-files`, `ui-text-ids`, `skills`, and `scripts/test-result-versions-pending.sh`: pass.
 
@@ -79,6 +93,6 @@ Drawn with `solidcraft-cli snapshot` from the three new files, same camera, orig
 
 ## Integration status
 
-Based on `main` at `47d91ba1d8`. Newer commits on `main` were not available where this was built, so a merge with them is not checked. No saved format is changed. The result number of the `exchange` family goes up by one file in `crates/kernel/src/result_versions/pending/`.
+Based on `main` at `636b9e4f9f`, which is merged. No saved format is changed: what keeps an older design's parts in place is worked out from the product tree the import already stores. The result number of the `exchange` family goes up by one file in `crates/kernel/src/result_versions/pending/`.
 
 Fixes #40820
