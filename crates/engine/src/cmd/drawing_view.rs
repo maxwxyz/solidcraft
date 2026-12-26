@@ -1629,8 +1629,8 @@ fn copy_to_sheet(s: &mut Session, p: &Value) -> Result<Value> {
     let originals: Vec<u64> = std::iter::once(id).chain(linked.into_iter().filter(|_| with_linked)).collect();
     // Each view's dimensions, balloons, notes, centre marks, centre lines, sketches, placed symbols,
     // feature control frames, manual weld annotations and edge indications are part of what it
-    // shows, so they are copied with it. Its datum features stay: a second one with the same letter would name a second
-    // feature.
+    // shows, so they are copied with it. Its datum features stay: a second one with the same letter
+    // would name a second feature.
     let measured: Vec<u64> = record.dimensions.iter().filter(|d| originals.contains(&d.view)).map(|d| d.id).collect();
     let ballooned: Vec<u64> = record.balloons.iter().filter(|b| originals.contains(&b.view)).map(|b| b.id).collect();
     let marked: Vec<u64> = record.centre_marks.iter().filter(|m| originals.contains(&m.view)).map(|m| m.id).collect();
