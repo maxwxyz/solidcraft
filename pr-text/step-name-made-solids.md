@@ -2,7 +2,7 @@ STEP import: say which solids are left out when a file gives them as a Boolean t
 
 Part of #40824 (step 1, naming them)
 
-Builds on #40678, which says after a STEP import what else the file holds that was not used. This branch contains its commits up to 70650b7262.
+Builds on #40678, which says after a STEP import what else the file holds that was not used. This branch contains its commits up to 5c0556a2d9 and one more for it, 6ebe073c71.
 
 ## Change
 
@@ -27,12 +27,12 @@ The command line prints `note: not used from the file: solids given by how they 
 Three kinds are new in `not_used`:
 
 - **Solids given by how they are made** (`constructed_solid`): basic shapes such as `BLOCK` or `RIGHT_CIRCULAR_CYLINDER`, swept profiles, Boolean trees, copies, half spaces and the rare ones such as `ELLIPSOID`.
-- **Surfaces of unsupported kinds** (`unsupported_surface`): `CURVE_BOUNDED_SURFACE`, `RECTANGULAR_COMPOSITE_SURFACE` and the two locally refined spline surfaces, where no face lies on them. With a face on it such a surface already has a warning, which stays as it is.
+- **Surfaces of unsupported kinds** (`unsupported_surface`): `CURVE_BOUNDED_SURFACE`, `RECTANGULAR_COMPOSITE_SURFACE` and the two locally refined spline surfaces, where no face lies on them. With a face on it such a surface already has a warning, which stays as it is, also when the file's shape lists the surface too. A surface that is another one trimmed, offset or copied is followed to that one.
 - **Volumes for analysis** (`analysis_volume`): `B_SPLINE_VOLUME`, `BLOCK_VOLUME` and the others.
 
-**A tree is one solid.** What a solid is made of belongs to it and is not counted again: the block, the cylinder and the cut are one solid. The profile of an extrusion is not counted as a surface either. A solid that a copy is made of counts beside the copy when the file's shape lists both. The steps of a construction history do not count, as the file has their result as a body.
+**A tree is one solid.** What a solid is made of belongs to it and is not counted again: the block, the cylinder and the cut are one solid. The profile of an extrusion is not counted as a surface either. A solid that a copy is made of counts beside the copy when the file's shape lists both. The steps of a construction history do not count, as the file has their result as a body, unless the file's shape lists the step itself.
 
-**Hostile files.** References are followed without recursion and each record once. A tree of 100,000 steps and one that contains itself both count as one solid and end with the same message.
+**Hostile files.** References are followed without recursion and each record once. A tree of 100,000 steps and one that contains itself both count as one solid and end with the same message. Trees that contain each other count as one, whatever their numbers are.
 
 **Decisions to look at**
 
@@ -48,13 +48,14 @@ Test change: the test of the status line in `crates/ui-egui/src/toolbar.rs` (`he
 
 ## Validation
 
-On c92c632b87, the head of this change, which has 70650b7262 of #40678 merged in:
+On 347006f7ab, the head of this change:
 
-- Kernel tests `step_in`: 357 passed, 6 ignored. Four of the tests are new, for the counting, the refusal, the surfaces and a tree beside a body.
-- Engine tests `insert_step`: 14 passed, one of them new.
+- Kernel tests `step_in`: 359 passed, 6 ignored. Four of the tests are new here, for the counting, the refusal, the surfaces and a tree beside a body, and two are new in 6ebe073c71. The cases added after the review fail without the fixes.
 - Clippy for `solidcraft-kernel-solidcore`, all targets, with `-D warnings`: clean.
 
-On 46e3c1ede4, before that merge, which only changes how the count looks up ISO's record names and lists one more placement record as read:
+On c92c632b87, before the fixes after the review, which change only what the kernel counts: engine tests `insert_step`, 14 passed, one of them new, and the window as shown below.
+
+On 46e3c1ede4, before 70650b7262 of #40678 was merged in, which only changes how the count looks up ISO's record names and lists one more placement record as read:
 
 - Command line on three small files: only the Boolean tree and only the swept disk are refused with the messages in the table, and the box with the tree beside it imports one body, `Box`, with no warning and `not_used` as shown above. The "Before" column was run the same way on 7b48b2d5ac.
 - The 115 STEP files in the repository through `file.insert_step`: every reply is identical to the one on 7b48b2d5ac, so no ordinary file gets a new note.
@@ -63,7 +64,7 @@ On 46e3c1ede4, before that merge, which only changes how the count looks up ISO'
 - Clippy for `solidcraft-kernel-api` and `solidcraft-engine`, all targets, with `-D warnings`: clean.
 - `cargo xtask` `lists`, `layers`, `app-geometry`, `mesh-decisions`, `maths-copies`, `skills`, `ui-text-ids`, `ui-containers`, `i18n` and `assets`: passed.
 
-On e02edd838a, before both merges, which touched no window code: `solidcraft-ui-egui` tests `toolbar` (235 passed, 1 ignored) and `i18n` (156 passed), and a tree of 100,000 steps (212 ms) and one that contains itself (21 ms), both refused with the message.
+On e02edd838a, before all merges, which touched no window code: `solidcraft-ui-egui` tests `toolbar` (235 passed, 1 ignored) and `i18n` (156 passed), and a tree of 100,000 steps (212 ms) and one that contains itself (21 ms), both refused with the message.
 
 **One test fails when the engine tests named `step` run in one process** on 46e3c1ede4 (421 passed, 1 failed, 1 ignored; four runs of four): `a_join_right_after_the_first_open_of_a_step_file_works_on_the_part_its_check_healed`. It passes alone (15 of 15) and with one thread. It fails beside `a_step_file_opens_at_once_when_the_session_does_not_wait_or_is_stopped` (8 of 8), which holds the import checks of the whole process open and clears the shared cache of recent reads. This change touches neither test nor that hold, and the test's STEP file has none of the records counted here. The run was not repeated without this change. CI runs each test in its own process, where the two can't meet.
 
@@ -71,11 +72,23 @@ Not run: the whole `cargo xtask ci`, the whole engine suite, the command line an
 
 ## Screenshots of the behavior (when observable)
 
-None yet: the window was not run. The replies of the command above are the evidence so far. In the window the change shows as three more kinds in the note that #40678 adds to the status line and Messages, and as the new text of the refusal.
+From the window built on c92c632b87. The files are written by hand for this change.
+
+A box that comes in, with a Boolean tree, a loose surface bounded by curves and a volume for analysis beside it, and Messages open. 1280 × 720:
+
+![A box is imported, and the note and Messages name the solid, the surface and the volume that were not used](https://raw.githubusercontent.com/maxwxyz/solidcraft/32c8edf64482a41edddca1520cb6fc5d945326c3/pr-text/images/import-names-unread-solids-1280.png)
+
+The same in a window of 900 × 600:
+
+![The same import in a small window](https://raw.githubusercontent.com/maxwxyz/solidcraft/32c8edf64482a41edddca1520cb6fc5d945326c3/pr-text/images/import-names-unread-solids-900.png)
+
+A file with only the Boolean tree. 1280 × 720:
+
+![The import is refused and says that the file has 1 solid given as a Boolean tree](https://raw.githubusercontent.com/maxwxyz/solidcraft/32c8edf64482a41edddca1520cb6fc5d945326c3/pr-text/images/refusal-names-boolean-tree-1280.png)
 
 ## Integration status
 
-Needs #40678 first. The branch starts at db3f00a035 of it and has its head 70650b7262 merged in. The conflicts were in `not_used.rs`, `not_used_tests.rs`, `insert_step.rs` and `docs/step-import.md`; both sides are kept. `main` was not merged in separately.
+Needs #40678 first. The branch starts at db3f00a035 of it and has 70650b7262 and 6ebe073c71 merged in. The second is its head 5c0556a2d9 with one more commit, for two review hints on how text notes and callouts are counted, and belongs on #40678. The conflicts were in `not_used.rs`, `not_used_tests.rs`, `insert_step.rs` and `docs/step-import.md`; both sides are kept. `main` was not merged in separately.
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
 
