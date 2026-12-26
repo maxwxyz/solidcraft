@@ -25,14 +25,6 @@ pub fn within(a: Vec3, b: Vec3, tol: f64) -> bool {
     (dx * dx + dy * dy + dz * dz).sqrt() <= tol
 }
 
-/// Whether two stretches, each given by its two ends, end at the same two points within `tol`,
-/// whichever way each runs. Two straight ones are then one segment. `false` where a number isn't
-/// finite.
-#[must_use]
-pub fn same_ends([p, q]: [Vec3; 2], [r, s]: [Vec3; 2], tol: f64) -> bool {
-    (within(p, r, tol) && within(q, s, tol)) || (within(p, s, tol) && within(q, r, tol))
-}
-
 /// A loop's plane: its centroid and the unit normal of Newell's method, taken about the
 /// centroid. `ring` has no repeated closing point. `None` when the loop has fewer than three
 /// points or no area.
@@ -70,7 +62,11 @@ fn signed_distance(p: Vec3, c: Vec3, n: Vec3) -> f64 {
 }
 
 fn key(p: Vec3) -> Key {
-    [p.x.to_bits(), p.y.to_bits(), p.z.to_bits()]
+    [
+        (p.x + 0.0).to_bits(),
+        (p.y + 0.0).to_bits(),
+        (p.z + 0.0).to_bits(),
+    ]
 }
 
 /// A loop that is flat within the tolerance: its corners (by the key of their measured place),
@@ -227,19 +223,6 @@ mod tests {
             .fold(0.0, f64::max)
     }
 
-    /// Either way round, and only where both ends meet: one end 2e-6 off is past 1e-6.
-    #[test]
-    fn two_stretches_have_the_same_ends_whichever_way_they_run() {
-        let v = Vec3::new;
-        let (a, b) = (v(0.0, 0.0, 0.0), v(3.0, 4.0, 0.0));
-        assert!(same_ends([a, b], [a, b], 0.0) && same_ends([a, b], [b, a], 0.0));
-        assert!(same_ends([a, b], [v(3.0, 4.0, 5e-7), a], 1e-6));
-        assert!(!same_ends([a, b], [a, v(3.0, 4.0, 2e-6)], 1e-6));
-        // Both ends at one of the other's isn't the same stretch, nor is a point that isn't finite.
-        assert!(!same_ends([a, b], [a, a], 1e-6) && !same_ends([a, a], [a, b], 1e-6));
-        assert!(!same_ends([a, b], [a, v(f64::NAN, 4.0, 0.0)], 1e-6));
-    }
-
     #[test]
     fn a_loop_flat_within_the_tolerance_is_snapped_and_a_worse_one_is_left() {
         let (mut near, mut far) = (rect(0.4), rect(3.0));
@@ -311,5 +294,31 @@ mod tests {
         assert_eq!(flatten_closed_loops(&mut [&mut a, &mut b], 0.5), (2, 0));
         assert!(deviation(&a[..4]) < 1e-6 && deviation(&b[..4]) < 1e-6);
         assert_eq!(a.get(1), b.first(), "the shared corner is one point");
+    }
+
+    #[test]
+    fn shared_and_closing_corners_with_negative_zero_stay_joined() {
+        let mut a = vec![
+            Vec3::new(0.0, 0.0, 0.0),
+            Vec3::new(10.0, 0.0, 0.0),
+            Vec3::new(10.0, 10.0, 0.0),
+            Vec3::new(0.0, 10.0, 0.1),
+            // Closing point differs only in signed zero.
+            Vec3::new(-0.0, -0.0, -0.0),
+        ];
+        let mut b = closed(&[
+            // Shared corners differ only in signed zero.
+            (10.0, -0.0, -0.0),
+            (10.0, 10.0, -0.0),
+            (10.0, 10.0, 5.0),
+            (10.0, -0.0, 5.0),
+        ]);
+        assert_eq!(flatten_closed_loops(&mut [&mut a, &mut b], 0.5), (2, 0));
+        assert_eq!(a.first(), a.last(), "flattened loop must remain closed");
+        assert_eq!(
+            a.get(1),
+            b.first(),
+            "shared corner with -0.0 must stay joined"
+        );
     }
 }

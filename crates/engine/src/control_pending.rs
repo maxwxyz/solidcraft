@@ -56,7 +56,6 @@ pub fn command_reads_only(id: &str) -> bool {
                 | "engine.describe"
                 | "browser.find"
                 | "component.links"
-                | "annotation.compare"
                 | "render.status"
                 | "render.backends"
                 | "render.settings.get"
