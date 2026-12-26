@@ -2386,13 +2386,15 @@ fn drawings_of_a_step_file_are_rows_whose_eyes_show_them_on_the_model() {
          #9061=CAMERA_MODEL_D3('Top',#13,$);\n#9070=ANNOTATION_PLANE('',(),#9071,(#9020));\n#9071=PLANE('',#9072);\n\
          #9072=AXIS2_PLACEMENT_3D('',#9073,#9074,#9075);\n#9073=CARTESIAN_POINT('',(0.,0.,0.));\n#9074=DIRECTION('',(0.,-1.,0.));\n\
          #9075=DIRECTION('',(1.,0.,0.));\n";
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("drawn.step");
+    let dir = solidcraft_engine::io::vfs::temp_dir().join(format!("solidcraft-drawn-step-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("drawn.step");
     std::fs::write(&path, sample.replace(end, &format!("{entities}{end}"))).unwrap();
     let mut h = Harness::new();
     h.app.home.open = false;
     h.app.ui.show_browser = true;
     h.app.run("file.insert_step", json!({"path": path, "link": false})).unwrap();
+    let _ = std::fs::remove_dir_all(&dir);
     settle(&mut h);
     let import = h.app.session.drawn_imports()[0].1;
     let on = |h: &Harness| [9010, 9020].map(|item| h.app.session.drawn_shown(import, item));
