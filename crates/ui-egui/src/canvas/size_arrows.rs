@@ -9,6 +9,8 @@
 //! pull: its field has no arrow. An arrow that points at the viewer is not drawn, as it could not
 //! be pulled. An arrow whose tip would lie on another one starts further out on its own line, so
 //! each can be taken where many stand close together ([`stands`]).
+//!
+//! The Hole window's sizes are pulled with the same arrows ([`hole`]).
 
 use cad_values::Vec3;
 use egui::{Id, Pos2};
@@ -19,6 +21,8 @@ use crate::SolveApp;
 use crate::dialogs::{Dialog, Kind};
 use crate::place_gizmo::primitive::sizes::{Size, sizes, text_mut};
 use crate::viewport::Proj;
+
+pub(super) mod hole;
 
 /// An arrow shorter than this on screen (logical points) points at the viewer, or nearly.
 const SHORTEST: f32 = 10.0;
@@ -85,7 +89,7 @@ fn arrow_id(key: &str) -> Id {
 /// A click on an arrow is the view's (`view` is its response), which picks what lies under it: only
 /// a pull is the arrow's. egui gives no click to what is under a widget that takes drags.
 pub(crate) fn pass_click(app: &SolveApp, view: &mut egui::Response) {
-    if !matches!(app.dialog.as_ref().map(|d| &d.kind), Some(Kind::Primitive { .. })) {
+    if !matches!(app.dialog.as_ref().map(|d| &d.kind), Some(Kind::Primitive { .. } | Kind::Hole { .. })) {
         return;
     }
     let Some(id) = view.ctx.drag_stopped_id() else { return };
@@ -104,6 +108,17 @@ fn side(app: &SolveApp, proj: &Proj, at: Vec3, axis: Option<Vec3>) -> Option<Vec
     let toward = right + up * 2.0;
     let arr = |v: Vec3| [v.x, v.y, v.z];
     cad_geom::dimension::outline_side(arr(axis), arr(sight), arr(toward)).map(|[x, y, z]| Vec3::new(x, y, z))
+}
+
+/// Whether the handle `id` is being pulled, which Esc then takes back: only once it moves, as a
+/// press alone is a click, and picks what is under it.
+fn pulling(ctx: &egui::Context, d: &mut Dialog, id: Id) -> bool {
+    let moved = ctx.data(|m| m.get_temp::<bool>(id.with("stem moved"))).unwrap_or(false);
+    let pulls = moved && !d.drag_undo.rests() && crate::motion::primary_dragging(ctx, id);
+    if pulls {
+        d.drag_undo.pulls();
+    }
+    pulls
 }
 
 /// Draw the arrows, take their drags, and show the value of the one pulled last. Returns what they
@@ -128,15 +143,12 @@ pub(super) fn show(
     let mut hangs = None;
     let stands = stands(app, &ctx, proj, d, &sizes);
     for (size, stand) in sizes.iter().zip(stands) {
-        let drawn = stand.and_then(|stand| pull(app, ui, painter, proj, d, size, stand, grid_ctx));
+        let drawn = stand.and_then(|stand| pull(app, ui, painter, proj, d, size, stand, first_inks(), grid_ctx));
         if let Some(line) = drawn {
             covered.push(super::arrow_grab(line.0, line.1));
         }
         let id = arrow_id(size.key);
-        // Only once it moves: a press alone is a click, and picks what is under it.
-        let moved = ctx.data(|m| m.get_temp::<bool>(id.with("stem moved"))).unwrap_or(false);
-        if moved && !d.drag_undo.rests() && crate::motion::primary_dragging(&ctx, id) {
-            d.drag_undo.pulls();
+        if pulling(&ctx, d, id) {
             pulled = Some(Pulled { opened: d.opened, arrow: id, held: true });
             hangs = None;
         }
@@ -224,6 +236,12 @@ fn stands(app: &SolveApp, ctx: &egui::Context, proj: &Proj, d: &Dialog, sizes: &
     (0..sizes.len()).map(|i| found.iter().find(|(k, _)| *k == i).map(|(_, stand)| *stand)).collect()
 }
 
+/// An arrow's colours at rest and while hovered or pulled, as every tool's main arrow has them.
+fn first_inks() -> [egui::Color32; 2] {
+    let t = Tokens::get();
+    [t.manipulator, t.accent]
+}
+
 /// One size's arrow: its drag writes the field. Where it starts and its tip on the screen.
 #[allow(clippy::too_many_arguments)]
 fn pull(
@@ -234,6 +252,7 @@ fn pull(
     d: &mut Dialog,
     size: &Size,
     stand: Stand,
+    ink: [egui::Color32; 2],
     grid_ctx: solidcraft_engine::view::GridDrawContext,
 ) -> Option<(Pos2, Pos2)> {
     let l = size.mm?;
@@ -241,7 +260,6 @@ fn pull(
     let half_height = app.cam.half_height();
     let rests = d.drag_undo.rests();
     let text = text_mut(d, size.key)?;
-    let t = Tokens::get();
     let line = ArrowLine {
         base: size.wall.base,
         bs: stand.wall,
@@ -257,7 +275,6 @@ fn pull(
         wall: Some(Wall { share: size.wall.share, range: size.range, handle: handle_name(size.key), rests }),
     };
     let decimals = app.preferences.length_decimals;
-    let ink = [t.manipulator, t.accent];
     let (tip, ..) = super::drag_arrow_to(&app.session.doc, ui, painter, proj, line, id, half_height, grid_ctx, &[], decimals, text, ink)?;
     // The wall as it is now: a pull has just moved it.
     let now = crate::length_input::eval(&app.session.doc, text, solidcraft_engine::doc::expr::Kind::Length).ok();

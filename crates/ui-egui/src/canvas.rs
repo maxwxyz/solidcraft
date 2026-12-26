@@ -1750,6 +1750,13 @@ fn draw(app: &SolveApp, ui: &mut egui::Ui, painter: &egui::Painter, proj: &Proj,
             }
         }
     }
+    if let (Kind::Hole { .. }, Some(n)) = (&d.kind, dir) {
+        // The wall of the bore (#41261). Its value is the Diameter box's, which takes the keyboard.
+        let sizes = size_arrows::hole::show(app, ui, painter, proj, d, (base, n), grid_ctx);
+        handles.extend(sizes.covered);
+        box_takes_keyboard(ui.ctx(), d, sizes.held, sizes.released);
+        focus |= sizes.held;
+    }
     if let (Kind::Hole { depth, opts, .. }, Some(n)) = (&mut d.kind, dir) {
         let l = if opts.all {
             0.0

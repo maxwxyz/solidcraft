@@ -1,11 +1,13 @@
 //! The hole markers (#6818): one per placed hole, each the shared marker with its press area and
 //! its grab offset; a click on one takes the hole out; the depth arrow stands clear of them.
 
+use cad_geom::det::DetMath;
 use cad_values::Vec3;
 use serde_json::json;
 use solidcraft_engine::Sel;
 use solidcraft_engine::geom::prelude::*;
 
+use crate::dialogs::Kind;
 use crate::scenario::{Harness, handle_at};
 
 /// A 40 × 30 × 20 block and a second one beside it, seen from the top, with holes moving (and
@@ -564,4 +566,245 @@ fn the_dragged_footprint_is_the_holes_mouth() {
         (opts.tapped, opts.thread, opts.drill) = (true, "M5".into(), None);
     }
     assert!((radius(&h) - 2.1).abs() < 1e-9, "a tapped M5: its 4.2 mm tap drill, got {}", radius(&h));
+}
+
+// The sizes pulled in the model (#41261), on a plate of 40 × 40 × 10 mm.
+
+/// The plate from above and the front right, and the Hole window with a hole through its middle
+/// that `set` gives its sizes.
+fn holed(set: impl FnOnce(&mut Kind)) -> Harness {
+    let mut h = Harness::new();
+    h.app.set_origin_shown(false);
+    h.app.run("solid.box", json!({"length": 40, "width": 40, "height": 10})).unwrap();
+    h.step(&json!({"call": "ui.view", "params": {"view": "iso"}})).unwrap();
+    h.settle();
+    h.step(&json!({"start": "solid.hole"})).unwrap();
+    let at = screen(&mut h, MIDDLE);
+    h.step(&json!({"click": at})).unwrap();
+    let d = h.app.dialog.as_mut().expect("the Hole window");
+    let Kind::Hole { diameter, opts, .. } = &mut d.kind else { panic!("a hole's window: {:?}", d.kind) };
+    *diameter = "6 mm".into();
+    opts.all = true;
+    set(&mut d.kind);
+    h.settle();
+    let place = places(&h);
+    assert!(matches!(place.as_slice(), [p] if p.dist(MIDDLE) < 0.3), "in the middle of the plate: {place:?}");
+    h
+}
+
+const MIDDLE: Vec3 = Vec3::new(20.0, 20.0, 10.0);
+
+/// The text of the size `key` in the open Hole window.
+fn size(h: &mut Harness, key: &str) -> String {
+    let d = h.app.dialog.as_mut().expect("the Hole window");
+    super::sizes::text_mut(&mut d.kind, key).unwrap_or_else(|| panic!("no field {key}")).clone()
+}
+
+fn through_all(h: &Harness) -> bool {
+    matches!(h.app.dialog.as_ref().map(|d| &d.kind), Some(Kind::Hole { opts, .. }) if opts.all)
+}
+
+/// The size handles drawn in the last frame, by name.
+fn handles(h: &mut Harness) -> Vec<String> {
+    let r = h.call("ui.handles", json!({"prefix": "size:"}));
+    let mut names: Vec<String> =
+        r["result"].as_array().into_iter().flatten().filter_map(|x| Some(x["name"].as_str()?.strip_prefix("size:")?.to_string())).collect();
+    names.sort();
+    names
+}
+
+/// The grip of `key`, and the screen point that pulls it as far as `by` goes in the model.
+fn pull_points(h: &mut Harness, key: &str, by: Vec3) -> ([f64; 2], [f64; 2]) {
+    let tip = h.at(&json!({"handle": format!("size:{key}")})).unwrap_or_else(|e| panic!("the {key} arrow: {e}"));
+    let (from, to) = (screen(h, MIDDLE), screen(h, MIDDLE + by));
+    (tip, [tip[0] + to[0] - from[0], tip[1] + to[1] - from[1]])
+}
+
+fn pull(h: &mut Harness, key: &str, by: Vec3) {
+    let (from, to) = pull_points(h, key, by);
+    h.step(&json!({"drag": [from, to], "steps": 12})).unwrap();
+    h.settle();
+}
+
+/// The way the wall of the bore goes: to the right of the view.
+fn right(h: &Harness) -> Vec3 {
+    h.app.cam.basis().0
+}
+
+fn ok(h: &mut Harness) {
+    h.step(&json!({"click": {"handle": "dialog:OK"}})).unwrap();
+    h.settle();
+    assert!(h.app.dialog.is_none(), "OK closed the window: {:?}", h.app.dialog.as_ref().map(|d| &d.error));
+}
+
+/// Edit Feature on the last feature.
+fn edit(h: &mut Harness) {
+    let name = h.app.session.doc.features.last().expect("a feature").name.clone();
+    h.step(&json!({"call": "ui.editFeature", "params": {"feature": name}})).unwrap();
+    h.settle();
+}
+
+fn volume(h: &mut Harness) -> f64 {
+    h.app.run("inspect.measure", json!({})).unwrap()["total"]["volume_mm3"].as_f64().unwrap()
+}
+
+/// Move the pointer to `at`, and press or let go there.
+fn pointer(h: &mut Harness, at: [f64; 2], press: Option<bool>) {
+    let pos = egui::pos2(at[0] as f32, at[1] as f32);
+    let mut events = vec![egui::Event::PointerMoved(pos)];
+    if let Some(pressed) = press {
+        events.push(egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE });
+    }
+    h.frame_with(events);
+    h.frame();
+}
+
+fn escape(h: &mut Harness) {
+    let key = |pressed| egui::Event::Key { key: egui::Key::Escape, physical_key: None, pressed, repeat: false, modifiers: egui::Modifiers::NONE };
+    h.frame_with(vec![key(true)]);
+    h.frame_with(vec![key(false)]);
+}
+
+/// The wall 2 mm outwards is 4 mm of the diameter, in a new hole and in Edit Feature, and the hole
+/// goes through all as before.
+#[test]
+fn pulling_the_wall_of_a_hole_changes_its_diameter_by_twice_the_way() {
+    let mut h = holed(|_| ());
+    let undo = h.app.session.undo.len();
+    assert_eq!(handles(&mut h), ["diameter"]);
+    let out = right(&h) * 2.0;
+    pull(&mut h, "diameter", out);
+    assert_eq!(size(&mut h, "diameter"), "10 mm");
+    assert!(through_all(&h), "still Through All");
+    ok(&mut h);
+    assert!((volume(&mut h) - 15_214.6).abs() < 0.05, "{}", volume(&mut h));
+    // One Undo takes the hole away.
+    assert_eq!(h.app.session.undo.len(), undo + 1);
+    h.app.run("edit.undo", json!({})).unwrap();
+    assert!((volume(&mut h) - 16_000.0).abs() < 1e-6, "{}", volume(&mut h));
+
+    let mut h = holed(|_| ());
+    ok(&mut h);
+    assert!((volume(&mut h) - 15_717.3).abs() < 0.05, "{}", volume(&mut h));
+    edit(&mut h);
+    let undo = h.app.session.undo.len();
+    assert_eq!(handles(&mut h), ["diameter"]);
+    pull(&mut h, "diameter", out);
+    assert_eq!(size(&mut h, "diameter"), "10 mm");
+    assert!(through_all(&h), "still Through All");
+    ok(&mut h);
+    assert!((volume(&mut h) - 15_214.6).abs() < 0.05, "{}", volume(&mut h));
+    assert_eq!(h.app.session.undo.len(), undo + 1);
+    h.app.run("edit.undo", json!({})).unwrap();
+    assert!((volume(&mut h) - 15_717.3).abs() < 0.05, "{}", volume(&mut h));
+}
+
+/// Inwards it stops one step above zero, and beside a wider or an equal top at that.
+#[test]
+fn the_wall_of_a_hole_stops_above_zero_and_at_its_recess() {
+    let far = 30.0;
+    let mut h = holed(|k| {
+        if let Kind::Hole { diameter, .. } = k {
+            *diameter = "10 mm".into();
+        }
+    });
+    let way = right(&h);
+    pull(&mut h, "diameter", way * -far);
+    assert_eq!(size(&mut h, "diameter"), "1 mm", "one step above zero");
+    ok(&mut h);
+    let cases = [
+        // A counterbore is wider than its hole: one step short of it.
+        (1, "", "10 mm"),
+        // With bridge layers it leaves them an edge to lie on.
+        (1, "0.2 mm", "10.96 mm"),
+        // A countersink of the hole's own width cuts nothing, and is no error.
+        (2, "", "11 mm"),
+    ];
+    for (recess, layers, stops) in cases {
+        let mut h = holed(|k| {
+            let Kind::Hole { kind, cb_diameter, cb_depth, cs_diameter, opts, .. } = k else { return };
+            (*kind, *cb_diameter, *cb_depth, *cs_diameter) = (recess, "11 mm".into(), "4 mm".into(), "11 mm".into());
+            opts.bridge = layers.into();
+        });
+        pull(&mut h, "diameter", way * far);
+        assert_eq!(size(&mut h, "diameter"), stops, "recess {recess}, layers {layers:?}");
+        ok(&mut h);
+    }
+}
+
+/// The size of a tapped or a clearance hole comes from the list, and a formula is not replaced.
+#[test]
+fn a_hole_sized_by_a_list_or_a_formula_has_no_diameter_arrow() {
+    for (tapped, clearance, text, arrows) in
+        [(false, false, "6 mm", &["diameter"][..]), (true, false, "6 mm", &[]), (false, true, "6 mm", &[]), (false, false, "2 * 3 mm", &[])]
+    {
+        let mut h = holed(|k| {
+            let Kind::Hole { diameter, opts, .. } = k else { return };
+            (opts.tapped, opts.thread, opts.clearance) = (tapped, "M6".into(), clearance);
+            *diameter = text.into();
+        });
+        assert_eq!(handles(&mut h), arrows, "tapped {tapped}, clearance {clearance}, {text}");
+    }
+}
+
+/// Esc while the wall is pulled puts it back and keeps the window; the arrow rests until the button
+/// comes up.
+#[test]
+fn escape_while_a_holes_wall_is_pulled_brings_its_diameter_back() {
+    let mut h = holed(|_| ());
+    let out = right(&h) * 2.0;
+    let (from, to) = pull_points(&mut h, "diameter", out);
+    let middle = [(from[0] + to[0]) * 0.5, (from[1] + to[1]) * 0.5];
+    pointer(&mut h, from, None);
+    pointer(&mut h, from, Some(true));
+    pointer(&mut h, middle, None);
+    pointer(&mut h, to, None);
+    assert_eq!(size(&mut h, "diameter"), "10 mm");
+    escape(&mut h);
+    assert_eq!(size(&mut h, "diameter"), "6 mm");
+    pointer(&mut h, middle, None);
+    assert_eq!(size(&mut h, "diameter"), "6 mm", "the arrow rests");
+    pointer(&mut h, middle, Some(false));
+    h.settle();
+    assert!(through_all(&h), "the window is still open");
+    ok(&mut h);
+    assert!((volume(&mut h) - 15_717.3).abs() < 0.05, "{}", volume(&mut h));
+}
+
+/// Several holes have the handles at the first one, and a pull changes them all.
+#[test]
+fn several_holes_are_pulled_at_the_first() {
+    let mut h = blocks();
+    crate::prefs::set(&mut h.app, &json!({"hole_moves": false, "hole_several": true})).unwrap();
+    h.step(&json!({"start": "solid.hole"})).unwrap();
+    let spots = [Vec3::new(10.0, 10.0, 20.0), Vec3::new(30.0, 20.0, 20.0)];
+    for p in spots {
+        let at = screen(&mut h, p);
+        h.step(&json!({"click": at})).unwrap();
+        h.frames(2);
+    }
+    if let Some(Kind::Hole { diameter, opts, .. }) = h.app.dialog.as_mut().map(|d| &mut d.kind) {
+        *diameter = "4 mm".into();
+        opts.all = true;
+    }
+    h.settle();
+    assert_eq!(places(&h).len(), 2);
+    assert_eq!(handles(&mut h), ["diameter"]);
+    let tip = handle_at("size:diameter").expect("the arrow");
+    let near = |h: &mut Harness, p: Vec3| {
+        let at = screen(h, p);
+        (at[0] - f64::from(tip.x)).det_hypot(at[1] - f64::from(tip.y))
+    };
+    assert!(near(&mut h, spots[0]) < near(&mut h, spots[1]), "at the first hole");
+    let before = volume(&mut h);
+    let from = screen(&mut h, spots[0]);
+    let to = screen(&mut h, spots[0] + right(&h));
+    let tip = [f64::from(tip.x), f64::from(tip.y)];
+    h.step(&json!({"drag": [tip, [tip[0] + to[0] - from[0], tip[1] + to[1] - from[1]]], "steps": 12})).unwrap();
+    h.settle();
+    assert_eq!(size(&mut h, "diameter"), "6 mm");
+    ok(&mut h);
+    let cut = before - volume(&mut h);
+    let two = 2.0 * std::f64::consts::PI * 9.0 * 20.0;
+    assert!((cut - two).abs() < 0.05, "both holes are 6 mm wide: {cut} {two}");
 }
