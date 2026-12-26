@@ -13,7 +13,7 @@
 //! the same here.
 
 use std::cmp::Reverse;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use super::p21::{Entity, Exchange, Param};
 use super::{NotUsed, NotUsedKind, pmi};
@@ -25,9 +25,10 @@ const NAME_CHARS: usize = 85;
 /// How one kind is written.
 struct Written {
     kind: NotUsedKind,
-    /// The records that stand for one of it each. Only the first list the file has records of is
-    /// counted: a hole placed twice is two holes, and its definition counts only when it is placed
-    /// nowhere.
+    /// The records that stand for one of it each, those that say the most first. One of a later
+    /// list counts unless one of an earlier list is the same thing, which the file says by a
+    /// reference ([`Same`]): a hole placed twice is two holes, and its definition is no third one,
+    /// while a hole that is only defined counts too.
     main: &'static [&'static [&'static str]],
     /// Records that belong to one of it. In a file with none of the main records they count as
     /// [`NotUsedKind::Other`], so they are not passed over in silence.
@@ -142,8 +143,7 @@ const KINDS: &[Written] = &[
                 "COUNTERDRILL_HOLE_OCCURRENCE",
                 "COUNTERSINK_HOLE_OCCURRENCE",
                 "SPOTFACE_OCCURRENCE",
-            ],
-            &[
+                // Made in the assembly, through the parts it names: none of the parts' own holes.
                 "BASIC_ROUND_HOLE_OCCURRENCE_IN_ASSEMBLY",
                 "COUNTERBORE_HOLE_OCCURRENCE_IN_ASSEMBLY",
                 "COUNTERDRILL_HOLE_OCCURRENCE_IN_ASSEMBLY",
@@ -513,6 +513,16 @@ enum Class {
     Quiet,
 }
 
+impl Class {
+    /// The kind it is one of.
+    fn main_kind(self) -> Option<NotUsedKind> {
+        match self {
+            Class::Main(kind, _) => Some(kind),
+            Class::Camera | Class::Category | Class::Part(_) | Class::Other | Class::Quiet => None,
+        }
+    }
+}
+
 /// What a record called `name` is, but for the PMI ([`pmi::is_item`]).
 fn class_of(name: &str) -> Class {
     for written in KINDS {
@@ -629,22 +639,133 @@ pub(super) fn counted(ex: &Exchange) -> Vec<Counted<'_>> {
         }
     }
     found.extend(requirements.into_iter().map(|id| (Class::Main(NotUsedKind::Requirement, 0), CATEGORY, id)));
-    // Of each kind, the first list the file has records of.
-    let mut lists: BTreeMap<NotUsedKind, usize> = BTreeMap::new();
-    for (class, ..) in &found {
-        if let Class::Main(kind, at) = class {
-            let first = lists.entry(*kind).or_insert(*at);
-            *first = (*first).min(*at);
-        }
-    }
-    let kind_of = |class: Class| match class {
-        Class::Main(kind, at) => lists.get(&kind).is_some_and(|first| *first == at).then_some(kind),
+    let same = Same::new(ex, &found);
+    let kinds: BTreeSet<NotUsedKind> = found.iter().filter_map(|(class, ..)| class.main_kind()).collect();
+    let kind_of = |class: Class, id: u64| match class {
+        Class::Main(kind, at) => (at == 0 || !same.holds(kind, at, id)).then_some(kind),
         Class::Camera => Some(NotUsedKind::SavedView),
-        Class::Part(kind) => (!lists.contains_key(&kind)).then_some(NotUsedKind::Other),
+        Class::Part(kind) => (!kinds.contains(&kind)).then_some(NotUsedKind::Other),
         Class::Other => Some(NotUsedKind::Other),
         Class::Category | Class::Quiet => None,
     };
-    found.into_iter().filter_map(|(class, name, id)| Some(Counted { kind: kind_of(class)?, name, id })).collect()
+    found.into_iter().filter_map(|(class, name, id)| Some(Counted { kind: kind_of(class, id)?, name, id })).collect()
+}
+
+/// The records of a kind that a record which says more stands for: a joint its pair refers to, the
+/// definition of a placed hole, the bores of a counterbore, the assignment of a requirement and
+/// the document a file is of.
+struct Same {
+    /// Kind and record, with the first of [`Written::main`]'s lists that has a record for it.
+    first: HashMap<(NotUsedKind, u64), usize>,
+}
+
+impl Same {
+    /// The records of `ex` that stand for the same thing as another one of `found`.
+    fn new(ex: &Exchange, found: &[(Class, &str, u64)]) -> Self {
+        // Only a kind with records of several lists can say a thing twice.
+        let mut lists: BTreeMap<NotUsedKind, (usize, usize)> = BTreeMap::new();
+        for (class, ..) in found {
+            if let Class::Main(kind, at) = *class {
+                let (first, last) = lists.entry(kind).or_insert((at, at));
+                (*first, *last) = ((*first).min(at), (*last).max(at));
+            }
+        }
+        let twice = |kind: NotUsedKind| lists.get(&kind).is_some_and(|(first, last)| first < last);
+        let followed = |kind: NotUsedKind, at: usize| lists.get(&kind).is_some_and(|(_, last)| at < *last);
+        let mut same = Same { first: HashMap::new() };
+        for (class, _, id) in found {
+            let Class::Main(kind, at) = *class else { continue };
+            if followed(kind, at)
+                && let Some(e) = ex.get(*id)
+            {
+                e.records.iter().flat_map(|r| &r.params).for_each(|p| same.refer(kind, at, p));
+            }
+        }
+        if twice(NotUsedKind::Requirement) {
+            same.assignments(ex, found);
+        }
+        if twice(NotUsedKind::Document) {
+            same.documents(ex, found);
+        }
+        same
+    }
+
+    /// Whether a record of a list before `at` stands for `id`.
+    fn holds(&self, kind: NotUsedKind, at: usize, id: u64) -> bool {
+        self.first.get(&(kind, id)).is_some_and(|first| *first < at)
+    }
+
+    /// A record of the list `at` stands for `id`.
+    fn note(&mut self, kind: NotUsedKind, at: usize, id: u64) {
+        let first = self.first.entry((kind, id)).or_insert(at);
+        *first = (*first).min(at);
+    }
+
+    /// It stands for what its value `p` refers to.
+    fn refer(&mut self, kind: NotUsedKind, at: usize, p: &Param) {
+        match p {
+            Param::Ref(id) => self.note(kind, at, *id),
+            // The parser limits how deep these go.
+            Param::List(items) | Param::Typed(_, items) => items.iter().for_each(|p| self.refer(kind, at, p)),
+            _ => {}
+        }
+    }
+
+    /// A requirement stands for the assignments that assign it, by a version of its product.
+    fn assignments(&mut self, ex: &Exchange, found: &[(Class, &str, u64)]) {
+        let kind = NotUsedKind::Requirement;
+        let products: HashSet<u64> = found.iter().filter(|(class, ..)| *class == Class::Main(kind, 0)).map(|(.., id)| *id).collect();
+        for e in ex.entities.values() {
+            let Some(own) = e.record("ASSIGNED_REQUIREMENT") else { continue };
+            // An instance written in parts has the assignment in its supertype's record.
+            let assignment = e.record("GROUP_ASSIGNMENT").unwrap_or(own).first().and_then(Param::as_ref_id);
+            let assigned = own.last().and_then(Param::as_list).into_iter().flatten().filter_map(Param::as_ref_id);
+            if let Some(assignment) = assignment
+                && assigned.flat_map(|id| versions(ex, id)).any(|id| products.contains(&id))
+            {
+                self.note(kind, 0, assignment);
+            }
+        }
+    }
+
+    /// A file stands for the document it is a file of. A document can be said to be a product
+    /// (`DOCUMENT_PRODUCT_EQUIVALENCE`), and a definition of that product lists its files.
+    fn documents(&mut self, ex: &Exchange, found: &[(Class, &str, u64)]) {
+        let kind = NotUsedKind::Document;
+        let files: HashSet<u64> = found.iter().filter(|(class, ..)| *class == Class::Main(kind, 0)).map(|(.., id)| *id).collect();
+        let mut with_file: HashSet<u64> = HashSet::new();
+        for (&id, e) in &ex.entities {
+            let Some(documents) = e.record("PRODUCT_DEFINITION_WITH_ASSOCIATED_DOCUMENTS").and_then(<[Param]>::last).and_then(Param::as_list) else {
+                continue;
+            };
+            if documents.iter().filter_map(Param::as_ref_id).any(|id| files.contains(&id)) {
+                with_file.extend(versions(ex, id));
+            }
+        }
+        for e in ex.entities.values() {
+            // An instance written in parts has the values in its supertype's record.
+            let record = e.record("DOCUMENT_PRODUCT_ASSOCIATION").or_else(|| e.record("DOCUMENT_PRODUCT_EQUIVALENCE"));
+            if e.has("DOCUMENT_PRODUCT_EQUIVALENCE")
+                && let Some([_, _, document, product, ..]) = record
+                && let (Some(document), Some(product)) = (document.as_ref_id(), product.as_ref_id())
+                && with_file.contains(&product)
+            {
+                self.note(kind, 0, document);
+            }
+        }
+    }
+}
+
+/// `id`, a product, a version of one or a definition of a version, with the version and the
+/// product it is of.
+fn versions(ex: &Exchange, id: u64) -> impl Iterator<Item = u64> + '_ {
+    let of = |id: u64| {
+        let e = ex.get(id)?;
+        let record = ["PRODUCT_DEFINITION", "PRODUCT_DEFINITION_FORMATION"].iter().find_map(|name| e.record(name)).unwrap_or(e.params());
+        if e.has("PRODUCT") { None } else { record.get(2)?.as_ref_id() }
+    };
+    let version = of(id);
+    [Some(id), version, version.and_then(of)].into_iter().flatten()
 }
 
 /// The record of a complex PMI instance that says the most: not the general one of every
