@@ -18,7 +18,7 @@ Scripts and agents get the same list from the new read-only command `document.st
 
 The command and its reply types are new, so their shape is what to look at first. Some choices in it:
 
-- The model and a drawing are compared only when the model has PMI (a dimension, a datum or a tolerance) in a component the drawing draws. Without any, nothing on the two can be read differently. Which components it draws is asked of each view's own filter, the one it is drawn with, so a part that every view hides or leaves out isn't compared. Parts count where the design places them, also for a view of another configuration. A drawing with no view yet is compared with every component.
+- The model and a drawing are compared only when the model has PMI (a dimension, a datum or a tolerance) in a component the drawing draws. Without any, nothing on the two can be read differently. Which components it draws is asked of each view's own filter, the one it is drawn with, so a part that every view hides or leaves out isn't compared. A view that keeps a configuration of its own is compared with the parts of that configuration, read from the same copy of the design that the view is drawn from. Each such configuration is built once per reading, and only when no other view already draws the component. That can take long on a large design, so the window reads beside itself and says so, and agents' calls run on a copy. A drawing with no view yet is compared with every component.
 - A design with no weld standard has `value: null` and `source: preference`. The personal setting isn't in the design, so the command doesn't return it.
 - A projection always has `source: chosen`, because every drawing saves one. The window says "Set in the drawing", since the drawing's template may have set it.
 - The editions say which rules SolidCraft follows. Neither the window nor the command says that a design meets a standard.
@@ -34,23 +34,26 @@ Changes a default: no
 
 ## Validation
 
-The branch starts at `47d91ba1d8` on `main`. Everything below ran at `5f60fd1fc1`, the last code commit, unless it says otherwise.
+The branch starts at `47d91ba1d8` on `main`. Everything below ran at `c0a9268429`, the last code commit, unless it says otherwise.
 
-- `cargo clippy -D warnings` for the document, engine and UI crates with their tests: no warnings.
-- Engine: 577 tests of the new command, schemas, annotations, drawing tolerances, weld symbols, the control channel and hostile parameters (`hostile_params_never_panic`) passed, 0 failed.
-- The new command has 7 tests in `crates/engine/src/cmd/standards_tests.rs`. They check the reply against its schema and that the design is the same before and after:
+- `cargo clippy -D warnings` for the engine and UI crates with their tests: no warnings.
+- Engine: 925 tests of the new command, schemas, annotations, drawing views, configurations, drawing tolerances, weld symbols, the control channel and hostile parameters (`hostile_params_never_panic`) passed, 0 failed, 1 ignored.
+- The new command has 8 tests in `crates/engine/src/cmd/standards_tests.rs`. They check the reply against its schema and that the design is the same before and after:
   - An inch design with a datum and an A3 drawing: ASME from the units, ISO from the paper, one finding. The same in millimetres: no finding. An inch design without PMI: no finding.
   - A component with its own standard is listed separately, and a view of one component is compared with that one only.
   - A component with ASME tolerances on an ISO drawing: one finding while the view draws it, none when its occurrence or its only body is hidden, when it isn't among the chosen ones, or when it is hidden in the Browser and the view follows that. At `fce85d4ddf`, hiding the occurrence or the body still gave a finding.
+  - Three rows of a configuration table, one that suppresses that component's occurrence and one that suppresses the feature that makes its body: a view of each row is compared with that row's parts, whichever row the design is in. At `5f60fd1fc1` this test failed: a view of the row without the component still gave a finding.
   - Weld symbols drawn by another system of ISO 2553, or by AWS, than the design's welds: the finding lists the symbols concerned, and doing what it says removes it.
   - Weld symbols and limits, with a weld that names the aluminium limits and with welds of two standards.
   - A number style that differs from the tolerances, and one of the shop's own.
-- UI: 1389 library tests of the new window, Browser, toolbar, translations, control channel, drawing workspace, command search and keys passed, 0 failed, 4 ignored (measurements). At `fce85d4ddf`: `icon_audit` 5 of 5, `window_widths` 4 of 4.
-- The window has 4 tests: it shows the command's reply and follows an edit, an undo and **Open Drawing**; it names the edition each drawing saved, also when two number styles share a name; it follows what the Browser hides; it fits 800×600 with five drawings. The Browser test for a second click on a Document Settings entry now covers this one too.
-- `cargo xtask` `fmt --check`, `lists`, `ui-containers`, `ui-modules`, `layers`, `app-geometry`, `mesh-decisions`, `package-includes` and `skills` passed. At `fce85d4ddf`, `i18n --check`, `assets`, `icons` and `kernel-cases --coverage` passed too.
+- UI: 1447 library tests of the new window, Browser, toolbar, translations, control channel, drawing workspace, Design Properties, command search and keys passed, 0 failed, 6 ignored. At `fce85d4ddf`: `icon_audit` 5 of 5, `window_widths` 4 of 4.
+- The window has 5 tests: it shows the command's reply and follows an edit, an undo and **Open Drawing**; it names the edition each drawing saved, also when two number styles share a name; it follows what the Browser hides; it reads a view of another configuration beside itself, with the last list shown until the next is in; it fits 800×600 with five drawings. The Browser test for a second click on a Document Settings entry now covers this one too.
+- `cargo xtask` `fmt --check`, `lists`, `i18n --check`, `assets`, `ui-containers`, `ui-modules`, `layers`, `app-geometry`, `mesh-decisions`, `package-includes` and `skills` passed. At `fce85d4ddf`, `icons` and `kernel-cases --coverage` passed too.
 - In the app on Linux (virtual display, software Vulkan), built at `fce85d4ddf`: the whole flow at 1280×720 and 800×600, in the dark and the light theme, in English, German, Japanese and Hebrew. With the keyboard, S, "standards" and Enter open the window and Esc closes it. Tab did not visibly reach **Open Drawing** within 90 presses; it goes through the title bar and the ribbon first, as it does with Design Properties open.
 
-Not run: the full test suites, the wasm build, Windows and macOS.
+The UI crate and what it uses passed `cargo check` for `wasm32-unknown-unknown`. The web build has no worker threads, so there the window reads in place, as Design Properties does.
+
+Not run: the full test suites, the web app itself, Windows and macOS. The screenshots are from `fce85d4ddf`.
 
 ## Screenshots of the behavior (when observable)
 
