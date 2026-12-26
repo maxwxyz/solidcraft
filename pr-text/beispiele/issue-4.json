@@ -1,0 +1,5 @@
+[
+ {"command":"file.insert_step","params":{"path":"issue-4-assembly.step"}},
+ {"command":"select.all","params":{}},
+ {"command":"selection.get","params":{}}
+]

@@ -1,0 +1,12 @@
+[
+ {"command":"component.create","params":{"name":"Part"}},
+ {"command":"solid.box","params":{"length":10,"width":10,"height":10,"body_name":"Block"}},
+ {"command":"component.activate","params":{"component":0}},
+ {"command":"occurrence.copy","params":{"component":"Part","translate":[30,0,0]}},
+ {"command":"occurrence.copy","params":{"component":"Part","translate":[60,0,0]}},
+ {"command":"named_selection.save","params":{"name":"First","items":[{"type":"body","name":"Block"}]}},
+ {"command":"browser.visibility","params":{"items":["Block"],"visible":false}},
+ {"command":"selection.delete","params":{"occurrences":["Part:1"]}},
+ {"command":"named_selection.apply","params":{"selection":"First"}},
+ {"command":"selection.get","params":{}}
+]
