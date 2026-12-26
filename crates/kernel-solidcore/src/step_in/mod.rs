@@ -74,6 +74,9 @@ const NAMED_QUANTITIES: usize = 5;
 /// items that are converted exactly once. On reaching it, use the ordinary import walk.
 const MAX_CLOSURE_WORK: usize = 1 << 16;
 
+/// How many relationships that place one component from further up are compared with each other.
+const PLACES_COMPARED: usize = 16;
+
 /// A body read from a STEP file (kernel-api's, over this adapter's body).
 pub type ImportedBody = solidcraft_kernel_api::import::ImportedBody<Body>;
 /// A physical material as a STEP file states it (kernel-api's).
@@ -928,33 +931,62 @@ impl Reader {
     /// Places a component by the usage that names it from an assembly further up (`deeper`), where
     /// the file gives its place there alone: neither the usage of its assembly nor its own has one,
     /// so the two assemblies share their origin. Only where that assembly is used once, so that no
-    /// other placement of it moves the component too. Returns the usages placed by.
+    /// other placement of it moves the component too, and is not placed this way itself: its origin
+    /// is not the upper one's then. Several usages that place one component place it when they
+    /// agree. None of this goes by the numbers of the records. Returns the usages placed by.
     fn place_from_above(&mut self, placed: &[(u64, u64, u64)], deeper: &BTreeMap<u64, u64>) -> BTreeSet<u64> {
         let mut used = BTreeSet::new();
+        if !deeper.keys().any(|id| self.placements.contains_key(id)) {
+            return used;
+        }
         let mut ends: HashMap<u64, (u64, u64)> = HashMap::new();
         let mut uses: HashMap<u64, usize> = HashMap::new();
-        if deeper.keys().any(|id| self.placements.contains_key(id)) {
-            for &(id, parent, child) in placed {
-                ends.insert(id, (parent, child));
-                *uses.entry(child).or_default() += 1;
-            }
+        for &(id, parent, child) in placed {
+            ends.insert(id, (parent, child));
+            *uses.entry(child).or_default() += 1;
         }
+        // By the usage each would place: that of its assembly, and the usages that place it so.
+        let mut found: BTreeMap<u64, (u64, Vec<(u64, u64)>)> = BTreeMap::new();
         for (id, component) in deeper {
             let place = self.placements.get(id).copied();
-            let found = place.zip(self.ex.get(*id)).and_then(|(place, e)| {
+            let named = place.zip(self.ex.get(*id)).and_then(|(place, e)| {
                 let [.., upper, next] = e.record("SPECIFIED_HIGHER_USAGE_OCCURRENCE")? else { return None };
                 let (upper, next) = (upper.as_ref_id()?, next.as_ref_id()?);
                 let ((top, middle), (parent, child)) = (*ends.get(&upper)?, *ends.get(&next)?);
                 let path = usage_params(e).get(3)?.as_ref_id()? == top && middle == parent && child == *component;
                 let free = !self.placements.contains_key(&upper) && !self.placements.contains_key(&next);
-                (path && free && uses.get(&middle) == Some(&1)).then_some((next, place))
+                (path && free && uses.get(&middle) == Some(&1)).then_some((upper, next, place))
             });
-            if let Some((next, place)) = found {
-                self.placements.insert(next, place);
-                used.insert(*id);
+            if let Some((upper, next, place)) = named {
+                // The assembly is used once, so `upper` is the same for all of them.
+                found.entry(next).or_insert_with(|| (upper, Vec::new())).1.push((*id, place));
+            }
+        }
+        for (next, (upper, by)) in &found {
+            let Some(&(_, place)) = by.first() else { continue };
+            if !found.contains_key(upper) && self.same_place(ends.get(next).map(|(_, child)| *child), by) {
+                self.placements.insert(*next, place);
+                used.extend(by.iter().map(|(id, _)| *id));
             }
         }
         used
+    }
+
+    /// Whether the usages `by`, each with the relationship that places it, all put `component` in
+    /// one place. More than [`PLACES_COMPARED`] different relationships are not compared.
+    fn same_place(&mut self, component: Option<u64>, by: &[(u64, u64)]) -> bool {
+        let places: BTreeSet<u64> = by.iter().map(|(_, place)| *place).collect();
+        if places.len() < 2 {
+            return true;
+        }
+        if places.len() > PLACES_COMPARED {
+            return false;
+        }
+        let own = component.and_then(|pd| self.pd_reps.get(&pd)).cloned().unwrap_or_default();
+        let reps = self.rep_closure(&own);
+        let mut read = places.into_iter().map(|place| self.relationship_matrix(place, &reps));
+        let Some(Ok(first)) = read.next() else { return false };
+        read.all(|m| m.is_ok_and(|m| m.iter().flatten().zip(first.iter().flatten()).all(|(a, b)| (a - b).abs() < 1e-6)))
     }
 
     /// Warns of what the assembly usages say and the import cannot hold: a quantity (each usage
@@ -2041,52 +2073,52 @@ impl Reader {
     /// Placement of a child occurrence in its parent.
     fn occurrence_matrix(&mut self, nauo: u64, child_reps: &[u64]) -> M4 {
         let Some(&rel) = self.placements.get(&nauo) else { return IDENTITY };
-        let ex = self.ex.clone();
-        let r = (|| -> R<M4> {
-            let e = ex.get(rel).ok_or("missing placement")?;
-            let rr = e.record("REPRESENTATION_RELATIONSHIP").ok_or("placement without representations")?;
-            let (r1, r2) =
-                (rr.get(2).and_then(Param::as_ref_id).ok_or("bad placement")?, rr.get(3).and_then(Param::as_ref_id).ok_or("bad placement")?);
-            let op = e
-                .record("REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION")
-                .and_then(|x| x.first())
-                .and_then(Param::as_ref_id)
-                .ok_or("placement without transformation")?;
-            let ope = ex.get(op).ok_or("missing transformation")?;
-            let (u1, u2) = (self.units_of(r1), self.units_of(r2));
-            if ope.name() == "ITEM_DEFINED_TRANSFORMATION" {
-                let p = ope.params();
-                let (mut i1, mut i2) = (
-                    p.get(2).and_then(Param::as_ref_id).ok_or("bad transformation")?,
-                    p.get(3).and_then(Param::as_ref_id).ok_or("bad transformation")?,
-                );
-                // item_1 normally goes with rep_1 and item_2 with rep_2, but some writers
-                // cross them (rep_1 the component, item_1 the assembly's placement). Where an
-                // item is listed says whose it is: swap only when the lists say so plainly
-                // (both items listed in the assembly is the usual order). An item listed on
-                // both sides says nothing: HOOPS Exchange (Onshape's exports) lists one
-                // identity placement in every representation, the component's origin and the
-                // assembly's own, so only the other item tells the order.
-                let (side1, side2) = (self.rep_closure(&[r1]), self.rep_closure(&[r2]));
-                let lists = |side: &[u64], item: u64| side.iter().any(|r| self.reps.get(r).is_some_and(|rep| rep.0.contains(&item)));
-                if items_crossed([lists(&side1, i1), lists(&side2, i1)], [lists(&side1, i2), lists(&side2, i2)]) {
-                    std::mem::swap(&mut i1, &mut i2);
-                }
-                let m1 = self.placement_matrix(i1, u1)?;
-                let m2 = self.placement_matrix(i2, u2)?;
-                // rep_1 is normally the component: map its item onto the assembly's item.
-                let child_is_1 = child_reps.contains(&r1) || !child_reps.contains(&r2);
-                Ok(if child_is_1 { mat_mul(&m2, &placement_inverse(&m1)) } else { mat_mul(&m1, &placement_inverse(&m2)) })
-            } else {
-                self.placement_matrix(op, u2)
-            }
-        })();
-        match r {
+        match self.relationship_matrix(rel, child_reps) {
             Ok(m) => m,
             Err(e) => {
                 self.warn(format!("component placement #{rel}: {e} (placed at the origin)"));
                 IDENTITY
             }
+        }
+    }
+
+    /// The placement the relationship `#rel` gives a component with the representations
+    /// `child_reps` in its assembly.
+    fn relationship_matrix(&mut self, rel: u64, child_reps: &[u64]) -> R<M4> {
+        let ex = self.ex.clone();
+        let e = ex.get(rel).ok_or("missing placement")?;
+        let rr = e.record("REPRESENTATION_RELATIONSHIP").ok_or("placement without representations")?;
+        let (r1, r2) = (rr.get(2).and_then(Param::as_ref_id).ok_or("bad placement")?, rr.get(3).and_then(Param::as_ref_id).ok_or("bad placement")?);
+        let op = e
+            .record("REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION")
+            .and_then(|x| x.first())
+            .and_then(Param::as_ref_id)
+            .ok_or("placement without transformation")?;
+        let ope = ex.get(op).ok_or("missing transformation")?;
+        let (u1, u2) = (self.units_of(r1), self.units_of(r2));
+        if ope.name() == "ITEM_DEFINED_TRANSFORMATION" {
+            let p = ope.params();
+            let (mut i1, mut i2) =
+                (p.get(2).and_then(Param::as_ref_id).ok_or("bad transformation")?, p.get(3).and_then(Param::as_ref_id).ok_or("bad transformation")?);
+            // item_1 normally goes with rep_1 and item_2 with rep_2, but some writers
+            // cross them (rep_1 the component, item_1 the assembly's placement). Where an
+            // item is listed says whose it is: swap only when the lists say so plainly
+            // (both items listed in the assembly is the usual order). An item listed on
+            // both sides says nothing: HOOPS Exchange (Onshape's exports) lists one
+            // identity placement in every representation, the component's origin and the
+            // assembly's own, so only the other item tells the order.
+            let (side1, side2) = (self.rep_closure(&[r1]), self.rep_closure(&[r2]));
+            let lists = |side: &[u64], item: u64| side.iter().any(|r| self.reps.get(r).is_some_and(|rep| rep.0.contains(&item)));
+            if items_crossed([lists(&side1, i1), lists(&side2, i1)], [lists(&side1, i2), lists(&side2, i2)]) {
+                std::mem::swap(&mut i1, &mut i2);
+            }
+            let m1 = self.placement_matrix(i1, u1)?;
+            let m2 = self.placement_matrix(i2, u2)?;
+            // rep_1 is normally the component: map its item onto the assembly's item.
+            let child_is_1 = child_reps.contains(&r1) || !child_reps.contains(&r2);
+            Ok(if child_is_1 { mat_mul(&m2, &placement_inverse(&m1)) } else { mat_mul(&m1, &placement_inverse(&m2)) })
+        } else {
+            self.placement_matrix(op, u2)
         }
     }
 

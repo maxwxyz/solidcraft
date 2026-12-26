@@ -5387,6 +5387,54 @@ fn a_place_given_only_from_further_up_places_the_part() {
     assert!(two_axles.warnings.len() == 1 && two_axles.warnings[0].contains("have a position given for one placement only (first \"Wheel\", #700)"));
 }
 
+/// Which record comes first in the file changes nothing of where a part is. The train names the
+/// axle in its car and the car names the wheel in its axle, each with the only place the file
+/// gives it: the axle is where the train has it, and its wheel's place, which is from the car, is
+/// said not to be kept. It moved the wheel by both places when the wheel's record had the lower
+/// number. Two records that place one wheel do when they agree, and else neither does.
+#[test]
+fn places_given_from_further_up_do_not_depend_on_the_records_numbers() {
+    const TRAIN: (u64, u64) = (290, 296);
+    let place =
+        |id: u64, of: u64, parent, child, at| usage_place(id, parent, child, at).replace(&format!("('','',#{id})"), &format!("('','',#{of})"));
+    let corners = |text: &str| {
+        let imp = step_import(text).unwrap();
+        (imp.bodies.iter().map(low_corner).map(|c| [c.x, c.y, c.z]).collect::<Vec<_>>(), imp.warnings.clone())
+    };
+    let close = |a: &[[f64; 3]], b: &[[f64; 3]]| a.len() == b.len() && a.iter().flatten().zip(b.iter().flatten()).all(|(a, b)| (a - b).abs() < 1e-6);
+    // The car in a train, with one axle; neither the car, the axle nor its left wheel has a place.
+    let train = product(TRAIN.0, "Train")
+        + "#296=SHAPE_REPRESENTATION('',(#298),#20);\n#297=SHAPE_DEFINITION_REPRESENTATION(#294,#296);\n#298=AXIS2_PLACEMENT_3D('',#66,$,$);\n\
+           #800=NEXT_ASSEMBLY_USAGE_OCCURRENCE('Car','Car','',#290,#90,$);\n";
+    for (axle, wheel) in [(700, 750), (750, 700)] {
+        let more = format!(
+            "#{axle}=SPECIFIED_HIGHER_USAGE_OCCURRENCE('A0','Axle 0','',#290,#70,$,#800,#600);\n#{wheel}=SPECIFIED_HIGHER_USAGE_OCCURRENCE('W0','Wheel 0','',#90,#50,$,#600,#620);\n"
+        ) + &place(710, axle, TRAIN, AXLE, [0.0, 0.0, 7.0])
+            + &place(760, wheel, CAR, WHEEL, [5.0, 0.0, 0.0]);
+        let (at, warnings) = corners(&without_records(&car(&(train.clone() + &more)), &[606, 626, 610, 616]));
+        assert!(close(&at, &[[0.0, 0.0, 7.0], [0.0, 30.0, 7.0]]), "axle #{axle}, wheel #{wheel}: {at:?}");
+        assert!(
+            warnings.len() == 1
+                && warnings[0].starts_with("1 component(s) deeper in the assembly have a position given for one placement only (first \"Wheel\""),
+            "{warnings:?}"
+        );
+    }
+    // Two records of one path.
+    let twice = |first: [f64; 3], second: [f64; 3]| {
+        let named: String =
+            [700, 701].map(|id| format!("#{id}=SPECIFIED_HIGHER_USAGE_OCCURRENCE('W0','Wheel 0','',#90,#50,$,#600,#620);\n")).concat();
+        let more = named + &place(710, 700, CAR, WHEEL, first) + &place(760, 701, CAR, WHEEL, second);
+        corners(&without_records(&car(&more), &[606, 626, 610, 616]))
+    };
+    let (at, warnings) = twice([5.0, 6.0, 7.0], [5.0, 6.0, 7.0]);
+    assert!(close(&at, &[[5.0, 6.0, 7.0], [0.0, 30.0, 0.0]]) && warnings.is_empty(), "{at:?}, {warnings:?}");
+    for (first, second) in [([5.0, 6.0, 7.0], [8.0, 6.0, 7.0]), ([8.0, 6.0, 7.0], [5.0, 6.0, 7.0])] {
+        let (at, warnings) = twice(first, second);
+        assert!(close(&at, &[[0.0, 0.0, 0.0], [0.0, 30.0, 0.0]]), "{first:?}, {second:?}: {at:?}");
+        assert!(warnings.len() == 1 && warnings[0].starts_with("2 component(s) deeper in the assembly have a position"), "{warnings:?}");
+    }
+}
+
 /// A wheel whose axle is not in the file, which nothing else uses, still comes in, and the message
 /// names it: the record that names it from the car says no path to it.
 #[test]
