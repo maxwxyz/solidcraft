@@ -13,7 +13,7 @@ Voller Kopf: `e8df18b489c7db8659e42a266c23798085347cd7`. Das sind zwei Commits d
 
 - Der erste Punkt wirkt auch auf ein symmetrisches Extrude und auf Muster, weil sie dieselbe Stelle benutzen: Freie Züge bleiben dort jetzt ebenfalls genau.
 - Eine Fläche, deren Name nicht eindeutig zu ihr zurückführt, behält ihren Punkt. Für sie gilt das alte Verhalten.
-- Nach dem Loslassen bleibt der Pfeil bis zum OK dort, wo die Fläche vor der Parameteränderung war. Das habe ich nicht geändert.
+- Nach dem Code (nicht gemessen) bleibt der Pfeil nach dem Loslassen bis zum OK dort, wo die Fläche vor der Parameteränderung war. Das habe ich nicht geändert.
 - Neue Tests in `canvas/main_size_tests.rs`: `a_free_pull_of_a_wall_on_both_sides_is_not_rounded` und `a_feature_stays_on_the_face_the_pulled_parameter_moves` schlagen ohne die Korrektur fehl. `a_refused_ok_leaves_the_pulled_parameter_alone` besteht auch ohne sie: Ein abgelehntes OK hat den Parameter schon vorher nicht verändert. Bestehende Testzeilen sind unverändert.
 - Gelaufen auf `e8df18b489c7db8659e42a266c23798085347cd7`: `main_size_tests` 20 von 20 bestanden. Auswahl aus der Fenster-Crate (Shell, Dome, Bounding Solid, `size_arrows`, `place_gizmo`, Canvas, Extrude, Muster, Ziehen, Undo, Dialoge): 2.437 Tests, 2.435 bestanden, 0 fehlgeschlagen, 2 als ignoriert markiert. Clippy `--all-targets -- -D warnings` für ui-egui, `cargo fmt --all -- --check` und xtask `app-geometry`, `layers`, `lists`, `mesh-decisions`, `ui-containers` ohne Befund.
 - `dialog_drag_undo` hat keine eigenen Tests, das Modul wird über die Tests der Pfeile mitgeprüft. Die Engine ist nicht geändert.
@@ -23,4 +23,4 @@ Voller Kopf: `e8df18b489c7db8659e42a266c23798085347cd7`. Das sind zwei Commits d
 
 ## 41666 (Undo nach dem Bearbeiten von Move/Copy, Issue 41665)
 
-Ein eigener Commit auf diesem Sitzungszweig: `538ffb659df3d0ff2e6ca1620fda6a4903f1d0e9`. Er lässt sich ohne Konflikt auf `main` 950f1bcde1 übernehmen. Es fehlt noch: Testlauf auf 950f1bcde1, Clippy, ein Bild nach dem Undo mit der Korrektur und der Text `pr-text/41666.md`.
+Ein eigener Commit auf diesem Sitzungszweig: `538ffb659df3d0ff2e6ca1620fda6a4903f1d0e9`. Er lässt sich ohne Konflikt auf `main` 950f1bcde1 übernehmen. Auf 950f1bcde1: 1.646 Fenster-Tests ausgewählt, 1.642 bestanden, 0 fehlgeschlagen, 4 ignoriert. Text: `pr-text/41666.md`. Es fehlt noch: die Engine-Tests auf 950f1bcde1, Clippy und das Bild nach dem Undo mit der Korrektur.
