@@ -70,7 +70,8 @@ pub enum ZoneShapeWord {
 pub struct MiddlePlane {
     /// The middle (centroid) of the face's area, in mm.
     pub point: [f64; 3],
-    /// The face's unit normal, out of the material.
+    /// Its unit normal, on the side of the face's own, out of the material. For parallelism and
+    /// perpendicularity it is at exactly 0° or 90° to the first datum, else it is the face's.
     pub normal: [f64; 3],
 }
 

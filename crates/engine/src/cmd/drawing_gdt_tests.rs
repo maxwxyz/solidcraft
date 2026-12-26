@@ -1377,6 +1377,145 @@ fn a_face_that_only_pokes_into_a_part_needs_a_measured_point_there() {
     assert_width(&check_points(&mut s, id, &points), "fits", 0.0);
 }
 
+/// A 90 by 90 plate whose middle part is cut out but for a tongue in one corner, 1 by 1 or 1 by
+/// 0.5: smaller than the gaps between the places tried there.
+#[test]
+fn a_part_of_the_face_is_empty_only_where_the_face_is_shown_not_to_reach() {
+    for (tongue, parts) in [([1.0, 1.0], 9), ([1.0, 0.5], 9), ([0.0, 0.0], 8)] {
+        let mut s = Session::default();
+        run(&mut s, "solid.box", json!({"length": 90, "width": 90, "height": 10, "body_name": "Plate"}));
+        let [x, y] = tongue;
+        for (corner, length, width) in [([30.0, 30.0 + y, -1.0], 30.0, 30.0 - y), ([30.0 + x, 30.0, -1.0], 30.0 - x, 10.0)] {
+            run(&mut s, "solid.box", json!({"corner": corner, "length": length, "width": width, "height": 12, "operation": "cut"}));
+        }
+        let plane = run(&mut s, "annotation.plane.add", json!({"on": {"view": "front"}}))["plane"].as_u64().unwrap();
+        let id = tolerance_on(&mut s, plane, json!({"face": [10, 10, 10]}), "flatness", 0.05, &[]);
+        let cut = |c: f64| (30.0..60.0).contains(&c);
+        let mut points: Vec<[f64; 3]> = grid(6, |s, t| [90.0 * s, 90.0 * t, 10.0]).into_iter().filter(|p| !(cut(p[0]) && cut(p[1]))).collect();
+        let checked = check_points(&mut s, id, &points);
+        assert_eq!((&checked["coverage"]["parts"], &checked["coverage"]["measured"]), (&json!(parts), &json!(8)), "{checked}");
+        if parts == 8 {
+            assert_width(&checked, "fits", 0.0);
+            continue;
+        }
+        assert_width(&checked, "undecided", 0.0);
+        assert_eq!(checked["reason"], "missing_sector");
+        let place: [f64; 3] = serde_json::from_value(checked["coverage"]["empty"][0].clone()).unwrap();
+        let on = |c: f64, size: f64| (30.0..=30.0 + size + 1e-9).contains(&c);
+        assert!(on(place[0], x) && on(place[1], y) && (place[2] - 10.0).abs() < 1e-9, "on the tongue: {checked}");
+        // 0.1 up there, it isn't flat to 0.05: that is what the part's missing point hid.
+        points.push([place[0], place[1], 10.1]);
+        let checked = check_points(&mut s, id, &points);
+        assert_eq!((checked["verdict"].as_str(), &checked["coverage"]["measured"]), (Some("does_not_fit"), &json!(9)), "{checked}");
+    }
+}
+
+/// The limit is the tolerance itself, however small it is: a width half as much again is over it,
+/// and what rounding adds counts for no more than the numbers it is of.
+#[test]
+fn a_small_tolerance_is_compared_as_closely_as_a_large_one() {
+    let mut s = model_fixture();
+    let plane = run(&mut s, "annotation.plane.add", json!({"on": {"view": "front"}}))["plane"].as_u64().unwrap();
+    datum_on(&mut s, plane, [40.0, 20.0, 0.0]); // A, the bottom
+    let top = json!({"face": [40, 20, 30]});
+    // The bottom is at z 0, where a coordinate has digits to spare; the top is at 30, where it has
+    // about 4e-15 between two.
+    datum_on(&mut s, plane, [40.0, 20.0, 30.0]); // B, the top
+    let bottom = json!({"face": [40, 20, 0]});
+    for tolerance in [1e-9, 1e-6, 0.05] {
+        let level = tolerance_on(&mut s, plane, bottom.clone(), "parallelism", tolerance, &["B"]);
+        for (share, verdict) in [(1.0, "fits"), (1.5, "does_not_fit"), (1.001, "does_not_fit"), (0.999, "fits")] {
+            let points = grid(5, |s, t| [80.0 * s, 40.0 * t, if s == t { share * tolerance } else { 0.0 }]);
+            let checked = check_points(&mut s, level, &points);
+            assert_eq!(checked["verdict"], verdict, "{share} of {tolerance}: {checked}");
+        }
+    }
+    let flat = tolerance_on(&mut s, plane, top.clone(), "flatness", 0.05, &[]);
+    let level = tolerance_on(&mut s, plane, top.clone(), "parallelism", 0.05, &["A"]);
+    for (id, over) in [(flat, 1.000_001), (level, 1.000_001)] {
+        for (share, verdict) in [(1.0, "fits"), (over, "does_not_fit")] {
+            // Up and down in turn, so leaning takes nothing out.
+            let points = grid(5, |s, t| [80.0 * s, 40.0 * t, 30.0 + if (s * 4.0 + t * 4.0) % 2.0 == 0.0 { share * 0.05 } else { 0.0 }]);
+            assert_width(&check_points(&mut s, id, &points), verdict, share * 0.05);
+        }
+    }
+
+    // On a plate 100 m long, a zone that may lean can't be told to 1e-9: the coordinates have about
+    // 1e-11 between two. Held level, only the heights count, and they have digits to spare.
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length": 1e5, "width": 4e4, "height": 30, "body_name": "Plate"}));
+    let plane = run(&mut s, "annotation.plane.add", json!({"on": {"view": "front"}}))["plane"].as_u64().unwrap();
+    datum_on(&mut s, plane, [4e4, 2e4, 30.0]); // A, the top
+    let bottom = json!({"face": [4e4, 2e4, 0]});
+    let points = grid(5, |s, t| [1e5 * s, 4e4 * t, if (s * 4.0 + t * 4.0) % 2.0 == 0.0 { 1.5e-9 } else { 0.0 }]);
+    let level = tolerance_on(&mut s, plane, bottom.clone(), "parallelism", 1e-9, &["A"]);
+    assert_width(&check_points(&mut s, level, &points), "does_not_fit", 1.5e-9);
+    let flat = tolerance_on(&mut s, plane, bottom, "flatness", 1e-9, &[]);
+    let checked = check_points(&mut s, flat, &points);
+    assert_width(&checked, "undecided", 1.5e-9);
+    assert_eq!(checked["reason"], "not_settled");
+    assert!(checked["why"].as_str().is_some_and(|w| w.contains("too few digits")), "{checked}");
+}
+
+/// The far side leans by 0.005 in 80 and the right side by 0.004 in 30, both under a hundredth of a
+/// degree: parallel and square to A as a drawing has it. The zone is at exactly 0° or 90° to A, the
+/// same for both commands. A flatness or an angularity goes by the face itself.
+#[test]
+fn a_tolerance_zone_faces_the_same_way_described_as_checked() {
+    let mut s = Session::default();
+    run(&mut s, "sketch.create", json!({"plane": "XY"}));
+    run(&mut s, "sketch.line", json!({"points": [[0, 0], [80, 0], [80.004, 30.005], [0, 30]], "closed": true, "infer": false}));
+    run(&mut s, "sketch.finish", json!({}));
+    run(&mut s, "solid.extrude", json!({"distance": 40, "body_name": "Block"}));
+    let plane = run(&mut s, "annotation.plane.add", json!({"on": {"view": "front"}}))["plane"].as_u64().unwrap();
+    datum_on(&mut s, plane, [40.0, 0.0, 20.0]); // A, the side at y 0
+    // The two opposite and beside it, from corner to corner.
+    let far = |s: f64, t: f64| [80.004 * s, 30.0 + 0.005 * s, 40.0 * t];
+    let side = |s: f64, t: f64| [80.0 + 0.004 * s, 30.005 * s, 40.0 * t];
+    let (long, high) = (0.005_f64.det_hypot(80.004), 0.004_f64.det_hypot(30.005));
+    let cases: [(&dyn Fn(f64, f64) -> [f64; 3], &str, &[&str], [f64; 3], f64); 4] = [
+        (&far, "parallelism", &["A"], [0.0, 1.0, 0.0], 0.005),
+        (&far, "flatness", &[], [-0.005 / long, 80.004 / long, 0.0], 0.0),
+        (&side, "perpendicularity", &["A"], [1.0, 0.0, 0.0], 0.004),
+        (&side, "angularity", &["A"], [30.005 / high, -0.004 / high, 0.0], 0.0),
+    ];
+    for (face, characteristic, letters, normal, width) in cases {
+        let id = tolerance_on(&mut s, plane, json!({"face": face(0.5, 0.5)}), characteristic, 0.05, letters);
+        let described = zone(&mut s, json!({"frame": id}));
+        let checked = check_points(&mut s, id, &grid(4, face));
+        for (reply, what) in [(&described, "described"), (&checked, "checked")] {
+            for (i, want) in normal.into_iter().enumerate() {
+                let got = reply["middle"]["normal"][i].as_f64().unwrap();
+                assert!((got - want).abs() < 1e-9, "{characteristic} {what}: {got}, not {want}: {reply}");
+            }
+        }
+        assert_width(&checked, "fits", width);
+    }
+}
+
+/// The schema a caller reads takes the points the command takes, as lists and as objects.
+#[test]
+fn the_schema_of_measured_points_says_which_coordinates_are_taken() {
+    let mut s = model_fixture();
+    let plane = run(&mut s, "annotation.plane.add", json!({"on": {"view": "front"}}))["plane"].as_u64().unwrap();
+    let id = tolerance_on(&mut s, plane, json!({"face": [40, 20, 30]}), "flatness", 0.05, &[]);
+    let schema = crate::schema::input_schema_for::<crate::schema::annotation_zone_check::ZoneCheckParams>();
+    let points = &schema.as_value()["properties"]["points"];
+    assert_eq!(points["maxItems"], json!(100_000), "{points}");
+    let [point, within] = points["items"]["allOf"].as_array().unwrap().as_slice() else { panic!("{points}") };
+    assert_eq!(*point, json!({"$ref": "#/$defs/Point3"}), "{points}");
+    let of = |key: &str| &within["properties"][key];
+    for coordinate in [&within["items"], of("x"), of("y"), of("z")] {
+        assert_eq!(*coordinate, json!({"minimum": -1e6, "maximum": 1e6}), "{points}");
+    }
+    for (x, taken) in [(1e6, true), (-1e6, true), (1_000_001.0, false), (-2e6, false), (5e8, false)] {
+        for point in [json!([x, 0, 0]), json!([0, 0, x]), json!({"x": x, "y": 0, "z": 0}), json!({"x": 0, "y": x, "z": 0})] {
+            let params = json!({"frame": id, "points": [point]});
+            assert_eq!(s.execute("annotation.zone.check", &params).is_ok(), taken, "{point}");
+        }
+    }
+}
+
 #[test]
 fn measured_points_that_decide_nothing_say_why() {
     let mut s = model_fixture();

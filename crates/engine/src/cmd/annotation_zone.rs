@@ -7,7 +7,8 @@
 //! found again by name each time. Nothing is saved or changed.
 //!
 //! Parallelism and perpendicularity are for 0° and 90° to the first datum. A later datum at that
-//! angle doesn't make up for a first one that isn't.
+//! angle doesn't make up for a first one that isn't. The zone is at exactly that angle, however
+//! little the model's own face is off it.
 //!
 //! What the datums hold follows from their directions alone. Orientation tolerances never hold a
 //! zone's position. A flat datum lets the part turn about its normal, so on its own it holds the
@@ -15,6 +16,8 @@
 //! isn't parallel to the first holds that turn too.
 
 use cad_geom::affine::{PARALLEL_ANGLE, directions_parallel};
+use cad_geom::least_width::square_to;
+use cad_geom::vector::dot;
 use serde_json::Value;
 use solidcraft_doc::annotations::{ModelControls, ModelFrame};
 use solidcraft_doc::drawing::dimension::{FlatFace, Status};
@@ -100,6 +103,8 @@ pub(super) struct ZoneParts<'a> {
     named: &'a ModelFace,
     /// That face where it stands.
     pub(super) own: FlatFace,
+    /// The way the zone faces where the model puts it: a unit normal on the side of the face's own.
+    pub(super) normal: [f64; 3],
     /// The datums, primary first.
     pub(super) datums: Vec<FlatDatum<'a>>,
     /// The angle between the face and its first datum, 0 to 90 degrees; `None` without a datum.
@@ -158,11 +163,11 @@ impl<'a> Place<'a> {
 
     /// The zone `frame` asks for here.
     fn describe(&self, frame: &ModelFrame) -> std::result::Result<ZoneDescription, NoZone> {
-        let ZoneParts { named, own, angle, held, free, .. } = self.parts(frame)?;
+        let ZoneParts { named, own, normal, angle, held, free, .. } = self.parts(frame)?;
         Ok(ZoneDescription {
             shape: ZoneShapeWord::BetweenTwoPlanes,
             width_mm: frame.zone.value_mm,
-            middle: MiddlePlane { point: own.middle.into(), normal: own.normal.into() },
+            middle: MiddlePlane { point: own.middle.into(), normal },
             angle_deg: angle.filter(|_| frame.characteristic == Characteristic::Angularity),
             covers: CoveredFace { body: named.body.clone(), face: named.name.clone(), path: self.path.unwrap_or(&named.path).to_vec() },
             held,
@@ -205,8 +210,10 @@ impl<'a> Place<'a> {
         {
             return Err(NoZone::invalid(format!("{needs}, and {} is at {}°", first.letters, (angle * 100.0).round() / 100.0)));
         }
+        let normal = zone_normal(frame.characteristic, &own, datums.first())
+            .ok_or_else(|| NoZone { status: "unmeasurable", why: "the way the zone faces can't be told".into() })?;
         let (held, free) = freedoms(&own, &datums);
-        Ok(ZoneParts { named: face, own, datums, angle: angles.first().copied(), held, free })
+        Ok(ZoneParts { named: face, own, normal, datums, angle: angles.first().copied(), held, free })
     }
 
     /// The flat face `face` names here; `None` when it isn't flat. `what` is what the reason calls it.
@@ -258,6 +265,22 @@ fn angle_to(own: &FlatFace, datum: &FlatDatum) -> std::result::Result<f64, NoZon
         .map(|between| between.angle.to_degrees())
         .filter(|angle| angle.is_finite())
         .ok_or_else(|| NoZone { status: "unmeasurable", why: format!("the angle to datum {} can't be told", datum.letters) })
+}
+
+/// The way a zone of this type faces for the face `own`, on the side of its outward normal. The 0° of
+/// a parallelism and the 90° of a perpendicularity to the first datum are exact. Any other angle is
+/// the model's.
+fn zone_normal(characteristic: Characteristic, own: &FlatFace, first: Option<&FlatDatum>) -> Option<[f64; 3]> {
+    let own = own.normal.into();
+    let datum = first.map_or(own, |d| d.face.normal.into());
+    let normal = match characteristic {
+        Characteristic::Parallelism if dot(own, datum) < 0.0 => datum.map(|c| -c),
+        Characteristic::Parallelism => datum,
+        Characteristic::Perpendicularity => square_to(own, datum)?,
+        _ => own,
+    };
+    // `+ 0.0` turns a negative zero into a plain one.
+    Some(normal.map(|c| c + 0.0))
 }
 
 /// What `datums` hold of a zone along `own`, and what they leave free (the module's list).

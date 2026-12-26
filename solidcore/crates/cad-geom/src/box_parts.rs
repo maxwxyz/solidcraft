@@ -4,6 +4,9 @@ use cad_values::Vec2;
 
 use crate::Aabb2;
 
+/// How clear of the parts beside it a place well inside a part is, as a share of a part.
+const CLEAR: f64 = 0.01;
+
 /// A box cut into `each` equal parts across and `each` up, numbered from its least corner along x
 /// first.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -30,21 +33,57 @@ impl BoxParts {
     /// The part `p` lies in; for a point outside the box, the part nearest along each axis.
     #[must_use]
     pub fn part_at(&self, p: Vec2) -> usize {
-        let (at, last) = (self.bounds.relative(p), self.each - 1);
-        // A share below zero, or none at all, is the first part's.
-        let step = |share: f64| ((share * self.each as f64) as usize).min(last);
-        step(at.y) * self.each + step(at.x)
+        self.part(self.steps(p))
+    }
+
+    /// `p` in parts from the box's least corner, as large as its sides are: a box can be smaller
+    /// than any length taken for none.
+    fn steps(&self, p: Vec2) -> Vec2 {
+        let (from, size) = (p - self.bounds.min, self.bounds.size());
+        Vec2::new(from.x / size.x, from.y / size.y) * self.each as f64
+    }
+
+    /// The part `steps` lie in ([`BoxParts::steps`]).
+    fn part(&self, steps: Vec2) -> usize {
+        // Steps below zero, or no number, are the first part's.
+        let step = |steps: f64| (steps as usize).min(self.each - 1);
+        step(steps.y) * self.each + step(steps.x)
     }
 
     /// Whether `p` lies in part `part` and clear of the parts beside it, by a hundredth of a part. A
     /// shape that ends where two parts meet reaches only one of them.
     #[must_use]
     pub fn well_inside(&self, part: usize, p: Vec2) -> bool {
-        let clear = self.bounds.size() * (0.01 / self.each as f64);
-        [-1.0, 1.0]
+        let at = self.steps(p);
+        [-CLEAR, CLEAR]
             .into_iter()
-            .flat_map(|x| [-1.0, 1.0].map(|y| Vec2::new(p.x + x * clear.x, p.y + y * clear.y)))
-            .all(|p| self.part_at(p) == part)
+            .flat_map(|x| [-CLEAR, CLEAR].map(|y| Vec2::new(at.x + x, at.y + y)))
+            .all(|at| self.part(at) == part)
+    }
+
+    /// The box of the places well inside part `part` ([`BoxParts::well_inside`]): the part itself,
+    /// less a hundredth of it along each side it shares with another.
+    #[must_use]
+    pub fn inside(&self, part: usize) -> Aabb2 {
+        let (size, each) = (self.bounds.size(), self.each as f64);
+        let step = |i: usize| {
+            let low = if i == 0 { 0.0 } else { i as f64 + CLEAR };
+            let high = if i + 1 == self.each {
+                each
+            } else {
+                (i + 1) as f64 - CLEAR
+            };
+            [low / each, high / each]
+        };
+        let ([left, right], [low, high]) = (step(part % self.each), step(part / self.each));
+        let at = |x: f64, y: f64| {
+            let min = self.bounds.min;
+            Vec2::new(min.x + size.x * x, min.y + size.y * y)
+        };
+        Aabb2 {
+            min: at(left, low),
+            max: at(right, high),
+        }
     }
 
     /// `each` by `each` points spread evenly inside part `part`, none on its sides.
@@ -134,6 +173,46 @@ mod tests {
         }
         assert!(!parts().well_inside(1, Vec2::new(30.0, 25.0)));
         assert!(parts().well_inside(1, Vec2::new(31.0, 25.0)));
+    }
+
+    /// A tolerance zone's face can be of any size: a third of it is a third of it.
+    #[test]
+    fn a_box_is_cut_the_same_however_small_it_is() {
+        for side in [1e-12, 1e-9, 1.0, 1e6] {
+            let bounds = Aabb2 {
+                min: Vec2::new(0.0, 0.0),
+                max: Vec2::new(side, 2.0 * side),
+            };
+            let parts = BoxParts::new(bounds, 3).unwrap();
+            for part in 0..9 {
+                let middle = parts.points_in(part, 1).next().unwrap();
+                assert_eq!(parts.part_at(middle), part, "{side}: {middle:?}");
+                assert!(parts.well_inside(part, middle), "{side}: {middle:?}");
+            }
+            assert_eq!(parts.part_at(bounds.max), 8, "{side}");
+        }
+    }
+
+    #[test]
+    fn the_box_of_the_places_well_inside_a_part_leaves_out_the_ones_beside_it() {
+        // Part 4 is x 30 to 50 and y 30 to 40, part 2 x 50 to 70 and y 20 to 30: the box's own
+        // sides are no other part's.
+        for (part, min, max) in [
+            (4, [30.2, 30.1], [49.8, 39.9]),
+            (2, [50.2, 20.0], [70.0, 29.9]),
+        ] {
+            let inside = parts().inside(part);
+            for (got, want) in [(inside.min, min), (inside.max, max)] {
+                let off = (got.x - want[0]).abs() + (got.y - want[1]).abs();
+                assert!(off < 1e-12, "{part}: {inside:?}");
+            }
+            let between = |s: f64| inside.min + inside.size() * s;
+            assert!(
+                [0.001, 0.5, 0.999]
+                    .iter()
+                    .all(|&s| parts().well_inside(part, between(s)))
+            );
+        }
     }
 
     #[test]

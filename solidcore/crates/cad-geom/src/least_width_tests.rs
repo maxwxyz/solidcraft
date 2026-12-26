@@ -11,7 +11,8 @@ fn solve(points: &[[f64; 3]], normal: [f64; 3], facing: Facing) -> Result<LeastW
 /// The answer, proven: every point lies between the planes, and the bound from below is met.
 fn proven(points: &[[f64; 3]], normal: [f64; 3], facing: Facing) -> LeastWidth {
     let found = solve(points, normal, facing).unwrap();
-    assert!(found.width - found.at_least <= 1e-13, "{found:?}");
+    let open = found.width - found.at_least;
+    assert!(open <= found.rounding.max(1e-13), "{found:?}");
     let off = |p: &[f64; 3]| dot(sub(*p, found.middle), found.normal).abs();
     let farthest = points.iter().map(off).fold(0.0, f64::max);
     assert!(
@@ -178,6 +179,84 @@ fn one_point_beside_a_line_is_found() {
     );
 }
 
+/// Two lines 1e-8 apart that run along x but for 1e-7 in 2e6: level planes hold them. Only the last
+/// digits of the four ends tell the two directions apart, and every other two lines between the
+/// ends give planes about twice as far apart.
+#[test]
+fn lines_close_to_parallel_still_give_the_way_the_planes_face() {
+    let ends = [
+        [-1e6, 0.0, 0.0],
+        [1e6, 0.0, 0.0],
+        [-1e6, -1e-7, 1e-8],
+        [1e6, 1e-7, 1e-8],
+    ];
+    let leaning = [0.0, -0.2, 0.96_f64.sqrt()];
+    // As they are, and with the numbers of a part of an ordinary size: 1e-4 in 200, 1e-5 apart.
+    let smaller = ends.map(|[x, y, z]| [x / 1e4, y * 1e3, z * 1e3]);
+    for (points, apart) in [(ends, 1e-8), (smaller, 1e-5)] {
+        let found = proven(&points, leaning, Facing::Any);
+        assert!(
+            (found.width - apart).abs() < 1e-6 * apart && found.normal[2] > 1.0 - NEAR,
+            "{found:?}"
+        );
+        assert!(found.rounding < 0.8 * apart, "{found:?}");
+    }
+    // Three of them, 1e-7 beside the line through two, lie on one plane.
+    assert!(proven(&ends[..3], leaning, Facing::Any).width < 1e-12);
+    // On one line to the digits they are given with, they are on it.
+    let line: Vec<[f64; 3]> = (0..9)
+        .map(|i| [0.1, 0.2, 0.7].map(|c| c * f64::from(i)))
+        .collect();
+    assert_eq!(solve(&line, leaning, Facing::Any), Err(NoWidth::OnOneLine));
+}
+
+/// Planes that lean by 1e-10 against the axis they turn about still lean every way in a turn: over
+/// 2e6 that is 2e-4 along each side, all there is to these points.
+#[test]
+fn a_turn_counts_however_little_the_planes_lean() {
+    let lean = 1e-10;
+    let points =
+        [[1e6, 1e6], [1e6, -1e6], [-1e6, 1e6], [-1e6, -1e6]].map(|[x, y]| [x, y, -lean * y]);
+    let normal = [lean, 0.0, 1.0];
+    let held = proven(&points, normal, Facing::Held);
+    assert!((held.width - 4e-4).abs() < NEAR, "{held:?}");
+    let turned = proven(&points, normal, Facing::About(UP));
+    assert!(
+        turned.width < NEAR && (turned.normal[1] - lean).abs() < 1e-6 * lean,
+        "{turned:?}"
+    );
+}
+
+/// How far rounding can put a width off grows with the numbers it is worked out from: all of them
+/// when the planes may lean, only those along the normal when they are held.
+#[test]
+fn rounding_goes_by_the_numbers_a_width_is_worked_out_from() {
+    // Exact beside 1e6 too.
+    const STEP: f64 = 1.0 / 1024.0;
+    let square = |side: f64, z: f64| {
+        [[0.0, 0.0], [side, 0.0], [0.0, side], [side, side]]
+            .map(|[x, y]| [x, y, z + STEP * x / side])
+    };
+    for (side, z, facing, digits) in [
+        (100.0, 0.0, Facing::Any, 100.0 * 2.0_f64.sqrt()),
+        (1e6, 0.0, Facing::Any, 1e6 * 2.0_f64.sqrt()),
+        (1e6, 0.0, Facing::Held, STEP),
+        (100.0, 1e6, Facing::Held, 1e6),
+        (100.0, 1e6, Facing::About([1.0, 0.0, 0.0]), 1e6),
+    ] {
+        let rounding = proven(&square(side, z), UP, facing).rounding;
+        let expected = 32.0 * f64::EPSILON * digits;
+        assert!(
+            (rounding / expected - 1.0).abs() < 1e-2,
+            "{side} {z} {facing:?}: {rounding}, not {expected}"
+        );
+        // Worked out about another origin, the numbers taken from each other count too.
+        let away = [0.0, 0.0, 3.0 * z + 1.0];
+        let moved = least_width(&square(side, z), away, UP, facing, 1e-13, || false).unwrap();
+        assert!(moved.rounding > rounding, "{moved:?}");
+    }
+}
+
 /// Points at random in a flat box, and in a cube, where many ways compete: none of 20,000 ways the
 /// planes can face is narrower than the answer.
 #[test]
@@ -266,8 +345,16 @@ fn points_that_fix_no_planes_say_why() {
     }
     // Planes along the axis they turn about have only one way to face.
     assert_eq!(solve(&flat, UP, Facing::About(UP)).unwrap().normal, UP);
-    let stopped = least_width(&flat, [0.0; 3], UP, Facing::Any, 1e-10, || true);
-    assert_eq!(stopped, Err(NoWidth::Stopped));
+    // One place needs no planes apart, however they face.
+    let spot = [[0.0; 3]; 4];
+    assert_eq!(solve(&spot, UP, Facing::Any), Err(NoWidth::OnOneLine));
+    for facing in [Facing::Held, Facing::About([1.0, 0.0, 0.0])] {
+        assert_eq!(solve(&spot, UP, facing).unwrap().width, 0.0);
+    }
+    for facing in [Facing::Any, Facing::About([1.0, 0.0, 0.0]), Facing::Held] {
+        let stopped = least_width(&flat, [0.0; 3], UP, facing, 1e-10, || true);
+        assert_eq!(stopped, Err(NoWidth::Stopped), "{facing:?}");
+    }
 }
 
 #[test]
