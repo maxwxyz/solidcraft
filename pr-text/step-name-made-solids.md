@@ -2,7 +2,7 @@ STEP import: say which solids are left out when a file gives them as a Boolean t
 
 Part of #40824 (step 1, naming them)
 
-Builds on #40678, which says after a STEP import what else the file holds that was not used. This branch contains its commits up to 60495a7a50.
+Builds on #40678, which says after a STEP import what else the file holds that was not used. This branch contains its commits up to 70650b7262.
 
 ## Change
 
@@ -44,21 +44,28 @@ Three kinds are new in `not_used`:
 
 Changes a default: no
 
+Test change: the test of the status line in `crates/ui-egui/src/toolbar.rs` (`header_report_tests`), new in #40678, goes through every kind the note can name; there are three more now, so it expects 17 instead of 14, with the two that come first at the start of the line. #40678 itself changes one line of an existing test: the one that damages a kept import writes the format id `SCSTEPI5` instead of `SCSTEPI4`, as a kept import now holds this list too and an older one is read again.
+
 ## Validation
 
-On 46e3c1ede4, which has 60495a7a50 of #40678 merged in:
+On c92c632b87, the head of this change, which has 70650b7262 of #40678 merged in:
+
+- Kernel tests `step_in`: 357 passed, 6 ignored. Four of the tests are new, for the counting, the refusal, the surfaces and a tree beside a body.
+- Engine tests `insert_step`: 14 passed, one of them new.
+- Clippy for `solidcraft-kernel-solidcore`, all targets, with `-D warnings`: clean.
+
+On 46e3c1ede4, before that merge, which only changes how the count looks up ISO's record names and lists one more placement record as read:
 
 - Command line on three small files: only the Boolean tree and only the swept disk are refused with the messages in the table, and the box with the tree beside it imports one body, `Box`, with no warning and `not_used` as shown above. The "Before" column was run the same way on 7b48b2d5ac.
 - The 115 STEP files in the repository through `file.insert_step`: every reply is identical to the one on 7b48b2d5ac, so no ordinary file gets a new note.
 - A surface bounded by curves in a geometric set gives `unsupported_surface` 1, the same surface with a face on it keeps its warning and adds nothing, and a `BLOCK_VOLUME` gives `analysis_volume` 1.
-- Kernel tests `step_in`: 357 passed, 6 ignored. Four of the tests are new, for the counting, the refusal, the surfaces and a tree beside a body.
-- Engine tests `insert_step`: 14 passed, one of them new; `schema::`: 412 passed.
-- Clippy for `solidcraft-kernel-api`, `solidcraft-kernel-solidcore` and `solidcraft-engine`, all targets, with `-D warnings`: clean.
+- Engine tests `schema::`: 412 passed.
+- Clippy for `solidcraft-kernel-api` and `solidcraft-engine`, all targets, with `-D warnings`: clean.
 - `cargo xtask` `lists`, `layers`, `app-geometry`, `mesh-decisions`, `maths-copies`, `skills`, `ui-text-ids`, `ui-containers`, `i18n` and `assets`: passed.
 
-On e02edd838a, before that merge, which touched no window code: `solidcraft-ui-egui` tests `toolbar` (235 passed, 1 ignored) and `i18n` (156 passed), and a tree of 100,000 steps (212 ms) and one that contains itself (21 ms), both refused with the message.
+On e02edd838a, before both merges, which touched no window code: `solidcraft-ui-egui` tests `toolbar` (235 passed, 1 ignored) and `i18n` (156 passed), and a tree of 100,000 steps (212 ms) and one that contains itself (21 ms), both refused with the message.
 
-**One test fails when the engine tests named `step` run in one process** (421 passed, 1 failed, 1 ignored; four runs of four): `a_join_right_after_the_first_open_of_a_step_file_works_on_the_part_its_check_healed`. It passes alone (15 of 15) and with one thread. It fails beside `a_step_file_opens_at_once_when_the_session_does_not_wait_or_is_stopped` (8 of 8), which holds the import checks of the whole process open and clears the shared cache of recent reads. This change touches neither test nor that hold, and the test's STEP file has none of the records counted here. The run was not repeated without this change. CI runs each test in its own process, where the two can't meet.
+**One test fails when the engine tests named `step` run in one process** on 46e3c1ede4 (421 passed, 1 failed, 1 ignored; four runs of four): `a_join_right_after_the_first_open_of_a_step_file_works_on_the_part_its_check_healed`. It passes alone (15 of 15) and with one thread. It fails beside `a_step_file_opens_at_once_when_the_session_does_not_wait_or_is_stopped` (8 of 8), which holds the import checks of the whole process open and clears the shared cache of recent reads. This change touches neither test nor that hold, and the test's STEP file has none of the records counted here. The run was not repeated without this change. CI runs each test in its own process, where the two can't meet.
 
 Not run: the whole `cargo xtask ci`, the whole engine suite, the command line and MCP test suites, the stub kernel build and the browser build.
 
@@ -68,7 +75,7 @@ None yet: the window was not run. The replies of the command above are the evide
 
 ## Integration status
 
-Needs #40678 first. The branch starts at db3f00a035 of it and has 60495a7a50 merged in, with conflicts resolved in `not_used.rs`, `insert_step.rs` and `docs/step-import.md`. `main` was not merged in separately.
+Needs #40678 first. The branch starts at db3f00a035 of it and has its head 70650b7262 merged in. The conflicts were in `not_used.rs`, `not_used_tests.rs`, `insert_step.rs` and `docs/step-import.md`; both sides are kept. `main` was not merged in separately.
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
 
