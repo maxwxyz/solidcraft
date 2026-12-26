@@ -31,3 +31,4 @@ Diese Regeln gelten zusammen mit `AGENTS.md` und den passenden Skills im Repo.
 
 ## Schluss
 Kurze Meldung auf Deutsch: Sitzungszweig, letzter Code-Commit ohne pr-text, was lief, was offen ist.
+- **Unteragenten passend wählen:** Listen, Suche und Protokolle mit kleinem Modell und niedrigem Aufwand, kleine klare Korrekturen mittel, Programmierung hoch, Geometrie, Dateiformate und still falsche Ergebnisse sehr hoch. Nach zwei Fehlversuchen eine Stufe höher. Für wenige Handgriffe keinen Agenten starten.
