@@ -38,3 +38,16 @@ Abgeschlossen: 10 von 10 Köpfen. Die Kette ist fertig geprüft und kann auf die
 
 - Die 76 Engine-Tests auf #41536 liefen in `--test integration`, 61 davon in den Dateien der Toleranzbefehle. Gebaut mit `opt-level = 0`.
 - Nicht gelaufen: volle Testreihen, Clippy der Engine, xtask-Prüfungen auf den neuen Köpfen, Tests auf den acht übrigen Köpfen.
+
+## #40357 und #40358
+
+| PR | Geprüfter Kopf | Neuer Kopf | Inhalt |
+|---|---|---|---|
+| #40357 | `adea151b40a6c2962ce658c3ca5aecfe45a2f216` | `782230271aa6594dcd0178c0af367622c0b62383` | eine Korrektur in `newer.rs` mit Test |
+| #40358 | `2d4945e6068430d74d5f04b80fd48eea1ce7a7d5` | `64d098b5b60a88e95d66075f1fef9687651d8439` | Merge von #40357 |
+
+Merge in `newer.rs` gelesen: Die Reihenfolge stimmt (Nummer, Text-Id oder Name, dann Kurve, sonst Platz). Eine Lücke im Ersatzweg:
+Fällt die Text-Id beim Lesen weg, ging es vom Namen direkt zum Platz, ohne die Kurve. Korrigiert.
+
+Gelaufen auf #40358: Format und `solidcraft-format` mit Filter `newer`: 17 Tests bestanden (Stand #40357, dieselbe Datei). Es fehlen Clippy für format, doc und engine und die Tests `tolerance` in doc und engine.
+
