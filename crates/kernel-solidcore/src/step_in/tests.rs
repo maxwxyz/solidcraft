@@ -16,7 +16,6 @@ fn recent_step_lookups_survive_more_than_four_live_imports() {
             tree: Vec::new(),
             warnings: Vec::new(),
             report: ImportReport::default(),
-            attributes: FileAttributes::default(),
             schema: String::new(),
             system: String::new(),
             preprocessor: String::new(),
@@ -28,6 +27,7 @@ fn recent_step_lookups_survive_more_than_four_live_imports() {
             file_name: String::new(),
             time_stamp: String::new(),
             authorization: String::new(),
+            attributes: FileAttributes::default(),
         })
     };
     let mut cache = Vec::new();

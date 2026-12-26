@@ -7,7 +7,7 @@ use std::collections::BTreeSet;
 
 use solidcraft_kernel::{AttributeFate, AttributeOn, AttributeValue, FileAttribute, FileAttributes};
 
-use crate::schema::insert_step::{AttributeRow, AttributesRead, StatedValue};
+use crate::schema::insert_step::{AttributeRow, AttributesRead, FileValue};
 
 /// How a file came in, as far as its attributes go.
 pub(super) struct CameIn<'a> {
@@ -54,11 +54,11 @@ pub(super) fn attributes_read(stated: &FileAttributes, how: &CameIn<'_>) -> Opti
 
 fn row(a: &FileAttribute, reason: Option<String>) -> AttributeRow {
     let (kind, value) = match &a.value {
-        Some(AttributeValue::Text(text)) => ("text", Some(StatedValue::Text(text.clone()))),
-        Some(AttributeValue::Integer(n)) => ("integer", Some(StatedValue::Integer(*n))),
-        Some(AttributeValue::Real(x)) => ("real", Some(StatedValue::Real(*x))),
-        Some(AttributeValue::Boolean(b)) => ("boolean", Some(StatedValue::Boolean(*b))),
-        Some(AttributeValue::Measure(x)) => ("measure", Some(StatedValue::Real(*x))),
+        Some(AttributeValue::Text(text)) => ("text", Some(FileValue::Text(text.clone()))),
+        Some(AttributeValue::Integer(n)) => ("integer", Some(FileValue::Integer(*n))),
+        Some(AttributeValue::Real(x)) => ("real", Some(FileValue::Real(*x))),
+        Some(AttributeValue::Boolean(b)) => ("boolean", Some(FileValue::Boolean(*b))),
+        Some(AttributeValue::Measure(x)) => ("measure", Some(FileValue::Real(*x))),
         None => ("none", None),
     };
     AttributeRow {

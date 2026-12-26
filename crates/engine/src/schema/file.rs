@@ -2080,13 +2080,13 @@ pub struct OpenedFile {
     /// saved-model cache, false when the file was imported afresh.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub import_reused: Option<bool>,
-    /// A STEP file opened with `pmi: true`: what of its semantic PMI came in.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub pmi: Option<super::insert_step::PmiRead>,
     /// The attributes, part numbers and material values a STEP file states, and which of them the
     /// design keeps. Only when it states some. It is no warning.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attributes: Option<super::insert_step::AttributesRead>,
+    /// A STEP file opened with `pmi: true`: what of its semantic PMI came in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pmi: Option<super::insert_step::PmiRead>,
     /// A FreeCAD file only: `"features"` when its sketches and features were rebuilt;
     /// `"sketches"` when its sketches came in beside its solids, or alone when it has none;
     /// absent when its solids came in alone as one Import feature.

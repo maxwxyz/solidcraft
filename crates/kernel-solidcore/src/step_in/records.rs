@@ -283,7 +283,6 @@ pub(crate) fn records_import_with_workers(records: &ImportRecords, workers: usiz
         bodies,
         warnings,
         report,
-        attributes: super::FileAttributes::default(),
         schema: String::new(),
         system: records.system.clone(),
         preprocessor: String::new(),
@@ -295,6 +294,7 @@ pub(crate) fn records_import_with_workers(records: &ImportRecords, workers: usiz
         file_name: String::new(),
         time_stamp: String::new(),
         authorization: String::new(),
+        attributes: super::FileAttributes::default(),
     })
 }
 
@@ -476,7 +476,6 @@ pub fn records_from_bodies(root_name: &str, bodies: &[NativeRecordBody<'_>]) -> 
         bodies: imported_bodies,
         warnings: imp_warnings,
         report,
-        attributes: super::FileAttributes::default(),
         schema: String::new(),
         system: String::new(),
         preprocessor: String::new(),
@@ -488,6 +487,7 @@ pub fn records_from_bodies(root_name: &str, bodies: &[NativeRecordBody<'_>]) -> 
         file_name: String::new(),
         time_stamp: String::new(),
         authorization: String::new(),
+        attributes: super::FileAttributes::default(),
     });
     super::remember(key, false, &imp, digest.bytes <= super::KEEP_SMALL_BYTES);
     Ok((records, imp))

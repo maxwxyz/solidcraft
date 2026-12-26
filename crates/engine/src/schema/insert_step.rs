@@ -470,13 +470,28 @@ pub struct StepInserted {
     /// `step.import`. Only for a STEP file read by SolidCraft's own reader.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub step_import: Option<StepImportHeader>,
-    /// With `pmi: true`: what of the file's semantic PMI came in.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub pmi: Option<PmiRead>,
     /// The attributes, part numbers and material values a STEP file states, and which of them the
     /// design keeps. Only when it states some. It is no warning.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attributes: Option<AttributesRead>,
+    /// With `pmi: true`: what of the file's semantic PMI came in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pmi: Option<PmiRead>,
+}
+
+/// What `file.insert_step` with `pmi: true` brought in of the file's semantic PMI.
+#[derive(Debug, Default, Serialize, serde::Deserialize, JsonSchema)]
+pub struct PmiRead {
+    /// The annotation plane they were put on; none when nothing came in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plane: Option<u64>,
+    /// Datums added, each on its datum feature's faces or edges.
+    pub datums: usize,
+    /// Feature control frames added.
+    pub tolerances: usize,
+    /// Each datum, tolerance or dimension of the file not brought in, with why.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub not_read: Vec<String>,
 }
 
 /// What a STEP file states of its parts and materials: user defined attributes, part numbers,
@@ -521,7 +536,7 @@ pub struct AttributeRow {
     pub kind: String,
     /// The value; a measure's in `unit`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub value: Option<StatedValue>,
+    pub value: Option<FileValue>,
     /// A measure's unit in words, such as `millimetre`, when the file gives one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unit: Option<String>,
@@ -564,26 +579,11 @@ pub fn attributes_not_kept(reply: &serde_json::Value) -> Option<(u64, String)> {
 /// A value of a STEP file.
 #[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize, JsonSchema)]
 #[serde(untagged)]
-pub enum StatedValue {
+pub enum FileValue {
     Text(String),
     Boolean(bool),
     Integer(i64),
     Real(f64),
-}
-
-/// What `file.insert_step` with `pmi: true` brought in of the file's semantic PMI.
-#[derive(Debug, Default, Serialize, serde::Deserialize, JsonSchema)]
-pub struct PmiRead {
-    /// The annotation plane they were put on; none when nothing came in.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub plane: Option<u64>,
-    /// Datums added, each on its datum feature's faces or edges.
-    pub datums: usize,
-    /// Feature control frames added.
-    pub tolerances: usize,
-    /// Each datum, tolerance or dimension of the file not brought in, with why.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub not_read: Vec<String>,
 }
 
 /// The STEP header fields a split writes into the top-level `.sc` as `step.import`.

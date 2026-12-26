@@ -1043,8 +1043,8 @@ fn add_read_step(
             preprocessor_version: sf.import.preprocessor.clone(),
             description: sf.import.description.clone(),
         }),
-        pmi,
         attributes: attributes::attributes_read(&sf.import.attributes, &came_in),
+        pmi,
     };
     serde_json::to_value(reply).map_err(|e| EngineError::Other(format!("{path}: {e}")))
 }
@@ -1226,8 +1226,8 @@ fn add_rebuilt(
         split_files: None,
         surface_bodies: Vec::new(),
         step_import: None,
-        pmi: None,
         attributes: None,
+        pmi: None,
     };
     serde_json::to_value(reply).map_err(|e| EngineError::Other(format!("{path}: {e}")))
 }
@@ -1303,8 +1303,8 @@ fn add_sketches_alone(
         split_files: None,
         surface_bodies: Vec::new(),
         step_import: None,
-        pmi: None,
         attributes: None,
+        pmi: None,
     };
     serde_json::to_value(reply).map_err(|e| EngineError::Other(format!("{path}: {e}")))
 }
@@ -2737,8 +2737,8 @@ fn open(s: &mut Session, p: &Value) -> Result<Value> {
             moved_to_origin: r.moved_to_origin,
             content_sha256: r.content_sha256,
             import_reused: r.import_reused,
-            pmi: r.pmi,
             attributes: r.attributes,
+            pmi: r.pmi,
             history: r.history,
             features_added: r.features_added,
             board_path: r.board_path,
@@ -3399,9 +3399,9 @@ struct ImportedFile {
     #[serde(default)]
     import_reused: Option<bool>,
     #[serde(default)]
-    pmi: Option<crate::schema::insert_step::PmiRead>,
-    #[serde(default)]
     attributes: Option<crate::schema::insert_step::AttributesRead>,
+    #[serde(default)]
+    pmi: Option<crate::schema::insert_step::PmiRead>,
     /// FreeCAD only: the rebuilt history (`features`) or the sketches (`sketches`) came in.
     #[serde(default)]
     history: Option<String>,

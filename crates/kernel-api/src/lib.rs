@@ -128,10 +128,10 @@ pub use held::{
     HeldLoop, HeldMass, HeldMesh, HeldMorph, HeldPlane, HeldQueries, HeldRayPick, HeldRegion, HeldShell, HeldSplitTool, HeldSurface, HeldTopology,
     Imported, RadiusLaw, RunOnColumn, StoredBody, Validity,
 };
+pub use import::{AttributeClass, AttributeFate, AttributeOn, AttributeUnused, AttributeValue, FileAttribute, FileAttributes};
 pub use import::{
-    AttributeClass, AttributeFate, AttributeOn, AttributeUnused, AttributeValue, FileAttribute, FileAttributes, FileMaterial, HealedBody,
-    ImportCheckProgress, ImportCheckRun, ImportCheckStage, ImportCheckWait, ImportHeals, ImportIssue, ImportReport, ImportedBody, IssueKind, LeftOut,
-    StepImport, StepMetadata, StepNode,
+    FileMaterial, HealedBody, ImportCheckProgress, ImportCheckRun, ImportCheckStage, ImportCheckWait, ImportHeals, ImportIssue, ImportReport,
+    ImportedBody, IssueKind, LeftOut, StepImport, StepMetadata, StepNode,
 };
 pub use import_records::{ImportRecords, NativeRecordBody, RecordBody, RecordMesh, RecordsDigest, SharedRecords};
 pub use kernel_case::KernelCase;

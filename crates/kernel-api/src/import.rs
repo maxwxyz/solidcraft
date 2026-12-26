@@ -378,9 +378,6 @@ pub struct StepImport<B, C> {
     pub warnings: Vec<String>,
     /// The same, by kind and part, with what came in of the file's parts: for a summary in words.
     pub report: ImportReport<C>,
-    /// The attributes, part numbers and material values the file states, each with what the
-    /// import made of it. For a read of one body, those of its part alone.
-    pub attributes: FileAttributes,
     /// FILE_SCHEMA (e.g. `AUTOMOTIVE_DESIGN`, `CONFIG_CONTROL_DESIGN`, `AP242_…`).
     pub schema: String,
     /// FILE_NAME originating system.
@@ -403,6 +400,9 @@ pub struct StepImport<B, C> {
     pub time_stamp: String,
     /// FILE_NAME authorization.
     pub authorization: String,
+    /// The attributes, part numbers and material values the file states, each with what the
+    /// import made of it. For a read of one body, those of its part alone.
+    pub attributes: FileAttributes,
 }
 
 /// A body read from a STEP file. `B` is the kernel's body.

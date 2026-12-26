@@ -29,11 +29,12 @@ pub use checks::ImportChecks;
 pub use checks::ImportHeals;
 use p21::{Entity, Exchange, Param};
 pub use pmi::{ReadPmi, step_read_pmi};
+/// What a STEP file states of its parts and materials, kernel-api's.
+pub use solidcraft_kernel_api::import::{AttributeClass, AttributeFate, AttributeOn, AttributeUnused, AttributeValue, FileAttribute, FileAttributes};
 /// What an import brought in and its warnings, as values: kernel-api's, so a build without
 /// solidcore names them too.
 pub use solidcraft_kernel_api::import::{
-    AttributeClass, AttributeFate, AttributeOn, AttributeUnused, AttributeValue, FileAttribute, FileAttributes, ImportCheckProgress,
-    ImportCheckStage, ImportCheckWait, ImportIssue, IssueKind, LeftOut, StepMetadata, StepNode,
+    ImportCheckProgress, ImportCheckStage, ImportCheckWait, ImportIssue, IssueKind, LeftOut, StepMetadata, StepNode,
 };
 pub use store::{ImportStore, finish_kept_imports, set_import_store, wait_for_kept_imports, with_import_store};
 
@@ -3037,7 +3038,6 @@ impl LiveReading {
             tree,
             warnings,
             report,
-            attributes,
             schema: ex.schemas.join(", "),
             system: ex.originating_system.clone(),
             preprocessor: ex.preprocessor.clone(),
@@ -3049,6 +3049,7 @@ impl LiveReading {
             file_name: ex.header.file_name.clone(),
             time_stamp: ex.header.time_stamp.clone(),
             authorization: ex.header.authorization.clone(),
+            attributes,
         })
     }
 

@@ -183,8 +183,6 @@ struct Kept {
     /// The read's own warnings and report: what the check found is in `check`.
     warnings: Vec<String>,
     report: ImportReport,
-    #[serde(default)]
-    attributes: super::FileAttributes,
     /// How the SMLib check of the parts ended, when the read ran one.
     check: Option<KeptCheck>,
     schema: String,
@@ -205,6 +203,8 @@ struct Kept {
     time_stamp: String,
     #[serde(default)]
     authorization: String,
+    #[serde(default)]
+    attributes: super::FileAttributes,
 }
 
 /// What an import's check found, and the parts it healed (their B-reps follow the bodies').
@@ -499,7 +499,6 @@ fn encode_with(read: &StepImport, check: Option<(&[ImportIssue], &[HealedBody])>
         tree: read.tree.clone(),
         warnings: read.warnings.clone(),
         report: read.report.clone(),
-        attributes: read.attributes.clone(),
         check,
         schema: read.schema.clone(),
         system: read.system.clone(),
@@ -512,6 +511,7 @@ fn encode_with(read: &StepImport, check: Option<(&[ImportIssue], &[HealedBody])>
         file_name: read.file_name.clone(),
         time_stamp: read.time_stamp.clone(),
         authorization: read.authorization.clone(),
+        attributes: read.attributes.clone(),
     };
     let record = serde_json::to_vec(&kept).map_err(invalid)?;
     let mut out = Vec::with_capacity(16 + record.len() + breps.iter().map(Vec::len).sum::<usize>());
@@ -627,7 +627,6 @@ pub(super) fn decode(bytes: &[u8]) -> Result<StepImport> {
         tree: kept.tree,
         warnings: kept.warnings,
         report: ImportReport { checks, ..kept.report },
-        attributes: kept.attributes,
         schema: kept.schema,
         system: kept.system,
         preprocessor: kept.preprocessor,
@@ -639,6 +638,7 @@ pub(super) fn decode(bytes: &[u8]) -> Result<StepImport> {
         file_name: kept.file_name,
         time_stamp: kept.time_stamp,
         authorization: kept.authorization,
+        attributes: kept.attributes,
     })
 }
 
@@ -756,7 +756,6 @@ pub(super) fn decode_serial(bytes: &[u8]) -> Result<StepImport> {
         tree: kept.tree,
         warnings: kept.warnings,
         report: ImportReport { checks, ..kept.report },
-        attributes: kept.attributes,
         schema: kept.schema,
         system: kept.system,
         preprocessor: kept.preprocessor,
@@ -768,5 +767,6 @@ pub(super) fn decode_serial(bytes: &[u8]) -> Result<StepImport> {
         file_name: kept.file_name,
         time_stamp: kept.time_stamp,
         authorization: kept.authorization,
+        attributes: kept.attributes,
     })
 }
