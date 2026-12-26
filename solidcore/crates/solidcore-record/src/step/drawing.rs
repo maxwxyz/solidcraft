@@ -37,6 +37,31 @@ pub struct DrawnLines {
     pub triangles: Vec<[u32; 3]>,
 }
 
+impl DrawnLines {
+    fn point(&self, at: u32) -> Option<P3> {
+        self.points.get(at as usize).copied()
+    }
+
+    /// How many straight pieces and triangles it has.
+    pub fn pieces(&self) -> usize {
+        self.lines.len() + self.triangles.len()
+    }
+
+    /// The ends of its straight pieces.
+    pub fn segments(&self) -> impl Iterator<Item = [P3; 2]> + '_ {
+        self.lines
+            .iter()
+            .filter_map(|[a, b]| Some([self.point(*a)?, self.point(*b)?]))
+    }
+
+    /// The corners of its triangles.
+    pub fn corners(&self) -> impl Iterator<Item = [P3; 3]> + '_ {
+        self.triangles
+            .iter()
+            .filter_map(|[a, b, c]| Some([self.point(*a)?, self.point(*b)?, self.point(*c)?]))
+    }
+}
+
 /// One drawn annotation.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Drawing {

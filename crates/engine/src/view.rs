@@ -1723,7 +1723,7 @@ fn build_scene(
             }
             piece.add_triangles(&mut filled);
         }
-        if !filled.triangles.is_empty() {
+        if filled.triangle_count() > 0 {
             sc.meshes.push(SceneMesh { closed: false, ..SceneMesh::solid(Arc::new(filled), p.sketch_fixed) });
         }
     }

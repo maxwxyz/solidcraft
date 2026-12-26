@@ -154,21 +154,19 @@ pub struct DrawnPiece {
 }
 
 impl DrawnPiece {
-    /// Point `at` of its lines where it is shown.
-    fn point(&self, lines: &DrawnLines, at: u32) -> Option<Vec3> {
-        lines.points.get(at as usize).map(|p| apply_point(&self.place, Vec3::from(*p)))
+    /// Point `p` of its lines where it is shown.
+    fn placed(&self, p: [f64; 3]) -> Vec3 {
+        apply_point(&self.place, Vec3::from(p))
     }
 
     /// Its straight pieces of line.
     pub fn segments(&self) -> impl Iterator<Item = [Vec3; 2]> + '_ {
-        let lines = self.lines.get(self.at);
-        lines.into_iter().flat_map(|l| l.lines.iter().filter_map(|[a, b]| Some([self.point(l, *a)?, self.point(l, *b)?])))
+        self.lines.get(self.at).into_iter().flat_map(DrawnLines::segments).map(|ends| ends.map(|p| self.placed(p)))
     }
 
     /// Its filled triangles.
     pub fn triangles(&self) -> impl Iterator<Item = [Vec3; 3]> + '_ {
-        let lines = self.lines.get(self.at);
-        lines.into_iter().flat_map(|l| l.triangles.iter().filter_map(|[a, b, c]| Some([self.point(l, *a)?, self.point(l, *b)?, self.point(l, *c)?])))
+        self.lines.get(self.at).into_iter().flat_map(DrawnLines::corners).map(|corners| corners.map(|p| self.placed(p)))
     }
 
     /// Adds its filled triangles to `mesh`.
@@ -178,8 +176,7 @@ impl DrawnPiece {
             let Some(normal) = triangle_unit_normal(corners) else { continue };
             mesh.positions.extend(corners);
             mesh.normals.extend([normal; 3]);
-            mesh.triangles.push([at, at + 1, at + 2]);
-            mesh.tri_face.push(0);
+            mesh.push_triangle([at, at + 1, at + 2], 0);
         }
     }
 }
@@ -433,7 +430,7 @@ impl Session {
             let (Some(lines), Some(Ok(list))) = (lines, self.drawn.of(text).list) else { continue };
             let places = Places::new(self, feature, &list, &state, world);
             for (at, drawing) in list.drawings.iter().enumerate().filter(|(_, d)| shown.has(d.item)) {
-                let size = lines.get(at).map_or(0, |l| l.lines.len() + l.triangles.len());
+                let size = lines.get(at).map_or(0, DrawnLines::pieces);
                 let Some(drawn) = drawing.drawn.as_ref().filter(|_| size > 0) else { continue };
                 let own = Aabb3 { min: Vec3::from(drawn.min), max: Vec3::from(drawn.max) };
                 for place in places.of(drawing) {

@@ -1336,7 +1336,8 @@ fn drawn_annotations_of_a_step_file_are_listed_and_are_never_tolerances() {
     assert!(std::sync::Arc::ptr_eq(&s.doc, &doc) && s.is_dirty() == dirty, "nothing to save or undo");
     assert_eq!(run(&mut s, "annotation.list", json!({}))["items"], listed);
     let out = dir.path().join("again.step");
-    let wrote = run(&mut s, "file.export_step", json!({"path": out, "pmi": true}));
+    let bodies: Vec<String> = s.model.state().bodies.iter().map(|b| b.name.clone()).collect();
+    let wrote = run(&mut s, "file.export_step", json!({"path": out, "pmi": true, "bodies": bodies}));
     assert_eq!((&wrote["pmi"]["datums"], &wrote["pmi"]["tolerances"]), (&pmi["datums"], &pmi["tolerances"]), "{wrote}");
     assert!(!std::fs::read_to_string(&out).unwrap().contains("Drawn"));
     // The face one points to, as the view has it; none where the design no longer has the file's.
@@ -1462,7 +1463,10 @@ fn drawn_annotations_stand_on_every_placement_of_their_part() {
             let top = s.doc.occurrences.iter().find(|o| o.parent == 0).unwrap().id;
             let by = rigid(Vec3::new(5.0, 6.0, 7.0), Vec3::ZERO, Vec3::Z, 0.5);
             let was = s.doc.occurrences.iter().find(|o| o.id == top).unwrap().transform;
-            run(&mut s, "occurrence.move", json!({"occurrence": top, "matrix": mat_mul(&by, &was), "capture": true, "move_grounded": true}));
+            let to = mat_mul(&by, &was);
+            // The command takes a matrix by its rows.
+            let to: [[f64; 4]; 4] = std::array::from_fn(|r| std::array::from_fn(|c| to[c][r]));
+            run(&mut s, "occurrence.move", json!({"occurrence": top, "matrix": to, "capture": true, "move_grounded": true}));
             check(&s, &by);
             let one = s.doc.occurrences.iter().find(|o| o.parent != 0).unwrap().id;
             run(&mut s, "browser.visibility", json!({"occurrences": [[top, one]], "visible": false}));

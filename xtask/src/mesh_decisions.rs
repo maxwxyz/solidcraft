@@ -54,7 +54,6 @@ pub const SKIPPED_MODULES: &[(&str, &str)] = &[
         "crates/engine/src/forms_prototype/extrusion_preview.rs",
         "display-only extrusion feedback; authored extrusion is computed and accepted separately",
     ),
-    ("crates/engine/src/drawn_annotations.rs", "no mesh: the lines and triangles a STEP file draws its annotations with, to show them"),
     ("crates/engine/src/fuzz.rs", "the fuzz harness, which frames what it built"),
     ("crates/engine/src/mesh_lines/meshes.rs", "a drawing's view lines from display meshes"),
     ("crates/engine/src/mesh_lines/scene.rs", "a drawing's hidden-line occlusion over display meshes"),
