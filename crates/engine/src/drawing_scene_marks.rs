@@ -57,9 +57,6 @@ pub(super) struct Mark {
     /// `drawing.auto_center_mark.exclude` (#34859), and whether it is a centre line. None for
     /// everything else, a bolt circle included.
     pub rim: Option<(solidcraft_doc::drawing::dimension::ModelEdge, bool)>,
-    /// The convention a drawn weld symbol's strokes are in: a held view's symbol keeps its last one
-    /// (`drawing.check`). None for everything else.
-    pub convention: Option<solidcraft_feature_weld::symbol_drawing::Convention>,
 }
 
 fn missing(status: solidcraft_doc::drawing::dimension::Status) -> String {
@@ -163,7 +160,6 @@ pub(super) fn centre_groups(
             fonts: Vec::new(),
             pending: false,
             rim: None,
-            convention: None,
         });
     }
     for (i, line) in lines.into_iter().enumerate() {
@@ -200,7 +196,6 @@ pub(super) fn centre_groups(
             fonts: Vec::new(),
             pending: false,
             rim: None,
-            convention: None,
         });
     }
     let wanted_circles: Vec<_> = circles.iter().map(|circle| circle.id).collect();
@@ -241,7 +236,6 @@ pub(super) fn centre_groups(
             fonts: Vec::new(),
             pending: false,
             rim: None,
-            convention: None,
         });
     }
     for (id, (frame, at)) in frames {
@@ -402,7 +396,7 @@ fn automatic(view: u64, result: std::result::Result<Group, String>, rim: Option<
         Ok(group) => (Some(group), None),
         Err(why) => (None, Some(why)),
     };
-    Mark { object: view, view, kind: ObjectKind::CentreMark, group, why, fonts: Vec::new(), pending: false, rim, convention: None }
+    Mark { object: view, view, kind: ObjectKind::CentreMark, group, why, fonts: Vec::new(), pending: false, rim }
 }
 
 /// Explain annotations whose view has no drawable frame.
@@ -423,7 +417,6 @@ pub(super) fn unframed(drawing: &Drawing, id: u64, status: &super::Status) -> Ve
             fonts: Vec::new(),
             pending: false,
             rim: None,
-            convention: None,
         })
         .collect();
     marks.extend(drawing.centre_lines.iter().filter(|line| line.view == id).map(|line| Mark {
@@ -435,7 +428,6 @@ pub(super) fn unframed(drawing: &Drawing, id: u64, status: &super::Status) -> Ve
         fonts: Vec::new(),
         pending: false,
         rim: None,
-        convention: None,
     }));
     marks.extend(drawing.centre_circles.iter().filter(|circle| circle.view == id).map(|circle| Mark {
         object: circle.id,
@@ -446,7 +438,6 @@ pub(super) fn unframed(drawing: &Drawing, id: u64, status: &super::Status) -> Ve
         fonts: Vec::new(),
         pending: false,
         rim: None,
-        convention: None,
     }));
     marks.extend(drawing.weld_annotations.iter().filter(|weld| weld.view == id).map(|weld| Mark {
         object: weld.id,
@@ -457,7 +448,6 @@ pub(super) fn unframed(drawing: &Drawing, id: u64, status: &super::Status) -> Ve
         fonts: Vec::new(),
         pending: false,
         rim: None,
-        convention: None,
     }));
     if drawing.view(id).is_some_and(|view| view.centre_marks.is_some()) {
         let reason = if let Some(apart) = apart {
