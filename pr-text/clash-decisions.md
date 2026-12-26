@@ -48,7 +48,7 @@ Test change: `inspect.clearance` takes one more optional parameter, so the schem
 
 ## Validation
 
-All of this ran on Linux. The first version (`9ee6a94097`) was checked in full; after the review the changed parts were checked again at `a6b82ae518`, the last commit that changes code.
+All of this ran on Linux. The first version (`9ee6a94097`) was checked in full; after the review the changed parts were checked again at `a6b82ae518`. One more commit changes code, `366047e6cc`, which finds the bodies of a pattern faster.
 
 New tests, all passing:
 
@@ -60,6 +60,8 @@ New tests, all passing:
 
 At `a6b82ae518`: 1,971 tests of `solidcraft-engine` (clearance, interference, contacts, reviews, schemas, measuring, assemblies, markups, motion and hostile parameters) passed, 0 failed. `solidcraft-doc`: 232 tests of the file format and the review passed; the whole crate passed at `a86f7899ea` (3,128 tests). `cad-geom`: 5 new tests passed. Formatting, Clippy with `-D warnings` for the changed crates with their tests, `layers`, `app-geometry`, `mesh-decisions`, `lists`, `skills`, `raw-files`, `licences`, `ui-text-ids`, `ui-containers`, `ui-modules`, `assets`, `icons`, `package-includes` and `scripts/test-format-pending.sh` passed.
 
+At `366047e6cc`: the same tests of `solidcraft-engine`, with a new one on the bodies of a pattern, 1,970 passed, 0 failed. Two of the earlier 1,971 belong to the bundled render library, which this build left out. Formatting and Clippy for the engine passed.
+
 Existing tests, at `9ee6a94097`:
 
 - `solidcraft-doc` (saving, opening, contacts, renaming, joints): 464 passed.
@@ -68,7 +70,7 @@ Existing tests, at `9ee6a94097`:
 
 Checks at `9ee6a94097`: formatting, Clippy with `-D warnings` for `solidcraft-doc`, `solidcraft-engine` and `solidcraft-ui-egui` with all their tests, `cargo xtask wasm` (61 crates), `layers`, `app-geometry`, `mesh-decisions`, `maths-copies`, `lists`, `skills`, `i18n`, `ui-text-ids`, `raw-files`, `licences`, `assets`, `icons`, `ui-containers`, `ui-modules`, `package-includes`, `kernel-cases --coverage`, the panic site check of solidcore and `scripts/test-format-pending.sh`: all passed. `cargo xtask shared` was stopped after 25 minutes without a result.
 
-Time, at `9ee6a94097`: with 600 boxes in a row and 599 overlaps, the first check took 2.0 s. After that, a check takes 4 to 9 ms without `review` and 10 to 18 ms with it (five of each, on 4 cores).
+Time, at `9ee6a94097`: with 600 boxes in a row and 599 overlaps, the first check took 2.0 s. After that, a check takes 4 to 9 ms without `review` and 10 to 18 ms with it (five of each, on 4 cores). All the bodies of a pattern come from one feature, and there a review took 0.4 s with 1,000 bodies and 999 overlaps; at `366047e6cc` it takes 0.05 s, measured through the running app.
 
 Not run: the tests of the user interface (they compile; one list in `copy_read_audit_tests.rs` got a line), the whole test suite, macOS and Windows, and opening a reviewed design with an older release. From the code, an older release keeps the new record when it saves (`crates/doc/src/newer_file.rs`).
 
