@@ -30,13 +30,18 @@ A file that only states a part number and a revision, as many do, gets this line
 
 - **In the window:** one line with the number and the first three names, also for a file with thousands of attributes.
 - **On the command line:** one note on stderr. It is no warning, so `--fail-on-import-warnings` still lets the file through.
-- **Large files:** at most 100 rows, the lost ones first. `rows_left_out` counts the rest. A text over 1024 bytes is cut and ends in `…`.
+- **Large files:** at most 100 rows, the lost ones first, and each reason has the first of its own among them. `rows_left_out` counts the rest, also the values of a representation that is too long to list. A text over 1024 bytes is cut and ends in `…`.
 - **Fewer warnings:** the reader wrote one warning for each attribute without a text. Several with one reason now share one warning with their number and the first three names.
 - **`body_index`:** the list has only the attributes of the chosen body's part.
 
 ### What this shows about `split_to_files`
 
 The two ways to import keep different things, and the list says so. A normal insert keeps the material and drops part number, revision and text attributes. With `split_to_files` it is the other way round: the files keep those, and the material's name and density are lost, so both cubes in the table weigh as the default material. This was so before. This PR only names it.
+
+With `split_to_files`, two more cases are named as lost:
+
+- A part that is no component of the design has its part number and texts nowhere (`no_component`). It has no body, or the file places it mirrored or at another size.
+- The file of an assembly keeps text attributes of up to 64 KiB together. More are lost (`too_many`), and the warning says so. It said before that they are kept on the component, which such a file does not have.
 
 ### Not in the list
 
@@ -51,17 +56,17 @@ Test change: two lines in `step_in/tests.rs` follow the new field and the new ve
 
 ## Validation
 
-The tests, clippy and the `xtask` checks ran on this branch, which has #40829 and `main` at `636b9e4f9f` in it. I did not run the full `cargo xtask ci`, the wasm build, or build `main` for comparison. "Before" in this text is a build of #40829 at `9d911e93d2`, without this change.
+The tests, clippy and the `xtask` checks ran on this branch, which has #40829 and `main` at `f679db3076` in it. I did not run the full `cargo xtask ci`, the wasm build, or build `main` for comparison. "Before" in this text is a build of #40829 at `9d911e93d2`, without this change. The values, the window, the times and the build with the stub kernel are from `93522e7be6`, before the review fixes; I did not repeat them.
 
 - **Values:** each row of the table above is from `solidcraft-cli run`, with the old and the new build and the same file.
-- **Reading the values:** `attributes`, `units` and `material` tests of `solidcore-step`: 26 passed. Seven are new. They read values and units as written, records that refer to themselves or lack fields, a text of 1 MiB, and 1000 attributes that share 1000 values.
-- **Reader:** `step_in` tests of `solidcraft-kernel-solidcore`: 353 passed, 0 failed, 6 ignored. Three are new.
-- **Engine:** `file::`, `schema`, `insert_step`, `step_metadata`, `saved_model`, `browser::` and others: 1143 passed, 1 failed, 6 ignored. The failing one is `a_join_right_after_the_first_open_of_a_step_file_works_on_the_part_its_check_healed`, which passes alone (3 of 3 runs). I ran the test binary directly, with all tests in one process. The new test `attributes_a_step_file_loses_are_named_with_their_values` imports a file normally and with `split_to_files`.
-- **Command line:** `run_strict`: 16 passed. The new one checks that the note does not stop `--fail-on-import-warnings`.
+- **Reading the values:** `attributes`, `units` and `material` tests of `solidcore-step`: 29 passed. Ten are new. They read values and units as written, records that refer to themselves or lack fields, a text of 1 MiB, 1000 attributes that share 1000 values, 20,000 that share one list of 400,000 entries, and 20,000 that share one name of 4 MiB or one unit of 100,000 elements, each in less than 3 s.
+- **Reader:** `step_in` tests of `solidcraft-kernel-solidcore`: 362 passed, 0 failed, 6 ignored. Six are new.
+- **Engine:** `file::`, `schema`, `insert_step`, `step_metadata`, `saved_model`, `browser::` and others: 1151 passed, 1 failed, 6 ignored. The failing one is `a_join_right_after_the_first_open_of_a_step_file_works_on_the_part_its_check_healed`, which passes alone (3 of 3 runs). I ran the test binary directly, with all tests in one process. The new test `attributes_a_step_file_loses_are_named_with_their_values` imports a file normally and with `split_to_files`. Three more check a part that is no component, properties too large for the file of an assembly, and a material lost after 109 that are kept. Each of the tests added after review fails with its fix switched off.
+- **Command line** (also from `93522e7be6`): `run_strict`: 16 passed. The new one checks that the note does not stop `--fail-on-import-warnings`.
 - **Window:** the tests matching `toolbar`, `file_load`, `attributes`, `import`, `step_`, `i18n` and `locale` in `solidcraft-ui-egui`: 760 passed, 0 failed, 5 ignored. The new one checks the line and its first three names.
 - **IGES:** an IGES file gets no `attributes` in the reply.
-- `cargo clippy --all-targets -- -D warnings` for the eight crates changed or using them, and `cargo fmt --check`: clean. The tests also compile with the stub kernel (`kernel-stub` feature).
-- `cargo xtask` `lists`, `assets`, `licences --check`, `layers`, `app-geometry`, `mesh-decisions`, `maths-copies`, `raw-files`, `ui-text-ids`, `ui-containers`, `ui-modules`, `skills`, `i18n --check`, and `scripts/test-result-versions-pending.sh`: pass.
+- `cargo clippy --all-targets -- -D warnings` for `solidcore-step`, `solidcraft-kernel-api`, `solidcraft-kernel-solidcore`, `solidcraft-kernel`, `solidcraft-doc` and `solidcraft-engine`, and `rustfmt --check` for the changed files: clean. The tests also compile with the stub kernel (`kernel-stub` feature).
+- `cargo xtask` `lists`, `assets`, `licences --check`, `layers`, `app-geometry`, `mesh-decisions`, `maths-copies`, `raw-files`, `ui-text-ids`, `skills`, and `scripts/test-result-versions-pending.sh`: pass.
 
 **Time to insert a file**, `solidcraft-cli run` with an empty cache, median of 5 runs (3 for the last row), 4 cores:
 
@@ -84,7 +89,7 @@ There is no picture from before: for this file the old code adds nothing to `Ope
 
 ## Integration status
 
-Builds on #40829 and contains its commits. Based on `main` at `636b9e4f9f`, as that PR is.
+Builds on #40829 and contains its commits. Based on `main` at `f679db3076`, as that PR is.
 
 Two open PRs touch the same places. I tried a merge with each, both conflicts are small:
 
