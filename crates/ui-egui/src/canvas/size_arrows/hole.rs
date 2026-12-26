@@ -13,6 +13,7 @@ use cad_geom::size_walls::Cone;
 use cad_values::{Plane, Vec3};
 use egui::{Id, Pos2, Stroke};
 use solidcraft_engine::doc::expr::Kind as ValueKind;
+use solidcraft_engine::geom::PlaneGeom as _;
 
 use super::{SHORTEST, Stand, arrow_id, first_inks, pull, pulling, side, wall};
 use crate::SolveApp;

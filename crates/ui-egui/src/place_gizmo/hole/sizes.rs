@@ -12,11 +12,10 @@ use cad_values::Vec3;
 use solidcraft_engine::Sel;
 use solidcraft_engine::doc::Document;
 use solidcraft_engine::doc::expr::Kind as ValueKind;
-use solidcraft_ui_intent::form::hole::HoleDimension;
 
 use crate::SolveApp;
 use crate::dialogs::{Dialog, Kind, TO_OBJECT, to_object_on};
-use crate::dialogs_hole::{bore_diameter, far_side_offered};
+use crate::dialogs_hole::{Dim, bore_diameter, far_side_offered};
 use crate::place_gizmo::primitive::sizes::{Range, Size};
 
 /// The sizes: the bore's diameter, then those of a counterbore and of a countersink.
@@ -132,10 +131,10 @@ pub(crate) fn text_mut<'a>(kind: &'a mut Kind, key: &str) -> Option<&'a mut Stri
 pub(crate) fn label(kind: &Kind, key: &str) -> &'static str {
     let Kind::Hole { kind, .. } = kind else { return "" };
     let size = match key {
-        CB_DIAMETER | CS_DIAMETER => HoleDimension::TopDiameter,
-        CB_DEPTH => HoleDimension::CbDepth,
-        CS_ANGLE => HoleDimension::CsAngle,
-        _ => HoleDimension::Diameter,
+        CB_DIAMETER | CS_DIAMETER => Dim::TopDiameter,
+        CB_DEPTH => Dim::CbDepth,
+        CS_ANGLE => Dim::CsAngle,
+        _ => Dim::Diameter,
     };
     size.label(*kind)
 }

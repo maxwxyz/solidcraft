@@ -998,9 +998,9 @@ fn handles_that_would_meet_give_way_to_the_value_with_the_keyboard() {
 /// and takes its pull, in a large and in a small window.
 #[test]
 fn every_handle_of_a_counterbore_is_in_reach_in_a_small_window() {
-    for window in [egui::vec2(1280.0, 720.0), egui::vec2(960.0, 600.0)] {
+    for window in [[1280, 720], [960, 600]] {
         let mut h = counterbored();
-        h.size = window;
+        h.call("ui.resize", json!({"width": window[0], "height": window[1]}));
         h.settle();
         zoom(&mut h, 11.0);
         assert_eq!(handles(&mut h), ["cb_depth", "cb_diameter", "diameter"], "{window:?}");
