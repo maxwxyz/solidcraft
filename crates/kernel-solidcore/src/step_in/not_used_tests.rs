@@ -1,9 +1,14 @@
-use super::super::{p21, step_import, step_import_selection_shared, step_read_pmi, store};
+use super::super::{StepReading, p21, step_import, step_import_selection_shared, step_read_pmi, store};
 use super::*;
 
 /// The entities `data` as an exchange structure.
 fn file(data: &str) -> Exchange {
     p21::parse(&format!("ISO-10303-21;\nHEADER;\nENDSEC;\nDATA;\n{data}\nENDSEC;\nEND-ISO-10303-21;\n")).unwrap()
+}
+
+/// [`super::find`] with nobody to stop it.
+fn find(ex: &Exchange) -> Vec<NotUsed> {
+    super::find(ex, &|| false).unwrap()
 }
 
 /// What is not used of the entities `data`, as `(kind, count)` pairs.
@@ -286,6 +291,61 @@ fn a_look_of_no_placement_is_left_out() {
     assert_eq!(counts, [(NotUsedKind::PlacementColor, 1), (NotUsedKind::PlacementVisibility, 1)]);
 }
 
+/// A placement whose own record places it by a relationship the file does not have, or by none, is
+/// one the file does not have either.
+#[test]
+fn a_look_of_a_placement_without_its_relationship_is_left_out() {
+    let style = |context: &str, placing: &str| {
+        placed(&format!(
+            "#90=CONTEXT_DEPENDENT_SHAPE_REPRESENTATION({placing},$);\n\
+             #70=CONTEXT_DEPENDENT_OVER_RIDING_STYLED_ITEM('',(#52),#30,#40,({context}));\n#80=INVISIBILITY((#70));\n"
+        ))
+    };
+    for context in ["#90", "#11,#90", "#90,#21"] {
+        assert_eq!(style(context, "#21").len(), 2, "{context}");
+        for placing in ["#9999", "$", "*", "''"] {
+            assert_eq!(style(context, placing), [], "{context} by {placing}");
+        }
+    }
+}
+
+/// Styles that over-ride each other at one placement: what the last one leaves counts, beside the
+/// part's own look, and not what is between them.
+#[test]
+fn a_chain_of_styles_counts_by_its_last_one() {
+    use NotUsedKind::{PlacementColor, PlacementVisibility};
+    let style = |id: u64, look: u64, item: u64, replaced: u64, context: &str| {
+        format!("#{id}=CONTEXT_DEPENDENT_OVER_RIDING_STYLED_ITEM('',(#{look}),#{item},#{replaced},({context}));\n")
+    };
+    let kinds = |more: &str| -> Vec<_> { placed(more).into_iter().map(|n| (n.0, n.1)).collect() };
+    // Grey, red and grey again, in both orders of the records, and by the placement's own record.
+    let red = style(75, 52, 30, 40, "#11,#21");
+    for last in [70, 78] {
+        assert_eq!(kinds(&(red.clone() + &style(last, 51, 30, 75, "#11,#21"))), [], "#{last}");
+        assert_eq!(kinds(&(red.clone() + &style(last, 51, 30, 75, "#111,#121"))), [], "#{last}");
+        // Red, then see-through or red again.
+        assert_eq!(kinds(&(red.clone() + &style(last, 53, 30, 75, "#11,#21"))), [(PlacementColor, 1)], "#{last}");
+        assert_eq!(kinds(&(red.clone() + &style(last, 52, 30, 75, "#11,#21"))), [(PlacementColor, 1)], "#{last}");
+        // A line's colour and none leave the surface red.
+        for look in [54, 55] {
+            assert_eq!(kinds(&(red.clone() + &style(last, look, 30, 75, "#11,#21"))), [(PlacementColor, 1)], "#{last} #{look}");
+        }
+    }
+    let grey = style(76, 51, 30, 75, "#11,#21");
+    assert_eq!(kinds(&(red.clone() + &grey + &style(77, 52, 30, 76, "#11,#21"))), [(PlacementColor, 1)]);
+    // Grey again for one face only, or at one placement of the red sub-assembly: the red stays.
+    assert_eq!(kinds(&(red.clone() + &style(76, 51, 31, 75, "#11,#21"))), [(PlacementColor, 1)]);
+    assert_eq!(kinds(&(style(75, 52, 30, 40, "#21") + &style(76, 51, 30, 75, "#11,#21"))), [(PlacementColor, 1)]);
+    // The red is a saved view's, which the import does not take either.
+    assert_eq!(kinds(&(style(75, 52, 30, 40, "#60") + &grey)), []);
+    // Hidden, and shown again as the part is; shown and hidden again; both where the part is hidden.
+    let hide = |styles: &str| format!("#80=INVISIBILITY(({styles}));\n");
+    let two = style(75, 55, 30, 40, "#11,#21") + &style(76, 55, 30, 75, "#11,#21");
+    for (hidden, expected) in [("#75", 0), ("#76", 1), ("#75,#76", 1), ("#40", 1), ("#40,#75", 1), ("#40,#76", 0)] {
+        assert_eq!(kinds(&(two.clone() + &hide(hidden))), vec![(PlacementVisibility, 1); expected], "{hidden}");
+    }
+}
+
 /// The PMI is counted as its reader takes it: every item that reader brings or lists is one.
 #[test]
 fn the_pmi_count_is_what_the_pmi_reader_reads_or_lists() {
@@ -303,6 +363,68 @@ fn the_pmi_count_is_what_the_pmi_reader_reads_or_lists() {
 #3=DRAUGHTING_CALLOUT('',(#2));
 ";
     assert_eq!(find(&file(graphical)), [NotUsed { kind: NotUsedKind::Pmi, count: 2, records: Vec::new(), more_records: 0 }]);
+}
+
+/// One instance can be several PMI items, and the reader brings or lists each: a datum feature that
+/// is also a size, and one that is a hole too, which the hole's kind does not hide.
+#[test]
+fn an_instance_that_is_several_pmi_items_counts_as_each() {
+    let of = |records: &[&str], count: usize| NotUsed {
+        kind: NotUsedKind::Pmi,
+        count,
+        records: records.iter().map(|&r| r.into()).collect(),
+        more_records: 0,
+    };
+    let datum_size = "#1=(DATUM_FEATURE()DIMENSIONAL_SIZE($,'diameter')SHAPE_ASPECT('A','',$,.T.));\n";
+    let hole = "#2=(COUNTERBORE_HOLE_OCCURRENCE($)DATUM_FEATURE()SHAPE_ASPECT('B','',$,.T.));\n";
+    let target = "#3=(DATUM_FEATURE()DATUM_TARGET('1')SHAPE_ASPECT('C','',$,.T.));\n";
+    let position = "#4=(GEOMETRIC_TOLERANCE('','',$,$)GEOMETRIC_TOLERANCE_WITH_DATUM_REFERENCE(())POSITION_TOLERANCE());\n";
+    assert_eq!(find(&file(datum_size)), [of(&["DATUM_FEATURE", "DIMENSIONAL_SIZE"], 2)]);
+    assert_eq!(find(&file(position)), [of(&["POSITION_TOLERANCE"], 1)]);
+    assert_eq!(counts(hole), [(NotUsedKind::HoleFeature, 1), (NotUsedKind::Pmi, 1)]);
+    for (data, count) in [(datum_size, 2), (hole, 1), (target, 2), (position, 1)] {
+        let text = block_with(&data.replace("#", "#900"));
+        let import = step_import(&text).unwrap();
+        let listed = import.not_used.iter().find(|n| n.kind == NotUsedKind::Pmi).map(|n| n.count);
+        let read = step_read_pmi(&text, &import.bodies).unwrap();
+        let items = read.pmi.datums.len() + read.pmi.tolerances.len() + read.pmi.dimensions.len() + read.not_read.len();
+        assert_eq!((listed, items), (Some(count), count), "{data}: {:?}", read.not_read);
+    }
+}
+
+/// Cancel while the rest of a large file is counted stops the import, at any of the count's own
+/// checks, and nothing of it is kept.
+#[test]
+fn a_cancel_while_counting_stops_the_import() {
+    use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+    /// Cancels from the `after`th time on that it is asked.
+    struct Asked(AtomicUsize, usize);
+    impl crate::watch::Watch for Asked {
+        fn cancelled(&self) -> bool {
+            self.0.fetch_add(1, Relaxed) >= self.1
+        }
+        fn progress(&self, _: &'static str, _: usize, _: usize) {}
+    }
+    let pairs: String = (0..10_000).map(|i| format!("#{}=KINEMATIC_PAIR('','',$,$,$);\n", 9001 + i)).collect();
+    let text = block_with(&pairs);
+    let read = |body: Option<usize>, after: usize| {
+        let watch = std::sync::Arc::new(Asked(AtomicUsize::new(0), after));
+        let import = crate::watch::watching(watch.clone(), || StepReading::new_selection(&text, body)?.finish_shared());
+        (watch.0.load(Relaxed), import)
+    };
+    // One body read alone counts nothing, so what the whole file asks more is the count's.
+    let (alone, import) = read(Some(0), usize::MAX);
+    assert_eq!(import.unwrap().not_used, []);
+    for after in alone.. {
+        match read(None, after).1 {
+            Err(e) => assert!(e.to_string().contains("cancelled"), "{after}: {e}"),
+            Ok(import) => {
+                assert_eq!(import.not_used.iter().map(|n| n.count).sum::<usize>(), 10_000);
+                assert!(after >= alone + 3, "{after} checks, {alone} without the count");
+                break;
+            }
+        }
+    }
 }
 
 /// A kept import still says what was not used.
