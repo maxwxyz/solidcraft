@@ -23,4 +23,8 @@ Voller Kopf: `e8df18b489c7db8659e42a266c23798085347cd7`. Das sind zwei Commits d
 
 ## 41666 (Undo nach dem Bearbeiten von Move/Copy, Issue 41665)
 
-Ein eigener Commit auf diesem Sitzungszweig: `538ffb659df3d0ff2e6ca1620fda6a4903f1d0e9`. Er lässt sich ohne Konflikt auf `main` 950f1bcde1 übernehmen. Auf 950f1bcde1: 1.646 Fenster-Tests ausgewählt, 1.642 bestanden, 0 fehlgeschlagen, 4 ignoriert. Text: `pr-text/41666.md`. Engine: 853 ausgewählt, 852 bestanden, 0 fehlgeschlagen, 1 ignoriert. Format und xtask `app-geometry`, `layers`, `lists`, `mesh-decisions`, `ui-containers` ohne Befund. Es fehlt noch: Clippy. Die Bilder nach dem Undo liegen in `pr-text/bilder/`, in der laufenden App stimmen Marke, Lage und Volumen.
+Ein eigener Commit auf diesem Sitzungszweig: `538ffb659df3d0ff2e6ca1620fda6a4903f1d0e9`. Er lässt sich ohne Konflikt auf `main` 950f1bcde1 übernehmen. Auf 950f1bcde1: 1.646 Fenster-Tests ausgewählt, 1.642 bestanden, 0 fehlgeschlagen, 4 ignoriert. Text: `pr-text/41666.md`. Engine: 853 ausgewählt, 852 bestanden, 0 fehlgeschlagen, 1 ignoriert. Format und xtask `app-geometry`, `layers`, `lists`, `mesh-decisions`, `ui-containers` ohne Befund. Clippy `--all-targets -- -D warnings` für Engine und ui-egui ohne Befund. Fertig zum Übernehmen. Nicht gelaufen: voller Testlauf, Browser-Bau, macOS, Windows.
+
+Der Vorschlag, den ersten vorhandenen Undo-Schritt zu behalten, passt nicht für Move/Copy mit Capture All Positions: `occurrence.move` mit `capture: false` legt keinen Undo-Schritt an, der erste vorhandene stünde also schon bei der verschobenen Komponente. Der Commit nimmt deshalb den Stand, nachdem die Marke zurückgesetzt ist und bevor der erste Befehl läuft. Für Align, Split Face, Skizzen-Move und `run_as_one_with_replies` in `crates/ui-egui/src/lib.rs` ist das derselbe Stand wie bisher, weil dort keine Marke zurückgesetzt wird.
+
+ Die Bilder nach dem Undo liegen in `pr-text/bilder/`, in der laufenden App stimmen Marke, Lage und Volumen.
