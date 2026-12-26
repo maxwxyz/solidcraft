@@ -554,23 +554,41 @@ fn realign_by_solid(doc: &mut Document, idx: usize, imp: &StepImport, model: &mu
     if let Some(f) = doc.features.get_mut(idx) {
         *f = aligned;
     }
-    leave_out_removals(doc, idx, &gone);
+    leave_out_removals(doc, idx, gone);
     changed
 }
 
 /// Have no Remove step after the feature at `idx` name one of the bodies `gone`, which the import
 /// there no longer builds: the step would fail, and bring back the others it takes away. One that
-/// took away nothing else is suppressed.
-fn leave_out_removals(doc: &mut Document, idx: usize, gone: &std::collections::HashSet<String>) {
+/// took away nothing else is suppressed. No two bodies have one name at a time, so the first step
+/// that took a body away, or a feature that makes one of its name, ends that: from there on the
+/// name is another body's.
+fn leave_out_removals(doc: &mut Document, idx: usize, mut gone: std::collections::HashSet<String>) {
     for f in doc.features.iter_mut().skip(idx + 1) {
-        let FeatureKind::Remove { bodies, body_features } = &mut f.kind else { continue };
-        if !bodies.iter().any(|b| gone.contains(&b.0)) {
+        if gone.is_empty() {
+            return;
+        }
+        let FeatureKind::Remove { bodies, body_features } = &mut f.kind else {
+            if !f.suppressed {
+                for name in f.body_names.iter().chain(&f.kept_names) {
+                    gone.remove(name);
+                }
+            }
+            continue;
+        };
+        let (named, others): (Vec<_>, Vec<_>) = bodies.iter().cloned().partition(|b| gone.contains(&b.0));
+        if named.is_empty() {
             continue;
         }
-        if bodies.iter().all(|b| gone.contains(&b.0)) && body_features.is_empty() {
+        if !f.suppressed {
+            for name in &named {
+                gone.remove(&name.0);
+            }
+        }
+        if others.is_empty() && body_features.is_empty() {
             f.suppressed = true;
         } else {
-            bodies.retain(|b| !gone.contains(&b.0));
+            *bodies = others;
         }
     }
 }
