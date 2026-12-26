@@ -26,7 +26,7 @@ Every report has the same nine rows:
 
 The text of each result names what was not checked yet. It also says that an error the reader shares with the writing program needs a second program to be found. The report makes no statement about an archive standard.
 
-A damaged STEP file gets a report with `failed`. A path that can't be opened and a file that is no STEP file are refused with an error.
+A STEP file too damaged to read gets a report with `failed`. A path that can't be opened and a file that is no STEP file are refused with an error.
 
 The values and their comparison come from [every check value in a STEP file is listed as matching, differing or not checked](https://github.com/tangency-labs/solidcraft/pull/40769). This PR is built on top of it, so that one goes first. SolidCraft doesn't write check values into its own exports yet, so a plain export is `no_check_values`.
 
@@ -96,7 +96,7 @@ The tests ran on Linux with the `ci` profile. The code is that of commit `ca5734
 
 The two that fail are the ones [#40769](https://github.com/tangency-labs/solidcraft/pull/40769) describes: they state loose surfaces of about the size of the difference. No NIST file is `can_be_checked_again`. That is what the report should say as long as free curves are left out and the values of single solids are not compared.
 
-**Broken input.** Eleven damaged copies of the plate's file (a unit defined by itself, an exponent of 1e300, a value of 1e999, text instead of a number, missing entries, a property without a part, …) each got a report without a crash: 7 `incomplete`, 3 `no_check_values`, 1 `failed`, none `can_be_checked_again`.
+**Broken input.** Eleven copies of the plate's file with damaged values (a unit defined by itself, an exponent of 1e300, a value of 1e999, text instead of a number, missing entries, a property without a part, …) each got a report without a crash: 7 `incomplete`, 3 `no_check_values`, 1 `failed`, none `can_be_checked_again`.
 
 **Time.** Two files made to be slow, read with `solidcraft-cli`, before and after the latest fixes in [#40769](https://github.com/tangency-labs/solidcraft/pull/40769):
 
