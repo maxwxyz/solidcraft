@@ -4,9 +4,9 @@ A distance, a diameter or another figure that the design remembers and measures 
 
 ## In the Measure window
 
-Every result in **Measure** that a design can keep has a **Keep** button: a pair's distance, centre distance, closest and farthest distance and angle, and each picked item's own diameter, radius, length, area or arc angle. A click keeps that value under a default name, such as `Distance 1`.
+Every result in **Measure** that a design can keep has a **Keep** button: a pair's distance, centre distance, closest and farthest distance and angle, each picked item's own diameter, radius, length, area or arc angle, and with **Area inside several edges** on, the enclosed area and the perimeter of the loop. A click keeps that value under a default name, such as `Distance 1`.
 
-The button is off where the design has no lasting way back to what was picked, and says why: a point, sketch geometry, a plane, an axis, a construction point, or a face or edge of a mesh body. Offsets in X, Y and Z, perimeters, slot sizes, second moments of area and positions are no kept values and have no button.
+The button is off where the design has no lasting way back to what was picked, and says why: a point, sketch geometry, a plane, an axis, a construction point, or a face or edge of a mesh body. Offsets in X, Y and Z, a face's perimeter, slot sizes, second moments of area and positions are no kept values and have no button.
 
 Under the results, **Kept** lists every kept measurement of the design with its value in the design's units:
 
@@ -14,7 +14,7 @@ Under the results, **Kept** lists every kept measurement of the design with its 
 - **About** before a number that was read off the display mesh (`exact` is `false`).
 - **Not now**, **Lost** or **Not measured** in place of a number, with the reason under the row.
 
-A click on a row lights the faces, edges and bodies it measures and offers its name to change and **Pick again**. That clears the window's picks, except for what is left of a measurement that misses something. Pick what it is to measure, then press **Use these picks**. The cross at the end of a row deletes the measurement. Each of these runs the command below, so it is one undo step.
+A click on a row lights the faces, edges and bodies it measures and offers its name to change and **Pick again**. That clears the window's picks, except for what is left of a measurement that misses something. For a loop of edges it turns **Area inside several edges** on, and the edges of a loop that no longer closes stay picked, so only the missing one is to add. Pick what it is to measure, then press **Use these picks**. The cross at the end of a row deletes the measurement. Each of these runs the command below, so it is one undo step.
 
 A measurement of a whole body comes from the command: Measure picks no bodies, so it can't be picked again there.
 

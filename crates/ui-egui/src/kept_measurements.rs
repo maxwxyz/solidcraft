@@ -335,7 +335,12 @@ fn measured_items(row: &Value) -> Vec<Sel> {
     row["items"].as_array().into_iter().flatten().filter_map(found).collect()
 }
 
-/// How many picks give `value`.
+/// Whether `kept` measures the edges of one closed loop together: the area inside, the perimeter.
+fn of_a_loop(kept: &KeptMeasurement) -> bool {
+    kept.value == "perimeter" || (kept.value == "area" && kept.items.len() > 1)
+}
+
+/// How many picks give `value`, the edges of a closed loop apart ([`of_a_loop`]).
 fn wanted(value: &str) -> std::ops::RangeInclusive<usize> {
     match value {
         "distance" | "center_distance" | "max_distance" => 2..=2,
@@ -447,10 +452,22 @@ fn chosen_rows(
         if chosen.beside != picks {
             (chosen.beside, chosen.shown) = (picks.to_vec(), None);
         }
-        let two = *wanted(&kept.value).start() == 2;
-        let hint = if two { tr!("measure.kept_pick_two", name = &kept.name) } else { tr!("measure.kept_pick_one", name = &kept.name) };
+        let hint = if of_a_loop(kept) {
+            tr!("measure.kept_pick_loop", name = &kept.name)
+        } else if *wanted(&kept.value).start() == 2 {
+            tr!("measure.kept_pick_two", name = &kept.name)
+        } else {
+            tr!("measure.kept_pick_one", name = &kept.name)
+        };
+        // Whether the picks close a loop is what the window measured of them.
+        let closed = matches!(&d.kind, Kind::Measure { result: Some(r), of, .. } if of == picks && r["enclosed"].is_object());
         let refused = picks.iter().find_map(|pick| app.session.measurement_refusal(pick)).map(not_kept);
-        let ready = refused.is_none() && wanted(&kept.value).contains(&picks.len());
+        let enough = match kept.value.as_str() {
+            "perimeter" => closed,
+            "area" => closed || picks.len() == 1,
+            value => wanted(value).contains(&picks.len()),
+        };
+        let ready = refused.is_none() && enough;
         let (mut take, mut cancel) = (false, false);
         host.show([Field::hint("measure_kept_pick", &hint)]);
         if let Some(why) = refused {
@@ -492,7 +509,12 @@ fn chosen_rows(
             // What is still there stays picked when something else is missing.
             let found = row.map(measured_items).unwrap_or_default();
             crate::dialogs::clear_input(d, 0);
-            if found.len() < kept.items.len() {
+            // So do the edges of a loop that opened: an edge between two of them is missing.
+            let looped = of_a_loop(kept);
+            if looped && let Kind::Measure { spacing, enclosed, .. } = &mut d.kind {
+                (*spacing, *enclosed) = (false, true);
+            }
+            if found.len() < kept.items.len() || (looped && row.is_some_and(|row| row["state"] != "ok")) {
                 for sel in found {
                     d.pick(&app.session, sel);
                 }

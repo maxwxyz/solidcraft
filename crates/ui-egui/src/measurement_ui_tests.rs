@@ -1296,6 +1296,63 @@ fn picking_another_kept_measurement_lights_it_at_once() {
     }
 }
 
+/// The edges round an opening: the area inside and the perimeter have a Keep button each. Once a
+/// corner is rounded both are lost, and picking them again takes the edges that are left and the
+/// new one.
+#[test]
+fn the_area_and_perimeter_of_a_loop_of_edges_are_kept_and_picked_again() {
+    let mut h = Harness::new();
+    h.app.home.open = false;
+    h.app.set_origin_shown(false);
+    h.app.run("solid.box", json!({"length":40,"width":24,"height":5,"corner":[-20,-12,0],"body_name":"Plate"})).unwrap();
+    h.app.run("solid.box", json!({"length":10,"width":6,"height":5,"corner":[-5,-3,0],"operation":"cut"})).unwrap();
+    h.app.start("inspect.measure");
+    h.call("ui.view", json!({"view":"iso"}));
+    h.call("ui.view", json!({"view":"fit"}));
+    let edge = |h: &Harness, x: f64, y: f64| {
+        let point = cad_values::Vec3::new(x, y, 5.0);
+        let st = crate::open_meshing::session_world(&h.app.session);
+        let mesh = st.body("Plate").unwrap().mesh();
+        let off = |e: &[cad_values::Vec3]| e.windows(2).map(|w| point.dist_to_segment(w[0], w[1])).fold(f64::INFINITY, f64::min);
+        let index = (0..mesh.edges.len()).min_by(|a, b| off(&mesh.edges[*a]).total_cmp(&off(&mesh.edges[*b]))).unwrap();
+        Sel::Edge { body: "Plate".into(), index, point }
+    };
+    press(&mut h, "measure:enclosed");
+    for (x, y) in [(-5.0, 0.0), (5.0, 0.0), (0.0, 3.0), (0.0, -3.0)] {
+        let sel = edge(&h, x, y);
+        pick(&mut h, sel);
+    }
+    press(&mut h, "measure:keep:enclosed_area_mm2");
+    press(&mut h, "measure:keep:enclosed_perimeter_mm");
+    assert_eq!(kept_in_design(&h), [("Area 1", "area"), ("Perimeter 1", "perimeter")].map(|(a, b)| (a.to_owned(), b.to_owned())));
+    let numbers = |h: &mut Harness| {
+        let list = h.app.run("measurement.list", json!({})).unwrap();
+        [list["measurements"][0]["mm2"].as_f64(), list["measurements"][1]["mm"].as_f64()]
+    };
+    assert_eq!(numbers(&mut h).map(|n| n.map(|n| (n * 1e6).round() / 1e6)), [Some(60.0), Some(32.0)]);
+
+    h.app.run("solid.fillet", json!({"edges":[[5,3,2.5]],"radius":2,"body":"Plate"})).unwrap();
+    crate::kept_measurements::settle(&mut h);
+    assert_painted(&mut h, &["KEPT (2)", "Lost"], &[]);
+    let id = h.app.session.doc.measurements[0].id;
+    press(&mut h, &format!("dialog:list:kept_{id}"));
+    // With the option off, a third pick would start over.
+    press(&mut h, "measure:enclosed");
+    press(&mut h, "measure:kept_pick_again");
+    assert_eq!(measure_picks(&h), 4, "the edges that are left stay picked");
+    let undo = h.app.session.undo.len();
+    press(&mut h, "measure:kept_use");
+    assert_eq!(h.app.session.undo.len(), undo, "they don't close");
+    let on_arc = 2.0 * std::f64::consts::FRAC_1_SQRT_2;
+    let sel = edge(&h, 3.0 + on_arc, 1.0 + on_arc);
+    pick(&mut h, sel);
+    press(&mut h, "measure:kept_use");
+    assert_eq!(h.app.session.undo.len(), undo + 1, "{:?}", h.app.status);
+    let [area, perimeter] = numbers(&mut h);
+    assert!((area.unwrap() - (60.0 - 4.0 + std::f64::consts::PI)).abs() < 1e-6, "{area:?}");
+    assert_eq!(perimeter, None, "the other one is still lost");
+}
+
 /// Measure's "Area inside several edges" option (#37717): off, a third pick starts over; on, the
 /// edges round an opening add up to the area inside and the perimeter. It and the spacing option
 /// turn each other off.
