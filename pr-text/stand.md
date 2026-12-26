@@ -14,7 +14,7 @@ Alle neuen Köpfe sind über diesen Zweig per SHA erreichbar. Jeder ist ein Fast
 | #40359 | `claude/tolerance-temperature` | `8439cd2995a6b3f539e2396e2cb4a05771016192` | `da721d0f369dc79d7d882386f144e18de2e2d038` | Inhalt verglichen, Format | `cargo check` für feature-tolerance und engine |
 | #40360 | `claude/tolerance-shared-effects` | `c590dd2d002478457eb11e9121126b30c5264d7e` | `de020448655de32f00d2e961596f34211a5e0153` | Inhalt verglichen, Format | `cargo check` für feature-tolerance und engine |
 | #40361 | `claude/tolerance-drift` | `ef01e20165292ce665f07cb00c8a51a85fae723b` | `8cb71d52a4e3cb0a61b4f38bd610f4211f87ef42` | Inhalt verglichen, Format, cad-geom 755 Tests (1 ausgenommen), Clippy cad-geom, feature-tolerance 69 Tests, Clippy feature-tolerance | `cargo check` für feature-tolerance und engine |
-| #41536 | `claude/tolerance-limits-from-drawing` | `6bc6d58b1d4049047b01f030956742ca1597fb64` | `5b06c85aa25e30204387701f176b5cf75dfddd5a` | Inhalt verglichen, Format, `cargo check` für feature-tolerance und engine, cad-geom 755 Tests (1 ausgenommen), Clippy cad-geom, feature-tolerance 69 Tests, Clippy feature-tolerance | Engine-Tests mit Filter `tolerance` |
+| #41536 | `claude/tolerance-limits-from-drawing` | `6bc6d58b1d4049047b01f030956742ca1597fb64` | `5b06c85aa25e30204387701f176b5cf75dfddd5a` | Inhalt verglichen, Format, `cargo check` für feature-tolerance und engine, cad-geom 755 Tests (1 ausgenommen), Clippy cad-geom, feature-tolerance 69 Tests, Clippy feature-tolerance, Engine-Integration mit Filter `tolerance` 76 Tests | nichts |
 
 ## Was worin steckt
 
