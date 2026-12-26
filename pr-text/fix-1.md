@@ -20,7 +20,17 @@ The change is one function in `crates/ui-egui/src/hole_refs.rs`, called where th
 
 ## Validation
 
-Not finished yet, please keep this as a draft: the interface crate with this change has not been compiled or tested so far. The two new tests are in `crates/ui-egui/src/hole_refs_ui_tests.rs`.
+Built with the `ci` profile on Linux x86_64, on `main` d3f0f86edc with the fixes for #41582, #41583 and #41584 together.
+
+- The two new tests in `crates/ui-egui/src/hole_refs_ui_tests.rs` pass at b2ef3b25f2: `a_round_edge_selected_first_places_the_cylinder_and_the_cone` and `a_round_edge_selected_first_gives_the_side_it_is_on`.
+- `solidcraft-ui-egui` at 23dfac997e, all tests with `hole_refs`, `round_pick`, `primitive`, `cylinder`, `cone`, `preselect` or `stand_up` in their name, each in its own process: 483 passed, 1 failed. The failed one was the first new test: seen from the top its click took the lower circle of the boss. b2ef3b25f2 corrects the test, the code is the same.
+- Clippy with `-D warnings` on the library code of `solidcraft-ui-egui`: no findings.
+- `cargo xtask lists`, `layers`, `app-geometry`, `mesh-decisions` and `ui-containers`: passed.
+- In the desktop app at 23dfac997e: selected the rim of a boss, started Cylinder and Cone, clicked the top face and pressed Enter. The body stands on the rim's centre, and after moving the boss it moves along.
+
+The new tests were not run without the fix. Release 0.73.0 shows the bug with the same steps, see the pictures below.
+
+Not run: the full test suite, the browser build, and Clippy on the test code.
 
 ## Screenshots of the behavior
 
