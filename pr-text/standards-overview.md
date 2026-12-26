@@ -51,7 +51,7 @@ The branch starts at `47d91ba1d8` on `main`. Everything below ran at `c0a9268429
 - `cargo xtask` `fmt --check`, `lists`, `i18n --check`, `assets`, `ui-containers`, `ui-modules`, `layers`, `app-geometry`, `mesh-decisions`, `package-includes` and `skills` passed. At `fce85d4ddf`, `icons` and `kernel-cases --coverage` passed too.
 - In the app on Linux (virtual display, software Vulkan), built at `fce85d4ddf`: the whole flow at 1280×720 and 800×600, in the dark and the light theme, in English, German, Japanese and Hebrew. With the keyboard, S, "standards" and Enter open the window and Esc closes it. Tab did not visibly reach **Open Drawing** within 90 presses; it goes through the title bar and the ribbon first, as it does with Design Properties open.
 
-The UI crate and what it uses passed `cargo check` for `wasm32-unknown-unknown`. The web build has no worker threads, so there the window reads in place, as Design Properties does.
+The UI crate and what it uses passed `cargo check` for `wasm32-unknown-unknown`. The web build has no worker threads, so there the window reads in place, as the Properties card measures.
 
 Not run: the full test suites, the web app itself, Windows and macOS. The screenshots are from `fce85d4ddf`.
 
