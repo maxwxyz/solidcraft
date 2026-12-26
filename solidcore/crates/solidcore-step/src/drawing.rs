@@ -17,7 +17,7 @@ use solidcore_record::step::drawing::{DataKind, Drawing, DrawingData, Drawings, 
 use solidcore_record::step::model::Frame;
 
 use crate::geom::{Curve, P3, Placement, add, dot, scale, sub};
-use crate::p21::{Entity, Exchange, Param};
+use crate::p21::{self, Entity, Exchange, Param};
 use crate::read::{R, Reader, Units};
 use crate::{tessellated, units};
 
@@ -111,6 +111,21 @@ fn data_kind(e: &Entity) -> Option<DataKind> {
     } else {
         None
     }
+}
+
+/// Whether STEP text `text` has records that draw annotations, by their names alone and without
+/// reading it: a name in any case, short or long, as the reader takes them, before its `(`.
+#[must_use]
+pub fn may_draw(text: &str) -> bool {
+    let long = || OCCURRENCES.into_iter().chain(["DRAUGHTING_CALLOUT"]);
+    let names: Vec<&[u8]> = long().chain(long().filter_map(p21::short_name)).map(str::as_bytes).collect();
+    let of_name = |c: &u8| c.is_ascii_alphanumeric() || matches!(c, b'_' | b'-' | b'!');
+    text.match_indices('(').any(|(at, _)| {
+        let before = text.as_bytes().get(..at).unwrap_or(&[]).trim_ascii_end();
+        let from = before.iter().rposition(|c| !of_name(c)).map_or(0, |other| other + 1);
+        let name = before.get(from..).unwrap_or(&[]);
+        names.iter().any(|n| n.eq_ignore_ascii_case(name))
+    })
 }
 
 /// The annotations `ex` draws.

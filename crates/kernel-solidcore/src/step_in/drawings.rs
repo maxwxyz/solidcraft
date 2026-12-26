@@ -15,6 +15,13 @@ pub fn step_read_drawings(text: &str) -> Result<Drawings> {
     Ok(drawing::read(&ex))
 }
 
+/// Whether `text`, a STEP file, has records that draw annotations, by their names alone: quick, and
+/// no promise that they read.
+#[must_use]
+pub fn step_may_draw(text: &str) -> bool {
+    drawing::may_draw(text)
+}
+
 /// [`step_read_drawings`], with the lines and triangles of each drawing.
 pub fn step_read_drawn_lines(text: &str) -> Result<(Drawings, Vec<DrawnLines>)> {
     let _span = solidcraft_profile::span("kernel", "step_read_drawn_lines");

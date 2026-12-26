@@ -3,7 +3,8 @@
 
 use solidcore_record::step::drawing::{DataKind, Drawing, DrawingData, Drawings, DrawnLines, DrawnPart};
 
-use super::{CIRCLE_PIECES, MAX_DEPTH, MAX_DRAWINGS, MAX_LINES, MAX_PIECES, MAX_TEXT, read, read_lines};
+use super::parts::Parts;
+use super::{CIRCLE_PIECES, ITEM_STEPS, MAX_DEPTH, MAX_DRAWINGS, MAX_LINES, MAX_PIECES, MAX_TEXT, may_draw, read, read_lines};
 use crate::p21;
 
 /// One flatness frame (#10) and one datum (#20), both drawn, on one annotation plane at z = 5 whose
@@ -140,6 +141,59 @@ const PARTS: &str = "#400=PRODUCT_DEFINITION('','',$,$);\n#401=NEXT_ASSEMBLY_USA
     #610=MANIFOLD_SOLID_BREP('',#99);\n#611=MANIFOLD_SOLID_BREP('',#99);\n#612=MAPPED_ITEM('',#613,#74);\n\
     #613=REPRESENTATION_MAP(#74,#614);\n#614=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#611),#80);\n\
     #89=(GEOMETRIC_REPRESENTATION_CONTEXT(3)GLOBAL_UNIT_ASSIGNED_CONTEXT((#81))REPRESENTATION_CONTEXT('',''));\n";
+
+/// Following the parts' shapes counts what it goes through, before it does: 300 parts share a
+/// surface model of 1,000 closed shells and an open one, which is taken apart once.
+#[test]
+fn a_shape_many_parts_share_is_taken_apart_once() {
+    let shells: String = (1000..2000).map(|id| format!("#{id}=CLOSED_SHELL('',());\n")).collect();
+    let listed: Vec<String> = (1000..=2000).map(|id| format!("#{id}")).collect();
+    let mut text = DRAWN.to_owned() + &shells + "#2000=OPEN_SHELL('',());\n";
+    text += &format!("#700=SHELL_BASED_SURFACE_MODEL('',({}));\n", listed.join(","));
+    for part in (3000..6000).step_by(10) {
+        let [shape, representation, same] = [part + 1, part + 2, part + 3];
+        text += &format!(
+            "#{part}=PRODUCT_DEFINITION('','',$,$);\n#{shape}=PRODUCT_DEFINITION_SHAPE('','',#{part});\n\
+             #{representation}=MANIFOLD_SURFACE_SHAPE_REPRESENTATION('',(#700),#80);\n#{same}=SHAPE_DEFINITION_REPRESENTATION(#{shape},#{representation});\n"
+        );
+    }
+    let ex = exchange(&text);
+    let mut parts = Parts::default();
+    ex.entities.values().for_each(|e| parts.take(&ex, e));
+    let mut steps = 0;
+    parts
+        .follow(&ex, |n| {
+            steps += n;
+            Ok(())
+        })
+        .unwrap();
+    let (each, model) = (300 * 2 * ITEM_STEPS, 1002 * ITEM_STEPS);
+    assert_eq!(steps, each + model);
+    // Over the limit, the model is not taken apart, and one line says what is missing.
+    let far = |n: usize| if n > 1000 * ITEM_STEPS { Err("too much".to_owned()) } else { Ok(()) };
+    let mut parts = Parts::default();
+    ex.entities.values().for_each(|e| parts.take(&ex, e));
+    assert_eq!(parts.follow(&ex, far), Err("too much".to_owned()));
+}
+
+/// The names of the records tell a file that may draw annotations from one that draws none, in any
+/// case and by ISO's short names; a product's name does not.
+#[test]
+fn the_names_of_records_say_that_a_file_may_draw() {
+    assert!(may_draw(DRAWN) && may_draw(&DRAWN.to_lowercase()));
+    assert!(!may_draw(PARTS) && !may_draw(""));
+    for (record, draws) in [
+        ("#1=DRGCLL('',(#2));", true),
+        ("#1=ANNOCC('',(),#2);", true),
+        ("#1=anploc ('',(),#2,.ANNOTATION_TEXT.,1.);", true),
+        ("#1=(ANNOTATION_OCCURRENCE()DRAUGHTING_ANNOTATION_OCCURRENCE()STYLED_ITEM((),#2));", true),
+        ("#1=ANNOTATION_PLANE('',(),#2,());", false),
+        ("#1=PRODUCT('ANNOTATION_OCCURRENCE','DRAUGHTING_CALLOUT','',(#2));", false),
+        ("#1=!ANNOTATION_OCCURRENCE('');", false),
+    ] {
+        assert_eq!(may_draw(record), draws, "{record}");
+    }
+}
 
 /// A drawing is on the part whose shape shares its context, or else on the one that has the
 /// aspects it is linked to; between several placed parts nothing is guessed.

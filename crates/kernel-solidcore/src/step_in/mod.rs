@@ -27,7 +27,7 @@ use crate::{KernelError, Result};
 pub use checks::HealedBody;
 pub use checks::ImportChecks;
 pub use checks::ImportHeals;
-pub use drawings::{step_read_drawings, step_read_drawn_lines};
+pub use drawings::{step_may_draw, step_read_drawings, step_read_drawn_lines};
 use p21::{Entity, Exchange, Param};
 pub use pmi::{ReadPmi, step_read_pmi};
 /// What an import brought in and its warnings, as values: kernel-api's, so a build without

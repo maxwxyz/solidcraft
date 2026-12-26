@@ -776,6 +776,7 @@ pub use step_in::step_import_shared;
 pub use step_in::step_import_shared_with_workers;
 pub use step_in::step_import_shared_with_workers_mode;
 pub use step_in::step_import_unchecked;
+pub use step_in::step_may_draw;
 pub use step_in::step_orientation_errors;
 pub use step_in::step_read_drawings;
 pub use step_in::step_read_drawn_lines;

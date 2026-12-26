@@ -68,8 +68,8 @@ impl Parts {
 
     /// Finds each part's contexts and solids. `step` takes the work of it.
     pub(super) fn follow(&mut self, ex: &Exchange, mut step: impl FnMut(usize) -> R<()>) -> R<()> {
-        // Solid → the part that has it, `None` once a second one has it too.
-        let mut owner: HashMap<u64, Option<u64>> = HashMap::new();
+        // What a part's shape lists as solids → the part, `None` once a second one lists it too.
+        let mut listed: HashMap<u64, Option<u64>> = HashMap::new();
         for (&part, shapes) in &self.shapes {
             let placed = self.placed.contains(&part);
             self.all.parts.insert(part);
@@ -97,11 +97,20 @@ impl Parts {
                         let map = e.params().get(1).and_then(Param::as_ref_id).and_then(|m| ex.get(m));
                         mapped.extend(map.and_then(|m| m.params().get(1)).and_then(Param::as_ref_id));
                     } else if topology::is_solid_item(e.name()) || tessellated::is_name(e.name()) {
-                        for solid in topology::items(ex, item) {
-                            owner.entry(solid).and_modify(|o| *o = o.filter(|o| *o == part)).or_insert(Some(part));
-                        }
+                        listed.entry(item).and_modify(|o| *o = o.filter(|o| *o == part)).or_insert(Some(part));
                     }
                 }
+            }
+        }
+        // A surface model is as many solids as it has shells, and many parts can share one: each is
+        // taken apart once, whoever lists it.
+        let mut owner: HashMap<u64, Option<u64>> = HashMap::new();
+        for (item, part) in listed {
+            let model = ex.get(item).filter(|e| e.name() == "SHELL_BASED_SURFACE_MODEL");
+            let shells = model.and_then(|e| e.params().get(1)).and_then(Param::as_list).map_or(0, <[Param]>::len);
+            step((1 + shells).saturating_mul(ITEM_STEPS))?;
+            for solid in topology::items(ex, item) {
+                owner.entry(solid).and_modify(|o| *o = o.filter(|o| Some(*o) == part)).or_insert(part);
             }
         }
         for (solid, part) in owner {
