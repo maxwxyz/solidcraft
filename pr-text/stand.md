@@ -5,7 +5,7 @@
 
 Alle sechs Hinweise sind umgesetzt und auf beiden Köpfen geprüft. Am Kopf von #41203 bestanden: `primitive` 128, `undo_` 192, `escape` 134, `typing` 32, `canvas::tests` 152, `dialog_drag` 1, `size_arrows` 1.
 
-**Es fehlt nur noch der neue Hinweis zu #41533** (der gezogene Parameter verschiebt auch die Fläche der Bohrung): beim Lesen bestätigt, Test und Lösung sind in Arbeit und noch nicht auf dem Zweig.
+**Es fehlt nur noch der neue Hinweis zu #41533** (der gezogene Parameter verschiebt auch die Fläche der Bohrung): mit zwei Tests bestätigt, die am alten Stand scheitern. Die Lösung liegt auf dem Zweig (zwei Commits auf `6099234159`), Clippy für `solidcraft-engine` und `solidcraft-doc` ist sauber, die Tests mit der Lösung laufen noch.
 
 ## Antwortsätze
 
