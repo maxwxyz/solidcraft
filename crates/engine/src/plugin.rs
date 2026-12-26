@@ -406,7 +406,6 @@ const FILE_COMMANDS: &[&str] = &[
     "component.relink",
     "component.replace_with_link",
     "component.update_links",
-    "drawing.compare",
     "drawing.image.add",
     "drawing.open_file",
     "drawing.print",
@@ -470,7 +469,6 @@ fn input_only_command(id: &str) -> bool {
             | "component.relink"
             | "component.replace_with_link"
             | "component.update_links"
-            | "drawing.compare"
             | "drawing.create"
             | "drawing.image.add"
             | "drawing.open_file"

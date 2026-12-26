@@ -1662,6 +1662,22 @@ Panel clicks put the event in the host command envelope's `ui_event` field and p
 event as the entry's `params`. `ui-provider.on-event` receives the typed event in the same
 transaction. For the table above, the event is
 `{"panel":"jobs","event":"edit","path":"/jobs","row":"op1","value":null}`.
+When an event carries a value (such as a form field's `change` event), `value` is encoded as a
+typed `UiValue`, not a plain JSON scalar:
+
+| `UiValue` variant | JSON shape in `ui_event.value` and `params.value` |
+| --- | --- |
+| absent (`None` option) | `null` |
+| `none` | `"none"` |
+| `flag` | `{"flag": true}` |
+| `integer` | `{"integer": 42}` |
+| `number` | `{"number": 6.0}` |
+| `text` | `{"text": "6"}` |
+| `geometry-ref` | `{"geometry-ref": "Face1"}` |
+
+For example, changing a numeric form field `diameter` in a form bound to `/filter` on panel
+`tools` sends
+`{"panel":"tools","event":"change","path":"/filter/diameter","row":null,"value":{"number":6.0}}`.
 An MCP caller uses `execute` with the same `<plugin>.<entry>` command and an envelope containing
 `approval`, `params` and `ui_event`. Ordinary entry parameters, including fields named `panel`
 and `event`, remain entry data and do not invoke `ui-provider.on-event`. Programmatic calls open
@@ -1894,7 +1910,7 @@ outside the granted folders was refused ends the run, even when the plugin handl
 and exporters (below) and the author tools (`plugin check` and `plugin test`, below); browser
 execution follows.
 
-A `file` or `doc` command names a file in a granted folder by the grant's name, the `name` the manifest gives that folder in `runtime.permissions.files`: `grant:<name>/<path>` (for example `{"path": "grant:exports/part.step"}`), so a plugin never needs the folder's absolute path. After the name come plain names only (no `..`, `.`, root or drive). A name the command may not use is refused before it runs; any command but an input reader such as `file.insert_step`, `drawing.compare`, `drawing.image.add`, `drawing.title_block.logo`, `drawing.template.import`, `drawing.open_file`, or `drawing.create` / `drawing.template.apply` with a template file needs a folder granted for reading and writing. An input reader never writes in a folder granted for reading only: `file.insert_step` with `split_to_files` writes its `.sc` files only to a folder granted for writing, and `drawing.template.import` reads its SVG from a read-only grant while writing its template only to a writable grant; writing to a read-only folder is refused, naming the folder that needs write access. `drawing.create` and `drawing.template.apply` need the `file` group only when given an external template or source file (not for blank or built-in templates). Replies name the file by its full path. Note that a failed host command rolls back the active transaction and ends the run.
+A `file` or `doc` command names a file in a granted folder by the grant's name, the `name` the manifest gives that folder in `runtime.permissions.files`: `grant:<name>/<path>` (for example `{"path": "grant:exports/part.step"}`), so a plugin never needs the folder's absolute path. After the name come plain names only (no `..`, `.`, root or drive). A name the command may not use is refused before it runs; any command but an input reader such as `file.insert_step`, `drawing.image.add`, `drawing.title_block.logo`, `drawing.template.import`, `drawing.open_file`, or `drawing.create` / `drawing.template.apply` with a template file needs a folder granted for reading and writing. An input reader never writes in a folder granted for reading only: `file.insert_step` with `split_to_files` writes its `.sc` files only to a folder granted for writing, and `drawing.template.import` reads its SVG from a read-only grant while writing its template only to a writable grant; writing to a read-only folder is refused, naming the folder that needs write access. `drawing.create` and `drawing.template.apply` need the `file` group only when given an external template or source file (not for blank or built-in templates). Replies name the file by its full path. Note that a failed host command rolls back the active transaction and ends the run.
 
 With `doc` granted, `doc.info` tells a plugin which design it runs on: `path` (null until first
 saved), `read_only`, `unsaved`, `disk` (`{len, modified_ns}`, `modified_ns` a decimal string) and
@@ -1973,7 +1989,9 @@ plugin and importer.
   case uses its own temporary user-settings folder, removed after the run. Cases never read or
   write the native settings folder or the folder named by `SOLIDCRAFT_SETTINGS_DIR`. A
   folder's cases are in its `tests/` folder; a `.zip`'s are the `tests/` folder it holds, so a
-  `.zip` made without one has none. A case names the entry, its parameters or file, the grants
+  `.zip` made without one has none. A case names the entry, its parameters or file, an optional
+  panel `ui_event` (when `params` is omitted, `plugin test` passes `ui_event` as both `ui_event`
+  and `params`, matching how the desktop app delivers panel actions and `UiValue` values), the grants
   (default: everything the manifest asks for, stored in the scratch folder's grant store as an
   install stores them, see [Headless use](#headless-use)), and what to expect: an error kind,
   values in the reply, values `inspect.measure` gives, files written. An entry with no case runs

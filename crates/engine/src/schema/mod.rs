@@ -57,7 +57,7 @@ pub(crate) mod tests;
 // The contracts, by command file.
 pub mod align;
 pub mod annotation;
-pub mod annotation_texture;
+pub mod annotation_zone;
 pub mod appearance;
 pub mod apps;
 pub mod assemble_mode;
@@ -89,7 +89,6 @@ pub mod drawing_centre_circle;
 pub mod drawing_centre_line;
 pub mod drawing_centre_mark;
 pub mod drawing_check;
-pub mod drawing_compare;
 pub mod drawing_dimension;
 pub mod drawing_export;
 pub mod drawing_file;

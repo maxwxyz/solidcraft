@@ -723,6 +723,31 @@ fn boundary_fill_classifies_cells_on_exact_surfaces() {
     assert_eq!(model.state().bodies.len(), 1, "the original tool is kept on failure");
 }
 
+#[test]
+fn saved_section_attachment_survives_an_older_writers_name_based_round_trip() {
+    use crate::saved_sections::{SectionAttachment, SectionGeometry, SectionSupport};
+    use serde_json::json;
+    let support = SectionSupport { component: 0, path: vec![], feature: 7, output: None, geometry: SectionGeometry::Plane, label: "Datum".into() };
+    let attachment = SectionAttachment {
+        support,
+        local: Plane::named("XY").unwrap(),
+        pivot: None,
+        offset: "0 mm".into(),
+        flip: false,
+        last_support: IDENTITY,
+        stale: false,
+    };
+    let plane = SavedSectionPlane { id: 1, origin: Vec3::ZERO, normal: Vec3::Z, hidden: false, slice: None, attachment: Some(Box::new(attachment)) };
+    let saved = SavedSection { id: 8, name: "Bore".into(), planes: vec![plane], hatch: true };
+    let file = json!({"saved_sections":[saved]});
+    // Before Follow reference, a section had a name and only its planes had ids.
+    let mut legacy = json!({"saved_sections":[{"name":"Bore","planes":[{"id":1,"origin":[0.,0.,0.],"normal":[0.,0.,1.]}],"hatch":true}]});
+    let mut fields = newer_file::newer_file(&format::Newer { format: 2, reads_up_to: 1, unknown_changes: vec![] });
+    fields.compare(&file, &legacy, "newer_file_feature", &[]);
+    assert!(fields.restore_into(&mut legacy).is_empty());
+    assert_eq!(serde_json::from_value::<SavedSection>(legacy["saved_sections"][0].clone()).unwrap(), saved);
+}
+
 /// A design saved before Boundary Fill took planes has none, and one without planes saves as it did.
 #[test]
 fn boundary_fill_without_planes_reads_and_saves_as_before() {
@@ -1078,7 +1103,7 @@ fn a_saved_pick_split_at_a_touch_keeps_the_disc_and_plate() {
 
     // Earlier designs (#9964, #9596) recorded the walk before removing zero-area lobes.
     let whole = ["c1", "c1", "c1", "c1", "l1", "c1", "l1", "l2", "l3", "l4", "c1", "l1", "c1"];
-    let pick = ProfileSel::Curves { loops: vec![whole.map(String::from).to_vec()], sides: Vec::new() };
+    let pick = ProfileSel::Curves { loops: vec![whole.map(String::from).to_vec()], sides: Vec::new(), holes: Vec::new() };
     let ss = &state.sketches[0];
     let (pieces, notes) = profile_selection_indices_lenient(ss, &pick).unwrap();
     assert!(notes.is_empty());
@@ -3487,6 +3512,7 @@ fn parameters_named_after_units_are_renamed_as_an_older_build_read_them() {
         tolerance: 0.01,
         variable_unit: Default::default(),
         radians_trig: false,
+        units: None,
     });
     let curve = doc.add_feature(FeatureKind::Sketch { plane: PlaneRef::Origin { name: "XY".into() }, sketch }, None).unwrap();
     let names = ["mm".to_string(), "deg".into(), "mm".into(), "width".into()];
@@ -6403,6 +6429,38 @@ fn thread_target_body_identities_follow_face_slots_and_reference_remapping() {
     assert_eq!(saved["target_bodies"], serde_json::json!(["Renamed", "B", "Renamed"]));
     let reopened: FeatureKind = serde_json::from_value(saved).unwrap();
     assert_eq!(reopened, kind);
+}
+
+/// The tool face of Surface Trim, Split Face and Surface Extend is a face pick on the tool (#38548):
+/// it is moved with the other picks, after the faces a Split Face divides, and names its own body.
+#[test]
+fn a_surface_tool_face_is_a_pick_on_its_own_body() {
+    let plane = serde_json::json!({"type": "origin", "name": "XY"});
+    let at = serde_json::json!({"body": "T", "point": [4, 5, 6]});
+    let (tool, face) = (Vec3::new(4.0, 5.0, 6.0), Vec3::new(1.0, 2.0, 3.0));
+    for (kind, points, bodies) in [
+        (serde_json::json!({"type": "surface_trim", "body": "B", "plane": plane, "keep": [0, 0, 0], "tool": at}), vec![tool], [Some("T"), None]),
+        (
+            serde_json::json!({"type": "surface_extend", "body": "B", "edges": [[0, 0, 0]], "distance": "0 mm", "up_to": {"face": at}}),
+            vec![tool],
+            [Some("T"), None],
+        ),
+        (
+            serde_json::json!({"type": "split_face", "body": "B", "faces": [[1, 2, 3]], "plane": plane, "tool": at}),
+            vec![face, tool],
+            [None, Some("T")],
+        ),
+        (
+            serde_json::json!({"type": "split_face", "face_bodies": ["B"], "faces": [[1, 2, 3]], "plane": plane, "tool": at}),
+            vec![face, tool],
+            [Some("B"), Some("T")],
+        ),
+    ] {
+        let mut kind: FeatureKind = serde_json::from_value(kind).unwrap();
+        assert_eq!(kind.face_points(), points, "{kind:?}");
+        assert_eq!(kind.face_points_mut().into_iter().map(|p| *p).collect::<Vec<_>>(), points, "{kind:?}");
+        assert_eq!([kind.face_slot_body(0), kind.face_slot_body(1)], bodies, "{kind:?}");
+    }
 }
 
 /// Surface Fillet and Chamfer name and find each pick on its own body (#769): `a` on `a.body`,
@@ -10617,37 +10675,6 @@ fn rename_body_keys_batch_swaps_and_rotates_cycles_simultaneously() {
     assert!(doc.edgeless_bodies.contains("Bracket") && !doc.edgeless_bodies.contains("Motor"));
     assert_eq!(doc.body_components.get("Bracket"), Some(&10));
     assert_eq!(doc.body_components.get("Motor"), Some(&30));
-}
-
-/// #36560: the annotations on the model follow a body rename, two bodies that swap names included:
-/// what a frame, a datum and a surface texture are on, and the face an annotation plane lies on. A
-/// reference to another body stays, and so does the face's own name.
-#[test]
-fn rename_body_keys_batch_follows_what_model_annotations_are_on() {
-    let face = |body: &str| serde_json::json!({"face": {"face": {"body": body, "origin_feature": 1, "name": "F1:+z"}, "at": [1.0, 2.0, 3.0]}});
-    let edge = |body: &str| serde_json::json!({"edge": {"edge": {"body": body, "origin_feature": 1, "name": "F1:+z|F1:-y"}}});
-    let annotations = |a: &str, b: &str| -> crate::annotations::Annotations {
-        let on = serde_json::json!({"face": {"face": {"body": a, "origin_feature": 1, "name": "F1:+z"},
-            "plane": {"origin": [0.0, 0.0, 3.0], "x_dir": [1.0, 0.0, 0.0], "y_dir": [0.0, 1.0, 0.0]}}});
-        let frame = |id: u64, controls| serde_json::json!({"id": id, "controls": controls, "at": [0.0, 0.0], "characteristic": "flatness", "zone": {"value_mm": 0.1, "shape": "width"}});
-        let line = serde_json::json!({"parameter": "Ra", "tolerance": "upper", "limit_um": 0.8, "acceptance": "maximum"});
-        let indication =
-            serde_json::json!({"specification": {"standard": "iso_21920_1_2021", "lines": [line]}, "kind": "any_process", "all_round": false});
-        let texture = |id: u64, body: &str| serde_json::json!({"id": id, "controls": face(body), "at": [0.0, 0.0], "indication": indication});
-        serde_json::from_value(serde_json::json!({"planes": [{
-            "id": 2, "name": "Face", "on": on,
-            "frames": [frame(3, face(a)), frame(4, edge(b)), frame(5, face("Other"))],
-            "datums": [{"id": 6, "controls": edge(a), "at": [0.0, 0.0], "letters": "A"}],
-            "textures": [texture(7, a), texture(8, b)],
-        }]}))
-        .unwrap()
-    };
-    let mut doc = Document::new("annotated");
-    doc.annotations = annotations("Motor", "Bracket");
-    doc.rename_body_keys("Motor", "Drive");
-    assert_eq!(doc.annotations, annotations("Drive", "Bracket"));
-    doc.rename_body_keys_batch(&[("Drive".into(), "Bracket".into()), ("Bracket".into(), "Drive".into())]);
-    assert_eq!(doc.annotations, annotations("Bracket", "Drive"));
 }
 
 #[test]

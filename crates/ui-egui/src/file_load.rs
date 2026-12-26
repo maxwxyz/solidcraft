@@ -450,7 +450,7 @@ struct Staged {
 const STAGED_THUMBNAIL_TRIANGLES: usize = 1_000_000;
 
 /// How long a frame spends on a staged STEP import.
-const STAGED_FRAME_MS: f64 = 30.0;
+pub(crate) const STAGED_FRAME_MS: f64 = 30.0;
 
 /// Whether the design a board was picked for is no longer the one being worked in. The browser has
 /// no queue for an insert that waits, so a board picked in another design is refused there, and
@@ -715,6 +715,12 @@ impl FileLoad {
     pub fn idle(&self) -> bool {
         self.running.is_none() && self.waiting.is_empty() && self.queued.is_empty()
     }
+    /// Whether an export is still writing its file, or one queued for the tab `shown` is about to:
+    /// quitting waits for it, or the file is never written. A cancelled one is not waited for.
+    pub(crate) fn exporting(&self, shown: u64) -> bool {
+        self.running.as_ref().is_some_and(|r| r.request.kind.exports() && r.ready.is_none() && !r.cancelled())
+            || self.queued.iter().any(|q| q.kind.exports() && q.tab.is_none_or(|tab| tab == shown))
+    }
     /// Signal cancellation, release the import slot and drop queued requests.
     pub fn cancel(&mut self) {
         self.cancel_running();
@@ -892,8 +898,10 @@ impl SolveApp {
     /// A file operation holds the design: with Preferences > Layout > "Wait for files to open"
     /// on, the design waits (commands, shortcuts and edits) while one runs or waits its turn.
     /// Off, the design stays usable: an operation's result lands after the person's edits.
+    /// Quitting that waits for an export holds it either way: the app then closes without
+    /// asking about unsaved changes again, so an edit made meanwhile would be lost.
     pub fn file_load_holds(&self) -> bool {
-        self.insert_design_options.is_some() || (self.preferences.file_operations_wait && self.file_load.busy())
+        self.insert_design_options.is_some() || (self.preferences.file_operations_wait && self.file_load.busy()) || self.quit_waits_for_export()
     }
 }
 
@@ -1120,8 +1128,7 @@ pub fn begin_request(app: &mut SolveApp, mut request: Request) -> Result<(), Str
             Kind::Export { .. } => {
                 let (command, params) = request.command();
                 let r = app.run(command, params);
-                let design = app.session.doc.clone();
-                say_export(app, &request, &design, &r);
+                say_export(app, &request, &r);
                 r
             }
             Kind::UpdateLinks | Kind::ReloadCloud | Kind::ChangeConfiguration => {
@@ -1180,8 +1187,7 @@ pub(crate) fn export_command(app: &mut SolveApp, path: &str, command: &'static s
     if app.saving.is_some() || crate::edit_in_place::saving_finish_host(app) || app.file_load_holds() || app.session.provisional {
         let (command, params) = request.command();
         let r = app.run(command, params);
-        let design = app.session.doc.clone();
-        say_export(app, &request, &design, &r);
+        say_export(app, &request, &r);
         return;
     }
     // The session the copy is taken from, as `run` has it before a command.
@@ -1193,15 +1199,14 @@ pub(crate) fn export_command(app: &mut SolveApp, path: &str, command: &'static s
     let _ = begin_request(app, request);
 }
 
-/// What File › Export and the right-click Export… say once the export of `design` has run: where the
-/// file went with its warnings ([`crate::toolbar::exported_from`]), and for File › Export a failure
-/// again.
-fn say_export(app: &mut SolveApp, request: &Request, design: &Document, r: &Result<Value, String>) {
+/// What File › Export and the right-click Export… say once the export has run: where the file
+/// went with its warnings ([`crate::toolbar::exported`]), and for File › Export a failure again.
+fn say_export(app: &mut SolveApp, request: &Request, r: &Result<Value, String>) {
     let Kind::Export { status_error, .. } = request.kind else { return };
     match r {
         Ok(result) => {
             let visible_only = request.options.get("visible_only").and_then(Value::as_bool).unwrap_or(false);
-            crate::toolbar::exported_from(app, design, &request.path, result, visible_only)
+            crate::toolbar::exported(app, &request.path, result, visible_only)
         }
         Err(e) if status_error => app.set_status(e.clone(), true),
         Err(_) => {}
@@ -1213,7 +1218,7 @@ fn say_export(app: &mut SolveApp, request: &Request, design: &Document, r: &Resu
 /// or its failure on the status line, the bug report's step and the plugins' event, then
 /// [`say_export`]. What `run` does after a command that changes the design (the sketch's camera,
 /// the sheet's views) is left out: an export changes nothing, and it lands later.
-fn export_landed(app: &mut SolveApp, request: &Request, design: &Document, said: Vec<String>, r: Result<Value, String>) -> Result<Value, String> {
+fn export_landed(app: &mut SolveApp, request: &Request, said: Vec<String>, r: Result<Value, String>) -> Result<Value, String> {
     let (command, params) = request.command();
     for line in said {
         app.session.echo(line);
@@ -1221,7 +1226,7 @@ fn export_landed(app: &mut SolveApp, request: &Request, design: &Document, said:
     app.finish_command(command, &r);
     crate::plugin_events::command_completed(app, command, r.is_ok());
     crate::issue_report::ticket::step_params(app, command, &params);
-    say_export(app, request, design, &r);
+    say_export(app, request, &r);
     r
 }
 
@@ -3016,7 +3021,7 @@ fn land_now(app: &mut SolveApp, mut running: Running) {
             match job {
                 Ok(mut made) if matches!(request.kind, Kind::Export { .. }) => {
                     let said = std::mem::take(&mut made.session.log);
-                    let r = export_landed(app, request, &running.base, said, Ok(made.result));
+                    let r = export_landed(app, request, said, Ok(made.result));
                     request.answer(r);
                 }
                 Ok(made) if request.kind.exports() && request.print => {
@@ -3301,7 +3306,7 @@ fn land_now(app: &mut SolveApp, mut running: Running) {
                         // Said as when the command ran here (the status line, the run's messages).
                         app.finish_command(request.command().0, &Err(e));
                     } else if matches!(request.kind, Kind::Export { .. }) {
-                        let _ = export_landed(app, request, &running.base, Vec::new(), Err(e));
+                        let _ = export_landed(app, request, Vec::new(), Err(e));
                     } else if let Kind::Recover { id, dir } = &request.kind {
                         reoffer(app, id, dir.as_deref());
                         let shown = crate::i18n::tr_diagnostic(&e);
@@ -5004,7 +5009,7 @@ M30
         });
         let row = running(progress.clone());
         let status = row.importer_status.expect("a running importer has a status");
-        assert_eq!(status.text, "Importing with Dutchman...");
+        assert_eq!(status.text, "Importing with Dutchman…");
         assert_eq!(status.fraction, None);
 
         solidcraft_engine::doc::progress::watch(progress.clone(), || {
