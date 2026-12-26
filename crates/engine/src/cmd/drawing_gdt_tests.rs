@@ -1273,7 +1273,7 @@ fn measured_points_are_checked_with_what_the_datums_hold_and_no_more() {
         assert!((empty[0] - 40.0).det_hypot(empty[2] - 15.0) > 6.0 && empty[1].abs() < 1e-9, "a place on the face, not in the hole: {checked}");
         // A point in the hole's middle is 6 from the face.
         let in_hole: Vec<[f64; 3]> = points.iter().copied().chain([[40.0, 0.0, 15.0]]).collect();
-        assert_undecided(&check_points(&mut s, id, &in_hole), "off_the_face", "1 of 37 points are more than 1 mm from the face, point 36");
+        assert_undecided(&check_points(&mut s, id, &in_hole), "off_the_face", "farther than 1 mm from the face: 1 of 37 points, point 36");
     }
 
     // A chamfer from (70, y, 30) to (80, y, 10), 0.05 out at its top and 0.05 in at its foot: flat,
@@ -1352,6 +1352,29 @@ fn a_thin_rim_needs_measured_points_all_the_way_round() {
         (49.6..49.9).contains(&x.det_hypot(y)) && x > 17.0 && y > 17.0 && (z - 10.0).abs() < 1e-9,
         "on the rim there, clear of its edges: {checked}"
     );
+}
+
+/// A 90 by 90 plate cut open in the middle, with a peg 3 by 3 left in one corner of its middle part,
+/// 30 to 60 each way. That part's own middle is nearer to the edge of the part above it, at y 60.
+#[test]
+fn a_face_that_only_pokes_into_a_part_needs_a_measured_point_there() {
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length": 90, "width": 90, "height": 10, "body_name": "Plate"}));
+    for (corner, length, width) in [([25, 25, -1], 40, 32), ([25, 56, -1], 32, 4)] {
+        run(&mut s, "solid.box", json!({"corner": corner, "length": length, "width": width, "height": 12, "operation": "cut"}));
+    }
+    let plane = run(&mut s, "annotation.plane.add", json!({"on": {"view": "front"}}))["plane"].as_u64().unwrap();
+    let id = tolerance_on(&mut s, plane, json!({"face": [10, 10, 10]}), "flatness", 0.05, &[]);
+    let opened = |c: f64| (25.0..60.0).contains(&c);
+    let mut points: Vec<[f64; 3]> = grid(6, |s, t| [90.0 * s, 90.0 * t, 10.0]).into_iter().filter(|p| !(opened(p[0]) && opened(p[1]))).collect();
+    let checked = check_points(&mut s, id, &points);
+    assert_width(&checked, "undecided", 0.0);
+    assert_eq!((&checked["points"], &checked["reason"]), (&json!(32), &json!("missing_sector")));
+    assert_eq!((&checked["coverage"]["parts"], &checked["coverage"]["measured"]), (&json!(9), &json!(8)));
+    let place: [f64; 3] = serde_json::from_value(checked["coverage"]["empty"][0].clone()).unwrap();
+    assert!(place[..2].iter().all(|c| (57.0..60.0).contains(c)), "on the peg: {checked}");
+    points.push(place);
+    assert_width(&check_points(&mut s, id, &points), "fits", 0.0);
 }
 
 #[test]
