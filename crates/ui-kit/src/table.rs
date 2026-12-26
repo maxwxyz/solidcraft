@@ -836,7 +836,7 @@ impl<'a> Table<'a> {
     /// block. Give it the row's `selected`, and act on a click on either.
     pub fn note(&mut self, ui: &mut Ui, key: &str, selected: bool, add: impl FnOnce(&mut TableRow<'_>)) -> Response {
         self.noted = true;
-        let response = self.row(ui, key, selected, add);
+        let response = self.row_visible(ui, key, selected, false, add);
         self.noted = false;
         response
     }

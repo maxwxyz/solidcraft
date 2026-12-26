@@ -134,7 +134,7 @@ pub(super) fn show(ui: &mut egui::Ui, control: Control<'_>, scoped: Option<&str>
                         let value_ink = ink(row.severity.unwrap_or(group.severity));
                         // The text of a cell can be marked, so it takes the click itself.
                         let mut clicked = false;
-                        let response = table.row(ui, &key, selected, |cells| {
+                        let response = table.row_visible(ui, &key, selected, false, |cells| {
                             let label = cells.cell(|ui| ui_kit::text(ui, &row.label, ui_kit::Text::Cell));
                             let value = cells.cell(|ui| {
                                 ui.add(egui::Label::new(egui::RichText::new(&row.value).color(value_ink)).truncate()).backing_on_hover_text(&row.help)
