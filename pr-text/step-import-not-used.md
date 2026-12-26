@@ -48,23 +48,25 @@ hinge.step: note: not used from the file: joints (1), hole features (2), other r
 
 ## Validation
 
-Linux, `ci` profile. Only the new tests and the tests of the touched areas ran, not the full suites. The head is `60495a7a50`; it changes one page of the manual after `642aa68b14`, the last commit with code. The engine tests ran on `e480de5ff9`, which is that code merged with the command of #39239.
+Linux, `ci` profile. Only the new tests and the tests of the touched areas ran, not the full suites. The head is `70650b7262`. After `642aa68b14` it changes one page of the manual, where ISO's record names are held, and that a placement with a scale for each axis is no longer listed. The engine tests ran on `e480de5ff9`, which is `642aa68b14` merged with the command of #39239.
 
 | What | Commit | Result |
 |---|---|---|
-| Kernel, `solidcraft-kernel-solidcore --lib` (`step_in::not_used`, `step_in::pmi`, kept imports) | `642aa68b14` | 30 passed, 9 of them new |
+| Kernel, `solidcraft-kernel-solidcore --lib` (`step_in::not_used`, `step_in::pmi`, kept imports, mapped items) | `70650b7262` | 34 passed, 9 of them new, 1 extended |
 | Engine, `solidcraft-engine --lib` (`schema::insert_step`, `schema::file`, `schema::tests`, `split`, `doc_open`, PMI on open) | `e480de5ff9` | 324 passed; 2 new and 1 extended by this PR, 5 belong to #39239 |
-| `cargo clippy --all-targets -D warnings`, kernel adapter and engine | `642aa68b14` | clean |
+| `cargo clippy --all-targets -D warnings`, kernel adapter and `solidcore-record` | `70650b7262` | clean |
+| The same for the engine | `642aa68b14` | clean |
 | `cargo fmt --check`, `cargo xtask lists`, `layers`, `mesh-decisions`, `git diff --check` | `60495a7a50` merged with #39239 | clean |
 | Window, `solidcraft-ui-egui --lib` (`file_load`, `toolbar::tests`, the two status line tests) | `db3f00a035` | 158 passed, 3 ignored, 1 new |
 | Window, `i18n` and `messages` tests | `db3f00a035` | 183 passed |
 | Command line, `run_strict` | `db3f00a035` | 14 passed, 1 new |
-| `solidcore-record --lib`, short names (dev profile) | `db3f00a035` | 2 passed, 1 extended |
+| `solidcore-record --lib`, the parser (`step::p21`, dev profile) | `70650b7262` | 25 passed, 1 extended |
 
 What the new tests check:
 
 - One file with a hinge, a counterbored hole, a harness segment, a ply table, an additive setup, a process plan, a requirement and a point cloud gives these eight kinds, each with count 1. Its body and warnings are those of the block without them.
 - Two records of a kind are one thing only when the file ties them. A joint without a pair, a hole that is only defined, a document without a file and an assignment without its requirement count beside others that have theirs. A hole in a part and one made in the assembly are two.
+- A body placed with a different scale along each axis is read and not listed as unused.
 - A plain part, also with approvals, people, dates, units and an unnamed camera, gives nothing.
 - 100,000 records under names nobody knows give one entry with three names and the number of further ones. A name of 10,000 characters is cut.
 - `docs/formats/samples/pmi-block.step` has two datums and four tolerances. Read without PMI the list says 6 PMI items. With `pmi: true` two datums and three tolerances come in, one is in `pmi.not_read`, and `not_used` is absent.
