@@ -51,11 +51,11 @@ Part of #40826.
 
 Changes a default: no
 
-Test change: no expected result of an existing test on `main` was wrong for this command. The changed lines come from new fields and from the PR below this one. The tests in `insert_step_tests.rs`, `timeline.rs` and `eval_cost_tests.rs` fill new report fields through their defaults. The import cache test now expects the counts to be left out of a kept import, because only a fresh read is asked for them. From the PR below: an assembly's total volume and a hidden part's values expect "not checked" instead of no warning, and the `solidcore-step` tests expect rows instead of bare figures, with the same numbers.
+Test change: no expected result of an existing test on `main` was wrong for this command. The changed lines come from new fields and from the PR this one builds on. The tests in `insert_step_tests.rs`, `timeline.rs` and `eval_cost_tests.rs` fill new report fields through their defaults. The import cache test now expects the counts to be left out of a kept import, because only a fresh read is asked for them. From that PR: an assembly's total volume and a hidden part's values expect "not checked" instead of no warning, and the `solidcore-step` tests expect rows instead of bare figures, with the same numbers.
 
 ## Validation
 
-The tests ran on Linux with the `ci` profile. (Not finished: commits.)
+The tests ran on Linux with the `ci` profile. The code is that of commit `ca573487ea`. Some of the checks ran on commits shortly before it, the oldest on `f60535e79a`. The commits in between only change lines in tests, and each changed test was run and linted again.
 
 **Hand-calculated file.** `frame.step` is SolidCraft's own export of a plate of 40 × 30 × 12 mm with two 6 mm bores and a block of 10 × 10 × 10 mm. The values were added to the file afterwards, calculated by hand and rounded to seven figures:
 
@@ -77,13 +77,14 @@ The tests ran on Linux with the `ci` profile. (Not finished: commits.)
 
 **Tests**
 
-- `solidcraft-engine`: the 8 new tests of `file.check_step` pass. They cover the four files above, a file with values for some parts only, a damaged and a cut-off file, unknown parameters, and a design that stays as it is, with its undo list and its unsaved mark. With the tests for schemas, file commands, imports, the command list and hostile parameters, 1416 tests passed and none failed.
+- `solidcraft-engine`: the 8 new tests of `file.check_step` pass. They cover the four cases above, a file with values for some parts only, a damaged and a cut-off file, unknown parameters, and a design that stays as it is, with its undo list and its mark for unsaved changes. With the tests for schemas, file commands, imports, the command list and hostile parameters, 1416 tests passed and none failed.
 - `solidcore-step`: 460 passed, 2 ignored.
-- `solidcraft-kernel-solidcore`, `step_in`: not run on this state yet.
-- `solidcraft-doc`: not run on this state yet.
+- `solidcraft-kernel-solidcore`, `step_in`: 342 passed, 6 ignored.
+- `solidcraft-io`, tests for STEP files and export stamps: 32 passed, 1 ignored.
+- `solidcraft-doc`, tests for the design format, imports, healing and the import cache: 340 passed, 1 ignored.
 - `solidcraft-ui-egui`, tests for the agent chat's list of allowed commands, background reads, the timeline, command search, imports and message catalogs: 722 passed, 5 ignored.
 
-`cargo fmt --all --check` passes in both workspaces. Clippy with `-D warnings` is clean for `solidcore-step`, `kernel-api`, `kernel-solidcore`, `kernel`, `io`, `engine` and `ui-egui`, tests included. `cargo xtask lists`, `skills`, `layers`, `app-geometry`, `mesh-decisions`, `ui-text-ids`, `ui-containers`, `maths-copies`, `raw-files`, `package-includes`, `i18n --check` and `kernel-cases --coverage` pass. `cargo check --target wasm32-unknown-unknown --profile ci -p solidcraft-web` passes.
+`cargo fmt --all --check` passes in both workspaces. Clippy with `-D warnings` is clean for `solidcore-step`, `kernel-api`, `kernel-solidcore`, `kernel`, `io`, `doc`, `engine` and `ui-egui`, tests included. `cargo xtask lists`, `skills`, `layers`, `app-geometry`, `mesh-decisions`, `ui-text-ids`, `ui-containers`, `maths-copies`, `raw-files`, `package-includes`, `i18n --check` and `kernel-cases --coverage` pass. `cargo check --target wasm32-unknown-unknown --profile ci -p solidcraft-web` passes.
 
 **Published test files.** `file.check_step` read all 33 NIST PMI test files:
 
@@ -93,11 +94,11 @@ The tests ran on Linux with the `ci` profile. (Not finished: commits.)
 | `incomplete` | 13 | in 12, free curves were left out, and values for a single solid are not compared yet; in 1, a property without a name was left out |
 | `failed` | 2 | the surface area differs by 0.178 % (`nist_ctc_02_asme1_rc.stp`) and 0.187 % (`nist_ctc_05_asme1_rd.stp`) |
 
-The two that fail are the ones the PR below describes: they state loose surfaces of about the size of the difference. No NIST file is `can_be_checked_again`. That is what the report should say as long as free curves are left out and the values of single solids are not compared.
+The two that fail are the ones [#40769](https://github.com/tangency-labs/solidcraft/pull/40769) describes: they state loose surfaces of about the size of the difference. No NIST file is `can_be_checked_again`. That is what the report should say as long as free curves are left out and the values of single solids are not compared.
 
 **Broken input.** Eleven damaged copies of the plate's file (a unit defined by itself, an exponent of 1e300, a value of 1e999, text instead of a number, missing entries, a property without a part, …) each got a report without a crash: 7 `incomplete`, 3 `no_check_values`, 1 `failed`, none `can_be_checked_again`.
 
-**Time.** Two files made to be slow, read with `solidcraft-cli`, before and after the latest fixes in the PR below:
+**Time.** Two files made to be slow, read with `solidcraft-cli`, before and after the latest fixes in [#40769](https://github.com/tangency-labs/solidcraft/pull/40769):
 
 | File | Before | Now |
 |---|---|---|
@@ -168,4 +169,4 @@ Built on [every check value in a STEP file is listed as matching, differing or n
 
 Packed STEP files (`.stpZ`) are refused as no STEP file until [they can be opened](https://github.com/tangency-labs/solidcraft/pull/39704) is merged.
 
-[#40678](https://github.com/tangency-labs/solidcraft/pull/40678) adds `not_used` to the import's replies and changes neighbouring lines in six files that the PR below also changes. Both sides are kept when merging.
+[#40678](https://github.com/tangency-labs/solidcraft/pull/40678) adds `not_used` to the import's replies and changes neighbouring lines in six files that [#40769](https://github.com/tangency-labs/solidcraft/pull/40769) also changes. Both sides are kept when merging.
