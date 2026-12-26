@@ -1327,7 +1327,18 @@ pub(crate) fn add_design(s: &mut Session, design: &solidcraft_io::NativeDesign, 
     let (top, top_occ) = new_component(s, name)?;
     let made = add_design_in(s, design, top)?;
     let name = s.doc.components.iter().find(|c| c.id == top).map(|c| c.name.clone()).unwrap_or_default();
-    Ok((made, Placed { component: top, occurrence: top_occ, name, components: 0, slot_components: Vec::new(), rigid_group: None }))
+    Ok((
+        made,
+        Placed {
+            component: top,
+            occurrence: top_occ,
+            name,
+            components: 0,
+            slot_components: Vec::new(),
+            rigid_group: None,
+            with_material: Default::default(),
+        },
+    ))
 }
 
 /// Add a design rebuilt from a file (as [`add_design`] does) inside component `top`, which
