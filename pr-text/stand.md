@@ -2,7 +2,7 @@
 
 Geprüft wird `76cfa12b8b0ac7b254473de9c4718471ecc7f41d` (Fork, `claude/export-3d-curves`), nicht der neuere Kopf `f3759ed2fdc3cbe051903dfecec93c35ea2b592f`.
 
-**Es fehlen noch:** die Tests im Testprogramm `integration` der Engine (darin der geänderte `tests/unit/schema/file_tests.rs`) und die Prüfung mit dem Ersatzkern (`kernel-stub`).
+**Es fehlen noch:** nur die Prüfung mit dem Ersatzkern (`kernel-stub`), sie läuft gerade.
 
 Bisher kein Fehler, der am PR liegt. Am Code ist nichts geändert.
 
@@ -12,6 +12,7 @@ Bisher kein Fehler, der am PR liegt. Am Code ist nichts geändert.
 |---|---|---|
 | Engine, `step_export_regressions` | alle | 12 bestanden |
 | Engine, Bibliothek | `sketch_3d_frame`, `import_component`, `schema::`, `cmd::file`, `export`, `step`, `iges` | 1500 bestanden, 1 rot (siehe unten), 6 ausgelassen |
+| Engine, `integration` | `unit::schema`, `export`, `step`, `iges`, `sketch_curves`, `file` | 1060 bestanden, darunter der neue Test in `tests/unit/schema/file_tests.rs` |
 | `solidcraft-io` | `step`, `iges`, `export`, `curve`, `write` | 205 bestanden, 2 ausgelassen |
 | `solidcraft-doc` | `export_curves`, `project`, `eval::` | 754 bestanden, 20 ausgelassen |
 | `solidcraft-kernel-api` | alle | 49 bestanden |
