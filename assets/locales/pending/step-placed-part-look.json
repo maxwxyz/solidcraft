@@ -1,7 +1,10 @@
 {
   "en": {
-    "import_not_used.placement_color": "colours of single placements ({count})",
+    "import_not_used.placement_color": "colors of single placements ({count})",
     "import_not_used.placement_visibility": "visibility of single placements ({count})"
+  },
+  "en-GB": {
+    "import_not_used.placement_color": "colours of single placements ({count})"
   },
   "ar": {
     "import_not_used.placement_color": "ألوان مواضع مفردة ({count})",

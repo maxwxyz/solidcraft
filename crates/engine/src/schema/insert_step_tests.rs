@@ -634,7 +634,7 @@ fn not_used_names_the_colour_and_visibility_of_single_placements() {
             let mut s = Session { param_check: ParamCheck::Warn, ..Session::default() };
             let reply = s.execute(command, &json!({"path": path})).unwrap_or_else(|e| panic!("{command}: {e}"));
             let world = s.world_state().unwrap();
-            let bodies: Vec<_> = world.bodies.iter().map(|b| (b.color, s.body_visible(&b.name))).collect();
+            let bodies: Vec<_> = world.bodies.iter().map(|b| (b.body.color(), s.body_visible(&b.name))).collect();
             (reply, bodies)
         };
         let ((plain, before), (reply, after)) = (read(&path), read(&styled));
