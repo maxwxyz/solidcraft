@@ -1,6 +1,6 @@
 # Measure: arrowheads can mark the two ends of a measured distance
 
-Branch: `claude/measure-arrowheads-impl`, tested at `3d887593b9`
+Branch: `claude/measure-arrowheads-impl`, tested at `567ba366a2`
 
 ---
 
@@ -22,7 +22,8 @@ Details:
 - The switch is below the results, and only there while the view draws a measured line. At 1280 × 720 the panel is already full. Above the results it would push the Distance row out of sight for everyone.
 - It is an option of the tool and not a preference, because it belongs to the measurement you are looking at.
 - The arrowheads are laid out by the function that lays out sketch dimensions, and painted by the one that paints theirs. That function decides if they fit between the ends. They are 12 points long, the ones in a sketch are 9 points. The measured line is thicker, and at 9 points they were hard to see next to a highlighted corner.
-- The numbers of the picks and the X, Y and Z labels keep clear of the arrowheads.
+- The labels and the numbers of the picks keep clear of the arrowheads. A label that would lie on an arrowhead goes above the line or to its right instead. A label you moved by hand stays where you put it.
+- A label that you drag past the edge of the view stops there. The next drag now starts from where you see it. Before, it first had to take back the part past the edge.
 - The diameter and the radius of a circle (#40717) and the gaps in a row of holes are drawn with the same line, so the switch works for them too. A radius gets one arrowhead, on the circle. Its centre keeps the dot, as ISO 129-1 draws a radius.
 - For scripts, the switch is `measure:arrows`.
 
@@ -32,9 +33,9 @@ Changes a default: no
 
 ## Validation
 
-All of this ran on `3d887593b9`, on Linux.
+All of this ran on `567ba366a2`, on Linux, except where another commit is named.
 
-New tests, in the existing file `crates/ui-egui/src/measurement_ui_tests.rs`:
+New tests, in the existing files `measurement_ui_tests.rs` and `canvas.rs` of `crates/ui-egui/src` and `label_place.rs` of `cad-geom`:
 
 | Case | Expected | Result |
 |---|---|---|
@@ -43,18 +44,24 @@ New tests, in the existing file `crates/ui-egui/src/measurement_ui_tests.rs`:
 | Dual units | the same | within 0.1 point |
 | The line 60 and 32 points long on the screen | arrowheads between the ends, pointing out | as expected |
 | The line 28, 12 and 3 points long | arrowheads outside, pointing in | as expected |
+| The label and the numbers at all five of these lengths | none lies on an arrowhead | as expected |
+| The label of a line of eight lengths from 2 to 400 points, in 72 directions | not on an arrowhead, and beside the middle of the line | as expected |
+| A label moved by hand, then the switch off and on | the label stays | as expected |
+| A label dragged past the edge of the view, then back by 30 points | it moves by 30 points from the edge | within 0.01 point |
 | Seen straight along the line, and a length of 0 | dots, no arrowheads | as expected |
 | Diameter of a ⌀4 mm hole | two arrowheads on the rim, the label in its old place | as expected |
 | Radius of that hole | one arrowhead on the rim, a dot at the centre | as expected |
-| A row of holes | arrowheads at both ends of each gap | as expected |
+| A row of four holes with one uneven gap, in four directions and four sizes on the screen | a tip on both ends of each gap, also of the uneven one in its own colour | within 0.1 point |
+| The numbers and the labels of that row | none lies on an arrowhead | as expected |
 | Switched on and off again | same dots and texts as before; same selection, measurement and design | as expected |
 
 Test runs:
 
-- `solidcraft-ui-egui`, the tests for Measure, the view, the tool panels, the dimensions and the markers: 471 passed, 0 failed, 6 ignored. These six are marked as ignored in the source already.
-- `solidcraft-ui-kit`, the tests for the choice controls and the gallery: 54 passed, 0 failed.
-- `cargo clippy` with `-D warnings` for `solidcraft-ui-kit`, `solidcraft-ui-egui` and `solidcraft`, all targets: no warnings.
-- `cargo fmt --all --check` and `cargo xtask` with `app-geometry`, `assets`, `layers`, `lists`, `maths-copies`, `mesh-decisions`, `raw-files`, `skills`, `ui-containers` and `ui-text-ids`: all passed.
+- `solidcraft-ui-egui`, the tests for Measure, the view, the tool panels, the dimensions and the markers: 472 passed, 0 failed, 6 ignored. These six are marked as ignored in the source already.
+- `solidcraft-ui-kit`, the tests for the choice controls and the gallery: 54 passed, 0 failed. These ran on `3d887593b9`; nothing in that crate has changed since.
+- `cad-geom`, all library tests: 627 passed, 0 failed, 1 ignored.
+- `cargo clippy` with `-D warnings` for `cad-geom`, `solidcraft-ui-kit`, `solidcraft-ui-egui` and `solidcraft`, all targets: no warnings.
+- `cargo fmt --all --check`, also for `cad-geom`, and `cargo xtask` with `app-geometry`, `assets`, `layers`, `lists`, `maths-copies`, `mesh-decisions`, `raw-files`, `skills`, `ui-containers` and `ui-text-ids`: all passed.
 
 A screenshot of the app without this change and one of this branch with the switch off are the same in every pixel of the view (same part, same view, 1280 × 720). In the panel, only the fade at its lower edge differs a little, because one more row follows below it.
 
@@ -108,6 +115,10 @@ After: the switch is on.
 
 ![Three holes with arrowheads at both ends of each gap](measure-arrowheads/10-gaps.png)
 
+The same row running down the screen: the numbers stand beside the arrowheads.
+
+![The row of holes from top to bottom, each number clear of the arrowheads](measure-arrowheads/14-gaps-down.png)
+
 9. The dark theme.
 
 ![The same in the dark theme](measure-arrowheads/11-dark.png)
@@ -120,7 +131,7 @@ After: the switch is on.
 
 ## Integration status
 
-Based on #40717 at `9f5e7b323c`, which is based on `main` at `47d91ba1d8`. It merges without conflicts into `main` at `a72450a30b`, the newest commit on 25 December 2026.
+Based on #40717 at `9f5e7b323c`, which is based on `main` at `47d91ba1d8`. It merges without conflicts into `main` at `d1638ba19a`.
 
 These open pull requests touch the same area. They were checked with `git merge-tree`, as text only; the merged code was not built.
 
