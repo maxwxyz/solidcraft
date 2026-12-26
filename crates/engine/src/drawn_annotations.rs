@@ -33,7 +33,7 @@ const MAX_DEPTH: usize = 64;
 
 /// The drawings of one import that are shown.
 #[derive(Clone, Debug)]
-pub(crate) struct DrawnShown {
+pub struct DrawnShown {
     /// The STEP text they are of: a file read in its place starts with nothing shown.
     of: Weak<str>,
     /// Whether those that `except` does not name are shown.
@@ -43,7 +43,9 @@ pub(crate) struct DrawnShown {
 }
 
 impl DrawnShown {
-    fn has(&self, item: u64) -> bool {
+    /// Whether drawing `item` is shown.
+    #[must_use]
+    pub fn has(&self, item: u64) -> bool {
         self.all != self.except.contains(&item)
     }
 }
@@ -212,35 +214,42 @@ pub struct DrawnJob {
     finished: Arc<AtomicBool>,
 }
 
+/// Reads `wanted` one after the other.
+fn read(wanted: Vec<Wanted>, kept: &Kept) {
+    for text in wanted {
+        let read = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match &text {
+            Wanted::Draws(text) => {
+                kept.draws(text);
+            }
+            Wanted::List(text) => drop(kept.list(text)),
+            Wanted::Lines(text) => drop(kept.lines(text)),
+        }));
+        if read.is_err() {
+            // Kept as unreadable, so that it is not read again and again.
+            let (Wanted::Draws(text) | Wanted::List(text) | Wanted::Lines(text)) = &text;
+            kept.keep(text, |read| {
+                *read = Read { draws: Some(false), list: Some(Err("STEP drawings: internal error".into())), lines: Some(Arc::default()) };
+            });
+        }
+    }
+}
+
 impl DrawnJob {
     #[cfg(not(target_arch = "wasm32"))]
     fn start(wanted: Vec<Wanted>, kept: Arc<Kept>) -> Option<DrawnJob> {
         let finished = Arc::new(AtomicBool::new(false));
         let job = DrawnJob { finished: finished.clone() };
         let work = move || {
-            for text in wanted {
-                let read = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match &text {
-                    Wanted::Draws(text) => {
-                        kept.draws(text);
-                    }
-                    Wanted::List(text) => drop(kept.list(text)),
-                    Wanted::Lines(text) => drop(kept.lines(text)),
-                }));
-                if read.is_err() {
-                    // Kept as unreadable, so that it is not read again and again.
-                    let (Wanted::Draws(text) | Wanted::List(text) | Wanted::Lines(text)) = &text;
-                    kept.keep(text, |read| {
-                        *read = Read { draws: Some(false), list: Some(Err("STEP drawings: internal error".into())), lines: Some(Arc::default()) };
-                    });
-                }
-            }
+            read(wanted, &kept);
             finished.store(true, Ordering::Release);
         };
         std::thread::Builder::new().name("step-drawings".into()).spawn(work).ok().map(|_| job)
     }
 
+    /// The browser has no thread to read on.
     #[cfg(target_arch = "wasm32")]
-    fn start(_wanted: Vec<Wanted>, _kept: Arc<Kept>) -> Option<DrawnJob> {
+    fn start(wanted: Vec<Wanted>, kept: Arc<Kept>) -> Option<DrawnJob> {
+        read(wanted, &kept);
         None
     }
 
@@ -282,9 +291,17 @@ impl Session {
     /// thread.
     #[must_use]
     pub fn drawn_list(&self, feature: u64) -> DrawnList {
+        if let Some(text) = self.step_of(feature).filter(|_| self.reads_drawings_here()) {
+            let _ = self.drawn.list(text);
+        }
+        self.drawn_known(feature)
+    }
+
+    /// What is known of the drawings of import `feature`; never read here.
+    #[must_use]
+    pub fn drawn_known(&self, feature: u64) -> DrawnList {
         let Some(text) = self.step_of(feature) else { return DrawnList::Failed("not a STEP import".into()) };
-        let list = if self.reads_drawings_here() { Some(self.drawn.list(text)) } else { self.drawn.of(text).list };
-        match list {
+        match self.drawn.of(text).list {
             None => DrawnList::Unread,
             Some(Ok(list)) => DrawnList::Read(list),
             Some(Err(why)) => DrawnList::Failed(why),
@@ -295,21 +312,22 @@ impl Session {
         self.drawn_shown.get(&feature).filter(|shown| same_text(&shown.of, text))
     }
 
+    /// Which drawings of import `feature` are shown; `None`: none.
+    #[must_use]
+    pub fn drawn_state(&self, feature: u64) -> Option<&DrawnShown> {
+        self.shown_of(feature, self.step_of(feature)?)
+    }
+
     /// Whether drawing `item` of import `feature` is shown.
     #[must_use]
     pub fn drawn_shown(&self, feature: u64, item: u64) -> bool {
-        self.step_of(feature).and_then(|text| self.shown_of(feature, text)).is_some_and(|shown| shown.has(item))
+        self.drawn_state(feature).is_some_and(|shown| shown.has(item))
     }
 
     /// Whether any drawing of an import is shown.
     #[must_use]
     pub fn drawings_shown(&self) -> bool {
         !self.drawn_shown.is_empty()
-    }
-
-    /// Hides every drawing.
-    pub fn hide_drawings(&mut self) {
-        self.drawn_shown.clear();
     }
 
     /// Shows or hides the drawings `items` of import `feature`; `None`: all of them.
@@ -372,9 +390,16 @@ impl Session {
         wanted
     }
 
+    /// The imports with shown drawings whose lines are not read yet.
+    #[must_use]
+    pub fn drawn_waiting(&self) -> Vec<u64> {
+        let unread = |id: &u64| self.step_of(*id).is_some_and(|text| self.shown_of(*id, text).is_some() && self.drawn.of(text).lines.is_none());
+        self.drawn_shown.keys().copied().filter(unread).collect()
+    }
+
     /// Starts a worker on the drawings that are wanted and not read yet: those of the imports
     /// `listed`, and those shown. `None` when there are none, and in the browser, which has no
-    /// thread to read on and reads them when they are drawn.
+    /// thread to read on: they are read here.
     #[must_use]
     pub fn start_drawn_job(&self, listed: &BTreeSet<u64>) -> Option<DrawnJob> {
         let wanted = self.drawn_wanted(listed);
@@ -385,11 +410,19 @@ impl Session {
     /// not read yet, on the window's thread; elsewhere they are read here.
     #[must_use]
     pub fn drawn_view(&self) -> DrawnView {
+        if self.drawn_shown.is_empty() {
+            return DrawnView::default();
+        }
+        self.world_state().map_or_else(|_| DrawnView::default(), |world| self.drawn_view_in(&world))
+    }
+
+    /// [`Session::drawn_view`] with the bodies where `world` has them.
+    #[must_use]
+    pub fn drawn_view_in(&self, world: &ModelState) -> DrawnView {
         let mut view = DrawnView::default();
         if self.drawn_shown.is_empty() {
             return view;
         }
-        let Ok(world) = self.world_state() else { return view };
         let state = self.model.state();
         let mut left = MAX_SHOWN;
         for &id in self.drawn_shown.keys() {
@@ -398,7 +431,7 @@ impl Session {
             let Some(shown) = self.shown_of(id, text) else { continue };
             let lines = if self.reads_drawings_here() { Some(self.drawn.lines(text)) } else { self.drawn.of(text).lines };
             let (Some(lines), Some(Ok(list))) = (lines, self.drawn.of(text).list) else { continue };
-            let places = Places::new(self, feature, &list, &state, &world);
+            let places = Places::new(self, feature, &list, &state, world);
             for (at, drawing) in list.drawings.iter().enumerate().filter(|(_, d)| shown.has(d.item)) {
                 let size = lines.get(at).map_or(0, |l| l.lines.len() + l.triangles.len());
                 let Some(drawn) = drawing.drawn.as_ref().filter(|_| size > 0) else { continue };
@@ -421,9 +454,14 @@ impl Session {
     /// bodies: the body's name in the view and the face's number.
     #[must_use]
     pub fn drawn_faces(&self, feature: u64, item: u64) -> Vec<(String, usize)> {
+        self.world_state().map_or_else(|_| Vec::new(), |world| self.drawn_faces_in(feature, item, &world))
+    }
+
+    /// [`Session::drawn_faces`] with the bodies of `world`.
+    #[must_use]
+    pub fn drawn_faces_in(&self, feature: u64, item: u64, world: &ModelState) -> Vec<(String, usize)> {
         let Some(Ok(list)) = self.step_of(feature).and_then(|text| self.drawn.of(text).list) else { return Vec::new() };
         let Some(drawing) = list.drawings.iter().find(|d| d.item == item && !d.faces.is_empty()) else { return Vec::new() };
-        let Ok(world) = self.world_state() else { return Vec::new() };
         let own: HashMap<String, Vec<usize>> = self
             .model
             .state()

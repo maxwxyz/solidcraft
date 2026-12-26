@@ -6,6 +6,20 @@ Most programs also write each annotation as a drawing: lines and filled triangle
 
 `annotation.graphics.list` says what each one is: its name, the kind the file gives it, the saved views that show it, the faces it points to, its plane, its size in mm, and the datum, dimension or tolerance record it draws, if the file has one. It reads the STEP text the design keeps, so it also works on designs imported earlier. An import from another format keeps no STEP text and has no drawings to list.
 
+## Showing them on the model
+
+The Browser lists the drawings in the Annotations folder of the component the file came into: one row for each file, under it one for each saved view of the file, then those in no view. The eye of a file, a view or a drawing shows or hides it. Drawings start hidden. Showing them changes nothing in the design: there is no undo step, nothing is saved, and they are hidden again when the design is opened. The eye of the Annotations folder hides them with everything else in it.
+
+A drawing has the size and the place the file gives it, and stands on its part: on every placement of the part in an assembly, moved and turned with it, and hidden with it. A click on its row lights the faces it points to and draws it in the selection's colour. The faces are not selected, so Delete and the tools do not act on them.
+
+A row without an eye cannot be shown. Its tooltip says why: the file gives the annotation only a place, or a file of several parts does not say which one it belongs to.
+
+`annotation.graphics.visibility` does the same from a script: `visible`, and optionally `feature` (one import) with `view` (a saved view of the file) or `items` (the drawings' entity numbers, as `annotation.graphics.list` gives them). Without `feature` it shows or hides all drawings of all files.
+
+The lines of a file are read when the first of its drawings is shown, beside the window. No more than 2,000,000 pieces of line and triangles are shown at once, counted at every place; past that the rest stay out, and the window says so.
+
+## What is read
+
 | Read | Not read yet, each named in `not_read` |
 |---|---|
 | `DRAUGHTING_CALLOUT`, and an annotation occurrence outside one that a view, a plane or a link holds (AP203 files too) | |
