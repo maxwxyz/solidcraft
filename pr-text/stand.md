@@ -20,4 +20,5 @@ Der Zweig `claude/tolerance-small-fixes` ist nicht angelegt, weil diese Sitzung 
 | `128cf34f7b0a745ca42579536d5b8e71190235b6` | `drawing.check` beurteilt ein Schweißsymbol so, wie es auf dem Blatt steht (5062150513) |
 | `c36482a1da6caa9c25f7e44e4f20ff0c28b6a2d1` | Doku zu Profilen ohne `weld_symbols` (5062150523) |
 
-Die gewünschten Testgruppen sind bestanden. Es fehlen Clippy für doc und engine und die Gegenprobe des neuen Tests ohne die Korrektur.
+Fertig: Die gewünschten Testgruppen sind bestanden, ohne die Korrektur schlägt der neue Test fehl. Clippy ist für doc
+ganz und für engine bis auf die volle Unit-Testfassung sauber, die hier nicht in den Speicher passt.
