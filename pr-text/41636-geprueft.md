@@ -15,7 +15,7 @@ The fix is right and needs no correction.
 Built with the `ci` profile on Linux x86_64 at `e4886079fb`. Every test ran in its own process.
 
 - `solidcraft-ui-egui`, all tests with `hole`, `edit_feature` or `target_bodies` in the name: 421 passed, 0 failed, 2 ignored (`bench_ten_holes_over_many_bodies_and_over_one` and `whole_body_highlight_cost_from_the_models_own_triangles`, both are measurements marked as ignored in the code).
-- Clippy with `-D warnings` for `solidcraft-ui-egui`, test code included: still running, the result follows here.
+- Clippy with `-D warnings` for `solidcraft-ui-egui`, all targets, test code included: no findings (run at `4322a8f3fb`, which has the same code in this crate).
 
 Not run: the full test suite and the browser build.
 

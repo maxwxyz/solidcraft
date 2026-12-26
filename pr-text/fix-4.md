@@ -6,14 +6,16 @@ Fixes #41584
 
 A STEP file can describe a repeated part once and place copies of it with mapped items. The part itself is then only a template. In a flat file SolidCraft already left the template out. In a file with an assembly it came in as an extra body at the origin.
 
-Now the template is left out there too, when nothing in the file places it and every one of its shapes is used by a part that does come in, at any level of the assembly.
+Now the template is left out there too, when nothing in the file places it and every one of its solids came in with a part the file places, at any level of the assembly.
 
 - A part that nothing places and that no mapped item uses still comes in, so no geometry gets lost without notice.
-- If leaving templates out would leave nothing at all, everything comes in.
+- If the copies of a template can't be placed, because the placements of the assembly multiply out of range, the template comes in, so the part is not lost.
 - With one remaining root part, the import has the same structure as a file that never had the template.
 - The rule covers nested and flattened import, Update Links and STEP models placed by a board import.
 
-Existing designs keep their result. The template's body is still read and still has its number, the import only lists it as not built. A design saved with the extra body keeps it when it is opened and after Update Links, because features may use that body.
+Existing designs keep their result. The template's body is still read and still has its number, the import only lists it as not built. A design saved with the extra body keeps it when it is opened and after Update Links, because features may use that body. This goes by each template's own body, so deleting another part of the import changes nothing.
+
+The note about a part that could not be imported stays at the component that holds the part, also when a part has the same name as the file's one placed root. The warning of a board import about solids its STEP models lost counts only the parts the file places, and names a lost template on its own.
 
 The stored cache of read STEP files gets a new format number, so files are read once more after the update. This does not touch the design format.
 
