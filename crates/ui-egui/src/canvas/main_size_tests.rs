@@ -157,10 +157,9 @@ fn a_shells_wall_is_pulled_inwards_at_the_rim_of_the_opening() {
     assert_eq!(h.app.session.doc.features.len(), 1, "one Undo takes the shell away");
 }
 
-/// The same wall in Edit Feature, inwards and outwards: Outside, 2 to 3 mm grows the box from
-/// 44 × 34 × 22 to 46 × 36 × 23 mm.
+/// The same wall in Edit Feature, one Undo for the edit.
 #[test]
-fn a_shells_wall_is_pulled_in_edit_feature_and_outwards() {
+fn a_shells_wall_is_pulled_in_edit_feature() {
     let mut h = block();
     h.app.run("solid.shell", json!({"faces": [TOP], "thickness": "2 mm", "name": "Hollow"})).unwrap();
     look(&mut h);
@@ -173,11 +172,27 @@ fn a_shells_wall_is_pulled_in_edit_feature_and_outwards() {
     assert_eq!(h.app.session.undo.len(), undo + 1);
     h.app.run("edit.undo", json!({})).unwrap();
     assert!((measured(&mut h).0 - 7_152.0).abs() < 1e-3, "one Undo, and the wall is 2 mm again");
+}
 
+/// Outside, a wall pulled from 2 to 3 mm grows the box from 44 × 34 × 22 to 46 × 36 × 23 mm, for a
+/// new shell and in Edit Feature.
+#[test]
+fn a_shells_wall_is_pulled_outwards() {
     let mut h = block();
     let top = face(&h, "Body1", TOP);
     open(&mut h, "solid.shell", vec![top]);
     choose(&mut h, "outside");
+    pull(&mut h, [0.0, -1.0, 0.0]);
+    ok(&mut h);
+    let (_, size) = measured(&mut h);
+    assert!(near(size, [46.0, 36.0, 23.0], 1e-6), "{size:?}");
+
+    let mut h = block();
+    h.app.run("solid.shell", json!({"faces": [TOP], "thickness": "2 mm", "direction": "outside", "name": "Coat"})).unwrap();
+    look(&mut h);
+    let (_, size) = measured(&mut h);
+    assert!(near(size, [44.0, 34.0, 22.0], 1e-6), "{size:?}");
+    edit(&mut h, "Coat");
     pull(&mut h, [0.0, -1.0, 0.0]);
     ok(&mut h);
     let (_, size) = measured(&mut h);
