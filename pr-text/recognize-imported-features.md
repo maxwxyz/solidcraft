@@ -1,0 +1,1 @@
+Missing at bbb0cbae20: the tests `recognize_imported_corner_in_the_timeline` and `recognize_only_the_features_still_in_the_import` have not run past their first lines, because the commands they need, `import.recognize` and `inspect.recognize`, are in #34801, which is not merged yet; a run with both pull requests together is still building.
