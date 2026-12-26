@@ -195,8 +195,14 @@ fn cell_editor_error_text_reads_over_the_background_its_fill_is_painted_on() {
                 });
             });
         }
-        let inks: Vec<_> =
-            text_shapes(&last).filter(|text| text.galley.job.text == value).map(|text| text.galley.job.sections[0].format.color).collect();
+        // A value is laid out without an ink of its own and painted in the field's.
+        let inks: Vec<_> = text_shapes(&last)
+            .filter(|text| text.galley.job.text == value)
+            .map(|text| match text.galley.job.sections[0].format.color {
+                Color32::PLACEHOLDER => text.fallback_color,
+                ink => ink,
+            })
+            .collect();
         assert_eq!(inks, [ink], "wide {wide}");
         assert!((ratio(ink, ground) - contrast).abs() < 0.01, "wide {wide}: {:.2}", ratio(ink, ground));
     }
