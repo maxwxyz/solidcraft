@@ -110,11 +110,11 @@ pub(super) fn show(ui: &mut egui::Ui, control: Control<'_>, scoped: Option<&str>
                 }
             });
         }
-        Control::Results { id, columns: [first, second], groups, mut picked } => {
+        Control::Results { id, columns: [first, second], groups, rows, mut picked } => {
             use solidcraft_ui_intent::form::ResultSeverity;
             let t = solidcraft_theme::Tokens::get();
             let columns = [ui_kit::Column::new(first, 1.5).flex(), ui_kit::Column::new(second, 1.0).flex()];
-            ui_kit::report_list(ui, id, ui_kit::table_row_height() * 10.0, &columns, "", |ui, table| {
+            ui_kit::report_list(ui, id, ui_kit::table_row_height() * rows.clamp(2, 24) as f32, &columns, "", |ui, table| {
                 for group in groups {
                     let fold = ui.make_persistent_id((id, &group.key));
                     let mut open = ui.data(|data| data.get_temp(fold)).unwrap_or(!group.folded);

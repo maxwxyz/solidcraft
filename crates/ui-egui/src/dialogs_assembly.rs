@@ -2578,6 +2578,8 @@ pub fn rows(app: &mut SolveApp, host: &mut impl ToolBody, k: &mut Asm, inputs: &
             {
                 let pairs = crate::dialogs_clash::pairs(r, crate::dialogs_clash::kept(app));
                 interference_rows(app, host, r, &pairs, decide);
+                // Decide on the selected pair, or save the check (#39281).
+                let ran = r["error"].is_null() && decide.show(app, host, &pairs, of.is_empty());
                 if let Some(text) = interference_csv(r) {
                     let mut copy = false;
                     host.show([Field::action("interference_copy", tr!("dialog.interference_copy_csv"), true, &mut copy)]);
@@ -2586,8 +2588,8 @@ pub fn rows(app: &mut SolveApp, host: &mut impl ToolBody, k: &mut Asm, inputs: &
                         app.set_status(tr!("dialog.interference_csv_copied"), false);
                     }
                 }
-                // Decide on the selected pair, or save the check (#39281): the check runs again.
-                if r["error"].is_null() && decide.show(app, host, &pairs, of.is_empty()) {
+                // The design is another one now: the check runs again.
+                if ran {
                     (*result, *overlaps) = (None, Vec::new());
                     *check = Some(interference(app, &picked, clearance));
                     host.request_frame_after(std::time::Duration::ZERO);
@@ -3136,7 +3138,10 @@ fn interference_rows(
     let mut picked = decide.picked(pairs);
     let before = picked;
     let columns = [tr!("ui.bodies"), solidcraft_ui_text::tr_label("Value")];
-    host.show([Field::control("interference_results", Control::Results { id: "interference_results", columns, groups, picked: Some(&mut picked) })]);
+    host.show([Field::control(
+        "interference_results",
+        Control::Results { id: "interference_results", columns, groups, rows: dialogs_clash::rows(app), picked: Some(&mut picked) },
+    )]);
     if picked != before
         && let Some(pair) = picked.and_then(|i| pairs.get(i))
     {

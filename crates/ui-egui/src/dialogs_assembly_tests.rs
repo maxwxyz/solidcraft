@@ -7507,6 +7507,15 @@ fn clash_groups() -> Vec<String> {
     groups.into_iter().map(|(_, name)| name).collect()
 }
 
+/// The pair the Interference window would decide on.
+fn selected_clash(h: &crate::scenario::Harness) -> String {
+    let Some(Kind::Assembly(Asm::Interference { result: Some(r), decide, .. })) = h.app.dialog.as_ref().map(|d| &d.kind) else {
+        return String::new();
+    };
+    let pairs = crate::dialogs_clash::pairs(r, crate::dialogs_clash::kept(&h.app));
+    decide.picked(&pairs).map(|i| pairs[i].label()).unwrap_or_default()
+}
+
 fn clash_row(pair: &str) -> Option<egui::Rect> {
     crate::scenario::rect_of(&format!("dialog:row:{pair}"))
 }
@@ -7550,10 +7559,11 @@ fn interference_window_groups_the_pairs_once_the_design_keeps_decisions() {
     assert_eq!(saved.iter().map(|c| c.reason.as_str()).collect::<Vec<_>>(), ["press fit"]);
     assert_eq!(clash_groups(), ["clash_open", "clash_accepted", "nearest"]);
     assert!(clash_row("Clash · Plate").is_none(), "the accepted group is closed");
-    assert!(h.widget("Unmark").is_some(), "the pair stays selected");
+    assert_eq!(selected_clash(&h), "Pin · Plate", "the next one nobody decided on");
 
     decide_on(&mut h, "Pin · Plate", "", "clash_to_fix");
     assert_eq!(clash_groups(), ["clash_to_fix", "clash_accepted", "nearest"]);
+    assert_eq!(selected_clash(&h), "Pin · Plate", "nothing is left to decide on");
     h.app.run("edit.undo", json!({})).unwrap();
     h.settle();
     compute_clashes(&mut h);
@@ -7562,6 +7572,10 @@ fn interference_window_groups_the_pairs_once_the_design_keeps_decisions() {
     // Open again: the decision moves out of the intended contacts.
     h.step(&json!({"click": {"handle": "dialog:table:interference_results:group:clash_accepted"}})).unwrap();
     h.settle();
+    h.step(&json!({"click": {"handle": "dialog:row:Clash · Plate"}})).unwrap();
+    h.settle();
+    assert_eq!(selected_clash(&h), "Clash · Plate");
+    assert!(h.widget("Unmark").is_some() && h.widget("Accepted: press fit").is_some());
     decide_on(&mut h, "Clash · Plate", "ask the supplier", "clash_open");
     assert!(h.app.session.doc.assembly.intended_contacts.is_empty());
     assert_eq!(clash_groups(), ["clash_open", "nearest"]);
@@ -7581,6 +7595,9 @@ fn interference_window_says_what_changed_and_the_old_decision() {
     compute_clashes(&mut h);
     assert_eq!(clash_groups(), ["clash_changed", "clash_open", "nearest"]);
     assert!(h.widget("Moved by 5.00 mm · Accepted: press fit").is_some(), "the row's own line");
+    h.step(&json!({"click": {"handle": "dialog:row:Clash · Plate"}})).unwrap();
+    h.settle();
+    assert!(h.widget("Moved by 5.00 mm").is_some(), "what changed, under the list");
     assert!(h.widget("Accepted: press fit").is_some(), "the decision under the list");
     let red = |h: &crate::scenario::Harness| match h.app.dialog.as_ref().map(|d| &d.kind) {
         Some(Kind::Assembly(Asm::Interference { overlaps, .. })) => overlaps.len(),
@@ -7665,6 +7682,13 @@ fn interference_window_saves_a_check_of_the_whole_design_only() {
     h.app.start("inspect.interference");
     h.settle();
     assert_eq!(clearance(&h), "0.5 mm");
+
+    // A script saved a check that leaves small overlaps out: this one does too, and says so.
+    h.app.run("assembly.clash_review.save_check", json!({"min_volume": 600})).unwrap();
+    h.settle();
+    compute_clashes(&mut h);
+    let left_out = format!("min_volume: {}", crate::prefs::show_mm(&h.app, 600.0, 3));
+    assert!(h.widget(&format!("The saved check leaves some pairs out, and so does this one: {left_out}")).is_some());
 }
 
 /// #39281: whatever the reply holds, the list and the selection stand: a row's place is its

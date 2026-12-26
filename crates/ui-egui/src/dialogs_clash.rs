@@ -122,6 +122,12 @@ impl Pair<'_> {
         self.state == State::Changed
     }
 
+    /// Whether it waits for a decision: nobody made one on it as it is now.
+    fn undecided(&self) -> bool {
+        let new = matches!(self.state, State::New | State::Changed) || (self.state == State::Open && self.decision().is_none());
+        new && self.decidable()
+    }
+
     /// Whether the pair clashes or is too close now, so that something can be decided about it.
     /// One meant to meet for this session only has nothing saved to decide on.
     fn decidable(&self) -> bool {
@@ -231,6 +237,15 @@ pub fn groups(app: &SolveApp, pairs: &[Pair<'_>]) -> Vec<ResultGroup> {
     State::ALL.into_iter().map(group).filter(|g| !g.rows.is_empty()).collect()
 }
 
+/// How many rows of the list show at once: ten, and fewer in a low window, where the list and the
+/// buttons that decide on its selected row have to fit into the card together.
+pub fn rows(app: &SolveApp) -> usize {
+    /// What the card needs of the view's height beside the list: its frame and the decision.
+    const BESIDE: f32 = 380.0;
+    let room = app.viewport.rect.map_or(f32::INFINITY, |view| view.height() - BESIDE);
+    ((room / crate::ui_kit::table_row_height()) as usize).clamp(5, 10)
+}
+
 /// What the check was compared with, above the list.
 pub fn compared_with(app: &SolveApp, host: &mut impl ToolBody, r: &Value) {
     let text = match r["review"]["compared_with"]["clearance"].as_f64() {
@@ -238,14 +253,37 @@ pub fn compared_with(app: &SolveApp, host: &mut impl ToolBody, r: &Value) {
         None => tr!("dialog.clash_no_saved_check").to_owned(),
     };
     host.show([Field::hint("clash_compared", &text)]);
+    // A check saved with these leaves clashes out of its list, so the window's says so as well.
+    let saved = &r["review"]["compared_with"];
+    let skip = saved["skip_within"].as_str().map(|within| format!("skip_within: {within}"));
+    let threads = (saved["ignore_thread_engagement"] == true).then(|| "ignore_thread_engagement".to_owned());
+    let least = saved["min_volume"].as_f64().filter(|v| *v > 0.01).map(|v| format!("min_volume: {}", crate::prefs::show_mm(app, v, 3)));
+    let settings: Vec<String> = skip.into_iter().chain(threads).chain(least).collect();
+    if !settings.is_empty() {
+        host.show([Field::hint("clash_left_out", &tr!("dialog.clash_left_out", settings = &settings.join(", ")))]);
+    }
+}
+
+/// The places of `pairs` in the order the list has them.
+fn in_order<'p>(pairs: &'p [Pair<'_>]) -> impl Iterator<Item = usize> + 'p {
+    State::ALL.into_iter().flat_map(move |state| pairs.iter().enumerate().filter(move |(_, p)| p.state == state).map(|(i, _)| i))
 }
 
 impl Decide {
     /// The place of the selected pair in `pairs`: the first of the list until one is picked.
     pub fn picked(&self, pairs: &[Pair<'_>]) -> Option<usize> {
         let same = |p: &Pair<'_>| self.pair.as_ref().is_some_and(|(a, b)| [(p.a, p.b), (p.b, p.a)].contains(&(a.as_str(), b.as_str())));
-        let first = || State::ALL.into_iter().find_map(|state| pairs.iter().position(|p| p.state == state));
-        pairs.iter().position(same).or_else(first)
+        pairs.iter().position(same).or_else(|| in_order(pairs).next())
+    }
+
+    /// Select the next pair nobody decided on after `done`, from the top again behind the last one;
+    /// without one, `done` stays selected.
+    fn advance(&mut self, pairs: &[Pair<'_>], done: &Pair<'_>) {
+        let is_done = |p: &Pair<'_>| (p.a, p.b) == (done.a, done.b);
+        let listed: Vec<&Pair<'_>> = in_order(pairs).filter_map(|i| pairs.get(i)).collect();
+        let (before, after) = listed.split_at(listed.iter().position(|p| is_done(p)).unwrap_or(0));
+        let next = after.iter().chain(before).find(|p| p.undecided() && !is_done(p));
+        self.pick(next.copied().unwrap_or(done));
     }
 
     pub fn pick(&mut self, pair: &Pair<'_>) {
@@ -257,7 +295,7 @@ impl Decide {
     /// True when one ran: the check is then out of date.
     pub fn show(&mut self, app: &mut SolveApp, host: &mut impl ToolBody, pairs: &[Pair<'_>], whole: bool) -> bool {
         let pair = self.picked(pairs).and_then(|i| pairs.get(i));
-        let mut ran = pair.is_some_and(|pair| self.decide(app, host, pair));
+        let mut ran = pair.is_some_and(|pair| self.decide(app, host, pairs, pair));
         let mut save = false;
         host.show([Field::action("clash_save_check", tr!("dialog.clash_save_check"), whole, &mut save)]);
         if !whole {
@@ -282,8 +320,9 @@ impl Decide {
         }
     }
 
-    /// The selected pair: what changed, what was decided, and the buttons that decide on it.
-    fn decide(&mut self, app: &mut SolveApp, host: &mut impl ToolBody, pair: &Pair<'_>) -> bool {
+    /// The selected pair: what changed, what was decided, and the buttons that decide on it. After
+    /// a decision the next undecided pair is selected.
+    fn decide(&mut self, app: &mut SolveApp, host: &mut impl ToolBody, pairs: &[Pair<'_>], pair: &Pair<'_>) -> bool {
         let label = pair.label();
         host.show([Field::value("intended_pair", tr!("dialog.intended_pair"), &label)]);
         if let Some(change) = pair.change(app) {
@@ -349,11 +388,13 @@ impl Decide {
         let Some((command, p, done)) = run else { return false };
         match app.run(command, p) {
             Ok(_) => {
-                if !done.is_empty() {
+                if done.is_empty() {
+                    self.pick(pair);
+                } else {
                     app.set_status(done, false);
+                    self.advance(pairs, pair);
                 }
                 self.reason.clear();
-                self.pick(pair);
                 true
             }
             Err(e) => {

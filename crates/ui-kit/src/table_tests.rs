@@ -1136,7 +1136,7 @@ fn a_note_spans_the_columns_and_belongs_to_its_row() {
         let ctx = crate::test_support::context();
         ctx.set_pixels_per_point(ppp);
         let widths = std::cell::Cell::new([0.0; 2]);
-        let mut frame = |selected: bool| {
+        let frame = |selected: bool| {
             painted_frame(&ctx, vec![], |ui| {
                 table_custom(ui, "notes", &[Column::new("Pair", 1.5).flex(), Column::new("Value", 1.0).flex()], "Empty", |ui, table| {
                     table.headers(ui, |_, _| false);
