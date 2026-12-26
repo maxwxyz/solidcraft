@@ -21,19 +21,26 @@ The stored cache of read STEP files gets a new format number, so files are read 
 
 ## Validation
 
-Built with the `ci` profile on Linux x86_64 at 23dfac997e, which holds the fixes for #41582, #41583 and #41584 together on `main` d3f0f86edc. The engine tests ran each in its own process, as in CI. The other crates were built from an earlier commit of the same branch with the same code in them.
+Built with the `ci` profile on Linux x86_64 at 4ae19e24ff, which holds the fixes for #41582, #41583 and #41584 together with the change of #41636 on `main` d3f0f86edc. Every test ran in its own process, as in CI.
 
-- The new tests pass: `a_step_assemblys_template_is_not_a_body` and `a_design_saved_with_a_step_template_keeps_its_body` in `crates/engine/src/tests/import_component.rs`, `mapped_template_product_of_an_assembly_is_reported` and `a_product_an_assembly_does_not_place_is_no_template` in `crates/kernel-solidcore/src/step_in/tests.rs`.
-- `solidcraft-engine`, all tests for STEP, import, linked components, Update Links and board import: 1295 passed, 0 failed, 10 ignored.
-- `solidcraft-kernel-solidcore`, all STEP reading tests (`step_in`), run at 31df60f0e5, same code in this crate: 348 passed, 0 failed, 6 ignored.
-- `solidcraft-io`, all tests for STEP, import and board import: 284 passed, 0 failed, 2 ignored.
-- `solidcraft-doc`, all tests for component removal, placements and import defects: 53 passed, 0 failed, 2 ignored.
-- Clippy with `-D warnings` on the library code of `solidcraft-kernel-api`, `solidcraft-kernel-solidcore`, `solidcraft-doc`, `solidcraft-io` and `solidcraft-engine`: no findings.
-- `cargo xtask lists`, `layers`, `app-geometry` and `mesh-decisions`: passed.
+New tests, all passed:
 
-The new tests were not run without the fix. The example of the issue gives four bodies in release 0.73.0 and three with this change.
+- `crates/engine/src/tests/import_component.rs`: `a_step_assemblys_template_is_not_a_body`, `a_design_saved_with_a_step_template_keeps_its_body`, `a_saved_step_template_stays_when_the_design_deleted_another_root` and `a_lost_solids_note_finds_its_part_below_one_named_as_the_root`.
+- `crates/kernel-solidcore/src/step_in/tests.rs`: `mapped_template_product_of_an_assembly_is_reported`, `a_product_an_assembly_does_not_place_is_no_template` and `a_template_whose_copies_fail_where_the_assembly_places_them_stays`.
+- `crates/io/src/kicad_in_tests.rs`: `a_model_counts_what_its_placed_parts_lost_and_only_names_what_a_template_did`.
 
-Not run: the full test suite, the browser build, and Clippy on the test code.
+All tests around the change:
+
+- `solidcraft-engine`, STEP, import, linked components, Update Links, native designs and board import: 1296 passed, 0 failed, 10 ignored.
+- `solidcraft-kernel-solidcore`, STEP reading (`step_in`): 349 passed, 0 failed, 6 ignored.
+- `solidcraft-io`, STEP, import and board import: 285 passed, 0 failed, 2 ignored.
+- `solidcraft-doc`, import defects, component removal, placements, import, STEP and native designs: 170 passed, 0 failed, 4 ignored.
+- Clippy with `-D warnings`, all targets, for `solidcraft-kernel-solidcore`, `solidcraft-doc`, `solidcraft-io` and `solidcraft-engine`: no findings.
+- `cargo fmt --all --check`, `cargo xtask lists`, `layers`, `app-geometry` and `mesh-decisions`: passed.
+
+These tests fail without the part of the change they cover: `a_saved_step_template_stays_when_the_design_deleted_another_root`, `a_template_whose_copies_fail_where_the_assembly_places_them_stays` and `a_model_counts_what_its_placed_parts_lost_and_only_names_what_a_template_did`. The other new tests were not run without it. The example of the issue gives four bodies in release 0.73.0 and three with this change.
+
+Not run: the full test suite and the browser build.
 
 Test change: the test for a damaged cache entry writes the new format number (`SCSTEPI5` instead of `SCSTEPI4`). What it checks is unchanged.
 
