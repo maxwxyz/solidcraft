@@ -17,6 +17,8 @@ The points have to be aligned to the part's datums already. Not in this step: re
 
 The width is worked out in `cad-geom` (`least_width`), next to the other open geometry. A few points are chosen and their least width is found over every way the planes may face, which bounds the answer from below. All points together, facing that way, bound it from above. The points that stick out farthest join the few until the two bounds meet. If they don't within 48 points, the reply gives both, and the verdict is `undecided` only when the tolerance lies between them. The lines between the few points are compared on whole numbers, so nearly parallel ones give their exact direction, and the width comes with what rounding can add to it.
 
+This also contains two corrections from the review of #39513: `annotation.zone` gives no zone on a face its name doesn't find by exact history, or on a face of another component's body, and `annotation.zone.check` says the same for both.
+
 Part of #36630.
 
 Changes a default: no
@@ -34,11 +36,11 @@ The two diagonals of the four corners pass each other 0.04 mm apart, and the pla
 
 Other expected widths the tests hold: a front that leans by 0.06 mm and is turned by 0.1 mm needs nothing for flatness, 0.06 mm (less than one part in a million under that, for the turn) for perpendicularity to the bottom alone, and 0.16 mm once the left side holds the turn too. A 45° slope and a chamfer keep their angle to the datum. The same points on a turned and moved copy give the same width, and are told to be off the face when they are checked on the other copy. 20,000 random directions for each of four random sets of points find no narrower zone. A 90 × 90 face whose opening leaves a tongue of 1 × 1 mm in the middle part asks for a point there. At a tolerance of 1e-9 mm, a width of 1.5e-9 mm doesn't fit. On a plate 100 m long that can't be told for a zone that may lean, and the verdict is `undecided`.
 
-Run at a8efeea444, the merge with #39513 and main, on Linux:
+Run at d48408a509, with main at 76e0448e7f, on Linux:
 
-- `cargo test -p solidcraft-engine --lib` with the filters `hostile_params_never_panic drawing_gdt schema contract command_ registry read_only undo_ params_ annotation`: 882 passed.
-- `cargo test -p solidcraft-doc --lib` with the filters `dimension annotation measured flat`: 142 passed.
-- `cargo test -p cad-geom`: 721 passed, 2 ignored as before.
+- `cargo test -p solidcraft-engine --lib` with the filters `hostile_params_never_panic drawing_gdt schema contract command_ registry read_only undo_ params_ annotation`: 888 passed.
+- `cargo test -p solidcraft-doc --lib` with the filters `dimension annotation measured flat`: 143 passed.
+- `cargo test -p cad-geom`: 743 passed, 2 ignored as before.
 - `cargo clippy -p solidcraft-doc -p solidcraft-engine --lib --tests -- -D warnings` and `cargo clippy -p cad-geom --all-targets -- -D warnings`: clean.
 - `cargo fmt --all -- --check` in both workspaces: clean.
 - `cargo xtask` `layers`, `app-geometry`, `mesh-decisions`, `lists`, `skills`, `assets` and `ui-containers`: pass.
@@ -62,4 +64,6 @@ With the four corners alone, both are `undecided`, `missing_sector`: "no point i
 
 ## Integration status
 
-On top of #39513 (`annotation.zone`) at c17106abca, which has to land first, with main at 211dcabe10.
+#39513 (`annotation.zone`) has landed. This is on top of main at 76e0448e7f, with 0225752526, the two corrections to it.
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
