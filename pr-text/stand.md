@@ -2,11 +2,11 @@
 
 Geprüft wird `76cfa12b8b0ac7b254473de9c4718471ecc7f41d` (Fork, `claude/export-3d-curves`), nicht der neuere Kopf `f3759ed2fdc3cbe051903dfecec93c35ea2b592f`.
 
-**Es fehlen noch:** nur die Prüfung mit dem Ersatzkern (`kernel-stub`), sie läuft gerade.
+**Fertig geprüft, es fehlt nichts mehr aus dem Auftrag.** Kein Fehler, der am PR liegt. Am Code ist nichts geändert, eine Korrektur auf dem neuen Kopf ist nicht nötig.
 
-Bisher kein Fehler, der am PR liegt. Am Code ist nichts geändert.
+Der neue Kopf `f3759ed2fd` ist nicht gebaut. Gelesen ist nur seine Merge-Stelle, die Tabelle in `docs/book/src/guide/files.md`: Sie enthält beide Seiten (die Zeile zu gepacktem STEP aus main, die Kurven bei STEP und IGES aus dem PR).
 
-## Tests bisher
+## Tests
 
 | Crate | Filter | Ergebnis |
 |---|---|---|
@@ -25,9 +25,10 @@ Bisher kein Fehler, der am PR liegt. Am Code ist nichts geändert.
 
 Der rote Test ist `cmd::browser::tests::a_join_right_after_the_first_open_of_a_step_file_works_on_the_part_its_check_healed`. Er liegt nicht am PR: `browser.rs` ist gegenüber main unverändert. Zwei Nachbartests halten die Importprüfung für den ganzen Prozess an. Alle drei zugleich im selben Prozess: 12 von 12 Läufen rot. Nacheinander: 0 von 6 rot. Die CI startet jeden Test in einem eigenen Prozess.
 
-## Prüfungen bisher, alle sauber
+## Prüfungen, alle sauber
 
 - Clippy mit `--all-targets -- -D warnings`: `kernel-api`, `kernel-solidcore`, `kernel`, `io`, `doc`, `engine`, `mcp`, `ui-egui`, dazu `cad-geom`, `solidcore-record`, `solidcore-step`.
+- `cargo check --tests` mit dem Ersatzkern (`kernel-stub`, ohne solidcore), wie in der CI. Der PR ändert `kernel/src/stub/export.rs`.
 - `cargo fmt --all --check` in beiden Workspaces.
 - `cargo xtask`: `lists`, `layers`, `app-geometry`, `mesh-decisions`, `ui-containers`, `ui-text-ids`, `skills`, `assets`, `i18n --check`, in solidcore `layers`.
 - Stellen, die abbrechen können (solidcore): keine neuen gegenüber der Basis `069d5361f8`.
