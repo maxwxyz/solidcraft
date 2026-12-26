@@ -52,7 +52,7 @@ After: the field shows the centre of the edge, and the sphere is there. It touch
 
 ## Integration status
 
-Starts at #40135, `9f27e673b8`, with `main` merged in up to `a72450a30b`. Checked for text conflicts on `cfde397820`: none with #40221 at `95d0a75984` or #40475 at `3f0744c760`. #40141 at `22ff61326b` and #39755 at `2bd040c5a9` have conflicts with `main` itself; #39755 also changes the same places in `crates/ui-egui/src/dialogs.rs` and `dialogs_auto.rs`. With #40874, and so with #40476, there is a conflict in `dialogs.rs`, which #40135 has with them too.
+Starts at #40135, `9f27e673b8`, with `main` merged in up to `a72450a30b`. `main` at `f395dd6b6c` conflicts in one line of `selection_label` (`crates/ui-egui/src/dialogs.rs`), which #39683 brings; it is resolved there. Checked for text conflicts on `cfde397820`: none with #40221 at `95d0a75984` or #40475 at `3f0744c760`. #40141 at `22ff61326b` and #39755 at `2bd040c5a9` have conflicts with `main` itself; #39755 also changes the same places in `crates/ui-egui/src/dialogs.rs` and `dialogs_auto.rs`. With #40874, and so with #40476, there is a conflict in `dialogs.rs`, which #40135 has with them too.
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
 

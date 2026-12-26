@@ -18,7 +18,7 @@ Alles hier ist gemeldet, nichts davon ist in #40626 geändert. Stand: `7ebbda334
    - Kleinster Fix, nicht gebaut: den Körper mitvergleichen. In `remember`: `retain(|(_, p)| !points.iter().any(|q| q.at == p.at && q.body == p.body))`. `snapped` bekommt den Körper dazu und nimmt nur Einträge mit gleicher Lage und gleichem Körper, ein leerer Name passt auf jeden. Aufrufer: `dialogs.rs` (drei Stellen), `dialogs_align.rs`, `dialogs_frame.rs`.
 6. **Der Name eines Körpers bei zwei Platzierungen.** Replace Face sucht jetzt zuerst nach dem Namen in der Welt und erst dann nach dem eigenen. An anderen Stellen auf `main` gewinnt noch der erste Treffer mit einem von beiden: in `frames.rs` bei Move und Scale, dazu in `features_more.rs` und `features.rs`. Ob dort ein falsches Ergebnis möglich ist, habe ich nicht geprüft.
 
-7. **Zu #40955 (Issue #40243): Cylinder und Cone** nehmen eine vorher gewählte runde Kante nicht. Ihr Feld heißt Face und bleibt dann leer, der Körper entsteht am Ursprung. Ein Klick auf die Kante bei offenem Fenster setzt sie seit #40135 auf deren Mitte. Es ist nicht derselbe Fehler, weil das Feld nichts anderes behauptet. Ich habe es am Code gelesen, nicht in der App gemessen, und nicht geändert.
+7. **Zu #40955 (Issue #40243): Cylinder und Cone** nehmen eine vorher gewählte runde Kante nicht. Ihr Feld heißt Face und bleibt dann leer, der Körper entsteht am Ursprung. Ein Klick auf die Kante bei offenem Fenster setzt sie seit #40135 auf deren Mitte. In der App gemessen (`cfde397820`, Stab mit Endmitte bei (40, 0, 20)): Kante zuerst gewählt ergibt die Basis (0, 0, 0), ein Klick bei offenem Fenster (40, 0, 20). Es ist nicht derselbe Fehler, weil das Feld keine Kante zeigt. Nicht geändert.
 
 ## Weitere Werkzeuge mit demselben Weg?
 
