@@ -322,10 +322,15 @@ fn on_kernel<R>(kernel: &std::sync::Arc<WebKernel>, f: impl FnOnce() -> R) -> R 
 /// the walls `F2:side` and `F3:side` share no edge.
 fn two_bosses() -> Session {
     let mut s = Session::default();
-    run(&mut s, "solid.box", json!({"corner":[-30,-30,-10],"length":100,"width":60,"height":10,"body_name":"Block"}));
-    run(&mut s, "solid.cylinder", json!({"radius":15,"height":30,"operation":"join","targets":["Block"]}));
-    run(&mut s, "solid.cylinder", json!({"base":[40,0,0],"radius":15,"height":30,"operation":"join","targets":["Block"]}));
+    add_two_bosses(&mut s);
     s
+}
+
+/// [`two_bosses`], in the active component of `s`.
+fn add_two_bosses(s: &mut Session) {
+    run(s, "solid.box", json!({"corner":[-30,-30,-10],"length":100,"width":60,"height":10,"body_name":"Block"}));
+    run(s, "solid.cylinder", json!({"radius":15,"height":30,"operation":"join","targets":["Block"]}));
+    run(s, "solid.cylinder", json!({"base":[40,0,0],"radius":15,"height":30,"operation":"join","targets":["Block"]}));
 }
 
 /// The volume of [`two_bosses`] with a flat web `width` wide between the axes: the plate, the two
@@ -487,6 +492,130 @@ fn between_faces_asks_the_kernel_only_for_a_round_across_a_gap() {
         let FeatureKind::Fillet { style, .. } = &s.doc.features.last().unwrap().kind else { panic!() };
         assert_eq!(*style, solidcraft_doc::FilletStyle::AcrossChamfer);
         assert!(kernel.asked.lock().unwrap().is_empty(), "{:?}", kernel.asked);
+    });
+}
+
+/// Faces given by name pick no place, so the point near the round goes with the body they are on,
+/// wherever its component stands: as with picked faces, and as with the body named. Of two
+/// placements neither is taken for the other.
+#[test]
+fn between_faces_apart_reads_the_point_on_the_body_of_the_named_faces() {
+    let kernel = std::sync::Arc::new(WebKernel::default());
+    on_kernel(&kernel, || {
+        let mut s = Session::default();
+        let part = run(&mut s, "component.create", json!({"name":"Part","grounded":false}));
+        add_two_bosses(&mut s);
+        run(&mut s, "component.activate", json!({"component":"root"}));
+        run(&mut s, "occurrence.move", json!({"occurrence":part["occurrence"],"translate":[0,100,0]}));
+        run(&mut s, "component.capture_position", json!({}));
+        let walls: Vec<String> =
+            solidcraft_doc::naming::face_names(s.model.state().body("Block").unwrap()).iter().filter(|n| n.ends_with(":side")).cloned().collect();
+        assert_eq!(walls.len(), 2, "{walls:?}");
+        let near = Vec3::new(20., -15., 15.);
+        for args in [
+            json!({"between_faces":walls}),
+            json!({"between_faces":walls,"body":"Block"}),
+            json!({"between_faces":[walls[0],[40,85,15]]}),
+            json!({"between_faces":[[0,85,15],[40,85,15]]}),
+        ] {
+            let mut p = args.clone();
+            p["radius"] = json!(10);
+            p["near"] = json!([20, 85, 15]);
+            run(&mut s, "solid.fillet", p);
+            assert_eq!(last_error(&s), None, "{args}");
+            assert_eq!(kernel.asked.lock().unwrap().last().unwrap().3, Some(near), "{args}");
+            let FeatureKind::Fillet { style, .. } = &s.doc.features.last().unwrap().kind else { panic!() };
+            assert_eq!(*style, solidcraft_doc::FilletStyle::AcrossGap { near: Some(solidcraft_doc::Position(near)) }, "{args}");
+            run(&mut s, "edit.undo", json!({}));
+        }
+        run(&mut s, "occurrence.copy", json!({"component":part["component"],"translate":[0,300,0]}));
+        let before = s.doc.to_json();
+        let named = json!({"between_faces":walls,"radius":10,"near":[20,85,15]});
+        let err = s.execute("solid.fillet", &named).unwrap_err().to_string();
+        assert!(err.contains("`body`"), "{err}");
+        assert_eq!(s.doc.to_json(), before);
+        // Without a point the placements are alike, and the body named says which one is meant.
+        let far = json!({"between_faces":walls,"radius":10,"near":[20,385,15],"body":"Block (Part:2)"});
+        for (args, near) in [(json!({"between_faces":walls,"radius":10}), None), (far, Some(near))] {
+            run(&mut s, "solid.fillet", args);
+            assert_eq!(kernel.asked.lock().unwrap().last().unwrap().3, near);
+            run(&mut s, "edit.undo", json!({}));
+        }
+        // In the component itself its active placement is the one.
+        let copy = s.doc.occurrences.iter().map(|o| o.id).find(|id| json!(id) != part["occurrence"]).unwrap();
+        for (occurrence, y) in [(part["occurrence"].clone(), 85), (json!(copy), 385)] {
+            run(&mut s, "component.activate", json!({"component":part["component"],"occurrence":occurrence}));
+            run(&mut s, "solid.fillet", json!({"between_faces":walls,"radius":10,"near":[20,y,15]}));
+            assert_eq!(kernel.asked.lock().unwrap().last().unwrap().3, Some(near), "{occurrence}");
+            run(&mut s, "edit.undo", json!({}));
+        }
+    });
+}
+
+/// Two walls that lean a little are not the two sides of a plate: whether a round fits is the
+/// kernel's to say, whichever wall is given first.
+#[test]
+fn between_faces_apart_leaves_walls_that_lean_to_the_kernel() {
+    let why = "no ball of 2 mm reaches both walls";
+    let kernel = std::sync::Arc::new(WebKernel { refuses: Some(why), ..WebKernel::default() });
+    on_kernel(&kernel, || {
+        let mut s = Session::default();
+        run(&mut s, "sketch.create", json!({"plane":"XY"}));
+        // The wall at x = 40 leans by 0.002 over 20: a ten-thousandth of a radian.
+        run(&mut s, "sketch.line", json!({"points":[[0,0],[40,0],[40.002,20],[0,20],[0,0]],"infer":false}));
+        run(&mut s, "sketch.finish", json!({}));
+        run(&mut s, "solid.extrude", json!({"distance":10,"body_name":"Block"}));
+        for faces in [json!([[0, 10, 5], [40.001, 10, 5]]), json!([[40.001, 10, 5], [0, 10, 5]])] {
+            let err = s.execute("solid.fillet", &json!({"between_faces":faces,"radius":2})).unwrap_err().to_string();
+            assert!(err.contains(why), "{faces}: {err}");
+        }
+        assert_eq!(kernel.asked.lock().unwrap().len(), 2);
+    });
+}
+
+/// A ring 20 high from radius 30 to 45, turned by `command` (a solid or a closed surface body),
+/// with a groove around it from z = 6 to z = 14: the groove's two walls share no edge.
+fn grooved_ring(command: &str) -> Session {
+    let mut s = Session::default();
+    run(&mut s, "sketch.create", json!({"plane":"XZ"}));
+    run(&mut s, "sketch.line", json!({"points":[[30,0],[45,0],[45,-6],[36,-6],[36,-14],[45,-14],[45,-20],[30,-20],[30,0]],"infer":false}));
+    run(&mut s, "sketch.finish", json!({}));
+    run(&mut s, command, json!({"axis":"y","body_name":"Block"}));
+    s
+}
+
+/// A surface body whose shells all close is no solid, though its edges all bound two faces: the
+/// command makes no round across a gap of it, and a saved one fails when its body became such a
+/// surface.
+#[test]
+fn between_faces_apart_needs_a_solid_not_a_closed_surface() {
+    let kernel = std::sync::Arc::new(WebKernel::default());
+    on_kernel(&kernel, || {
+        let walls = json!({"between_faces":[[42,0,6],[42,0,14]],"radius":10,"body":"Block"});
+        let mut sheet = grooved_ring("surface.revolve");
+        assert!(sheet.model.state().body("Block").is_some_and(|b| b.is_closed_sheet()));
+        let before = sheet.doc.to_json();
+        let err = sheet.execute("solid.fillet", &walls).unwrap_err().to_string();
+        assert!(err.contains("one solid"), "{err}");
+        assert_eq!(sheet.doc.to_json(), before);
+        assert!(kernel.asked.lock().unwrap().is_empty());
+
+        // Stitched it is a solid and takes the round; without the stitch the saved round fails.
+        let mut solid = grooved_ring("surface.revolve");
+        run(&mut solid, "surface.stitch", json!({"bodies":["Block"]}));
+        assert!(solid.model.state().body("Block").is_some_and(|b| !b.is_surface()));
+        let stitch = solid.doc.features.last().unwrap().id;
+        run(&mut solid, "solid.fillet", walls);
+        assert_eq!(last_error(&solid), None);
+        assert_eq!(kernel.asked.lock().unwrap().len(), 1);
+        run(&mut solid, "timeline.suppress", json!({"feature":stitch,"suppressed":true}));
+        assert!(solid.model.state().body("Block").is_some_and(|b| b.is_closed_sheet()));
+        let error = last_error(&solid).expect("the fillet fails");
+        assert!(error.contains("one solid"), "{error}");
+        assert_eq!(kernel.asked.lock().unwrap().len(), 1);
+        // Two faces of the closed surface that share an edge are rounded along it, as before.
+        run(&mut sheet, "solid.fillet", json!({"between_faces":[[42,0,14],[36,0,10]],"radius":1,"body":"Block"}));
+        assert_eq!(last_error(&sheet), None);
     });
 }
 
@@ -2671,6 +2800,189 @@ fn a_round_past_a_mitred_slot_end_strip_rolls_onto_the_plane_beyond() {
         let got = valid_volume(&mut s, "Tab");
         assert!((got - expected).abs() < 5e-3, "R{radius}: {got} mm^3, expected {expected}");
     }
+}
+
+/// #34473's plate: a 20 mm plate with a 50° tip, its top edges rounded 5 mm ("Round").
+fn rounded_tip_plate() -> Session {
+    let mut s = Session::default();
+    run(&mut s, "sketch.create", json!({"plane": {"origin": [0, 105, 0], "x_dir": [1, 0, 0], "y_dir": [0, 0, -1]}, "name": "Outline"}));
+    run(&mut s, "sketch.line", json!({"points": [[-685.56, 952.4], [-535.56, 952.4], [-535.56, 1012.4], [-635.7117, 1012.4]], "closed": true}));
+    run(&mut s, "sketch.finish", json!({}));
+    run(&mut s, "solid.extrude", json!({"sketch": "Outline", "distance": 20, "body_name": "Pad", "name": "Pad"}));
+    run(
+        &mut s,
+        "solid.fillet",
+        json!({
+            "edges": [[-610.56, 125, -952.4], [-535.56, 125, -982.4], [-585.6358, 125, -1012.4], [-660.6358, 125, -982.4]],
+            "radius": "5", "body": "Pad", "name": "Round"
+        }),
+    );
+    s
+}
+
+/// The volume of `body` after #34473's later round: the tip's vertical edge (at height `y`)
+/// rounded 4.8 mm with its tangent chain.
+fn round_the_tip(s: &mut Session, body: &str, y: f64) -> f64 {
+    let params = json!({"edges": [[-685.56, y, -952.4]], "radius": "4.8", "tangent_chain": true, "body": body, "name": "MitreFillet"});
+    s.execute("solid.fillet", &params).unwrap_or_else(|e| panic!("the tip of {body}: {e}"));
+    valid_volume(s, body)
+}
+
+/// #34473: a 20 mm plate with a 50° tip, its top edges rounded 5 mm, then the tip's vertical edge
+/// rounded 4.8 mm with its tangent chain (the vertical edge and the mitre where the two top rounds
+/// meet). The plate as the Round left it builds; the same plate moved by nothing, or mirrored, is
+/// refused ("SMLib's result is not a closed solid"). Neither changes the shape: a move by zero is
+/// the identity and a mirror image is congruent, so each takes the original's round and its volume.
+/// On the original the later round meets the Round's mitre and is made with the Round's edges
+/// again from the plate before them (the kernel's record of a body's rounds, `Body::rounds`);
+/// the move and the mirror leave the moved body no such record, so the round is made on the
+/// rounded plate alone, which SMLib leaves open.
+#[test]
+fn a_moved_or_mirrored_rounded_tip_takes_the_round_its_original_takes() {
+    let mut original = rounded_tip_plate();
+    let want = round_the_tip(&mut original, "Pad", 112.5);
+
+    let mut moved = rounded_tip_plate();
+    run(&mut moved, "solid.move", json!({"bodies": ["Pad"], "translate": [0, 0, 0]}));
+    let got = round_the_tip(&mut moved, "Pad", 112.5);
+    assert!((got - want).abs() <= 1e-6 * want, "moved by nothing: {got} vs {want}");
+
+    let mut mirrored = rounded_tip_plate();
+    run(&mut mirrored, "solid.mirror", json!({"bodies": ["Pad"], "plane": {"origin": [0, 105, 0], "normal": [0, 1, 0]}}));
+    let got = round_the_tip(&mut mirrored, "Pad (2)", 97.5);
+    assert!((got - want).abs() <= 1e-6 * want, "mirrored: {got} vs {want}");
+}
+
+/// #34473 saved and opened again: the copy taken from the file's saved model (nothing evaluated
+/// again) still takes the later round. The saved model keeps the rounds a move or a mirror carried
+/// as the body moved and the move's matrix, and reading moves them again; a model that kept only
+/// the rounds that made a body opened the copy without them, and the round was made on the
+/// rounded plate alone, which SMLib leaves open ("not a closed solid").
+#[test]
+fn a_reopened_moved_or_mirrored_rounded_tip_takes_the_round_its_original_takes() {
+    let mut original = rounded_tip_plate();
+    let want = round_the_tip(&mut original, "Pad", 112.5);
+    let reopened = |s: &Session| {
+        let saved = s.model.saved(&s.doc).expect("the model can be saved");
+        let bytes = solidcraft_io::write_design_container_with_cache(&s.doc, solidcraft_io::DesignCompression::Fast, None, Some(&saved)).unwrap();
+        let kept = solidcraft_io::DesignContainerReader::new(std::io::Cursor::new(&bytes)).unwrap().geometry().expect("the file keeps its model");
+        let opened = Session::opened(solidcraft_io::read_design(&bytes).unwrap(), Some(&kept));
+        assert_eq!(opened.model.last_recomputed, 0, "taken from the file, not evaluated");
+        opened
+    };
+    for (what, command, params, body, y) in [
+        ("moved by nothing", "solid.move", json!({"bodies": ["Pad"], "translate": [0, 0, 0]}), "Pad", 112.5),
+        ("mirrored", "solid.mirror", json!({"bodies": ["Pad"], "plane": {"origin": [0, 105, 0], "normal": [0, 1, 0]}}), "Pad (2)", 97.5),
+    ] {
+        let mut s = rounded_tip_plate();
+        run(&mut s, command, params);
+        let mut opened = reopened(&s);
+        let got = round_the_tip(&mut opened, body, y);
+        assert!((got - want).abs() <= 1e-6 * want, "{what}, reopened: {got} vs {want}");
+    }
+}
+
+/// #34474 review: a 40 × 40 × 20 plate ("Plate") with a 20 × 20 pocket 12 deep, the pocket's
+/// rim edges at its inside corner `(10, 10, 20)` rounded 3 mm ("Rim"), which meet in a mitre.
+fn rounded_pocket_plate() -> Session {
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"corner": [0, 0, 0], "length": 40, "width": 40, "height": 20, "body_name": "Plate", "name": "Plate"}));
+    let pocket = json!({"corner": [10, 10, 8], "length": 20, "width": 20, "height": 20, "operation": "cut", "targets": ["Plate"], "name": "Pocket"});
+    run(&mut s, "solid.box", pocket);
+    run(&mut s, "solid.fillet", json!({"edges": [[20, 10, 20], [10, 20, 20]], "radius": "3", "body": "Plate", "name": "Rim"}));
+    s
+}
+
+/// The mitre seam where the Rim's two rounds meet, at the pocket's inside corner.
+const POCKET_SEAM: [f64; 3] = [9.121320343559642, 9.121320343559642, 19.121320343559642];
+
+/// #34474 review: the pocket's mitre seam picked alone, rounded 1 mm without its tangent chain.
+/// On the plate the Rim made it is refused, as in 0.69.0 and main (it has no round of its own).
+/// On a copy, moved (by nothing or by 10 mm) or mirrored, 0.69.0 and main kept no rounds on
+/// record and rounded the seam as an edge of its own: one closed solid of 27120.686664 mm³
+/// (27120.154840 before it; 0.69.0's command line, SMLib's check after each step, gives
+/// 27120.68666370885 for the moved copies and 27120.68666370884 for the mirrored one). The copy
+/// now carries the Rim's rounds; the seam is still between them alone, so it is taken with the
+/// rounds the copy was made by (none), as before.
+#[test]
+fn a_pocket_mitre_seam_picked_alone_on_a_moved_or_mirrored_copy_is_rounded_as_in_0_69_0() {
+    let seam = |s: &mut Session, body: &str, at: [f64; 3]| {
+        let params = json!({"edges": [at], "radius": "1", "tangent_chain": false, "body": body, "name": "Seam"});
+        s.execute("solid.fillet", &params)
+    };
+    let mut original = rounded_pocket_plate();
+    let refused = seam(&mut original, "Plate", POCKET_SEAM).expect_err("the seam on the original has no round of its own");
+    assert!(refused.to_string().contains("where earlier rounds meet (a mitre)"), "{refused}");
+
+    let [x, y, z] = POCKET_SEAM;
+    for (what, command, params, body, at) in [
+        ("moved by nothing", "solid.move", json!({"bodies": ["Plate"], "translate": [0, 0, 0]}), "Plate", POCKET_SEAM),
+        ("moved by 10 mm", "solid.move", json!({"bodies": ["Plate"], "translate": [10, 0, 0]}), "Plate", [x + 10.0, y, z]),
+        (
+            "mirrored",
+            "solid.mirror",
+            json!({"bodies": ["Plate"], "plane": {"origin": [50, 0, 0], "normal": [1, 0, 0]}}),
+            "Plate (2)",
+            [100.0 - x, y, z],
+        ),
+    ] {
+        let mut s = rounded_pocket_plate();
+        run(&mut s, command, params);
+        seam(&mut s, body, at).unwrap_or_else(|e| panic!("{what}: the seam on the copy is rounded as 0.69.0 and main round it: {e}"));
+        let got = valid_volume(&mut s, body);
+        assert!((got - 27120.686664).abs() <= 1e-6, "{what}: {got} vs 0.69.0's and main's 27120.686664");
+    }
+}
+
+/// #34474 review: a prism on `points` ("A"), its top edges rounded `top` and its bottom edges
+/// `bottom` (none where `None`), mirrored in x = -60, then the copy's upright edge at
+/// (-120, 0, `at`) rounded `radius` with its tangent chain: what that round takes off the copy.
+fn taken_by_the_upright_round_of_a_mirrored_prism(points: [[f64; 2]; 4], height: f64, top: f64, bottom: Option<f64>, at: f64, radius: f64) -> f64 {
+    let rim = |z: f64| -> Vec<[f64; 3]> {
+        let next = points.iter().cycle().skip(1);
+        points.iter().zip(next).map(|(a, b)| [0.5 * (a[0] + b[0]), 0.5 * (a[1] + b[1]), z]).collect()
+    };
+    let mut s = Session::default();
+    run(&mut s, "sketch.create", json!({"plane": "XY", "name": "S"}));
+    run(&mut s, "sketch.line", json!({"points": points, "closed": true}));
+    run(&mut s, "sketch.finish", json!({}));
+    run(&mut s, "solid.extrude", json!({"distance": height, "body_name": "A", "sketch": "S"}));
+    run(&mut s, "solid.fillet", json!({"edges": rim(height), "radius": top, "body": "A", "tangent_chain": true}));
+    if let Some(bottom) = bottom {
+        run(&mut s, "solid.fillet", json!({"edges": rim(0.0), "radius": bottom, "body": "A", "tangent_chain": true}));
+    }
+    run(&mut s, "solid.mirror", json!({"bodies": ["A"], "plane": {"origin": [-60, 0, 0], "normal": [1, 0, 0]}}));
+    let before = valid_volume(&mut s, "A (2)");
+    run(&mut s, "solid.fillet", json!({"edges": [[-120.0, 0.0, at]], "radius": radius, "body": "A (2)", "tangent_chain": true}));
+    before - valid_volume(&mut s, "A (2)")
+}
+
+/// #34474 review, first kind (11 of 12): top edges 4 mm, bottom edges 2 mm, then a 60° upright edge
+/// of the mirrored copy 2 mm. Blending it again with the rounds the mirror carried fails, as it does
+/// on the original ("Corner Edge Computation Failure"); the copy takes the round with the rounds made
+/// on it (none), as 0.72.0 and main do. By hand, with `K = √3 − π/3` what a unit round takes of a 60°
+/// corner's section: 24 mm of sharp corner `K · 4 · 24`, the 2 mm bottom rim `K · 2 · 2³/3`, and
+/// under the 4 mm top rim 6.912764154956 (the ball's centre runs up a quarter ellipse; the area it
+/// leaves, integrated over the rim's height): 76.311227467 mm³.
+#[test]
+fn a_mirrored_prism_takes_an_upright_round_its_carried_rounds_do_not_blend_with() {
+    let points = [[0.0, 0.0], [50.0, 0.0], [50.0, 34.64101615137754], [20.000000000000004, 34.64101615137754]];
+    let k = 3f64.sqrt() - std::f64::consts::PI / 3.0;
+    let want = k * (4.0 * 24.0 + 16.0 / 3.0) + 6.912764154956;
+    let taken = taken_by_the_upright_round_of_a_mirrored_prism(points, 30.0, 4.0, Some(2.0), 13.5, 2.0);
+    assert!((taken - want).abs() < 1e-6, "{taken} vs {want}");
+}
+
+/// #34474 review, second kind (1 of 12): top edges 3 mm, then a 60° upright edge 3 mm, which the
+/// original takes; on the mirrored copy the blend with the carried rounds comes out open ("not a
+/// closed solid") and the round is made with the copy's own. By hand 17 mm of sharp corner and the
+/// 3 mm rim, whose corner is a sphere's: `K (9 · 17 + 2 · 3³/3) = K · 171` = 117.109906840 mm³.
+#[test]
+fn a_mirrored_prism_takes_the_upright_round_its_original_takes_where_the_blend_comes_out_open() {
+    let points = [[0.0, 0.0], [50.0, 0.0], [70.0, 34.64101615137754], [20.000000000000004, 34.64101615137754]];
+    let want = (3f64.sqrt() - std::f64::consts::PI / 3.0) * 171.0;
+    let taken = taken_by_the_upright_round_of_a_mirrored_prism(points, 20.0, 3.0, None, 9.0, 3.0);
+    assert!((taken - want).abs() < 1e-6, "{taken} vs {want}");
 }
 
 /// #35335: one fillet rounds the 1,024 upright edges of 256 studs; it took at most 1,000 edges.
