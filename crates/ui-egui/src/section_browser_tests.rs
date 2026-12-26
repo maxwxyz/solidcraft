@@ -1544,6 +1544,42 @@ fn a_cut_face_is_measured_but_is_no_face_of_the_body() {
     assert!(crate::scenario::rect_of("dialog:pick_refused").is_some(), "it is read under the form, though the thickness has the keyboard");
 }
 
+/// A cut face is no origin for a joint and no plane for a sketch: a click on it in Joint, Joint
+/// Origin or As-built Joint fills nothing and says why, one selected before goes into none of
+/// them, and a face of the body beside the cut still does (#39314, #6620).
+#[test]
+fn a_cut_face_fills_no_joint_side_and_no_sketch_plane() {
+    let mut h = block_cut_through_its_hole();
+    h.step(&json!({"click": {"world": [5, 20, 5]}})).unwrap();
+    let [point] = cut_faces(&h)[..] else { panic!("one cut face: {:?}", h.app.session.selection) };
+    let selected = h.app.session.selection.clone();
+    let hit = crate::viewport::Hit::CutFace { body: "Block".into(), plane: 1, point, face: None };
+    let refused = |h: &Harness| h.app.dialog.as_ref().and_then(|d| d.pick_refused);
+    for (command, side) in [("joint.create", 0), ("joint.create", 1), ("joint.origin", 0), ("joint.as_built", 1), ("sketch.create", 0)] {
+        h.app.session.selection = selected.clone();
+        h.app.start(command);
+        h.frames(2);
+        let d = h.app.dialog.as_mut().unwrap_or_else(|| panic!("{command} opens its window"));
+        assert!(d.inputs.iter().all(|i| i.items.is_empty()), "{command} starts empty: {:?}", d.inputs);
+        d.active = side;
+        d.pick_refused = None;
+        assert_eq!(h.app.dialog.as_ref().unwrap().candidate(&h.app.session, &hit), None, "{command}, input {side}");
+        // Create Sketch offers the origin planes in front of the cut.
+        if command != "sketch.create" {
+            h.step(&json!({"click": {"world": [5, 20, 5]}})).unwrap();
+            let d = h.app.dialog.as_ref().unwrap();
+            assert!(d.inputs.iter().all(|i| i.items.is_empty()), "{command}, input {side}: {:?}", d.inputs);
+            assert_eq!(refused(&h), Some("cut_face.no_model_face"), "{command}, input {side}");
+            h.step(&json!({"click": {"world": [5, 30, 25]}})).unwrap();
+            assert_eq!(h.app.dialog.as_ref().unwrap().inputs[side].items.len(), 1, "{command} takes the top face");
+            assert_eq!(refused(&h), None, "{command}, input {side}");
+        }
+        crate::dialogs::cancel(&mut h.app);
+        h.app.session.selection.clear();
+        h.frames(2);
+    }
+}
+
 /// What is measured of a cut face follows the section (#6620): another plane that takes a part of
 /// it off and leaves the picked place changes the readout, and the open Measure tool's result. Cut
 /// again at X = 10 the 22 x 25 mm face is 10 x 25 = 250 mm², 70 mm round.
