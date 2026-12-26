@@ -8,6 +8,8 @@ A fillet should start at 2 mm and end at 5 mm. I want to pull the start and the 
 
 ## Today
 
+Checked in the web app 0.73.0.
+
 | Case | In the model | Where in the code |
 |---|---|---|
 | Fillet, one radius or a chord length | Arrow | `canvas.rs:241` |

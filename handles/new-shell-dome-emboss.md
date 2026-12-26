@@ -8,6 +8,8 @@ I hollow out a housing, put a dome on a pin or raise a logo, and pull the size r
 
 ## Today
 
+Checked in the web app 0.73.0.
+
 | Tool | In the model | Where in the code |
 |---|---|---|
 | **Shell** | Arrow for Thickness, but only if the first pick is a flat face. It stands on the face that is removed and always points into the body. It looks the same for Inside, Outside and Both. | `canvas.rs:244`, direction choice `dialogs_dense.rs:2145` |
@@ -16,6 +18,8 @@ I hollow out a housing, put a dome on a pin or raise a logo, and pull the size r
 | **Bounding Solid** | A box for Margin in the middle of the part, no arrow | `tool_definitions.rs:100` |
 
 The box is there because the tools name their main value. The arrow is missing because `canvas::anchor()` gives no direction for them.
+
+![Dome in the web app 0.73.0: a value box in the model, no arrow](images/today-dome-box.png)
 
 ## Suggested behaviour
 

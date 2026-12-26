@@ -8,7 +8,7 @@ This issue lists all 3D tools and says for each value which handle fits. It is t
 
 ## Today
 
-I went through 187 commands: everything in the Solid, Surface, Sheet Metal, Weldments and Plastic tabs, and a few tools without a tab, such as the mesh tools. This is from reading the code of `main` at `bbf3c1b300`. I did not try each tool in the app.
+I went through 187 commands: everything in the Solid, Surface, Sheet Metal, Weldments and Plastic tabs, and a few tools without a tab, such as the mesh tools. This is from reading the code of `main` at `bbf3c1b300`. The tools of the eleven part issues below are also checked in the web app 0.73.0, the others are not.
 
 | | Tools |
 |---|--:|
@@ -21,6 +21,16 @@ I went through 187 commands: everything in the Solid, Surface, Sheet Metal, Weld
 The same window opens for a new feature and for Edit Feature, so a handle works in both.
 
 One detail explains many gaps. An arrow appears only if the tool names one main length (`Dialog::primary()`, `dialogs.rs:2687`) **and** a direction (`canvas::anchor()`, `canvas.rs:63`). If the direction is missing, the last line of that function returns only a place. Dome, Emboss, Pipe, Offset Surface, Extend and others therefore show a value box in the model, but nothing to pull. For these tools the fix is small.
+
+Extrude in the web app 0.73.0, with an arrow for the distance:
+
+![Extrude with an arrow for the distance and a handle for the taper](images/today-extrude-arrow.png)
+
+Dome in the same version, with a value box and nothing to pull:
+
+![Dome with a value box in the model and no arrow](images/today-dome-box.png)
+
+My proposal for the kinds of handles:
 
 ![Which handle for which value](images/handle-types.png)
 
@@ -46,7 +56,7 @@ They follow #33761 where it already decides something. Marked with **?** are poi
 | **Parameters and formulas** **?** | If the field is just a parameter name, pulling changes that parameter. With a longer formula there is no handle, only the value. So a formula is never replaced by a number. This is the rule of #33850 and #41195. |
 | **Value not in use** | No handle. Examples: depth with Through All, diameter of a tapped hole, pitch with a spacing list. |
 | **Several handles close together** | The one being pulled wins, then the one whose field has the keyboard, then the main value. If two grips would be closer than 24 px, the less important one is hidden until you zoom in. Its field in the window still works. |
-| **Esc** | During a pull: back to the value before the pull, the window stays open. Again: the window closes. On `main` I found no code in `canvas.rs` that does this, Esc goes straight to the window. #34481 brings it. |
+| **Esc** | During a pull: back to the value before the pull, the window stays open. Again: the window closes. Today Esc closes the whole window, checked with Extrude in the web app 0.73.0. #34481 brings the new way. |
 | **Undo** | Ctrl/Cmd+Z in the open window takes back the last pull (`dialog_drag_undo.rs`). OK is one undo step. |
 | **Slow models** | Arrow and number follow the pointer at once. The body follows when it is ready, at the latest when you stop or let go. |
 | **Value that cannot be built** | The last good body and all handles stay. I can pull back. The message of today appears. |
@@ -63,7 +73,7 @@ Links lead to the issue where the details are. "later" means: useful, but rarely
 
 | Tool | Values | Handle today | Handle planned | Issue |
 |---|---|---|---|---|
-| **Extrude** | Distance, Distance 2, Taper, Taper 2, start offset, To Offset, wall thickness | arrows for Distance, Distance 2 and To Offset, a dot at the base that opens the second side, a taper handle for one side | start offset, thin wall, second taper, taper for symmetric | [Extrude rest](new-extrude-remaining.md) |
+| **Extrude** | Distance, Distance 2, Taper, Taper 2, start offset, To Offset, wall thickness | arrows for Distance, Distance 2 and To Offset, a dot at the base that opens the second side, a taper handle with One Side | start offset, thin wall, both tapers with Two Sides, taper with Symmetric | [Extrude rest](new-extrude-remaining.md) |
 | **Revolve** | Angle, Angle 2 | turn handles for both angles, symmetric at both ends | complete | done |
 | **Sweep** | Twist, End scale | none | turn handle for Twist, square grip for End scale, both at the end of the path | [Sweep, Pipe, Thread](new-sweep-pipe-thread.md) |
 | **Loft** | strength and angle at each end, connectors | handles for strength, angle and connector points | complete | done |
@@ -96,7 +106,7 @@ Links lead to the issue where the details are. "later" means: useful, but rarely
 | **Dogbone** | Diameter, gap, angle limit | box for Diameter, no arrow | arrow for Diameter at one corner | later |
 | **Finger Joint** | Quantity, Clearance, Edge offset | none | handle for the quantity | later |
 | **Offset Plane** | Distance | arrow for Distance; none with a through point, there the point decides | complete | done |
-| **Plane at Angle** | Angle | turn handle for an edge or axis; none if a face is the base or with Through the axis | the same handle for the remaining picks | #20225 |
+| **Plane at Angle** | Angle | turn handle with a plane as the base, or with only an axis or a sketch line; none with only an edge of a body, a face as the base or Through the axis | the same handle for the remaining picks | #20225 |
 | **Tangent Plane** | Angle | none | turn handle around the axis of the round face | #20225 |
 | **Plane Along Path** | Position | point on the path | complete | done |
 | **Point Along Path** | Position | none | the point on the path that Plane Along Path has | #20225 |
@@ -165,7 +175,7 @@ Links lead to the issue where the details are. "later" means: useful, but rarely
 | **Endplate Connector** | plate, bolts, weld sizes | a flat drawing in the window, nothing in the model | see case 31 of the shared handles | #33761 (case 31) |
 | **Gusset** | Leg 1, Leg 2, Thickness, clip, relief, offset | none | arrows for both legs, Thickness and offset | [Weldments](new-weldment-handles.md) |
 | **Mounting Plate** | Width, Height or Diameter, Thickness, X and Y offset, Angle, holes | none | arrows for the plate size and Thickness, marker and ring for offset and Angle | [Weldments](new-weldment-handles.md) |
-| **Weld** | start, length, corners; size and height of a pass | arrows for start and length, corners; none for the size | arrow for the size of the weld | [Weldments](new-weldment-handles.md) |
+| **Weld** | start, length, corners; size and height of a pass | arrows for start and length with From/To length on, a point to click at corners; none for the size | arrow for the size of the weld | [Weldments](new-weldment-handles.md) |
 | **Rotate Member** | Angle | ring for Angle | complete | done |
 | **Trim/Extend** | Gap | none | arrow for Gap at the cut | [Weldments](new-weldment-handles.md) |
 
@@ -179,7 +189,7 @@ Links lead to the issue where the details are. "later" means: useful, but rarely
 | **Boss** | Height, Diameter, hole size, Draft Angle, Root Fillet, ribs | arrow for Height; marker for the position, only with Placement handles on | arrows for Diameter, Hole Diameter, Hole Depth | [Plastic](new-plastic-handles.md) |
 | **Rest** | Height, Width, Length or Diameter, Wall Thickness, Draft Angle | arrow for Height; marker for the position, only with Placement handles on | arrows for Width, Length or Diameter | [Plastic](new-plastic-handles.md) |
 | **Lip** | Height, Width, Clearance | arrow for Height | arrow for Width | [Plastic](new-plastic-handles.md) |
-| **Snap Fit** | Length, Thickness, Width, Catch Depth, Catch Length, Base Height | arrow for Length; marker for the position, only with Placement handles on | arrows for Width, Thickness, Catch Depth and Catch Length | [Plastic](new-plastic-handles.md) |
+| **Snap Fit** | Length, Thickness, Width, Catch Depth, Catch Length, Base Height | arrow for Length; marker for the position, only with Placement handles on, then also a ring for the catch direction | arrows for Width, Thickness, Catch Depth and Catch Length | [Plastic](new-plastic-handles.md) |
 
 </details>
 
@@ -244,7 +254,7 @@ The numbers count tools whose values all have a handle. Today it is 14 of 96.
 ## Questions for the maintainers
 
 1. **May more tools use the arrow of today**, as #36696 and #41203 do, or should all wait for #34576? My suggestion: yes for straight arrows and turn handles, because they are small and useful at once.
-2. **Formulas.** On `main`, pulling the arrow of a field with a formula writes a number over the formula. #33761 and #33850 both say this should not happen. May the rule above go into the shared arrow function in one small pull request, before the tools follow?
+2. **Formulas.** Today pulling the arrow of a field with a formula writes a number over the formula. In the web app 0.73.0, `a+2` in Distance of Extrude became `18.00 mm`. #33761 and #33850 both say this should not happen. May the rule above go into the shared arrow function in one small pull request, before the tools follow?
 3. **Quantity.** Is a stepped arrow at the last copy fine, or should the quantity stay a number that you click in the model?
 4. **Always visible?** #41195 asks the same: should size handles depend on **Placement handles** or always show? My suggestion: always, since Extrude, Fillet and Hole do it too.
 5. **Turning the direction round.** A double-click on the Extrude arrow already reverses it. #11985 asks for one click. Whatever is chosen should hold for all arrows.

@@ -26,7 +26,7 @@ Surface Extrude	surface.extrude	Skizzenlinie	arrow	ja	ja	new-surface-distances.m
 Fillet, Constant radius	solid.fillet	Quader 40 x 30 x 20 mm, eine Kante	arrow	ja	ja	new-fillet-chamfer-values.md	Neu und Edit Feature	
 Fillet, Chord length	solid.fillet	Quader 40 x 30 x 20 mm, eine Kante	arrow	ja	ja	new-fillet-chamfer-values.md	Edit Feature	
 Fillet, Spline	solid.fillet	Quader 40 x 30 x 20 mm, eine Kante	fillet_r0, fillet_r1, fillet_r2, fillet_r3	nein	ja	new-fillet-chamfer-values.md	Edit Feature	Ein Griff je Kontrollradius
-Fillet, Variable radius	solid.fillet	Quader 40 x 30 x 20 mm, eine Kante	keine	nein	ja	new-fillet-chamfer-values.md	Edit Feature	Start- und Endradius geprüft, kein mittlerer Radius
+Fillet, Variable radius	solid.fillet	Quader 40 x 30 x 20 mm, eine Kante	keine	nein	ja	new-fillet-chamfer-values.md	Edit Feature	Mit Start-, Mittel- und Endradius
 Fillet, Two distances	solid.fillet	Quader 40 x 30 x 20 mm, eine Kante	keine	nein	ja	new-fillet-chamfer-values.md	Edit Feature	
 Chamfer, Equal Distance	solid.chamfer	Quader 40 x 30 x 20 mm, eine Kante	arrow	ja	ja	new-fillet-chamfer-values.md	Neu und Edit Feature	
 Chamfer, Two Distances	solid.chamfer	Quader 40 x 30 x 20 mm, eine Kante	arrow2, arrow	ja	ja	new-fillet-chamfer-values.md	Edit Feature	

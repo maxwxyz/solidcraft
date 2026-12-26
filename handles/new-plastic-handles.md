@@ -8,7 +8,7 @@ I set a boss or a snap fit on a face and size it by pulling. The height already 
 
 ## Today
 
-Boss, Rest and Lip have an arrow for Height, Snap Fit for Length (`dialogs_plastic.rs:94`). With **Placement handles** on, Boss, Rest and Snap Fit also have a marker for the position. All other sizes are only in the window (`dialogs_plastic.rs:165` to `262`).
+Boss, Rest and Lip have an arrow for Height, Snap Fit for Length (`dialogs_plastic.rs:94`). With **Placement handles** on, Boss, Rest and Snap Fit also have a marker for the position, and Snap Fit has a ring for the catch direction. All other sizes are only in the window (`dialogs_plastic.rs:165` to `262`). Checked in the web app 0.73.0.
 
 ## Suggested behaviour
 

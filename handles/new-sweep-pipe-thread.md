@@ -8,6 +8,8 @@ I twist a profile along a path and watch how it turns. I pull a pipe thicker. I 
 
 ## Today
 
+Checked in the web app 0.73.0.
+
 | Tool | In the model | Where in the code |
 |---|---|---|
 | **Sweep**, **Surface Sweep** | Nothing for Twist and End Scale | `dialogs_sweep.rs:235`, `dialogs_surface.rs:908` |

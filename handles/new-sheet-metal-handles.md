@@ -8,6 +8,8 @@ I bend a flange to 60° and look whether it clears the part next to it. I want t
 
 ## Today
 
+Checked in the web app 0.73.0.
+
 | Tool | In the model | Where in the code |
 |---|---|---|
 | **Flange** on an edge | Arrow for Height. Nothing for the angle and the ends | `dialogs_sheet.rs:3216`, `1475` |

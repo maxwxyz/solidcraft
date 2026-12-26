@@ -1,6 +1,6 @@
 # Index: drafts for the handles of the 3D tools
 
-Drafts only, nothing is posted. Status: 2026-12-26. Code read at `bbf3c1b300` of `main`, issue and pull request texts from the copies on the branch `claude/brief-issues`.
+Drafts only, nothing is posted. Status: 2026-12-26. Code read at `bbf3c1b300` of `main`, the tools of the eleven part issues and of #20225 checked in the web app 0.73.0 ([app-check.tsv](app-check.tsv), in German), issue and pull request texts from the copies on the branch `claude/brief-issues`.
 
 ## New issues, in this order
 
@@ -17,7 +17,7 @@ Drafts only, nothing is posted. Status: 2026-12-26. Code read at `bbf3c1b300` of
 | 9 | [new-plastic-handles.md](new-plastic-handles.md) | new issue | Plastic tools: pull width, diameter, thickness and catch in the model | Only the height or length can be pulled |
 | 10 | [new-sweep-pipe-thread.md](new-sweep-pipe-thread.md) | new issue | Sweep, Pipe and Thread: handles for twist, end scale, diameter and length | No handle at all today |
 | 11 | [new-scale-handles.md](new-scale-handles.md) | new issue | Scale: pull a corner to change the factor | Waits for the square grip of #34576 |
-| 12 | [new-extrude-remaining.md](new-extrude-remaining.md) | new issue | Extrude: handles for the offset of the start, the wall thickness and the second taper | Waits for #34589 |
+| 12 | [new-extrude-remaining.md](new-extrude-remaining.md) | new issue | Extrude: handles for the offset of the start, the wall thickness and the taper on both sides | Waits for #34589 |
 
 ## Comments, after the issues
 
@@ -78,4 +78,5 @@ Read in full: #1639, #2402, #10647, #11935, #11985, #18489, #18492, #20225, #205
 ## Other files
 
 - [inventory.md](inventory.md): all 187 commands with fields, handle of today with file and line, planned handle, benefit and effort.
-- `images/`: own sketches, clearly marked as drafts.
+- [app-check.tsv](app-check.tsv): 82 cases tried in the web app 0.73.0, in German. 78 fit the first version of the texts. The texts are corrected for the other four.
+- `images/`: own sketches, clearly marked as drafts. The two files `today-*.png` are real screenshots of the web app 0.73.0.

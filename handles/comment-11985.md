@@ -1,4 +1,4 @@
-There is a change since the replies above: in the code of `main` (`bbf3c1b300`) a **double-click** on the Extrude arrow turns the direction round, like **Reverse Direction** in the window (`canvas.rs:2042`, from #17402). With Symmetric nothing happens, because there is no direction. I have not tried it in the app.
+There is a change since the replies above: in the code of `main` (`bbf3c1b300`) a **double-click** on the Extrude arrow turns the direction round, like **Reverse Direction** in the window (`canvas.rs:2042`, from #17402). With Symmetric nothing happens, because there is no direction. In the web app 0.73.0 a double-click turns it round, a second one turns it back, and a single click changes nothing.
 
 So the open question is only whether **one** click should do it. What speaks for each side:
 

@@ -8,6 +8,8 @@ I scale a part until it fits next to another one. I want to pull a corner of its
 
 ## Today
 
+Checked in the web app 0.73.0.
+
 Scale shows a box for the uniform factor in the middle of the body, and nothing for X, Y and Z (`tool_definitions.rs:27`, `dialogs.rs:2766`). There is nothing to pull. A comment in `canvas.rs:266` explains it for the sketch tool: a factor is not a length, and the square handle it wants is a change of its own. This is that change for the 3D tool.
 
 ## Suggested behaviour

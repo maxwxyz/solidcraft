@@ -8,11 +8,13 @@ I thicken a surface, extend its edge or offset it, and pull the distance in the 
 
 ## Today
 
+Checked in the web app 0.73.0.
+
 | Tool | In the model | Where in the code |
 |---|---|---|
 | **Thicken** | A box for Thickness. Arrows show the side, but cannot be pulled (#24925) | `dialogs_surface.rs:258`, `canvas.rs:5114` |
 | **Offset Surface**, **Extend**, **Ruled Surface** | A box for Distance, no arrow | `dialogs_surface.rs:264` |
-| **Offset Curve** | A box for Distance, no arrow | `dialogs_surface.rs:268` |
+| **Offset Curve**, only while a sketch is open | A box for Distance, no arrow | `dialogs_surface.rs:268` |
 | **Surface Revolve** | A box for Angle, nothing to pull | `dialogs_surface.rs:267` |
 | **Surface Extrude** | Arrow for Distance, nothing for Taper | `dialogs_surface.rs:261` |
 

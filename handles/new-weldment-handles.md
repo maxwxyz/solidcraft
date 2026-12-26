@@ -8,13 +8,15 @@ I put a gusset into a corner and pull its legs until it clears the bolts. I put 
 
 ## Today
 
+Checked in the web app 0.73.0.
+
 | Tool | In the model | Where in the code |
 |---|---|---|
 | **Gusset** | Nothing | `dialogs_gusset.rs:53` |
 | **Mounting Plate** | Nothing | `dialogs_frame_plate.rs:70` |
 | **End Cap** | Nothing | `dialogs_end_cap.rs:56` |
 | **Trim/Extend** | Nothing | `dialogs_frame.rs:2154` |
-| **Weld** | Arrows for start, length and corners, nothing for the size | `canvas.rs:3087`, `dialogs_weld.rs:1085` |
+| **Weld** | Arrows for start and length once **From/To length** is on. A round point at a corner to click, not to pull. Nothing for the size | `canvas.rs:3087`, `dialogs_weld.rs:1085` |
 | Frame Member, Rotate Member | Complete: marker and ring | `place_gizmo.rs:480`, `569` |
 
 ## Suggested behaviour

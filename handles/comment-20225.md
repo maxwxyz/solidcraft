@@ -1,8 +1,8 @@
-I checked the five tools of this issue in the code of `main` (`bbf3c1b300`). I did not try them in the app.
+I checked the five tools of this issue in the code of `main` (`bbf3c1b300`) and in the web app 0.73.0.
 
 | Tool | Today | Still open |
 |---|---|---|
-| Plane at Angle | Turn handle after picking an edge or an axis (`canvas.rs:4729`) | No handle if the base is a face, or with **Through the axis** |
+| Plane at Angle | Turn handle if the base is an origin or construction plane, or if only an axis or a sketch line is picked (`canvas.rs:4638`) | No handle if only an edge of a body is picked, because the app then takes the face beside it as the base. None with a picked face as the base, and none with **Through the axis** |
 | Plane Along Path | Done: a point on the path can be pulled (`canvas.rs:4880`) | |
 | Point Along Path | Only the field Position (`tool_definitions.rs:70`) | The same point on the path |
 | Tangent Plane | Only the field Angle, and only after a second pick (`tool_definitions.rs:64`) | Turn handle around the axis of the round face |

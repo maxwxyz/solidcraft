@@ -1,6 +1,6 @@
 # Handles per tool: inventory
 
-Status: read in the code of `main` at `bbf3c1b300` (2026-12-22). Not tried in the app. Line numbers belong to that commit. Files without a folder are in `crates/ui-egui/src/`.
+Status: read in the code of `main` at `bbf3c1b300` (2026-12-22). The tools of the eleven part issues and of #20225 are also checked in the web app 0.73.0, see [app-check.tsv](app-check.tsv) (in German). The others are not tried in the app. Line numbers belong to that commit. Files without a folder are in `crates/ui-egui/src/`.
 
 A **handle** is something in the 3D view that you can drag and that changes a value of the open window. A value box without an arrow is not a handle. The same window opens for a new feature and for Edit Feature, so each row is valid for both.
 
@@ -31,7 +31,7 @@ A **handle** is something in the 3D view that you can drag and that changes a va
 
 | Tool | Values in the window | Handle today | Status | Handle to add | Benefit | Effort | Where it is planned | Code |
 |---|---|---|---|---|---|---|---|---|
-| **Extrude** `solid.extrude` | Distance, Distance 2, Taper, Taper 2, start offset, To Offset, wall thickness | arrows for Distance, Distance 2 and To Offset, a dot at the base that opens the second side, a taper handle for one side | partly | start offset, thin wall, second taper, taper for symmetric | high | M | [extrude-remaining](new-extrude-remaining.md) | `canvas.rs:1409, 1641, 1872, 2760, 4364` |
+| **Extrude** `solid.extrude` | Distance, Distance 2, Taper, Taper 2, start offset, To Offset, wall thickness | arrows for Distance, Distance 2 and To Offset, a dot at the base that opens the second side, a taper handle with One Side | partly | start offset, thin wall, both tapers with Two Sides, taper with Symmetric | high | M | [extrude-remaining](new-extrude-remaining.md) | `canvas.rs:1409, 1641, 1872, 2760, 4364` |
 | **Revolve** `solid.revolve` | Angle, Angle 2 | turn handles for both angles, symmetric at both ends | yes | - | - | - | - | `canvas.rs:4462` |
 | **Sweep** `solid.sweep` | Twist, End scale | none | no | turn handle for Twist, square grip for End scale, both at the end of the path | medium | M | [sweep-pipe-thread](new-sweep-pipe-thread.md) | `dialogs_sweep.rs:235` |
 | **Loft** `solid.loft` | strength and angle at each end, connectors | handles for strength, angle and connector points | yes | - | - | - | - | `loft_handles.rs:777, 921, 963` |
@@ -70,7 +70,7 @@ A **handle** is something in the 3D view that you can drag and that changes a va
 | **Dogbone** `solid.dogbone` | Diameter, gap, angle limit | box for Diameter, no arrow | no | arrow for Diameter at one corner | low | S | later | `dialogs_dogbone.rs; dialogs.rs:2726` |
 | **Finger Joint** `solid.finger_joint` | Quantity, Clearance, Edge offset | none | no | handle for the quantity | low | M | later | `dialogs_dense.rs:2579` |
 | **Offset Plane** `construct.plane.offset` | Distance | arrow for Distance; none with a through point, there the point decides | yes | - | - | - | - | `canvas.rs:234` |
-| **Plane at Angle** `construct.plane.at_angle` | Angle | turn handle for an edge or axis; none if a face is the base or with Through the axis | partly | the same handle for the remaining picks | high | S | #20225 | `canvas.rs:4729` |
+| **Plane at Angle** `construct.plane.at_angle` | Angle | turn handle with a plane as the base, or with only an axis or a sketch line; none with only an edge of a body, a face as the base or Through the axis | partly | the same handle for the remaining picks | high | S | #20225 | `canvas.rs:4729` |
 | **Tangent Plane** `construct.plane.tangent` | Angle | none | no | turn handle around the axis of the round face | medium | S | #20225 | `tool_definitions.rs:64` |
 | **Plane Along Path** `construct.plane.along_path` | Position | point on the path | yes | - | - | - | - | `canvas.rs:4880` |
 | **Point Along Path** `construct.point.along_path` | Position | none | no | the point on the path that Plane Along Path has | medium | S | #20225 | `tool_definitions.rs:70` |
@@ -162,7 +162,7 @@ Not useful, with the reason:
 | **Endplate Connector** `frame.end_plate` | plate, bolts, weld sizes | a flat drawing in the window, nothing in the model | no | see case 31 of the shared handles | low | L | #33761 (case 31) | `dialogs_end_plate.rs` |
 | **Gusset** `frame.gusset` | Leg 1, Leg 2, Thickness, clip, relief, offset | none | no | arrows for both legs, Thickness and offset | high | M | [weldment-handles](new-weldment-handles.md) | `dialogs_gusset.rs:53` |
 | **Mounting Plate** `frame.plate` | Width, Height or Diameter, Thickness, X and Y offset, Angle, holes | none | no | arrows for the plate size and Thickness, marker and ring for offset and Angle | high | M | [weldment-handles](new-weldment-handles.md) | `dialogs_frame_plate.rs` |
-| **Weld** `weld.create` | start, length, corners; size and height of a pass | arrows for start and length, corners; none for the size | partly | arrow for the size of the weld | medium | M | [weldment-handles](new-weldment-handles.md) | `canvas.rs:3087, 3196, 3386` |
+| **Weld** `weld.create` | start, length, corners; size and height of a pass | arrows for start and length with From/To length on, a point to click at corners; none for the size | partly | arrow for the size of the weld | medium | M | [weldment-handles](new-weldment-handles.md) | `canvas.rs:3087, 3196, 3386` |
 | **Rotate Member** `frame.rotate_member` | Angle | ring for Angle | yes | - | - | - | - | `place_gizmo.rs:569` |
 | **Trim/Extend** `frame.trim` | Gap | none | no | arrow for Gap at the cut | medium | S | [weldment-handles](new-weldment-handles.md) | `dialogs_frame.rs` |
 
@@ -173,7 +173,7 @@ Not useful, with the reason:
 | **Boss** `plastic.boss` | Height, Diameter, hole size, Draft Angle, Root Fillet, ribs | arrow for Height; marker for the position, only with Placement handles on | partly | arrows for Diameter, Hole Diameter, Hole Depth | medium | M | [plastic-handles](new-plastic-handles.md) | `dialogs_plastic.rs:94, 172` |
 | **Rest** `plastic.rest` | Height, Width, Length or Diameter, Wall Thickness, Draft Angle | arrow for Height; marker for the position, only with Placement handles on | partly | arrows for Width, Length or Diameter | medium | M | [plastic-handles](new-plastic-handles.md) | `dialogs_plastic.rs:94, 242` |
 | **Lip** `plastic.lip` | Height, Width, Clearance | arrow for Height | partly | arrow for Width | medium | S | [plastic-handles](new-plastic-handles.md) | `dialogs_plastic.rs:94, 207` |
-| **Snap Fit** `plastic.snap_fit` | Length, Thickness, Width, Catch Depth, Catch Length, Base Height | arrow for Length; marker for the position, only with Placement handles on | partly | arrows for Width, Thickness, Catch Depth and Catch Length | medium | M | [plastic-handles](new-plastic-handles.md) | `dialogs_plastic.rs:94, 224` |
+| **Snap Fit** `plastic.snap_fit` | Length, Thickness, Width, Catch Depth, Catch Length, Base Height | arrow for Length; marker for the position, only with Placement handles on, then also a ring for the catch direction | partly | arrows for Width, Thickness, Catch Depth and Catch Length | medium | M | [plastic-handles](new-plastic-handles.md) | `dialogs_plastic.rs:94, 224` |
 
 Not useful, with the reason:
 

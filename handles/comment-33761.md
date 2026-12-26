@@ -1,6 +1,6 @@
 I went through all 3D tools and noted for each value of their windows whether it has a handle, needs one or does not need one. The list is in main-issue.md. It does not describe a new handle system. It only collects what each tool needs, so that the later steps here can use it.
 
-In short: 96 tools have at least one value that suits a handle. 14 are complete, 26 have some, 56 have none. Read in the code of `main` at `bbf3c1b300`.
+In short: 96 tools have at least one value that suits a handle. 14 are complete, 26 have some, 56 have none. Read in the code of `main` at `bbf3c1b300`. The tools of the new issues are also checked in the web app 0.73.0.
 
 **Which case belongs to which list**
 
@@ -30,4 +30,4 @@ I do not suggest adding rows to the 85 cases. The list there is a frozen baselin
 
 1. #36696 (Rib, Web) and #41203 (base shapes) add straight arrows with the code of today. May other tools do the same for straight arrows and turn handles until the shared presenter from #34576 is in? Each change would only name the place, the direction and the field, so it can be moved over easily.
 2. The table says "Keep count discrete" but there is no mark for a quantity. Is a stepped arrow at the last copy fine, or should the number itself be clicked?
-3. On `main`, pulling the arrow of a field with a formula replaces the formula by a number. The rule here is "Never overwrite the formula by dragging". May that go into the shared arrow function early, in one small pull request?
+3. Today pulling the arrow of a field with a formula replaces the formula by a number. In the web app 0.73.0, `a+2` in Distance of Extrude became `18.00 mm`. The rule here is "Never overwrite the formula by dragging". May that go into the shared arrow function early, in one small pull request?

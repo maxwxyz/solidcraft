@@ -8,6 +8,8 @@ I put holes on a circle and pull the pattern open or closed. I pull a row longer
 
 ## Today
 
+Checked in the web app 0.73.0.
+
 | Tool | In the model | Where in the code |
 |---|---|---|
 | **Rectangular Pattern** | Arrows for the distance in both directions. Nothing for the quantity | `canvas.rs:1483`, `1761` |
