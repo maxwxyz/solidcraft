@@ -193,7 +193,7 @@ pub(crate) fn run(app: &mut SolveApp, item: &Item, p: &Value, bodies: &[String],
         "ui.navPreset" => {
             // Picked here, a preset sets what Preferences › Navigation sets for it.
             if let Some(preset) = crate::prefs::NAV_PRESETS.iter().find(|preset| p.get("preset").and_then(Value::as_str) == Some(preset.id)) {
-                app.preferences.navigation.choose_preset(preset);
+                crate::prefs::choose_nav_preset(&mut app.preferences, preset);
             }
         }
         "ui.findJoint" => {
