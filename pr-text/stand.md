@@ -1,7 +1,7 @@
 # Stand der Korrekturen zu den Hinweisen
 
 - #41203 (Hinweise 1 bis 3): Kopf `6f520b5f561fe1795fe000e5928808a0db1f7c03`, drei Commits auf `5f40407086`. **Es fehlt nichts.** Bestanden: `primitive` 128, `undo_` 192, `escape` 134, `typing` 32, `canvas::tests` 152, `dialog_drag` 1, `size_arrows` 1.
-- #41533 (Hinweise 4 bis 6, der Alt-Satz im Bohrungsabschnitt und der neue Hinweis zur verschobenen Fläche): Kopf `96e0717a6c252375395d215e2de4a874776c1927`, Fast-Forward von `593f49603c`, #41203 ist darin gemergt. **Es fehlen** die Aufnahme von `main` mit dem neuen Argument von `rotation_handle` und die Engine-Tests, die noch gebaut werden; die UI-Tests sind bestanden (`hole` 385, `place_gizmo` 169, `param` 251, `undo_` 192, `dialogs::` 529).
+- #41533 (Hinweise 4 bis 6, der Alt-Satz im Bohrungsabschnitt, der neue Hinweis zur verschobenen Fläche und `main`): Kopf `e7667698d96ef451aaaa2251259ff6f960f0e965`, Fast-Forward von `593f49603c`; #41203 und `main` `7032f8a737` sind darin gemergt, `rotation_handle` bekommt `Increments::Automatic`. **Es fehlen** Bau, Clippy und alle Tests nach dem Merge von `main` sowie die Engine-Tests; vor dem Merge (`96e0717a6c`) bestanden `hole` 385, `place_gizmo` 169, `param` 251, `undo_` 192, `dialogs::` 529.
 
 ## Antwortsätze
 
