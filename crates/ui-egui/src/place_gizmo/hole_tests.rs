@@ -798,7 +798,8 @@ fn several_holes_are_pulled_at_the_first() {
     assert!(near(&mut h, spots[0]) < near(&mut h, spots[1]), "at the first hole");
     let before = volume(&mut h);
     let from = screen(&mut h, spots[0]);
-    let to = screen(&mut h, spots[0] + right(&h));
+    let out = right(&h);
+    let to = screen(&mut h, spots[0] + out);
     let tip = [f64::from(tip.x), f64::from(tip.y)];
     h.step(&json!({"drag": [tip, [tip[0] + to[0] - from[0], tip[1] + to[1] - from[1]]], "steps": 12})).unwrap();
     h.settle();
