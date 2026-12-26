@@ -285,4 +285,36 @@ fn a_hostile_file_is_read_and_its_list_stays_short() {
     let stated: std::collections::BTreeSet<u64> = list.iter().map(|a| a.entity).collect();
     assert_eq!(stated.len(), 1000);
     assert!(list.len() < ex.entities.len() + 1000, "{}", list.len());
+    assert_eq!(list.len() + list.iter().map(|a| a.further).sum::<usize>(), 1_000_000, "the values not listed are counted");
+}
+
+/// The values an attribute gives and the list does not name are counted on the last one it names,
+/// and only there: here the file has 13 entities, so 13 values besides each attribute's first one.
+#[test]
+fn values_left_out_of_the_list_are_counted_on_the_last_one_named() {
+    let mut entities = String::from("#200=DESCRIPTIVE_REPRESENTATION_ITEM('','x');\n");
+    entities += &format!("#201=REPRESENTATION('',({}),#5);\n", vec!["#200"; 20].join(","));
+    for k in [210, 220] {
+        entities += &format!("#{k}=PROPERTY_DEFINITION('a','',#12);\n#{}=PROPERTY_DEFINITION_REPRESENTATION(#{k},#201);\n", k + 1);
+    }
+    let ex = file(&entities);
+    assert_eq!(ex.entities.len(), 13);
+    let further = |entity: u64| read(&ex).iter().filter(|a| a.entity == entity).map(|a| a.further).collect::<Vec<_>>();
+    assert_eq!(further(210), [vec![0; 12], vec![7]].concat());
+    assert_eq!(further(220), [19]);
+}
+
+/// Thousands of attributes that share one representation of 400,000 entries that are no items are
+/// read in the time one of them takes, and each has one row without a value.
+#[test]
+fn a_long_representation_many_attributes_share_is_walked_once() {
+    let mut shared = format!("#5001=REPRESENTATION('',({}),#5);\n", vec!["$"; 400_000].join(","));
+    for k in 0..20_000 {
+        shared += &format!("#{}=PROPERTY_DEFINITION('a','',#12);\n#{}=PROPERTY_DEFINITION_REPRESENTATION(#{0},#5001);\n", 6000 + 2 * k, 6001 + 2 * k);
+    }
+    let ex = file(&shared);
+    let start = std::time::Instant::now();
+    let list = read(&ex);
+    assert!(start.elapsed().as_secs_f64() < 3.0, "{:?}", start.elapsed());
+    assert!(list.len() == 20_000 && list.iter().all(|a| a.item.is_none() && a.further == 0));
 }

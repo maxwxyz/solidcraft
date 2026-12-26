@@ -5388,6 +5388,54 @@ fn a_place_given_only_from_further_up_places_the_part() {
     assert!(two_axles.warnings.len() == 1 && two_axles.warnings[0].contains("have a position given for one placement only (first \"Wheel\", #700)"));
 }
 
+/// Which record comes first in the file changes nothing of where a part is. The train names the
+/// axle in its car and the car names the wheel in its axle, each with the only place the file
+/// gives it: the axle is where the train has it, and its wheel's place, which is from the car, is
+/// said not to be kept. It moved the wheel by both places when the wheel's record had the lower
+/// number. Two records that place one wheel do when they agree, and else neither does.
+#[test]
+fn places_given_from_further_up_do_not_depend_on_the_records_numbers() {
+    const TRAIN: (u64, u64) = (290, 296);
+    let place =
+        |id: u64, of: u64, parent, child, at| usage_place(id, parent, child, at).replace(&format!("('','',#{id})"), &format!("('','',#{of})"));
+    let corners = |text: &str| {
+        let imp = step_import(text).unwrap();
+        (imp.bodies.iter().map(low_corner).map(|c| [c.x, c.y, c.z]).collect::<Vec<_>>(), imp.warnings.clone())
+    };
+    let close = |a: &[[f64; 3]], b: &[[f64; 3]]| a.len() == b.len() && a.iter().flatten().zip(b.iter().flatten()).all(|(a, b)| (a - b).abs() < 1e-6);
+    // The car in a train, with one axle; neither the car, the axle nor its left wheel has a place.
+    let train = product(TRAIN.0, "Train")
+        + "#296=SHAPE_REPRESENTATION('',(#298),#20);\n#297=SHAPE_DEFINITION_REPRESENTATION(#294,#296);\n#298=AXIS2_PLACEMENT_3D('',#66,$,$);\n\
+           #800=NEXT_ASSEMBLY_USAGE_OCCURRENCE('Car','Car','',#290,#90,$);\n";
+    for (axle, wheel) in [(700, 750), (750, 700)] {
+        let more = format!(
+            "#{axle}=SPECIFIED_HIGHER_USAGE_OCCURRENCE('A0','Axle 0','',#290,#70,$,#800,#600);\n#{wheel}=SPECIFIED_HIGHER_USAGE_OCCURRENCE('W0','Wheel 0','',#90,#50,$,#600,#620);\n"
+        ) + &place(710, axle, TRAIN, AXLE, [0.0, 0.0, 7.0])
+            + &place(760, wheel, CAR, WHEEL, [5.0, 0.0, 0.0]);
+        let (at, warnings) = corners(&without_records(&car(&(train.clone() + &more)), &[606, 626, 610, 616]));
+        assert!(close(&at, &[[0.0, 0.0, 7.0], [0.0, 30.0, 7.0]]), "axle #{axle}, wheel #{wheel}: {at:?}");
+        assert!(
+            warnings.len() == 1
+                && warnings[0].starts_with("1 component(s) deeper in the assembly have a position given for one placement only (first \"Wheel\""),
+            "{warnings:?}"
+        );
+    }
+    // Two records of one path.
+    let twice = |first: [f64; 3], second: [f64; 3]| {
+        let named: String =
+            [700, 701].map(|id| format!("#{id}=SPECIFIED_HIGHER_USAGE_OCCURRENCE('W0','Wheel 0','',#90,#50,$,#600,#620);\n")).concat();
+        let more = named + &place(710, 700, CAR, WHEEL, first) + &place(760, 701, CAR, WHEEL, second);
+        corners(&without_records(&car(&more), &[606, 626, 610, 616]))
+    };
+    let (at, warnings) = twice([5.0, 6.0, 7.0], [5.0, 6.0, 7.0]);
+    assert!(close(&at, &[[5.0, 6.0, 7.0], [0.0, 30.0, 0.0]]) && warnings.is_empty(), "{at:?}, {warnings:?}");
+    for (first, second) in [([5.0, 6.0, 7.0], [8.0, 6.0, 7.0]), ([8.0, 6.0, 7.0], [5.0, 6.0, 7.0])] {
+        let (at, warnings) = twice(first, second);
+        assert!(close(&at, &[[0.0, 0.0, 0.0], [0.0, 30.0, 0.0]]), "{first:?}, {second:?}: {at:?}");
+        assert!(warnings.len() == 1 && warnings[0].starts_with("2 component(s) deeper in the assembly have a position"), "{warnings:?}");
+    }
+}
+
 /// A wheel whose axle is not in the file, which nothing else uses, still comes in, and the message
 /// names it: the record that names it from the car says no path to it.
 #[test]
@@ -10589,6 +10637,194 @@ fn the_checks_heal_a_shared_import_once_they_end() {
     assert_eq!(again.map(|h| h.digest()), Some(heals.digest()), "the same heal every time");
 }
 
+/// This thread's import checks wait for it while the guard lives
+/// ([`ImportChecks::defer_on_this_thread`]), as the browser's page's do.
+struct DeferredHere(bool);
+
+impl DeferredHere {
+    fn on() -> DeferredHere {
+        DeferredHere(ImportChecks::defer_on_this_thread(true))
+    }
+}
+
+impl Drop for DeferredHere {
+    fn drop(&mut self) {
+        ImportChecks::defer_on_this_thread(self.0);
+    }
+}
+
+/// The browser's page has no thread for an import's checks: they wait for it
+/// ([`ImportChecks::defer_on_this_thread`]) and its frames run them, a part at a time
+/// ([`ImportChecks::run_deferred`]), from the frame after the import shows. They find and heal
+/// exactly what a run on threads does: the same notes and warnings in the same order, the same
+/// bodies healed and the same digest.
+#[test]
+fn checks_that_wait_for_their_thread_run_between_frames_and_heal_the_same() {
+    let hair = hair_step_body(3e-4, 1e-3);
+    let stretch: M4 = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 2.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
+    let at = [translation([5.0, 0.0, 0.0]), stretch, IDENTITY, translation([0.0, 7.0, 0.0])];
+    let found = |issues: Vec<ImportIssue>, heals: Option<Arc<ImportHeals>>| {
+        let heals = heals.expect("healed");
+        let bodies: Vec<_> = heals.bodies().iter().map(|b| (b.index, b.body.record().clone(), b.face_origin.clone())).collect();
+        (issues, heals.digest(), bodies)
+    };
+    let (issues, heals) = heal_run(&hair, &at, 2);
+    let on_threads = found(issues, heals);
+
+    let _defer = DeferredHere::on();
+    let (jobs, heals) = part_jobs(&hair, &at);
+    let parts = jobs.len();
+    let checks = ImportChecks::start(jobs, heals, 2, None);
+    let stage = |checks: &ImportChecks| checks.progress().map(|p| (p.stage, p.done, p.total));
+    assert_eq!(stage(&checks), Some((ImportCheckStage::Checking, 0, parts)), "the operations panel shows it waiting");
+    assert!(ImportChecks::run_deferred(|| true), "the frame the import shows in runs none of it");
+    assert!(ImportChecks::hold_deferred() && ImportChecks::hold_deferred(), "frames that open a file first run none of it");
+    assert!(ImportChecks::run_deferred(|| true), "nor the frame after them, which draws what they opened");
+    assert_eq!(stage(&checks), Some((ImportCheckStage::Checking, 0, parts)));
+    assert!(ImportChecks::run_deferred(|| false), "a frame out of time still runs one part");
+    assert_eq!(stage(&checks), Some((ImportCheckStage::Checking, 1, parts)));
+    let mut frames = 1;
+    while ImportChecks::run_deferred(|| false) {
+        frames += 1;
+        assert!(frames <= 2 * parts, "the checks end");
+    }
+    // One frame for each part's check and one for the heal of the part they fail; the frame that
+    // takes them together ends the run.
+    assert_eq!(frames, parts + 1);
+    assert!(!checks.is_running());
+    assert!(found((*checks.issues().expect("ended")).clone(), checks.heals()) == on_threads, "the same as on threads");
+}
+
+/// Deferred checks have no thread to wait for: a waiter runs what is left of them there and then,
+/// with the same result, and a waiter that stops leaves the rest for the frames. A Cancel ends
+/// them stopped, keeping nothing, and checks nobody holds any more are dropped without running.
+#[test]
+fn a_waiter_runs_deferred_checks_and_a_cancel_or_a_drop_ends_them() {
+    let hair = hair_step_body(3e-4, 1e-3);
+    let at = [IDENTITY, translation([20.0, 0.0, 0.0])];
+    let (want, want_heals) = heal_run(&hair, &at, 2);
+    let want_digest = want_heals.expect("healed").digest();
+
+    let _defer = DeferredHere::on();
+    let start = || {
+        let (jobs, heals) = part_jobs(&hair, &at);
+        ImportChecks::start(jobs, heals, 2, None)
+    };
+    let checks = start();
+    assert_eq!(checks.wait_until(|| true), ImportCheckWait::Stopped, "a waiter stopped already runs nothing");
+    assert_eq!(checks.progress().map(|p| p.done), Some(0));
+    let mut asked = 0;
+    let one_part = || {
+        asked += 1;
+        asked > 1
+    };
+    assert_eq!(checks.wait_until(one_part), ImportCheckWait::Stopped, "one part, then the waiter stops");
+    assert_eq!(checks.progress().map(|p| p.done), Some(1), "the rest is left for the frames");
+    assert_eq!(checks.wait().as_deref(), Some(&want), "a waiter runs the rest");
+    assert_eq!(checks.heals().map(|h| h.digest()), Some(want_digest));
+    assert!(!ImportChecks::run_deferred(|| true) && !ImportChecks::run_deferred(|| true), "nothing is left for the frames");
+
+    let cancelled = start();
+    cancelled.cancel();
+    assert_eq!(cancelled.wait(), None, "a cancelled run keeps nothing it found");
+    assert!(cancelled.stopped() && cancelled.heals().is_none());
+
+    drop(start());
+    assert!(!ImportChecks::run_deferred(|| true) && !ImportChecks::run_deferred(|| true), "checks nobody holds are not run");
+}
+
+/// A waiter whose own stop token stops while it runs deferred checks stops after that part, as
+/// it would while waiting for a thread: it returns Stopped, the rest is left for the frames, and
+/// the run goes on. The deferred checks run under the run's own tokens, not the waiter's.
+#[test]
+fn a_waiter_stopped_by_its_own_token_leaves_the_deferred_checks() {
+    let hair = hair_step_body(3e-4, 1e-3);
+    let at = [IDENTITY, translation([20.0, 0.0, 0.0])];
+    let (want, _) = heal_run(&hair, &at, 2);
+
+    let _defer = DeferredHere::on();
+    let (jobs, heals) = part_jobs(&hair, &at);
+    let checks = ImportChecks::start(jobs, heals, 2, None);
+    let token = solidcraft_smlib::stop::Stop::new();
+    let stopper = token.clone();
+    let mut asked = 0;
+    // The waiter's closure never says stop: its token stops when the first part is done.
+    let waited = token.within(|| {
+        checks.wait_until(|| {
+            asked += 1;
+            if asked > 1 {
+                stopper.stop();
+            }
+            false
+        })
+    });
+    assert_eq!(waited, ImportCheckWait::Stopped, "the waiter's own token stops it");
+    assert_eq!(checks.progress().map(|p| p.done), Some(1), "the rest is left for the frames");
+    assert!(!checks.cancelling(), "the run goes on");
+    assert_eq!(checks.wait().as_deref(), Some(&want), "a waiter runs the rest");
+}
+
+/// The model that shows an import may let its bodies' kernel forms go before their deferred
+/// checks run (#19629). The checks and the heal run on the forms the read left, as they would
+/// have in the read, not on forms made again from the record, which are not always the same
+/// (a part keeps the form SMLib made of the file).
+#[test]
+fn deferred_checks_run_on_the_forms_the_read_left() {
+    let hair = hair_step_body(3e-4, 1e-3);
+    assert!(crate::validation::failing_check(&hair).unwrap().failure().is_some(), "the check makes the part's SMLib form");
+    let form = hair.smlib.get().expect("the part's SMLib form");
+
+    let _defer = DeferredHere::on();
+    let (jobs, heals) = part_jobs(&hair, &[IDENTITY, translation([20.0, 0.0, 0.0])]);
+    let checks = ImportChecks::start(jobs, heals, 1, None);
+    hair.release_kernel_form();
+    assert!(hair.smlib.get().is_none(), "the model let the form go");
+    let mut frames = 0;
+    while ImportChecks::run_deferred(|| true) {
+        frames += 1;
+        assert!(frames < 10, "the checks end");
+    }
+    assert!(hair.smlib.get().is_some_and(|kept| Arc::ptr_eq(&kept, &form)), "the read's form, not one made again");
+    assert!(checks.heals().is_some(), "healed as before");
+}
+
+/// A read on a thread whose checks wait (the browser's page) gives its parts as read without
+/// checking them in its steps, with their check still to run; run between frames after, the
+/// check finds what a read with no threads finds checking them in its steps.
+#[test]
+fn a_read_whose_checks_wait_gives_its_parts_before_their_check() {
+    let text = lifted_bezier_block(2e-3);
+    let read = |text: &str| {
+        let mut reading = StepReading::with_workers(text, 1).unwrap();
+        let mut steps = 0;
+        while reading.step() {
+            steps += 1;
+        }
+        let jobs = reading.rd.check_jobs.len();
+        (steps, jobs, reading.finish_checking(None).unwrap())
+    };
+    let (inline_steps, jobs, inline) = read(&text);
+    assert!(jobs > 0 && !inline.report.checks.is_running());
+    let inline = settled(inline).unwrap();
+    assert!(inline.report.issues.iter().any(|i| i.kind == IssueKind::NeedsRepair), "{:?}", inline.warnings);
+
+    let _defer = DeferredHere::on();
+    let (steps, _, imp) = read(&text);
+    assert_eq!(steps + jobs, inline_steps, "no step checks a part");
+    assert!(imp.report.checks.is_running(), "the check is still to run");
+    let mut frames = 0;
+    while ImportChecks::run_deferred(|| true) {
+        frames += 1;
+        assert!(frames < 10, "the check ends");
+    }
+    assert!(!imp.report.checks.is_running());
+    let imp = settled(imp).unwrap();
+    assert_eq!(imp.warnings, inline.warnings);
+    assert_eq!(imp.report.issues, inline.report.issues);
+    assert_eq!(imp.bodies.len(), inline.bodies.len());
+    assert!(imp.bodies.iter().zip(&inline.bodies).all(|(a, b)| a.body.record() == b.body.record()));
+}
+
 /// #17708 review: the heal is the part every instance shares, so a placement whose check passed
 /// on the part as read and fails (or cannot run) on the healed part keeps the part as read for
 /// all of them: no heal, and the part's own check still says it needs repair.
@@ -14365,7 +14601,7 @@ fn fates(attributes: &FileAttributes) -> Vec<(&str, AttributeFate)> {
 /// has its reason. What is given twice is counted once as kept.
 #[test]
 fn every_attribute_a_file_states_says_what_became_of_it() {
-    use AttributeFate::{Material, Metadata, Unused};
+    use AttributeFate::{Material, Metadata, Property, Unused};
     let text = |value: &str| format!("DESCRIPTIVE_REPRESENTATION_ITEM('','{value}')");
     let long = "x".repeat(5000);
     let more = property(800, "coating", "#50", &text("ZnNi"))
@@ -14393,19 +14629,19 @@ fn every_attribute_a_file_states_says_what_became_of_it() {
     let fate = |name: &str| listed.iter().filter(|a| a.name == name).map(|a| a.fate).collect::<Vec<_>>();
     // `material` is also what the designation is called: the part's text, then the designation.
     for (name, expected) in [
-        ("drawing_number", vec![Metadata]),
-        ("material", vec![Metadata, Unused(AttributeUnused::MaterialForm)]),
+        ("drawing_number", vec![Property(0)]),
+        ("material", vec![Metadata(0), Unused(AttributeUnused::MaterialForm)]),
         ("material name", vec![Material(0)]),
         ("density", vec![Material(0)]),
         ("thermal expansion", vec![Unused(AttributeUnused::MaterialValue)]),
-        ("coating", vec![Metadata, Unused(AttributeUnused::OtherValueKept), Unused(AttributeUnused::OtherValueKept)]),
+        ("coating", vec![Property(0), Unused(AttributeUnused::OtherValueKept), Unused(AttributeUnused::OtherValueKept)]),
         ("coat thickness", vec![Unused(AttributeUnused::NotText)]),
         ("license", vec![Unused(AttributeUnused::ReservedName)]),
         ("note", vec![Unused(AttributeUnused::ValueNotUsable)]),
-        ("part_number", vec![Metadata]),
-        ("revision", vec![Metadata]),
+        ("part_number", vec![Metadata(0)]),
+        ("revision", vec![Metadata(0)]),
         // The part's own, the product's and the formation's.
-        ("description", vec![Metadata, Unused(AttributeUnused::OtherValueKept), Unused(AttributeUnused::OtherValueKept)]),
+        ("description", vec![Metadata(0), Unused(AttributeUnused::OtherValueKept), Unused(AttributeUnused::OtherValueKept)]),
     ] {
         assert_eq!(fate(name), expected, "{name}");
     }
@@ -14435,7 +14671,7 @@ fn every_attribute_a_file_states_says_what_became_of_it() {
 /// place has no component. A read of one body lists those of its part alone.
 #[test]
 fn attributes_are_told_by_part_and_for_one_body() {
-    use AttributeFate::{Material, Metadata, Unused};
+    use AttributeFate::{Material, Property, Unused};
     let text = |value: &str| format!("DESCRIPTIVE_REPRESENTATION_ITEM('','{value}')");
     let mut t = String::from(HEAD) + &cube_entities() + &context(20, "(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.))") + MATERIAL_UNITS;
     t += &(product(50, "Steel part") + &product(70, "Light part") + &product(90, "Unplaced"));
@@ -14447,9 +14683,9 @@ fn attributes_are_told_by_part_and_for_one_body() {
     t += TAIL;
     let imp = step_import(&t).unwrap();
     let by_part = |part: &str| imp.attributes.listed.iter().filter(|a| a.part == part).map(|a| (a.name.as_str(), a.fate)).collect::<Vec<_>>();
-    let steel = [("material name", Material(0)), ("density", Material(0)), ("colour code", Metadata)];
+    let steel = [("material name", Material(0)), ("density", Material(0)), ("colour code", Property(0))];
     assert_eq!(by_part("Steel part"), steel);
-    let light = [("material name", Material(1)), ("density", Material(1)), ("colour code", Metadata), ("count", Unused(AttributeUnused::NotText))];
+    let light = [("material name", Material(1)), ("density", Material(1)), ("colour code", Property(1)), ("count", Unused(AttributeUnused::NotText))];
     assert_eq!(by_part("Light part"), light);
     assert_eq!(by_part("Unplaced"), [("colour code", Unused(AttributeUnused::NoComponent))]);
 
@@ -14478,12 +14714,110 @@ fn thousands_of_attributes_are_counted_and_the_first_listed() {
     let imp = step_import(&product_with_metadata().replace(TAIL, &(more + TAIL))).unwrap();
     let count = |why| imp.attributes.counts.iter().find(|(fate, _)| *fate == AttributeFate::Unused(why)).map(|(_, n)| *n);
     assert_eq!(count(AttributeUnused::NotText), Some(EACH));
-    let unused = imp.attributes.listed.iter().filter(|a| matches!(a.fate, AttributeFate::Unused(_))).count();
-    assert_eq!(unused, FileAttributes::LISTED);
+    // The first of the measures, and then the first of the texts, which are left out for another reason.
+    let listed = |why| imp.attributes.listed.iter().filter(|a| a.fate == AttributeFate::Unused(why)).count();
+    assert_eq!(listed(AttributeUnused::NotText), FileAttributes::LISTED);
+    assert_eq!(listed(AttributeUnused::ValueNotUsable), FileAttributes::LISTED_EACH);
     assert!(imp.attributes.listed.iter().all(|a| a.name.len() <= 260));
     let grouped: Vec<&String> = imp.warnings.iter().filter(|w| w.contains("no text value")).collect();
     let [one] = grouped[..] else { panic!("one warning for all of them: {}", grouped.len()) };
     assert!(one.starts_with("3000 properties have no text value; skipped: `0 é") && one.ends_with(" …") && one.len() < 1000, "{one}");
+}
+
+/// A shape aspect's material is on the body that has it, whichever of the aspect's solids that is
+/// (#36637 review): the first one here has another aspect's material, and a surface model comes in as
+/// its shells, a closed one beside an open one, each a body of its own.
+#[test]
+fn a_shape_aspects_material_is_found_on_any_of_its_bodies() {
+    use AttributeFate::{Material, Unused};
+    let aspect = |id: u64, items: &str| {
+        format!(
+            "#{id}=SHAPE_ASPECT('','',#54,.F.);\n#{}=PROPERTY_DEFINITION('','',#{id});\n#{}=SHAPE_REPRESENTATION('',({items}),#20);\n\
+             #{}=SHAPE_DEFINITION_REPRESENTATION(#{0},#{1});\n",
+            id + 1,
+            id + 2,
+            id + 3
+        )
+    };
+    let read = |entities: &str| {
+        let head = String::from(HEAD) + &cube_entities() + &context(20, "(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.))");
+        let imp = step_import(&(head + MATERIAL_UNITS + &product(50, "Plate") + entities + TAIL)).unwrap();
+        let bodies: Vec<_> = imp.bodies.iter().map(|b| (b.source_item, b.material.clone())).collect();
+        let fates: Vec<_> = imp.attributes.listed.iter().map(|a| a.fate).collect();
+        (bodies, fates)
+    };
+    let two = "#102=MANIFOLD_SOLID_BREP('',#100);\n#60=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#101,#102),#20);\n\
+               #61=SHAPE_DEFINITION_REPRESENTATION(#54,#60);\n"
+        .to_string()
+        + &aspect(40, "#101")
+        + &aspect(45, "#101,#102")
+        + &material_property(700, "#40", "Brass", "8500.")
+        + &material_property(720, "#45", "Steel", "7850.")
+        + &material_property(740, "#45", "Lead", "11340.");
+    let (bodies, fates) = read(&two);
+    assert_eq!(bodies, [(101, file_material("Brass", 8.5)), (102, file_material("Steel", 7.85))]);
+    let other = Unused(AttributeUnused::MaterialValue);
+    assert_eq!(fates, [Material(0), Material(0), Material(1), Material(1), other, other]);
+
+    let cube = cube_entities();
+    let face = cube.lines().find(|l| l.contains("=ADVANCED_FACE(")).and_then(|l| l.split('=').next()).unwrap();
+    let model = format!(
+        "#130=OPEN_SHELL('',({face}));\n#110=SHELL_BASED_SURFACE_MODEL('Plate',(#100,#130));\n\
+         #60=MANIFOLD_SURFACE_SHAPE_REPRESENTATION('',(#110),#20);\n#61=SHAPE_DEFINITION_REPRESENTATION(#54,#60);\n"
+    ) + &aspect(40, "#110")
+        + &material_property(700, "#40", "Brass", "8500.");
+    let (bodies, fates) = read(&model);
+    assert_eq!(bodies, [(100, file_material("Brass", 8.5)), (110, file_material("Brass", 8.5))]);
+    assert_eq!(fates, [Material(0), Material(0)]);
+
+    // An aspect of nothing that came in as a body has its material on none.
+    let none = "#60=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#101),#20);\n#61=SHAPE_DEFINITION_REPRESENTATION(#54,#60);\n".to_string()
+        + &aspect(40, &face)
+        + &material_property(700, "#40", "Brass", "8500.");
+    assert_eq!(read(&none).1, [Unused(AttributeUnused::NoBody); 2]);
+}
+
+/// Every body's and every product's values are listed, however many there are before them, so what
+/// the design loses of a late part can be named (#36637 review).
+#[test]
+fn the_values_of_a_part_after_many_others_are_listed() {
+    const PARTS: usize = 130;
+    let mut t = String::from(HEAD) + &cube_entities() + &context(20, "(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.))") + MATERIAL_UNITS;
+    t += "#60=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#101),#20);\n";
+    for k in 0..PARTS as u64 {
+        let pd = 10_000 + 100 * k;
+        t += &product(pd, &format!("Part {k}"));
+        t += &format!("#{}=SHAPE_DEFINITION_REPRESENTATION(#{},#60);\n", pd + 10, pd + 4);
+        t += &material_property(pd + 20, &format!("#{pd}"), "Steel", "7850.");
+        t += &property(pd + 30, "colour code", &format!("#{pd}"), "DESCRIPTIVE_REPRESENTATION_ITEM('','RAL 7035')");
+    }
+    let imp = step_import(&(t + TAIL)).unwrap();
+    assert_eq!((imp.bodies.len(), imp.tree.len()), (PARTS, PARTS));
+    let listed: std::collections::BTreeSet<AttributeFate> = imp.attributes.listed.iter().map(|a| a.fate).collect();
+    for k in 0..PARTS {
+        assert!(listed.contains(&AttributeFate::Material(k)) && listed.contains(&AttributeFate::Property(k)), "part {k}");
+    }
+}
+
+/// The values of a representation that are not looked at one by one are still counted, and the text
+/// the part's metadata has is told as kept wherever it is among them (#36637 review).
+#[test]
+fn values_that_are_not_listed_are_counted() {
+    const EACH: usize = 1000;
+    let mut more = String::from("#900=DESCRIPTIVE_REPRESENTATION_ITEM('','x');\n#901=BOOLEAN_REPRESENTATION_ITEM('',.T.);\n");
+    more += &format!("#902=REPRESENTATION('',({},#900),#20);\n", vec!["#901"; EACH - 1].join(","));
+    for k in 0..EACH as u64 {
+        let id = 10_000 + 2 * k;
+        more += &format!("#{id}=PROPERTY_DEFINITION('note {k}',$,#50);\n#{}=PROPERTY_DEFINITION_REPRESENTATION(#{id},#902);\n", id + 1);
+    }
+    let plain = step_import(&product_with_metadata()).unwrap();
+    let imp = step_import(&product_with_metadata().replace(TAIL, &(more + TAIL))).unwrap();
+    let total = |imp: &crate::StepImport| imp.attributes.counts.iter().map(|(_, n)| n).sum::<usize>();
+    assert_eq!(total(&imp) - total(&plain), EACH * EACH);
+    let of = |imp: &crate::StepImport| imp.attributes.counts.iter().find(|(fate, _)| *fate == AttributeFate::Property(0)).map_or(0, |(_, n)| *n);
+    let kept = imp.tree[0].metadata.properties.len();
+    assert!(kept > 100, "{kept}");
+    assert_eq!(of(&imp), kept, "as many as the metadata has");
 }
 
 /// A tapered tube, radius 4 at z = 0 and 1 at z = 14, its wall one closed cubic B-spline surface
