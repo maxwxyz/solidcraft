@@ -6,7 +6,7 @@ Alle neuen Köpfe sind über diesen Zweig per SHA erreichbar. Jeder ist ein Fast
 | PR | Zweig | Alter Kopf | Neuer Kopf | Gelaufen | Fehlt noch |
 |---|---|---|---|---|---|
 | #40280 | `claude/tolerance-move-calculation` | `04b780937c1215f385cd6fea19f7da928a395310` | `b0743ba4251f79293423c141f4dac6fe883dec54` | Inhalt verglichen, Format | `cargo check` für feature-tolerance und engine |
-| #40281 | `claude/tolerance-study-evaluate` | `fb558ac848b98f7c7e6c40850802640b44e7c7cd` | `44fad83972f9f483e418eefdb63a75aa23117973` | Inhalt verglichen, Format | `cargo check` für feature-tolerance und engine |
+| #40281 | `claude/tolerance-study-evaluate` | `fb558ac848b98f7c7e6c40850802640b44e7c7cd` | `44fad83972f9f483e418eefdb63a75aa23117973` | Inhalt verglichen, Format, `cargo check` für feature-tolerance und engine | nichts |
 | #40292 | `claude/tolerance-solve-value` | `a6917cb166db1b7ea7b148ba1e21655803736797` | `d77c17a624d7373195e14d1e47ff5c126d0bfd47` | Inhalt verglichen, Format | `cargo check` für feature-tolerance und engine |
 | #40295 | `claude/tolerance-process-kinds` | `1e826c6595dc90db1295de1b6bb0b13bd594b149` | `ccbd6536d186764ea44a91f2c6f00bf7fd0d587a` | Inhalt verglichen, Format, `cargo check` für feature-tolerance und engine | nichts |
 | #40296 | `claude/tolerance-simulation` | `858bad1664f1b0ceed96d0fd611664ca40ab1e08` | `51f235ccbd7987d0a4b02c1a896067e2bbeb15d8` | Inhalt verglichen, Format, `cargo check` für feature-tolerance und engine | nichts |
