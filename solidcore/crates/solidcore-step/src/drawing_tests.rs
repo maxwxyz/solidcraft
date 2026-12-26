@@ -118,6 +118,31 @@ fn nested_placements_are_applied_once_each() {
     assert_eq!((drawn.min, drawn.max), ([8.0, 20.0, 10.0], [10.0, 28.0, 10.0]));
 }
 
+/// A surface set with a place of its own is one record of several types, each with its own
+/// attributes. It reads as the plain set does, moved by that place.
+#[test]
+fn a_surface_set_with_its_own_place_is_read() {
+    let placed = |record: &str, own: &str, at: &str| {
+        format!(
+            "({record}({own})GEOMETRIC_REPRESENTATION_ITEM()REPOSITIONED_TESSELLATED_ITEM({at})REPRESENTATION_ITEM('')\
+             TESSELLATED_ITEM()TESSELLATED_SURFACE_SET(#16,4,()))"
+        )
+    };
+    let strips = with(
+        "COMPLEX_TRIANGULATED_SURFACE_SET('',#16,4,(),(),((1,2,4,3)),())",
+        &placed("COMPLEX_TRIANGULATED_SURFACE_SET", "(),((1,2,4,3)),()", "#17"),
+    );
+    let both = strips.replace("TRIANGULATED_SURFACE_SET('',#16,4,(),(),((1,2,3)))", &placed("TRIANGULATED_SURFACE_SET", "(),((1,2,3))", "#17"));
+    assert_ne!(strips, both);
+    let read = drawings(&(both + "#17=AXIS2_PLACEMENT_3D('',#61,#70,#72);\n"));
+    assert_eq!(read.not_read, Vec::<String>::new());
+    let [frame, datum] = [0, 1].map(|at| read.drawings[at].drawn.as_ref().unwrap());
+    assert_eq!((frame.points, frame.lines, frame.triangles), (8, 2, 2));
+    // The lines stay at the set's height, 5; the strip is 5 above them.
+    assert_eq!((frame.min, frame.max), ([10.0, 20.0, 5.0], [18.0, 22.0, 10.0]));
+    assert_eq!((datum.points, datum.triangles, datum.min, datum.max), (3, 1, [0.0, 0.0, 5.0], [8.0, 2.0, 5.0]));
+}
+
 /// Lines and circles given as curves: a circle's box is exact, not that of points on it.
 #[test]
 fn polylines_and_circles_have_exact_boxes() {
@@ -250,6 +275,8 @@ fn a_missing_view_link_or_plane_is_said_once() {
     assert_eq!((items(&read), read.not_read), (vec![10, 20], vec!["link #40: the annotation it names, #97, is not in the file".into()]));
     let read = drawings(&DRAWN.replace("#90=DRAUGHTING_MODEL('',(#10,#20,#75),#80);\n", ""));
     assert_eq!((items(&read), read.not_read), (vec![10, 20], vec!["draughting model #90 is not in the file: 2 of the file's links name it".into()]));
+    let read = drawings(&(DRAWN.to_owned() + "#95=MODEL_GEOMETRIC_VIEW('Section A','',#93,#97);\n"));
+    assert_eq!((items(&read), read.not_read), (vec![10, 20], vec!["view `Section A` (#95): its draughting model #97 is not in the file".into()]));
     let read = drawings(&with("ANNOTATION_PLANE('',(),#73,(#10,#20))", "ANNOTATION_PLANE('',(),#97,(#10))"));
     let why = "drawing `Flatness.1` (#10): its annotation plane #75 cannot be read: #97 is not in the file";
     assert_eq!((items(&read), read.not_read), (vec![10, 20], vec![why.into()]));
@@ -286,6 +313,17 @@ fn every_limit_is_said_once() {
     let read = drawings(&(DRAWN.to_owned() + &shared + "#83=CARTESIAN_POINT('',(0.,0.,0.));\n"));
     let [why] = read.not_read.as_slice() else { panic!("{:?}", read.not_read) };
     assert!(why.contains("take too much work to read") && (2..200).contains(&read.drawings.len()), "{why}: {}", read.drawings.len());
+
+    // Views that all list one plane, on which one callout has many occurrences.
+    let held = (0..2_000).map(|i| format!("#{}", 1000 + i)).collect::<Vec<_>>().join(",");
+    let occurrences: String = (0..2_000).map(|i| format!("#{}=TESSELLATED_ANNOTATION_OCCURRENCE('',(),#22);\n", 1000 + i)).collect();
+    let views: String = (0..2_000)
+        .map(|i| format!("#{}=(CHARACTERIZED_REPRESENTATION()DRAUGHTING_MODEL()REPRESENTATION('V',(#93,#201),#80));\n", 4000 + i))
+        .collect();
+    let planes = format!("#200=DRAUGHTING_CALLOUT('Wide',({held}));\n#201=ANNOTATION_PLANE('',(),#73,({held}));\n");
+    let read = drawings(&(DRAWN.to_owned() + &planes + &occurrences + &views));
+    let why = "drawing `Flatness.1` (#10): the file's drawings take too much work to read: this one and the 2 after it are left out";
+    assert_eq!((items(&read), read.not_read), (vec![], vec![why.into()]));
 
     let links: String = (0..MAX_LINES + 5).map(|i| format!("#{}=DRAUGHTING_MODEL_ITEM_ASSOCIATION('','',#30,#90,#99);\n", 1000 + i)).collect();
     let read = drawings(&(DRAWN.to_owned() + &links));

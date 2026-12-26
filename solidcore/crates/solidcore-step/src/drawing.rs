@@ -195,7 +195,8 @@ impl<'a> File<'a> {
             return file;
         }
         let (mut models, mut linked) = (Vec::new(), Vec::new());
-        let mut view_names = HashMap::new();
+        // Draughting model → the view that names it, and what it is called there.
+        let mut view_names: BTreeMap<u64, (u64, &str)> = BTreeMap::new();
         for (&id, e) in &ex.entities {
             if e.has("DRAUGHTING_MODEL") {
                 models.push(id);
@@ -206,7 +207,7 @@ impl<'a> File<'a> {
             } else if e.has("MODEL_GEOMETRIC_VIEW") {
                 // (name, description, the view's camera, its draughting model)
                 if let (Some(name), Some(model)) = (e.params().first().and_then(Param::as_str), e.params().get(3).and_then(Param::as_ref_id)) {
-                    view_names.insert(model, name.trim());
+                    view_names.insert(model, (id, name.trim()));
                 }
             } else if e.has("DRAUGHTING_MODEL_ITEM_ASSOCIATION") || e.has("DRAUGHTING_MODEL_ITEM_ASSOCIATION_WITH_PLACEHOLDER") {
                 linked.push(id);
@@ -262,8 +263,12 @@ impl<'a> File<'a> {
 
     /// The draughting models: their items' units, and the saved views (a model with a camera).
     /// `annotation` gets each occurrence a model lists that no callout holds.
-    fn read_models(&mut self, models: &[u64], view_names: &HashMap<u64, &str>, annotation: &mut HashMap<u64, u64>) {
+    fn read_models(&mut self, models: &[u64], view_names: &BTreeMap<u64, (u64, &str)>, annotation: &mut HashMap<u64, u64>) {
         let ex = self.ex;
+        for (model, (view, name)) in view_names.iter().filter(|(model, _)| ex.get(**model).is_none()) {
+            let name: String = name.chars().take(MAX_TEXT).collect();
+            self.say(format!("view `{name}` (#{view}): its draughting model #{model} is not in the file"));
+        }
         let mut views = Vec::new();
         for id in models {
             let Some(e) = ex.get(*id) else { continue };
@@ -280,7 +285,7 @@ impl<'a> File<'a> {
                 .find_map(|i| ex.get(*i).filter(|e| e.records.iter().any(|r| r.name.starts_with("CAMERA_MODEL_D3"))))
                 .map(|camera| own(camera, "REPRESENTATION_ITEM", 0).first().and_then(Param::as_str).unwrap_or("").trim());
             let missing = items.iter().find(|i| ex.get(**i).is_none());
-            let given = [view_names.get(id).copied(), Some(name_of(e)), camera].into_iter().flatten().find(|n| !n.is_empty());
+            let given = [view_names.get(id).map(|(_, name)| *name), Some(name_of(e)), camera].into_iter().flatten().find(|n| !n.is_empty());
             // A named model that lost an item and has no camera is a view that lost its camera.
             let is_view = camera.is_some() || view_names.contains_key(id) || (missing.is_some() && given.is_some());
             if let Some(missing) = missing {
@@ -314,10 +319,15 @@ impl<'a> File<'a> {
                 }
             }
             let mut shown: BTreeSet<u64> = items.iter().filter_map(|i| annotation.get(i)).copied().collect();
-            // A plane a view lists shows the annotations that lie on it.
+            // A plane a view lists shows the annotations that lie on it. Many views can list one
+            // plane, so its annotations count before they are gone through.
             let planes: BTreeSet<u64> = items.iter().copied().filter(|i| on_plane.contains_key(i)).collect();
-            shown.extend(planes.iter().filter_map(|i| on_plane.get(i)).flatten().map(|e| annotation.get(e).copied().unwrap_or(*e)));
+            let on_planes: usize = planes.iter().filter_map(|i| on_plane.get(i)).map(Vec::len).sum();
             // Over the limit nothing is read, which is said once.
+            if self.step(on_planes.saturating_mul(ITEM_STEPS)).is_err() {
+                return;
+            }
+            shown.extend(planes.iter().filter_map(|i| on_plane.get(i)).flatten().map(|e| annotation.get(e).copied().unwrap_or(*e)));
             if self.step(shown.len().saturating_mul(LINK_STEPS + name.len())).is_err() {
                 return;
             }
@@ -679,11 +689,13 @@ impl Walk<'_, '_> {
             *lines += p.get(1).and_then(Param::as_list).map_or(0, <[Param]>::len);
             return Ok(());
         }
-        if e.has("TRIANGULATED_SURFACE_SET") || e.has("COMPLEX_TRIANGULATED_SURFACE_SET") {
-            for p in e.params().iter().skip(4) {
+        let surfaces = [("TRIANGULATED_SURFACE_SET", false), ("COMPLEX_TRIANGULATED_SURFACE_SET", true)];
+        if let Some((set, runs)) = surfaces.into_iter().find(|(set, _)| e.has(set)) {
+            let (common, of_set) = (own(e, "TESSELLATED_SURFACE_SET", 1), own(e, set, 4));
+            for p in of_set {
                 self.entries(Some(p))?;
             }
-            let read = tessellated::drawn_triangles(ex, e, len).map_err(|why| format!("#{id}: {why}"))?;
+            let read = tessellated::drawn_triangles(ex, common, of_set, runs, len).map_err(|why| format!("#{id}: {why}"))?;
             self.count(read.positions.len(), read.triangles.len())?;
             read.positions.into_iter().for_each(|p| self.point([p.x, p.y, p.z]));
             return Ok(());
