@@ -22,7 +22,17 @@ Not part of this change:
 
 ## Validation
 
-Not finished yet, please keep this as a draft: the engine with this change has not been compiled or tested so far. The two new tests are in `crates/engine/src/cmd/delete.rs`.
+Built with the `ci` profile on Linux x86_64 at 23dfac997e, which holds the fixes for #41582, #41583 and #41584 together on `main` d3f0f86edc. The engine tests ran each in its own process, as in CI. The other crates were built from an earlier commit of the same branch with the same code in them.
+
+- The two new tests in `crates/engine/src/cmd/delete.rs` pass: `a_new_placement_does_not_take_a_deleted_ones_contacts_and_named_selections` and `what_is_kept_by_name_stays_with_its_placement_when_the_first_one_is_deleted`. Both also undo the delete and compare with the state before.
+- `solidcraft-engine`, all tests for delete, intended contacts, named selections, interference, clearance, placements, visibility, opacity and isolate: 636 passed, 0 failed, 10 ignored.
+- `solidcraft-doc`, all tests for component removal, placements and import defects: 53 passed, 0 failed, 2 ignored.
+- Clippy with `-D warnings` on the library code of `solidcraft-doc`, `solidcraft-engine` and `solidcraft-ui-egui`: no findings.
+- `cargo xtask lists`, `layers`, `mesh-decisions` and `ui-containers`: passed.
+
+The new tests were not run without the fix. The two examples of the issue show the wrong result in release 0.73.0, and the pictures below show the second one before and after.
+
+Not run: the full test suite, the browser build, and Clippy on the test code.
 
 ## Screenshots of the behavior
 
