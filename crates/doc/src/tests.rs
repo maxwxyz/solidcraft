@@ -4442,15 +4442,27 @@ fn self_referencing_construction_planes_are_errors() {
 
     // Directly its own first side.
     let mut doc = Document::new("selfplane");
-    doc.add_feature(FeatureKind::ConstructionPlane { plane: PlaneRef::Midplane { a: selfref(1), b: xz(), old_frame: false } }, Some("P1")).unwrap();
+    doc.add_feature(
+        FeatureKind::ConstructionPlane { plane: PlaneRef::Midplane { a: selfref(1), b: xz(), old_frame: false, other_bisector: false } },
+        Some("P1"),
+    )
+    .unwrap();
     let mut m = Model::new();
     m.evaluate(&doc);
     assert!(m.results.iter().any(|r| r.error.is_some()), "a plane that is its own side must report an error: {:?}", m.results);
 
     // Two planes that are each other's side.
     let mut doc = Document::new("twoplanes");
-    doc.add_feature(FeatureKind::ConstructionPlane { plane: PlaneRef::Midplane { a: selfref(2), b: xz(), old_frame: false } }, Some("P1")).unwrap();
-    doc.add_feature(FeatureKind::ConstructionPlane { plane: PlaneRef::Midplane { a: selfref(1), b: xz(), old_frame: false } }, Some("P2")).unwrap();
+    doc.add_feature(
+        FeatureKind::ConstructionPlane { plane: PlaneRef::Midplane { a: selfref(2), b: xz(), old_frame: false, other_bisector: false } },
+        Some("P1"),
+    )
+    .unwrap();
+    doc.add_feature(
+        FeatureKind::ConstructionPlane { plane: PlaneRef::Midplane { a: selfref(1), b: xz(), old_frame: false, other_bisector: false } },
+        Some("P2"),
+    )
+    .unwrap();
     let mut m = Model::new();
     m.evaluate(&doc);
     assert!(m.results.iter().any(|r| r.error.is_some()), "a two-plane cycle must report an error: {:?}", m.results);
@@ -4495,6 +4507,7 @@ fn a_midplane_parallel_to_a_world_plane_takes_that_world_planes_frame() {
                     a: Box::new(crate::construct::GeoRef::Face { at: face_at(20.), name: None, body: None }),
                     b: Box::new(crate::construct::GeoRef::Face { at: face_at(0.), name: None, body: None }),
                     old_frame: false,
+                    other_bisector: false,
                 },
             },
             Some("Mid"),
@@ -4529,6 +4542,7 @@ fn a_midplane_between_slightly_tilted_parallel_planes_keeps_its_tilt_and_origin(
                         a: Box::new(crate::construct::GeoRef::Plane { plane: PlaneRef::Construction { feature: a.into(), placement: None } }),
                         b: Box::new(crate::construct::GeoRef::Plane { plane: PlaneRef::Construction { feature: b.into(), placement: None } }),
                         old_frame: false,
+                        other_bisector: false,
                     },
                 },
                 Some("M"),
@@ -4560,6 +4574,7 @@ fn a_midplane_between_slightly_tilted_parallel_planes_keeps_its_tilt_and_origin(
                     a: Box::new(crate::construct::GeoRef::Plane { plane: PlaneRef::Construction { feature: a.into(), placement: None } }),
                     b: Box::new(crate::construct::GeoRef::Plane { plane: PlaneRef::Construction { feature: b.into(), placement: None } }),
                     old_frame: false,
+                    other_bisector: false,
                 },
             },
             Some("M"),
@@ -4584,6 +4599,7 @@ fn a_design_saved_before_the_midplane_frame_change_keeps_its_old_frame() {
         a: Box::new(crate::construct::GeoRef::Plane { plane: PlaneRef::Custom { plane: side } }),
         b: Box::new(crate::construct::GeoRef::Plane { plane: PlaneRef::Custom { plane: other } }),
         old_frame,
+        other_bisector: false,
     };
     let mut doc = Document::new("midplane");
     let mid = doc.add_feature(FeatureKind::ConstructionPlane { plane: midplane(false) }, Some("Mid")).unwrap();
@@ -10222,7 +10238,6 @@ fn normal_rib_to_next_face_stops_at_shelled_rounded_cavity() {
             depth: None,
             draft: None,
             pull: None,
-            extent: None,
             flip: false,
             web: false,
             normal: true,
@@ -10282,7 +10297,6 @@ fn normal_rib_to_next_face_stops_at_shelled_rounded_cavity() {
                 depth: None,
                 draft: None,
                 pull: None,
-                extent: None,
                 flip: false,
                 web: false,
                 normal: true,
@@ -10319,7 +10333,6 @@ fn normal_rib_to_next_face_stops_at_shelled_rounded_cavity() {
                 depth: None,
                 draft: None,
                 pull: None,
-                extent: None,
                 flip: false,
                 web: true,
                 normal: true,
@@ -10353,7 +10366,6 @@ fn normal_rib_to_next_face_stops_at_shelled_rounded_cavity() {
                 depth: Some("5 mm".into()),
                 draft: None,
                 pull: None,
-                extent: None,
                 flip: false,
                 web: false,
                 normal: true,
