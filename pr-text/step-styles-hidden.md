@@ -53,7 +53,7 @@ The same with GD&T: a block with a datum and a hidden pin, exported with `pmi`, 
 New tests:
 
 - `solidcore-step`: one `INVISIBILITY` lists the hidden bodies of all products, with a colour and without one. The file that shows every body has neither this record nor a null style.
-- `solidcraft-kernel-solidcore`: an overriding style wins for both orders of the records and in a chain, a face colour wins over the body's and that over the part's, and an overriding style shows the body again that only the replaced one hid. A hidden solid and a hidden surface go out and come back hidden, with and without a colour, with the same volume.
+- `solidcraft-kernel-solidcore`: an overriding style wins for both orders of the records and in a chain, a face colour wins over the body's and that over the part's, and an overriding style shows the body again that only the replaced one hid. A hidden solid and a hidden surface go out and come back hidden, with and without a colour, the solid with the same volume.
 - `solidcraft-engine`: a visible and a hidden body written with `file.export` and `file.export_step`, as one product per body, with named faces and from a list of bodies, and read back, `visible_only`, and the same bytes once the body is shown again. A component placed twice, hidden at one place and at both, read back with `file.insert_step` and `doc.open`. The reply's schema has the new field.
 - `solidcraft-ui-egui`: the status line after an export with a hidden body.
 
