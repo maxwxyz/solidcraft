@@ -194,7 +194,6 @@ pub(super) fn owns_drag(
         && !drawing_workspace::placing_note(app)
         && !drawing_workspace::placing_balloon(app)
         && !drawing_workspace::placing_revision_tag(app)
-        && !drawing_workspace::edge_indication::takes_clicks(app)
         && !drawing_workspace::placing_centre_mark(app)
         && !drawing_workspace::placing_centre_line(app)
         && !drawing_workspace::placing_image(app)
@@ -225,8 +224,7 @@ fn in_tool(app: &SolveApp, hit: &drawing_scene::Hit, point: Vec2, band: f64) -> 
 
 /// Whether `kind` is placed on a sheet by a place of its own, so a drag moves it by itself
 /// (`drawing.object.move`): a dimension's text, a note (hole and hardware callouts are notes), a
-/// balloon, a GD&T frame or datum feature, an edge indication, a table, a revision tag, an image and a
-/// view's label. A
+/// balloon, a GD&T frame or datum feature, a table, a revision tag, an image and a view's label. A
 /// view drags by its own drag, which snaps; a centre mark or line sits on what it marks; a sheet
 /// sketch moves by editing it; the sheet's borders and title block stay put.
 pub(super) fn placed(kind: ObjectKind) -> bool {
@@ -237,7 +235,6 @@ pub(super) fn placed(kind: ObjectKind) -> bool {
             | ObjectKind::Balloon
             | ObjectKind::FeatureFrame
             | ObjectKind::DatumFeature
-            | ObjectKind::EdgeIndication
             | ObjectKind::PartsList
             | ObjectKind::RevisionTable
             | ObjectKind::RevisionTag

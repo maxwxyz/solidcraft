@@ -98,7 +98,6 @@ pub enum CheckedKind {
     FeatureFrame,
     DatumFeature,
     WeldAnnotation,
-    EdgeIndication,
 }
 
 /// The record a finding names.

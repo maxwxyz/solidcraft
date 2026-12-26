@@ -171,8 +171,6 @@ pub enum ObjectKind {
     DatumFeature,
     /// A weld symbol's strokes, fills, lettering and its leader to what it welds.
     WeldAnnotation,
-    /// An edge indication (ISO 13715): its symbol, limits and leader to the edge.
-    EdgeIndication,
     /// An export's provenance stamp: the line naming the design version it was made from, drawn
     /// only into an exported file, never on the sheet page.
     Provenance,
@@ -203,7 +201,6 @@ impl ObjectKind {
             ObjectKind::FeatureFrame => "FEATURE_FRAME",
             ObjectKind::DatumFeature => "DATUM_FEATURE",
             ObjectKind::WeldAnnotation => "WELD_ANNOTATION",
-            ObjectKind::EdgeIndication => "EDGE_INDICATION",
             ObjectKind::Provenance => "PROVENANCE",
         }
     }
@@ -225,8 +222,7 @@ impl ObjectKind {
             | ObjectKind::Balloon
             | ObjectKind::FeatureFrame
             | ObjectKind::DatumFeature
-            | ObjectKind::WeldAnnotation
-            | ObjectKind::EdgeIndication => 3,
+            | ObjectKind::WeldAnnotation => 3,
             ObjectKind::Note => match of {
                 DrawnFor::View => 3,
                 DrawnFor::Sheet => 5,

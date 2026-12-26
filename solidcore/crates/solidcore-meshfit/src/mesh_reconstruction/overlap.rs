@@ -18,8 +18,7 @@ use solidcore_kernel::{Brep, Result, SolidError};
 
 use super::geometry::normalize;
 use super::{
-    MAX_WALL_WORK, Overlaps, ReconstructionError, ReconstructionKind, TriMesh, fit, invalid,
-    native, parts,
+    MAX_WALL_WORK, ReconstructionError, ReconstructionKind, TriMesh, fit, invalid, native, parts,
 };
 
 /// The most parts joined one Boolean at a time.
@@ -35,7 +34,7 @@ pub(super) enum Shells {
     Overlapping,
 }
 
-/// Unite the parts of `mesh` that share material, or with [`Overlaps::Keep`] only say whether any do.
+/// Unite the parts of `mesh` that share material.
 ///
 /// # Errors
 /// Cancellation, and a kernel stop that no refusal stands for.
@@ -43,7 +42,6 @@ pub(super) fn resolve(
     k: &mut Kernel,
     mesh: &TriMesh,
     tolerance: f64,
-    overlaps: Overlaps,
 ) -> std::result::Result<Shells, ReconstructionError> {
     let Some(solids) = solids(k, mesh)? else {
         return Ok(Shells::Apart);
@@ -57,7 +55,7 @@ pub(super) fn resolve(
     if order.is_empty() {
         return Ok(Shells::Apart);
     }
-    if overlaps == Overlaps::Keep || solids.len() > MAX_UNITED {
+    if solids.len() > MAX_UNITED {
         return Ok(Shells::Overlapping);
     }
     let mut kind = ReconstructionKind::Analytic;

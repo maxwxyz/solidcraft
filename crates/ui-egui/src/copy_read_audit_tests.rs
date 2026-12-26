@@ -115,7 +115,6 @@ const ON_THE_WINDOW: &[(&str, &str)] = &[
     ("drawing.center_line.inspect", "one drawing record"),
     ("drawing.center_mark.inspect", "one drawing record"),
     ("drawing.dimension.inspect", "one drawing record"),
-    ("drawing.edge_indication.inspect", "one drawing record"),
     ("drawing.fill.inspect", "one drawing record"),
     ("drawing.gdt.datum.inspect", "one drawing record"),
     ("drawing.gdt.frame.inspect", "one drawing record"),

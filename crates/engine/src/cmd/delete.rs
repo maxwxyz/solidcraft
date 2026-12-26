@@ -149,7 +149,6 @@ fn delete_in_drawing(s: &mut Session, p: &Value, items: &[Sel]) -> Result<Value>
             feature_frames: None,
             datum_features: None,
             weld_annotations: None,
-            edge_indications: None,
             sketches: None,
             fills: None,
             images: None,
@@ -162,7 +161,7 @@ fn delete_in_drawing(s: &mut Session, p: &Value, items: &[Sel]) -> Result<Value>
     let open = s.drawing(cmd)?.clone();
     let (mut views, mut dimensions, mut balloons, mut notes, mut centre_marks, mut centre_lines, mut centre_circles, mut tags, mut placed) =
         (BTreeSet::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
-    let (mut images, mut frames, mut datums, mut welds, mut edges) = (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    let (mut images, mut frames, mut datums, mut welds) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
     let mut tables = Vec::new();
     for item in items {
         let Sel::Drawing { drawing, object } = item else { return Err(model()) };
@@ -196,8 +195,6 @@ fn delete_in_drawing(s: &mut Session, p: &Value, items: &[Sel]) -> Result<Value>
             datums.push(*object);
         } else if open.weld_annotation(*object).is_some() {
             welds.push(*object);
-        } else if open.edge_indication(*object).is_some() {
-            edges.push(*object);
         } else if open.tables.by_id(*object).is_some() {
             tables.push(*object);
         } else {
@@ -217,7 +214,6 @@ fn delete_in_drawing(s: &mut Session, p: &Value, items: &[Sel]) -> Result<Value>
         && frames.is_empty()
         && datums.is_empty()
         && welds.is_empty()
-        && edges.is_empty()
         && tables.is_empty()
     {
         return Err(bad(cmd, "nothing to delete"));
@@ -284,9 +280,6 @@ fn delete_in_drawing(s: &mut Session, p: &Value, items: &[Sel]) -> Result<Value>
     gone.weld_annotations.extend(welds);
     gone.weld_annotations.sort_unstable();
     gone.weld_annotations.dedup();
-    gone.edge_indications.extend(edges);
-    gone.edge_indications.sort_unstable();
-    gone.edge_indications.dedup();
     gone.tables.extend(tables);
     gone.tables.sort_unstable();
     gone.tables.dedup();
@@ -321,7 +314,6 @@ fn delete_in_drawing(s: &mut Session, p: &Value, items: &[Sel]) -> Result<Value>
         feature_frames: (!gone.feature_frames.is_empty()).then(|| listed(&gone.feature_frames)),
         datum_features: (!gone.datum_features.is_empty()).then(|| listed(&gone.datum_features)),
         weld_annotations: (!gone.weld_annotations.is_empty()).then(|| listed(&gone.weld_annotations)),
-        edge_indications: (!gone.edge_indications.is_empty()).then(|| listed(&gone.edge_indications)),
         sketches: Some(listed(&gone.sketches)),
         fills: Some(listed(&gone.fills)),
         images: (!gone.images.is_empty()).then(|| listed(&gone.images)),
@@ -828,7 +820,6 @@ fn apply(s: &mut Session, p: &Value) -> Result<Value> {
         feature_frames: None,
         datum_features: None,
         weld_annotations: None,
-        edge_indications: None,
         sketches: None,
         fills: None,
         images: None,

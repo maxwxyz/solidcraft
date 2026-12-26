@@ -14418,13 +14418,7 @@ mod tests {
         let mut doc = Document::new("MeshConvertPart");
         let mc_id = doc
             .add_feature(
-                FeatureKind::MeshConvert {
-                    body: "Mesh".into(),
-                    tolerance: "0.01 mm".into(),
-                    method: Default::default(),
-                    repair: false,
-                    parts_apart: false,
-                },
+                FeatureKind::MeshConvert { body: "Mesh".into(), tolerance: "0.01 mm".into(), method: Default::default(), repair: false },
                 None,
             )
             .unwrap();

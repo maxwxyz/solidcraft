@@ -3,8 +3,8 @@
 //! a script or an agent calls to do the same. Each kind of thing says how its place moves: a view's
 //! centre (the views lined up with it follow, and what sits on it goes with it), a dimension's text
 //! (as `drawing.dimension.edit`'s `text_to_mm` drags it) or a chain's or a set's line (as its
-//! `line_through_mm` does), a note's, a balloon's, a frame's, a datum feature's, a weld annotation's, an
-//! edge indication's, a revision tag's and a placed symbol's point, a table's corner (an anchored table keeps its anchor, its offset moved), an
+//! `line_through_mm` does), a note's, a balloon's, a frame's, a datum feature's, a revision tag's and a
+//! placed symbol's point, a table's corner (an anchored table keeps its anchor, its offset moved), an
 //! image's rectangle and a view label's middle.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -37,7 +37,7 @@ pub static COMMANDS: &[CommandSpec] = &[CommandSpec::new(MOVE, "Move on Sheet", 
     .output(output_schema_for::<MoveResult>)
     .params(
         "objects: ids of things on the open drawing's sheets: views, dimensions, notes (hole and hardware callouts are notes), balloons, \
-         feature control frames, datum features, weld annotations, edge indications, tables, revision tags, placed symbols, images; labels?: ids of views whose label moves \
+         feature control frames, datum features, tables, revision tags, placed symbols, images; labels?: ids of views whose label moves \
          (the view stays); by_mm: [x, y] on paper → {moved: [ids], not_moved?: [{object, why}]}. Each moves its own place by by_mm: a \
          view its centre (a view lined up with its parent moves along the line only, and the views lined up with it follow); what sits on \
          a view asked for goes with it, once, and a thing asked for on a view that only followed still ends by_mm from where it was; a dimension its text, as drawing.dimension.edit's text_to_mm drags it, and a chain or a set its line across, as \
@@ -89,9 +89,10 @@ fn move_objects(s: &mut Session, p: &Value) -> Result<Value> {
     let mut stays = |object: u64, why: &str| not_moved.push(NotMoved { object: ids::encode(object), why: why.to_owned() });
 
     // Views first: what sits on a view asked for goes with it, and the views lined up with one follow it.
-    let listed: BTreeSet<u64> = objects.iter().copied().filter(|id| original.view(*id).is_some()).collect();
+    // A section revolved into its parent goes with it, and nowhere by itself.
+    let mut listed: BTreeSet<u64> = objects.iter().copied().filter(|id| original.view(*id).is_some()).collect();
     let mut views: BTreeSet<u64> = BTreeSet::new();
-    for &id in &listed {
+    for &id in listed.iter().filter(|id| !original.is_revolved(**id)) {
         if views.contains(&id) {
             continue;
         }
@@ -100,6 +101,13 @@ fn move_objects(s: &mut Session, p: &Value) -> Result<Value> {
         views.extend(went.iter().copied());
         moved.extend(went);
     }
+    listed.retain(|&id| {
+        let went = views.contains(&id) || !original.is_revolved(id);
+        if !went {
+            stays(id, "a revolved section stays at its cutting line: move its parent view, or the line itself");
+        }
+        went
+    });
     // How far each view went: one that only followed a view asked for still went some way, which what
     // sits on it and is asked for itself makes up, so it ends `by` from where it was on paper.
     let mut view_moves: BTreeMap<u64, Vec2> = BTreeMap::new();
@@ -152,9 +160,6 @@ fn move_objects(s: &mut Session, p: &Value) -> Result<Value> {
         } else if let Some(weld) = original.weld_annotation(id) {
             way(Some(weld.view))
                 .is_none_or(|way| nudge(&mut d.weld_annotations, original.weld_annotations.index_of(id), |w| w.at = shifted(w.at, way)))
-        } else if let Some(edge) = original.edge_indication(id) {
-            way(Some(edge.view))
-                .is_none_or(|way| nudge(&mut d.edge_indications, original.edge_indications.index_of(id), |e| e.at = shifted(e.at, way)))
         } else if let Some(placed) = original.placed_symbols.by_id(id) {
             way(placed.anchor.view())
                 .is_none_or(|way| nudge(&mut d.placed_symbols, original.placed_symbols.index_of(id), |p| p.at = shifted(p.at, way)))
