@@ -42,13 +42,13 @@ pub static COMMANDS: &[CommandSpec] = &[
         .noundo()
         .contract(&VISIBILITY_CONTRACT)
         .output(output_schema_for::<GraphicsVisibilityResult>)
-        .params("visible: bool; feature?: an Import feature's id (default: every STEP import); view?: only the drawings one saved view of the file shows, by its name; items?: [entity numbers], 1..10000, only these drawings (`view` and `items` need `feature`, and only one of them can be given) → visible, imports: [{feature, shown: how many of its drawings are shown now, of: how many the view can show, no_part?: how many it cannot, because the file has several parts they could be on and does not say which}], not_read: one line for each import whose drawings cannot be read, with why: shows or hides the annotations that STEP files draw, in the view and in pictures. Each one stands where its file puts it on its part, in the file's size, and moves with that part: every placement of the part that is shown has it, one whose part is hidden is not drawn. They start hidden. Which are shown is kept while the design is open; it is not saved and not an undo step. A drawing is a picture from the file: it is not checked, counts as no tolerance, and is not exported. At most 2,000,000 pieces of line and triangles are shown at once, over all placements."),
+        .params("visible: bool; feature?: an Import feature's id (default: every STEP import); view?: only the drawings one saved view of the file shows, by its name; items?: [entity numbers], 1..10000, only these drawings (`view` and `items` need `feature`, and only one of them can be given) → visible, imports: [{feature, shown: how many of its drawings are shown now, of: how many the view can show, no_part?: how many it cannot, because the file has several parts they could be on and does not say which}], not_read: one line for each import whose drawings cannot be read, with why: shows or hides the annotations that STEP files draw, in the view and in pictures. Each one stands where its file puts it on its part, in the file's size, and moves with that part: every placement of the part that is shown has it, one whose part is hidden is not drawn. One of the assembly itself stands once, where the file has it. They start hidden. Which are shown is kept while the design is open; it is not saved and not an undo step. A drawing is a picture from the file: it is not checked, counts as no tolerance, and is not exported. At most 2,000,000 pieces of line and triangles are shown at once, over all placements."),
 ];
 
 fn list(s: &mut Session, p: &Value) -> Result<Value> {
     let request: GraphicsListParams = crate::schema::read(LIST, p)?;
     let mut out = GraphicsListResult::default();
-    let mut found = request.feature.is_none();
+    let (mut found, mut unread) = (request.feature.is_none(), false);
     for feature in s.doc.features.iter().filter(|f| request.feature.is_none_or(|id| id == f.id)) {
         let FeatureKind::Import { step, .. } = &feature.kind else { continue };
         found = true;
@@ -59,7 +59,11 @@ fn list(s: &mut Session, p: &Value) -> Result<Value> {
         }
         let read = match s.drawn_list(feature.id) {
             DrawnList::Read(read) => read,
-            DrawnList::Unread => return Err(still_reading(LIST)),
+            DrawnList::Unread => {
+                s.ask_for_drawn_list(feature.id);
+                unread = true;
+                continue;
+            }
             DrawnList::Failed(why) => {
                 out.not_read.push(format!("{import}: {why}"));
                 continue;
@@ -86,6 +90,9 @@ fn list(s: &mut Session, p: &Value) -> Result<Value> {
     }
     if !found {
         return Err(no_import(LIST));
+    }
+    if unread {
+        return Err(still_reading(LIST));
     }
     serde_json::to_value(out).map_err(EngineError::from)
 }
@@ -127,7 +134,10 @@ fn visibility(s: &mut Session, p: &Value) -> Result<Value> {
     for (feature, name) in imports {
         let list = match s.drawn_list(feature) {
             DrawnList::Read(list) => Some(list),
-            DrawnList::Unread if some => return Err(still_reading(VISIBILITY)),
+            DrawnList::Unread if some => {
+                s.ask_for_drawn_list(feature);
+                return Err(still_reading(VISIBILITY));
+            }
             DrawnList::Unread => None,
             DrawnList::Failed(why) if some => return bad(format!("import `{name}`: {why}")),
             DrawnList::Failed(why) => {

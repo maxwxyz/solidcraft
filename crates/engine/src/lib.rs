@@ -7486,7 +7486,7 @@ impl Session {
             isocurves: Vec::new(),
             control_nets: Vec::new(),
             comb: None,
-            drawn_shown: Default::default(),
+            drawn_shown: self.drawn_shown.clone(),
             drawn: self.drawn.clone(),
             thickness: Default::default(),
             thickness_kept_count: Default::default(),
@@ -7607,7 +7607,6 @@ impl Session {
         copy.thickness_limits.clone_from(&self.thickness_limits);
         copy.section_hatch = self.section_hatch;
         copy.isocurves.clone_from(&self.isocurves);
-        copy.drawn_shown.clone_from(&self.drawn_shown);
         copy.surface_types = self.surface_types;
         copy.colored_components = self.colored_components;
         copy

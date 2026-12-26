@@ -1333,6 +1333,9 @@ fn drawn_annotations_of_a_step_file_are_listed_and_are_never_tolerances() {
     let on: Vec<Value> =
         run(&mut s, "annotation.graphics.list", json!({}))["drawings"].as_array().unwrap().iter().map(|d| d["shown"].clone()).collect();
     assert_eq!(on, [true, true, false], "one the file gives no drawing for cannot be shown");
+    // The copy an agent's reading and a batch are answered from says so too.
+    let copied = run(&mut s.scratch(), "annotation.graphics.list", json!({}));
+    assert_eq!(copied, run(&mut s, "annotation.graphics.list", json!({})));
     assert!(std::sync::Arc::ptr_eq(&s.doc, &doc) && s.is_dirty() == dirty, "nothing to save or undo");
     assert_eq!(run(&mut s, "annotation.list", json!({}))["items"], listed);
     let out = dir.path().join("again.step");
@@ -1377,6 +1380,102 @@ fn drawn_annotations_of_a_step_file_are_listed_and_are_never_tolerances() {
     let mut s = Session::default();
     run(&mut s, "doc.open", json!({"path": saved}));
     assert!(!s.drawings_shown());
+    // While a sketch is edited they are out of the way, of Fit too.
+    run(&mut s, SHOW, json!({"visible": true}));
+    assert!(s.drawings_shown());
+    run(&mut s, "sketch.create", json!({"plane": "XY"}));
+    assert!(!s.drawings_shown() && s.drawn_shown(id, 9010));
+    let framed = crate::view::bounds(&s).unwrap();
+    run(&mut s, SHOW, json!({"visible": false}));
+    let without = crate::view::bounds(&s).unwrap();
+    assert_eq!((framed.min, framed.max), (without.min, without.max));
+
+    // A file may write the names of its records small, or as ISO's short names.
+    for (name, text) in [
+        (
+            "small.step",
+            text.replace("TESSELLATED_ANNOTATION_OCCURRENCE", "tessellated_annotation_occurrence")
+                .replace("ANNOTATION_PLACEHOLDER", "annotation_placeholder"),
+        ),
+        ("short.step", text.replace("TESSELLATED_ANNOTATION_OCCURRENCE", "TSANOC").replace("ANNOTATION_PLACEHOLDER_OCCURRENCE", "ANPLOC")),
+    ] {
+        let mut s = Session::default();
+        run(&mut s, "file.insert_step", file(name, &text));
+        assert_eq!(s.drawn_imports().len(), 1, "{name}");
+        assert_eq!(run(&mut s, "annotation.graphics.list", json!({}))["counts"], pmi["drawings"], "{name}");
+    }
+}
+
+/// The number of the first record `NAME(...` of STEP file `text` that has `holds`, with its `#`.
+fn step_record(text: &str, name: &str, holds: &str) -> String {
+    let mut lines = text.lines().filter(|l| l.contains(&format!("={name}(")) && l.contains(holds));
+    lines.next().and_then(|l| l.split('=').next()).unwrap_or_else(|| panic!("no {name} with {holds}: {text}")).to_string()
+}
+
+/// The records that record `id` of STEP file `text` refers to, with their `#`.
+fn step_refs(text: &str, id: &str) -> Vec<String> {
+    let line = text.lines().find_map(|l| l.strip_prefix(&format!("{id}="))).unwrap();
+    line.split('#').skip(1).map(|r| format!("#{}", r.split(|c: char| !c.is_ascii_digit()).next().unwrap())).collect()
+}
+
+/// A STEP file of an assembly, Rig, that places its part Plate twice, once turned, and its part
+/// Post once; and where it places the plate.
+fn rig() -> (String, [solidcraft_doc::Mat; 2]) {
+    use solidcraft_doc::rigid;
+    use solidcraft_kernel::{ExportBody, ExportProduct, StepHeader, box_solid, step_export_products};
+    let plate = box_solid(Vec3::ZERO, Vec3::new(10.0, 20.0, 3.0)).unwrap();
+    let post = box_solid(Vec3::ZERO, Vec3::new(2.0, 2.0, 30.0)).unwrap();
+    let product =
+        |name: &str, bodies, children| ExportProduct { part_number: String::new(), revision: String::new(), name: name.into(), bodies, children };
+    let places = [
+        rigid(Vec3::new(100.0, 0.0, 0.0), Vec3::ZERO, Vec3::Z, 0.0),
+        rigid(Vec3::new(0.0, 50.0, 7.0), Vec3::ZERO, Vec3::X, std::f64::consts::FRAC_PI_2),
+    ];
+    let mut children: Vec<_> = places.iter().enumerate().map(|(k, at)| (1, *at, format!("Plate-{k}"))).collect();
+    children.push((2, rigid(Vec3::new(-40.0, 0.0, 0.0), Vec3::ZERO, Vec3::Z, 0.0), "Post".into()));
+    let part = |name: &str, body| product(name, vec![ExportBody { name: name.into(), body, color: None }], Vec::new());
+    let products = [product("Rig", Vec::new(), children), part("Plate", &plate), part("Post", &post)];
+    (step_export_products(&products, 0, &StepHeader::default()).unwrap(), places)
+}
+
+/// The records, from `#first` on, of a drawing named after `part` of STEP file `text` that points
+/// to its first face: two lines, from (1, 2, 3) over (9, 2, 3) to (9, 2, 8), in `context` or else in
+/// the part's own.
+fn drawing_on(text: &str, part: &str, first: u64, context: Option<&str>) -> String {
+    let named = format!("'{part}'");
+    let shape = step_record(text, "ADVANCED_BREP_SHAPE_REPRESENTATION", &named);
+    let context = context.map_or_else(|| step_refs(text, &shape).pop().unwrap(), str::to_owned);
+    let of = format!("{})", step_record(text, "SHAPE_REPRESENTATION", &named));
+    let part_shape = step_refs(text, &step_record(text, "SHAPE_DEFINITION_REPRESENTATION", &of)).remove(0);
+    let shell = step_refs(text, &step_record(text, "MANIFOLD_SOLID_BREP", &named)).remove(0);
+    let face = step_refs(text, &shell).remove(0);
+    let [points, call, set, curves, aspect, usage, link, model] = std::array::from_fn(|k| format!("#{}", first + 10 * k as u64));
+    format!(
+        "{points}=COORDINATES_LIST('',3,((1.,2.,3.),(9.,2.,3.),(9.,2.,8.)));\n{call}=TESSELLATED_ANNOTATION_OCCURRENCE({named},(),{set});\n\
+         {set}=TESSELLATED_GEOMETRIC_SET('note',({curves}));\n{curves}=TESSELLATED_CURVE_SET('',{points},((1,2),(2,3)));\n\
+         {aspect}=SHAPE_ASPECT('','',{part_shape},.T.);\n{usage}=GEOMETRIC_ITEM_SPECIFIC_USAGE('','',{aspect},{shape},{face});\n\
+         {link}=DRAUGHTING_MODEL_ITEM_ASSOCIATION('','',{aspect},{model},{call});\n{model}=DRAUGHTING_MODEL('',({call}),{context});\n"
+    )
+}
+
+/// The lines the view shows of the drawings of STEP files.
+fn drawn_segments(s: &Session) -> Vec<[Vec3; 2]> {
+    s.drawn_view().pieces.iter().flat_map(|p| p.segments().collect::<Vec<_>>()).collect()
+}
+
+/// Where the lines of [`drawing_on`] are at `places`.
+#[track_caller]
+fn assert_drawn_at(s: &Session, places: &[solidcraft_doc::Mat], said: &str) {
+    let mut got = drawn_segments(s);
+    assert_eq!(got.len(), 2 * places.len(), "{said}: {got:?}");
+    for at in places {
+        let [a, b, c] = [(1.0, 2.0, 3.0), (9.0, 2.0, 3.0), (9.0, 2.0, 8.0)].map(|(x, y, z)| solidcraft_doc::apply_point(at, Vec3::new(x, y, z)));
+        for want in [[a, b], [b, c]] {
+            let near = |g: &[Vec3; 2]| (g[0] - want[0]).len() < 1e-9 && (g[1] - want[1]).len() < 1e-9;
+            let found = got.iter().position(near).unwrap_or_else(|| panic!("{said}: no {want:?} in {got:?}"));
+            got.remove(found);
+        }
+    }
 }
 
 /// #36564: a drawing stands on every placement of its part, in the size and place its file gives,
@@ -1384,48 +1483,15 @@ fn drawn_annotations_of_a_step_file_are_listed_and_are_never_tolerances() {
 #[test]
 fn drawn_annotations_stand_on_every_placement_of_their_part() {
     use solidcraft_doc::{IDENTITY, apply_point, mat_mul, rigid};
-    use solidcraft_kernel::{ExportBody, ExportProduct, StepHeader, box_solid, step_export_products};
-    let plate = box_solid(Vec3::ZERO, Vec3::new(10.0, 20.0, 3.0)).unwrap();
-    let product =
-        |name: &str, bodies, children| ExportProduct { part_number: String::new(), revision: String::new(), name: name.into(), bodies, children };
-    let places = [
-        rigid(Vec3::new(100.0, 0.0, 0.0), Vec3::ZERO, Vec3::Z, 0.0),
-        rigid(Vec3::new(0.0, 50.0, 7.0), Vec3::ZERO, Vec3::X, std::f64::consts::FRAC_PI_2),
-    ];
-    let products = [
-        product("Rig", Vec::new(), places.iter().enumerate().map(|(k, at)| (1, *at, format!("Plate-{k}"))).collect()),
-        product("Plate", vec![ExportBody { name: "Plate".into(), body: &plate, color: None }], Vec::new()),
-    ];
-    let text = step_export_products(&products, 0, &StepHeader::default()).unwrap();
-    // The number of the one record `#n=NAME(...` that has `holds`.
-    let record = |name: &str, holds: &str| -> String {
-        let mut lines = text.lines().filter(|l| l.contains(&format!("={name}(")) && l.contains(holds));
-        lines.next().and_then(|l| l.split('=').next()).unwrap_or_else(|| panic!("no {name} with {holds}: {text}")).to_string()
-    };
-    let shape = record("ADVANCED_BREP_SHAPE_REPRESENTATION", "");
-    let line = text.lines().find(|l| l.starts_with(&format!("{shape}="))).unwrap();
-    let context = line.rsplit(',').next().unwrap().trim_end_matches(");");
-    let part = {
-        let same = text.lines().find(|l| l.contains("=SHAPE_REPRESENTATION_RELATIONSHIP(") && l.contains(&shape));
-        let of = same.and_then(|l| l.split('#').nth(2)).map_or(shape.clone(), |id| format!("#{}", id.trim_end_matches(',')));
-        let line = record("SHAPE_DEFINITION_REPRESENTATION", &format!("{of})"));
-        text.lines().find(|l| l.starts_with(&format!("{line}="))).and_then(|l| l.split(['(', ',']).nth(1)).unwrap().to_string()
-    };
-    let face = record("ADVANCED_FACE", "");
-    let entities = format!(
-        "#9000=COORDINATES_LIST('',3,((1.,2.,3.),(9.,2.,3.),(9.,2.,8.)));\n#9010=TESSELLATED_ANNOTATION_OCCURRENCE('Drawn',(),#9011);\n\
-         #9011=TESSELLATED_GEOMETRIC_SET('note',(#9012));\n#9012=TESSELLATED_CURVE_SET('',#9000,((1,2),(2,3)));\n\
-         #9020=SHAPE_ASPECT('','',{part},.T.);\n#9021=GEOMETRIC_ITEM_SPECIFIC_USAGE('','',#9020,{shape},{face});\n\
-         #9022=DRAUGHTING_MODEL_ITEM_ASSOCIATION('','',#9020,#9030,#9010);\n#9030=DRAUGHTING_MODEL('',(#9010),{context});\n"
-    );
+    let (text, places) = rig();
     let end = "ENDSEC;\nEND-ISO-10303-21;";
-    let text = text.replace(end, &format!("{entities}{end}"));
+    let text = text.replace(end, &format!("{}{end}", drawing_on(&text, "Plate", 9000, None)));
     let inch = text
-        .replace("(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.))", "(CONVERSION_BASED_UNIT('INCH',#9040)LENGTH_UNIT()NAMED_UNIT(*))")
+        .replace("(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.))", "(CONVERSION_BASED_UNIT('INCH',#9100)LENGTH_UNIT()NAMED_UNIT(*))")
         .replace(
             end,
             &format!(
-                "#9040=LENGTH_MEASURE_WITH_UNIT(LENGTH_MEASURE(25.4),#9041);\n#9041=(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.));\n{end}"
+                "#9100=LENGTH_MEASURE_WITH_UNIT(LENGTH_MEASURE(25.4),#9101);\n#9101=(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.));\n{end}"
             ),
         );
     assert_ne!(text, inch);
@@ -1439,7 +1505,7 @@ fn drawn_annotations_stand_on_every_placement_of_their_part() {
             let feature = s.doc.features.iter().find(|f| matches!(f.kind, solidcraft_doc::FeatureKind::Import { .. })).unwrap().id;
             // Where the file has the drawing at each placement, moved by `by`.
             let check = |s: &Session, by: &solidcraft_doc::Mat| {
-                let mut got: Vec<[Vec3; 2]> = s.drawn_view().pieces.iter().flat_map(|p| p.segments().collect::<Vec<_>>()).collect();
+                let mut got = drawn_segments(s);
                 assert_eq!(got.len(), 4, "{name} flatten={flatten}: {reply}");
                 for at in &places {
                     let at = |x: f64, y: f64, z: f64| apply_point(by, apply_point(at, Vec3::new(x, y, z)) * unit);
@@ -1479,6 +1545,116 @@ fn drawn_annotations_stand_on_every_placement_of_their_part() {
             assert!(s.drawn_view().pieces.is_empty() && s.drawn_faces(feature, 9010).is_empty(), "{name}");
         }
     }
+}
+
+/// #36564: an assembly draws in the coordinates of the file, not on its parts. Its drawing stands
+/// there once, though the file has the plate it points to twice, and moves with the assembly.
+#[test]
+fn drawn_annotations_of_an_assembly_stand_once_where_its_file_has_them() {
+    use solidcraft_doc::{IDENTITY, mat_mul, rigid};
+    let (text, _) = rig();
+    let end = "ENDSEC;\nEND-ISO-10303-21;";
+    // The assembly's shape gets a context of its own, and the drawing is in it.
+    let shape = step_record(&text, "SHAPE_REPRESENTATION", "'Rig'");
+    let shared = step_refs(&text, &shape).pop().unwrap();
+    let line = text.lines().find(|l| l.starts_with(&format!("{shape}="))).unwrap();
+    let context = text.lines().find_map(|l| l.strip_prefix(&format!("{shared}="))).unwrap();
+    let own = format!("#9200={context}\n");
+    let text = text.replace(line, &line.replace(&format!("{shared});"), "#9200);"));
+    let linked = drawing_on(&text, "Plate", 9000, Some("#9200"));
+    let loose = linked.lines().filter(|l| !l.contains("DRAUGHTING_MODEL_ITEM_ASSOCIATION")).map(|l| format!("{l}\n")).collect::<String>();
+    let dir = tempfile::tempdir().unwrap();
+    for (name, drawing) in [("linked", linked), ("loose", loose)] {
+        let path = dir.path().join(format!("{name}.step"));
+        std::fs::write(&path, text.replace(end, &format!("{own}{drawing}{end}"))).unwrap();
+        for flatten in [false, true] {
+            let said = format!("{name} flatten={flatten}");
+            let mut s = Session::default();
+            run(&mut s, "file.insert_step", json!({"path": path, "link": false, "flatten": flatten}));
+            run(&mut s, "annotation.graphics.visibility", json!({"visible": true}));
+            assert_drawn_at(&s, &[IDENTITY], &said);
+            if flatten {
+                continue;
+            }
+            let top = s.doc.occurrences.iter().find(|o| o.parent == 0).unwrap().id;
+            let by = rigid(Vec3::new(5.0, 6.0, 7.0), Vec3::ZERO, Vec3::Z, 0.5);
+            // The command takes a matrix by its rows.
+            let matrix: [[f64; 4]; 4] = std::array::from_fn(|r| std::array::from_fn(|c| by[c][r]));
+            let mut at = IDENTITY;
+            // Moved and not captured yet, then moved on and captured.
+            for capture in [false, true] {
+                run(&mut s, "occurrence.move", json!({"occurrence": top, "matrix": matrix, "capture": capture, "move_grounded": true}));
+                at = mat_mul(&by, &at);
+                assert_drawn_at(&s, &[at], &format!("{said} capture={capture}"));
+            }
+            run(&mut s, "browser.visibility", json!({"paths": [[top]], "visible": false}));
+            assert!(drawn_segments(&s).is_empty(), "{said}: hidden with the assembly");
+        }
+    }
+}
+
+/// #36564: an import of one body of a file (`body_index`) shows the drawings on that body's part,
+/// at its place, and none of the other parts'.
+#[test]
+fn an_import_of_one_body_shows_the_drawings_of_its_part() {
+    use solidcraft_doc::rigid;
+    let (text, places) = rig();
+    let end = "ENDSEC;\nEND-ISO-10303-21;";
+    let drawings = [drawing_on(&text, "Plate", 9000, None), drawing_on(&text, "Post", 9200, None)].concat();
+    let text = text.replace(end, &format!("{drawings}{end}"));
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("rig.step");
+    std::fs::write(&path, &text).unwrap();
+    let post = rigid(Vec3::new(-40.0, 0.0, 0.0), Vec3::ZERO, Vec3::Z, 0.0);
+    for (index, at) in [places[0], places[1], post].into_iter().enumerate() {
+        let mut s = Session::default();
+        run(&mut s, "file.insert_step", json!({"path": path, "link": false, "body_index": index}));
+        assert_eq!(s.model.state().bodies.len(), 1, "body_index {index}");
+        run(&mut s, "annotation.graphics.visibility", json!({"visible": true}));
+        assert_drawn_at(&s, &[at], &format!("body_index {index}"));
+    }
+}
+
+/// #36564: Split Body leaves the drawings on every piece's part: they stay with the pieces that are
+/// left when the first is hidden or deleted, and are never shown twice.
+#[test]
+fn drawn_annotations_stay_with_the_pieces_of_a_split_body() {
+    use solidcraft_doc::IDENTITY;
+    use solidcraft_kernel::{ExportBody, ExportProduct, StepHeader, box_solid, step_export_products};
+    let plate = box_solid(Vec3::ZERO, Vec3::new(10.0, 20.0, 3.0)).unwrap();
+    let product = ExportProduct {
+        part_number: String::new(),
+        revision: String::new(),
+        name: "Plate".into(),
+        bodies: vec![ExportBody { name: "Plate".into(), body: &plate, color: None }],
+        children: Vec::new(),
+    };
+    let text = step_export_products(&[product], 0, &StepHeader::default()).unwrap();
+    let end = "ENDSEC;\nEND-ISO-10303-21;";
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("plate.step");
+    std::fs::write(&path, text.replace(end, &format!("{}{end}", drawing_on(&text, "Plate", 9000, None)))).unwrap();
+    let mut s = Session::default();
+    run(&mut s, "file.insert_step", json!({"path": path, "link": false}));
+    let names = |s: &Session| s.model.state().bodies.iter().map(|b| b.name.clone()).collect::<Vec<_>>();
+    let [whole] = names(&s).try_into().unwrap();
+    run(&mut s, "annotation.graphics.visibility", json!({"visible": true}));
+    assert_drawn_at(&s, &[IDENTITY], "whole");
+    run(&mut s, "solid.split_body", json!({"body": whole, "plane": {"origin": [5, 0, 0], "normal": [1, 0, 0]}}));
+    let pieces = names(&s);
+    assert_eq!(pieces.len(), 2, "{pieces:?}");
+    assert_drawn_at(&s, &[IDENTITY], "two pieces");
+    for hidden in &pieces {
+        run(&mut s, "browser.visibility", json!({"items": [hidden], "visible": false}));
+        assert_drawn_at(&s, &[IDENTITY], &format!("without {hidden}"));
+        run(&mut s, "browser.visibility", json!({"items": [hidden], "visible": true}));
+    }
+    run(&mut s, "browser.visibility", json!({"items": pieces, "visible": false}));
+    assert!(drawn_segments(&s).is_empty());
+    run(&mut s, "browser.visibility", json!({"items": pieces, "visible": true}));
+    run(&mut s, "solid.remove", json!({"bodies": [whole]}));
+    assert_eq!(names(&s).len(), 1);
+    assert_drawn_at(&s, &[IDENTITY], "the first piece deleted");
 }
 
 /// The public NIST PMI files (`solidcore/scripts/fetch-nist-pmi-corpus.sh`, not in the repository;

@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use cad_geom::retained_triangle::triangle_unit_normal;
 use cad_values::Vec3;
-use solidcraft_doc::{Feature, FeatureKind, IDENTITY, Mat, ModelBody, ModelState, apply_point, mat_mul};
+use solidcraft_doc::{Document, Feature, FeatureKind, IDENTITY, Mat, ModelBody, ModelState, apply_point, mat_mul};
 use solidcraft_geom::{Aabb3, Mesh};
 use solidcraft_kernel::api::record::step::drawing::DrawnPart;
 pub use solidcraft_kernel::api::record::step::drawing::{Drawing, Drawings, DrawnLines};
@@ -64,6 +64,8 @@ struct Read {
     list: Option<Result<Arc<Drawings>, Arc<str>>>,
     /// The lines of each drawing in `list`.
     lines: Option<Arc<Vec<DrawnLines>>>,
+    /// A command asked for `list` where it may not be read: a worker is to.
+    asked: bool,
 }
 
 /// The drawings read so far, by STEP text, shared by the copies of a session and its worker.
@@ -98,7 +100,7 @@ impl Kept {
     /// Whether `text` draws annotations, by the names of its records.
     fn draws(&self, text: &Arc<str>) -> bool {
         self.of(text).draws.unwrap_or_else(|| {
-            let draws = ["DRAUGHTING_CALLOUT", "ANNOTATION_"].iter().any(|name| text.contains(name));
+            let draws = solidcraft_kernel::step_may_draw(text);
             self.keep(text, |read| read.draws = Some(draws));
             draws
         })
@@ -209,11 +211,15 @@ enum Wanted {
 #[derive(Debug)]
 pub struct DrawnJob {
     finished: Arc<AtomicBool>,
+    stopped: Arc<AtomicBool>,
 }
 
-/// Reads `wanted` one after the other.
-fn read(wanted: Vec<Wanted>, kept: &Kept) {
+/// Reads `wanted` one after the other, until `stopped`.
+fn read(wanted: Vec<Wanted>, kept: &Kept, stopped: &AtomicBool) {
     for text in wanted {
+        if stopped.load(Ordering::Acquire) {
+            return;
+        }
         let read = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match &text {
             Wanted::Draws(text) => {
                 kept.draws(text);
@@ -225,7 +231,8 @@ fn read(wanted: Vec<Wanted>, kept: &Kept) {
             // Kept as unreadable, so that it is not read again and again.
             let (Wanted::Draws(text) | Wanted::List(text) | Wanted::Lines(text)) = &text;
             kept.keep(text, |read| {
-                *read = Read { draws: Some(false), list: Some(Err("STEP drawings: internal error".into())), lines: Some(Arc::default()) };
+                let failed = Some(Err("STEP drawings: internal error".into()));
+                *read = Read { draws: Some(false), list: failed, lines: Some(Arc::default()), asked: false };
             });
         }
     }
@@ -234,10 +241,10 @@ fn read(wanted: Vec<Wanted>, kept: &Kept) {
 impl DrawnJob {
     #[cfg(not(target_arch = "wasm32"))]
     fn start(wanted: Vec<Wanted>, kept: Arc<Kept>) -> Option<DrawnJob> {
-        let finished = Arc::new(AtomicBool::new(false));
-        let job = DrawnJob { finished: finished.clone() };
+        let job = DrawnJob { finished: Arc::default(), stopped: Arc::default() };
+        let (finished, stopped) = (job.finished.clone(), job.stopped.clone());
         let work = move || {
-            read(wanted, &kept);
+            read(wanted, &kept, &stopped);
             finished.store(true, Ordering::Release);
         };
         std::thread::Builder::new().name("step-drawings".into()).spawn(work).ok().map(|_| job)
@@ -246,8 +253,13 @@ impl DrawnJob {
     /// The browser has no thread to read on.
     #[cfg(target_arch = "wasm32")]
     fn start(wanted: Vec<Wanted>, kept: Arc<Kept>) -> Option<DrawnJob> {
-        read(wanted, &kept);
+        read(wanted, &kept, &AtomicBool::new(false));
         None
+    }
+
+    /// Starts on no further file. The one being read cannot be cut short; what it gives is kept.
+    pub fn stop(&self) {
+        self.stopped.store(true, Ordering::Release);
     }
 
     #[must_use]
@@ -294,6 +306,20 @@ impl Session {
         self.drawn_known(feature)
     }
 
+    /// Has the window's worker read the drawings of import `feature`.
+    pub(crate) fn ask_for_drawn_list(&self, feature: u64) {
+        if let Some(text) = self.step_of(feature) {
+            self.ask_for(text, true);
+        }
+    }
+
+    fn ask_for(&self, text: &Arc<str>, asked: bool) {
+        let read = self.drawn.of(text);
+        if read.list.is_none() && read.asked != asked {
+            self.drawn.keep(text, |read| read.asked = asked);
+        }
+    }
+
     /// What is known of the drawings of import `feature`; never read here.
     #[must_use]
     pub fn drawn_known(&self, feature: u64) -> DrawnList {
@@ -321,10 +347,20 @@ impl Session {
         self.drawn_state(feature).is_some_and(|shown| shown.has(item))
     }
 
-    /// Whether any drawing of an import is shown.
+    /// Whether the view shows any drawing of an import: none while a sketch is edited, when they
+    /// are out of the way as the design's own annotations are.
     #[must_use]
     pub fn drawings_shown(&self) -> bool {
-        !self.drawn_shown.is_empty()
+        !self.drawn_shown.is_empty() && self.active_sketch.is_none()
+    }
+
+    /// Waits for no drawings any more: those shown and not read yet ([`Session::drawn_waiting`])
+    /// are hidden, and no list a command asked for is read.
+    pub fn stop_waiting_for_drawings(&mut self) {
+        for feature in self.drawn_waiting() {
+            self.drawn_shown.remove(&feature);
+        }
+        self.doc.features.iter().filter_map(step_text).for_each(|text| self.ask_for(text, false));
     }
 
     /// Shows or hides the drawings `items` of import `feature`; `None`: all of them.
@@ -369,7 +405,7 @@ impl Session {
     }
 
     /// What is to be read: whether a new import draws anything, the drawings of the imports
-    /// `listed`, and the lines of those that are shown.
+    /// `listed` and of those a command asked for, and the lines of those that are shown.
     fn drawn_wanted(&self, listed: &BTreeSet<u64>) -> Vec<Wanted> {
         let mut wanted = Vec::new();
         for feature in &self.doc.features {
@@ -380,7 +416,7 @@ impl Session {
             }
             if read.lines.is_none() && self.shown_of(feature.id, text).is_some() {
                 wanted.push(Wanted::Lines(text.clone()));
-            } else if read.list.is_none() && listed.contains(&feature.id) {
+            } else if read.list.is_none() && (read.asked || listed.contains(&feature.id)) {
                 wanted.push(Wanted::List(text.clone()));
             }
         }
@@ -521,20 +557,59 @@ fn solid_of(body: &ModelBody, feature: u64) -> Option<u64> {
     })
 }
 
-/// What `feature`, an import with the product tree `products`, built, as `own`, its bodies, are now.
-fn built<'a>(feature: &Feature, products: &[Product<'_>], own: &[&'a ModelBody]) -> Vec<Built<'a>> {
+/// The pieces Split Body cut off the bodies of import `feature`, each with the body it was cut off.
+/// That body stays the import's; a piece is the split's.
+fn pieces<'a>(doc: &'a Document, state: &'a ModelState, feature: u64) -> Vec<(&'a str, &'a ModelBody)> {
+    let splits: HashMap<u64, &str> = doc
+        .features
+        .iter()
+        .filter_map(|f| match &f.kind {
+            FeatureKind::Split { body, .. } => Some((f.id, &**body)),
+            _ => None,
+        })
+        .collect();
+    if splits.is_empty() {
+        return Vec::new();
+    }
+    let cut = state.bodies.iter().filter_map(|b| Some((*splits.get(&b.feature)?, b)));
+    cut.filter(|(_, b)| solid_of(b, feature).is_some()).collect()
+}
+
+/// What `feature`, an import with the product tree `products`, built, as `own`, its bodies, and
+/// `pieces`, those cut off them, are now.
+fn built<'a>(feature: &Feature, products: &[Product<'_>], own: &[&'a ModelBody], pieces: &[(&str, &'a ModelBody)]) -> Vec<Built<'a>> {
+    let mut built = built_from(feature, products, own, pieces);
+    for (cut_off, piece) in pieces {
+        let solid = solid_of(piece, feature.id);
+        // The body it was cut off may be gone: then by the solid, where one place alone has it.
+        let mut same = built.iter().enumerate().filter(|(_, b)| b.item == solid).map(|(at, _)| at);
+        let alone = same.next().filter(|_| same.next().is_none());
+        let at = built.iter().position(|b| b.bodies.contains(cut_off)).or(alone);
+        if let Some(b) = at.and_then(|at| built.get_mut(at)) {
+            b.bodies.push(piece.name.as_str());
+        }
+    }
+    built
+}
+
+/// [`built`], without the pieces.
+fn built_from<'a>(feature: &Feature, products: &[Product<'_>], own: &[&'a ModelBody], pieces: &[(&str, &'a ModelBody)]) -> Vec<Built<'a>> {
     let FeatureKind::Import { skip, body_index, .. } = &feature.kind else { return Vec::new() };
     // (the body's place in the file, product, solid), without the later places of a repeated part.
     let mut from: Vec<(usize, usize, Option<u64>)> = Vec::new();
     for (at, product) in products.iter().enumerate() {
-        let left = |index: &usize| match body_index {
-            Some(only) => index == only,
-            None => skip.binary_search(&(*index as u64)).is_err(),
-        };
-        let items = &product.node.items;
-        from.extend(product.node.bodies.iter().enumerate().filter(|(_, k)| left(k)).map(|(n, k)| (*k, at, items.get(n).copied())));
+        // An import of one body keeps that one in its tree, under a number of its own, and the
+        // solids of all.
+        let left = |index: &usize| body_index.is_some() || skip.binary_search(&(*index as u64)).is_err();
+        let items = Some(&product.node.items).filter(|items| items.len() == product.node.bodies.len());
+        let item = |n: usize| items.and_then(|items| items.get(n)).copied();
+        from.extend(product.node.bodies.iter().enumerate().filter(|(_, k)| left(k)).map(|(n, k)| (*k, at, item(n))));
     }
     from.sort_unstable();
+    // Whatever is left of the only body says which solid it was.
+    if let [(_, _, item @ None)] = from.as_mut_slice() {
+        *item = own.iter().chain(pieces.iter().map(|(_, b)| b)).find_map(|b| solid_of(b, feature.id));
+    }
     let solids: Vec<Option<u64>> = own.iter().map(|b| solid_of(b, feature.id)).collect();
     // Bodies are built in the file's order. That holds as long as each one that says its solid
     // agrees.
@@ -566,7 +641,7 @@ enum Stand<'a> {
     /// With the bodies of the part, where the file has it: each place once, however often the
     /// design places what was built there.
     Bodies(Vec<Place<'a>>),
-    /// In the axes of the file, on no part by itself: with the body a drawing points to, else
+    /// In the axes of the file, on no part by itself: beside the body a drawing points to, else
     /// where the design places the import.
     File,
 }
@@ -576,22 +651,23 @@ struct Places<'a> {
     parts: Vec<Stand<'a>>,
     /// Every place that has bodies.
     all: Vec<Place<'a>>,
-    /// From the axes of the file to each shown place of the import's component.
-    file: Vec<Mat>,
+    /// From the axes of the file to each place of the import's component, and whether it is shown.
+    file: Vec<(Mat, bool)>,
     /// Face of the file → the body that has it.
     faces: HashMap<u64, &'a str>,
-    /// Body → its shown places in the design.
-    shown: HashMap<&'a str, Vec<&'a ModelBody>>,
+    /// Body → its places in the design, and whether each is shown.
+    placed: HashMap<&'a str, Vec<(&'a ModelBody, bool)>>,
 }
 
 impl<'a> Places<'a> {
-    fn new(s: &Session, feature: &'a Feature, list: &Drawings, state: &'a ModelState, world: &'a ModelState) -> Places<'a> {
+    fn new(s: &'a Session, feature: &'a Feature, list: &Drawings, state: &'a ModelState, world: &'a ModelState) -> Places<'a> {
         let own: Vec<&ModelBody> = state.bodies.iter().filter(|b| b.feature == feature.id).collect();
+        let pieces = pieces(&s.doc, state, feature.id);
         let tree = match &feature.kind {
             FeatureKind::Import { components, .. } => products(components),
             _ => Vec::new(),
         };
-        let built = built(feature, &tree, &own);
+        let built = built(feature, &tree, &own, &pieces);
         let gather = |wanted: &dyn Fn(&Built<'a>) -> bool| -> Vec<Place<'a>> {
             let mut by_product: BTreeMap<usize, Vec<&'a str>> = BTreeMap::new();
             for b in built.iter().filter(|b| wanted(b)) {
@@ -608,20 +684,27 @@ impl<'a> Places<'a> {
         let (mut all, mut file) = (Vec::new(), Vec::new());
         if parts.iter().any(|p| matches!(p, Stand::File)) {
             all = gather(&|b| !b.bodies.is_empty());
-            let placed = s.placed_document().placements().into_iter();
-            file.extend(placed.filter(|(c, path, _)| *c == feature.component && s.occurrence_visible(path)).map(|(_, _, place)| place));
+            let mut moves = s.pending_moves.clone();
+            moves.extend(s.drag_moves());
+            let placed = s.placed_document().placements_moved(&moves).into_iter().filter(|(c, _, _)| *c == feature.component);
+            file.extend(placed.map(|(_, path, place)| (place, s.occurrence_visible(&path))));
         }
         let wanted: HashSet<u64> = list.drawings.iter().flat_map(|d| d.faces.iter().copied()).collect();
-        let faces = own.iter().flat_map(|body| imported_faces(body, feature.id).map(|(_, face)| (face, body.name.as_str())));
-        let faces = faces.filter(|(face, _)| wanted.contains(face)).collect();
-        let names: HashSet<&str> = own.iter().map(|b| b.name.as_str()).collect();
-        let mut shown: HashMap<&str, Vec<&ModelBody>> = HashMap::new();
-        for body in &world.bodies {
-            if let Some(name) = names.get(body.definition_name()).filter(|_| s.body_visible(&body.name)) {
-                shown.entry(*name).or_default().push(body);
+        let bodies = || own.iter().copied().chain(pieces.iter().map(|(_, piece)| *piece));
+        let mut faces: HashMap<u64, &str> = HashMap::new();
+        for body in bodies() {
+            for (_, face) in imported_faces(body, feature.id).filter(|(_, face)| wanted.contains(face)) {
+                faces.entry(face).or_insert(body.name.as_str());
             }
         }
-        Places { parts, all, file, faces, shown }
+        let names: HashSet<&str> = bodies().map(|b| b.name.as_str()).collect();
+        let mut placed: HashMap<&str, Vec<(&ModelBody, bool)>> = HashMap::new();
+        for body in &world.bodies {
+            if let Some(name) = names.get(body.definition_name()) {
+                placed.entry(*name).or_default().push((body, s.body_visible(&body.name)));
+            }
+        }
+        Places { parts, all, file, faces, placed }
     }
 
     /// From the axes of the part `drawing` is on to each of its shown places. On a part of several
@@ -631,20 +714,46 @@ impl<'a> Places<'a> {
         match drawing.part.and_then(|at| self.parts.get(at)) {
             None => Vec::new(),
             Some(Stand::Bodies(places)) => places.iter().flat_map(|place| self.at(place, linked)).collect(),
-            Some(Stand::File) => match (linked, self.all.as_slice()) {
-                (_, [only]) => self.at(only, linked),
-                (Some(name), all) => all.iter().filter(|p| p.bodies.contains(&name)).flat_map(|p| self.at(p, linked)).collect(),
-                (None, _) => self.file.clone(),
-            },
+            Some(Stand::File) => {
+                let place = match (linked, self.all.as_slice()) {
+                    (_, [only]) => Some(only),
+                    (linked, all) => all.iter().find(|p| linked.is_some_and(|name| p.bodies.contains(&name))),
+                };
+                match place {
+                    Some(place) => self.beside(place, linked),
+                    None => self.file.iter().filter(|(_, shown)| *shown).map(|(at, _)| *at).collect(),
+                }
+            }
         }
     }
 
-    /// From the part's axes at `place` to each shown place of its body `linked`, or of its first
-    /// shown body where that one is not there or not shown.
-    fn at(&self, place: &Place<'_>, linked: Option<&str>) -> Vec<Mat> {
+    /// The places of body `linked` of `place`, or of its first shown body where that one is not
+    /// there or not shown.
+    fn body(&self, place: &Place<'_>, linked: Option<&str>) -> &[(&'a ModelBody, bool)] {
         let linked = linked.filter(|name| place.bodies.contains(name));
-        let shown = linked.into_iter().chain(place.bodies.iter().copied()).find_map(|name| self.shown.get(name));
-        shown.into_iter().flatten().map(|body| mat_mul(&body.support_frame(), &place.world)).collect()
+        let mut bodies = linked.into_iter().chain(place.bodies.iter().copied()).filter_map(|name| self.placed.get(name));
+        bodies.find(|places| places.iter().any(|(_, shown)| *shown)).map_or(&[], Vec::as_slice)
+    }
+
+    /// From the part's axes at `place` to each shown place of its body `linked`.
+    fn at(&self, place: &Place<'_>, linked: Option<&str>) -> Vec<Mat> {
+        let shown = self.body(place, linked).iter().filter(|(_, shown)| *shown);
+        shown.map(|(body, _)| mat_mul(&body.support_frame(), &place.world)).collect()
+    }
+
+    /// From the axes of the file to where its drawing stands beside body `linked` of `place`: once
+    /// for each place of the import. Of a part the file has several times that is where the import
+    /// built it, unless it is hidden there.
+    fn beside(&self, place: &Place<'_>, linked: Option<&str>) -> Vec<Mat> {
+        let places = self.body(place, linked);
+        if places.len() <= self.file.len() {
+            return places.iter().filter(|(_, shown)| *shown).map(|(body, _)| body.support_frame()).collect();
+        }
+        let shown = |(at, shown): &&(Mat, bool)| {
+            let here = places.iter().find(|(body, _)| crate::cmd::same_place(&body.support_frame(), at));
+            here.map_or(*shown, |(_, shown)| *shown)
+        };
+        self.file.iter().filter(shown).map(|(at, _)| *at).collect()
     }
 }
 
