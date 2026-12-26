@@ -1369,7 +1369,8 @@ fn drawn_annotations_of_a_step_file_are_listed_and_are_never_tolerances() {
     assert!(s.drawn_view().pieces.is_empty());
     run(&mut s, "browser.visibility", json!({"bodies": [body], "visible": true}));
     assert_eq!(s.drawn_view().pieces.len(), 1);
-    run(&mut s, "browser.visibility", json!({"tree_folders": [format!("c{}/annotations", s.doc.feature(id).unwrap().component)], "visible": false}));
+    let folder = format!("c{}/annotations", s.doc.feature(id).unwrap().component);
+    run(&mut s, "browser.visibility", json!({"tree_folders": [folder], "visible": false}));
     assert!(s.drawn_view().pieces.is_empty(), "the eye of the Annotations folder hides them too");
     // The design opens with them hidden.
     let mut s = Session::default();
@@ -1434,7 +1435,7 @@ fn drawn_annotations_stand_on_every_placement_of_their_part() {
         for flatten in [false, true] {
             let mut s = Session::default();
             let reply = run(&mut s, "file.insert_step", json!({"path": path, "link": false, "flatten": flatten}));
-            let feature = s.doc.features.iter().find(|f| matches!(f.kind, FeatureKind::Import { .. })).unwrap().id;
+            let feature = s.doc.features.iter().find(|f| matches!(f.kind, solidcraft_doc::FeatureKind::Import { .. })).unwrap().id;
             // Where the file has the drawing at each placement, moved by `by`.
             let check = |s: &Session, by: &solidcraft_doc::Mat| {
                 let mut got: Vec<[Vec3; 2]> = s.drawn_view().pieces.iter().flat_map(|p| p.segments().collect::<Vec<_>>()).collect();
