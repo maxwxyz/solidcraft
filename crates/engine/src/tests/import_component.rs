@@ -2055,6 +2055,41 @@ fn an_older_readers_parts_stay_in_place_whatever_the_steps_before_have_for_names
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Flattened, the extra part an older reader placed is gone, and with it a name the others were
+/// numbered after (#40820): a design that stores no names, or only the first, keeps the names its
+/// other parts had, and a step that removed the extra part takes no other one away. The extra part
+/// was numbered as "Body", not by the file's name for it, so another part got its name.
+#[test]
+fn parts_beside_one_an_older_reader_added_keep_their_names() {
+    let dir = temp_dir("older-assembly-dropped");
+    for (what, seen, file) in misread_rigs(&dir).into_iter().filter(|(what, ..)| what.starts_with("a deeper name")) {
+        for (stored, removed) in [(0, false), (0, true), (1, false), (1, true)] {
+            let what = format!("{what}, {stored} names stored, removed: {removed}");
+            let mut older = Session::default();
+            run(&mut older, "solid.box", json!({"corner": [500, 0, 0], "length": 5, "width": 5, "height": 5, "body_name": "Beam"}));
+            inserted_by_an_older_reader(&mut older, &dir, &seen, &file, json!({"flatten": true}));
+            let mut doc = (*older.doc).clone();
+            doc.features[1].body_names.truncate(stored);
+            let mut older = opened_clean(doc, &what);
+            let mut expected = shown_bodies(&older);
+            let extra = expected.iter().position(|(_, at)| *at == extra_pin(&what)).expect("the extra pin");
+            let (extra, _) = expected.remove(extra);
+            if removed {
+                run(&mut older, "solid.remove", json!({"bodies": [extra]}));
+                assert_eq!(shown_bodies(&older), expected, "{what}");
+            }
+            let mut doc = (*older.doc).clone();
+            doc.features[1].body_names.truncate(stored);
+            let solidcraft_doc::FeatureKind::Import { step, .. } = &mut doc.features[1].kind else { panic!("{what}: no import") };
+            *step = file.as_str().into();
+            let opened = opened_clean(doc, &what);
+            assert_eq!(shown_bodies(&opened), expected, "{what}");
+            assert_eq!(shown_bodies(&opened_clean((*opened.doc).clone(), &what)), expected, "{what}, opened again");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// What keeps an older reader's part in place is its own import's (#40820): a part of the same
 /// name from a later file, which this reader places as the older one did, is not moved with it,
 /// nor is the file's own part when it is inserted again after the first was deleted.

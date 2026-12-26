@@ -510,8 +510,25 @@ fn realign_by_solid(doc: &mut Document, idx: usize, imp: &StepImport, model: &mu
         // stored for it, else the file's, numbered where another body has it. The names are
         // stored where by this numbering they would be others.
         let Some(before) = state_before(doc, idx, model) else { return false };
+        // A body with no place left had the file's name for it too, and the others were numbered
+        // after it: that of the same solid elsewhere, else of its part.
+        let mut named: HashMap<u64, &str> = HashMap::new();
+        for b in &imp.bodies {
+            named.entry(b.source_item).or_insert(b.name.as_str());
+        }
+        let mut dropped: HashMap<usize, &str> = HashMap::new();
+        let mut pending: Vec<&StepNode> = components.iter().collect();
+        while let Some(n) = pending.pop() {
+            for (old, item) in n.bodies.iter().zip(&n.items).filter(|(old, _)| !pairs.contains_key(old)) {
+                dropped.insert(*old, named.get(item).copied().unwrap_or(n.name.as_str()));
+            }
+            pending.extend(n.children.iter());
+        }
         let stored: Vec<String> = order.iter().map(|(old, _)| old.and_then(|old| f.body_names.get(old)).cloned().unwrap_or_default()).collect();
-        let own = order.iter().map(|(_, new)| new.and_then(|new| imp.bodies.get(new)).map_or("", |b| b.name.as_str()));
+        let own = order.iter().map(|(old, new)| {
+            let read = new.and_then(|new| imp.bodies.get(new)).map(|b| b.name.as_str());
+            read.or_else(|| old.and_then(|old| dropped.get(&old).copied())).unwrap_or_default()
+        });
         let unbuilt: Vec<u64> = order.iter().zip(0..).filter(|((old, _), _)| !builds(*old)).map(|(_, k)| k).collect();
         let had = solidcraft_doc::numbered_body_names(&before, &stored, own, &unbuilt);
         let mut names: Vec<Option<String>> = vec![None; imp.bodies.len()];
