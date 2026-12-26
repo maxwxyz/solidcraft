@@ -65,6 +65,20 @@ const MENTIONS: &[(&str, &[&str], &str)] = &[
         &["centre_of_symmetry", "shape_aspect_deriving_relationship"],
         "what sits on a centre is listed as not brought in",
     ),
+    (
+        "solidcore/crates/solidcore-step/src/layups.rs:TABLES",
+        &[
+            "composite_assembly_table",
+            "laminate_table",
+            "part_laminate_table",
+            "percentage_laminate_table",
+            "smeared_material_definition",
+            "zone_structural_makeup",
+        ],
+        "layup tables listed as not read yet",
+    ),
+    ("solidcore/crates/solidcore-step/src/layups.rs:ASSEMBLY_LAYER", &[], "the layers of a table listed as not read yet"),
+    ("solidcore/crates/solidcore-step/src/layups.rs:OLD_DIRECTIONS", &[], "ply directions named in a message"),
     ("solidcore/crates/solidcore-step/src/read.rs:Reader::read_curve", &["offset_curve_3d"], "read, then refused as an edge's curve"),
     ("solidcore/crates/solidcore-step/src/topology.rs:map_edge", &["offset_curve_3d"], "the message that refuses it"),
 ];
