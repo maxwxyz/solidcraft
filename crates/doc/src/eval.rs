@@ -5411,9 +5411,6 @@ fn fingerprint(doc: &Document, prev: u64, f: &Feature, vals: &BTreeMap<String, V
         // the next panel's too and left a slit in the bend (#37412): they rebuild once, with the
         // features after them.
         "sheet-unfolded-cut-on-own-panel-37412".hash(&mut h);
-        // Those cut by a flared hole in a bend were cut by a plain one as wide as its wide end,
-        // which is refused now (#37943): they rebuild once too.
-        "sheet-unfolded-flare-in-bend-37943".hash(&mut h);
     }
     if matches!(f.kind, FeatureKind::SurfaceExtend { up_to: Some(crate::ExtendTo::Body(_) | crate::ExtendTo::Face(_)), .. })
         && !(doc.occurrences.is_empty() && doc.body_offsets.is_empty())
@@ -5619,21 +5616,6 @@ fn fingerprint(doc: &Document, prev: u64, f: &Feature, vals: &BTreeMap<String, V
         // Saved fills (Patch, Repair's patched holes, Form Surface) predating the fill solved
         // about a point of its own (#30233) rebuild once.
         "fill-solved-about-own-point-30233".hash(&mut h);
-    }
-    if matches!(
-        f.kind,
-        FeatureKind::SheetBase { .. }
-            | FeatureKind::SheetContour { .. }
-            | FeatureKind::SheetConvert { .. }
-            | FeatureKind::SheetFlange { .. }
-            | FeatureKind::SheetRecognize { .. }
-            | FeatureKind::SheetSurfaceConvert { .. }
-    ) {
-        // The kinds a sheet starts with. The pieces of a flat that lie apart are put side by side
-        // without a boolean, so an outline can start at another of its corners than a saved one
-        // did: the same part with its corners listed in another order. Saved sheets rebuild once,
-        // with the features after them (the chain includes `prev`), so none mixes the two.
-        "sheet-pieces-apart".hash(&mut h);
     }
     if matches!(
         f.kind,
@@ -6152,14 +6134,12 @@ struct ImportDigests {
     texts: Arc<FingerprintTexts>,
 }
 
-/// An import as last evaluated: the state after it, its report, and what it was read from (the
-/// digest of its text and the body it selects, and of its records), so it only stands in for the
-/// same file.
+/// An import as last evaluated: the state after it, and what it was read from (the digest of its
+/// text and the body it selects, and of its records), so it only stands in for the same file.
 #[derive(Clone, Debug)]
 struct LastImport {
     of: ImportSource,
     state: Arc<ModelState>,
-    report: Option<Arc<kernel::ImportReport>>,
 }
 
 /// What an import is read from: the digest of its text, the body it selects, and the digest of
@@ -6170,13 +6150,6 @@ impl LastImport {
     /// The bodies import `feature` had, in the file's order (without those it skips).
     fn bodies(&self, feature: u64) -> impl Iterator<Item = &ModelBody> {
         self.state.bodies.iter().filter(move |b| b.feature == feature)
-    }
-
-    /// The report of the import where it keeps these bodies: the holes its file describes on
-    /// them. What was wrong with the file as read then is not said of it now.
-    fn kept_report(&self) -> Option<Arc<kernel::ImportReport>> {
-        let report = self.report.as_ref().filter(|report| !report.holes.is_empty())?;
-        Some(Arc::new(kernel::ImportReport { issues: Vec::new(), checks: Default::default(), ..(**report).clone() }))
     }
 }
 
@@ -12362,7 +12335,6 @@ impl Model {
                 issues: Vec::new(),
                 single_root: true,
                 split_edges: 0,
-                holes: Default::default(),
                 checks: checks.clone(),
             });
             r.import_report = Some(std::sync::Arc::new(kernel::ImportReport { checks, ..report }));
@@ -12391,7 +12363,7 @@ impl Model {
                 held.release(r.id);
                 r.stale = true;
                 let as_read = kernel::ImportReport { checks: Default::default(), ..(**report).clone() };
-                r.import_report = as_read.says_something().then(|| Arc::new(as_read));
+                r.import_report = (!as_read.issues.is_empty()).then(|| Arc::new(as_read));
                 continue;
             }
             // The evaluation that brings healed parts in takes the read the model holds, whose
@@ -12407,7 +12379,7 @@ impl Model {
             // view of the report shows them, and the import is read again.
             if heals.is_some() && !known && !heal {
                 let as_read = kernel::ImportReport { checks: Default::default(), ..(**report).clone() };
-                r.import_report = as_read.says_something().then(|| Arc::new(as_read));
+                r.import_report = (!as_read.issues.is_empty()).then(|| Arc::new(as_read));
                 stale_from = Some(stale_from.map_or(i, |s| s.min(i)));
                 continue;
             }
@@ -12422,11 +12394,9 @@ impl Model {
             if fresh {
                 told.push((r.id, run.clone()));
             }
-            // The run has said all it will, whether or not it found something: what is kept of
-            // the report has none left to settle.
-            let settled = kernel::ImportReport { checks: Default::default(), ..report.current().into_owned() };
+            let settled = report.current().into_owned();
             r.warning = import_warning(&settled.issues.iter().map(|i| i.detail.as_str()).collect::<Vec<_>>());
-            r.import_report = settled.says_something().then(|| Arc::new(settled));
+            r.import_report = (!settled.issues.is_empty()).then(|| Arc::new(settled));
             if fresh {
                 found.push(r.id);
             }
@@ -13031,7 +13001,7 @@ impl Model {
         self.results
             .iter()
             .filter(|r| r.stands())
-            .filter_map(|r| Some((r.id, LastImport { of: self.import_digests.source(r.id)?, state: r.state.clone(), report: r.import_report.clone() })))
+            .filter_map(|r| Some((r.id, LastImport { of: self.import_digests.source(r.id)?, state: r.state.clone() })))
             .collect()
     }
 
@@ -17228,8 +17198,7 @@ fn join_adds_nothing_note(st: &ModelState, check: &str) -> String {
 
 thread_local! {
     /// What the feature being evaluated says about targets it found joined into another body
-    /// ([`joined_into`]), or that an intersect only touched; [`eval_feature`] adds them to its
-    /// warning.
+    /// ([`joined_into`]); [`eval_feature`] adds them to its warning.
     static JOINED_TARGETS: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
     /// The heals of the import being evaluated, as its fingerprint has them
     /// ([`ImportDigests::heals`]); set by [`Model::evaluate`] for that one feature.
@@ -17834,8 +17803,6 @@ fn apply_traced_with(
             enum CutOutcome {
                 Replace(Box<Traced>, Option<Traced>),
                 Remove(Option<Traced>),
-                /// An intersect whose tools touch the target and share no material with it.
-                OnlyTouched,
             }
             // Capture before dispatch: the document's validation guard is thread-local.
             let cut_validation = EVAL_VALIDATION.get();
@@ -17887,30 +17854,20 @@ fn apply_traced_with(
                     (result, _) => result?,
                 };
                 if op == Operation::Intersect && acc.as_ref().is_none_or(|b| b.body.face_count() == 0) {
-                    // A tool that meets the body yet leaves nothing is a failed boolean, not an
-                    // empty result, unless the two are proved to touch only: one side of a block
-                    // parted along the tip of its notch lies against a tool over the other (#38620).
-                    let (mut met, mut touched) = (false, false);
+                    // A tool that meets the body yet leaves nothing is a failed boolean, not an empty result.
+                    let mut met = false;
                     if !named && !target.body.is_mesh() {
                         for t in local_tools {
-                            if !meets_for_modelling(&target.body, &t.body)? {
-                                continue;
-                            }
-                            if kernel::interiors_disjoint(&target.body, &t.body) != Some(true) {
-                                // The proof gives no answer when it is cancelled.
-                                if kernel::watch::cancelled() || kernel::stop_token().is_some_and(|token| token.is_cancelled()) {
-                                    return Err(DocError::Kernel(kernel::KernelError::Stopped("intersect: cancelled".into())));
-                                }
+                            if meets_for_modelling(&target.body, &t.body)? {
                                 met = true;
                                 break;
                             }
-                            touched = true;
                         }
                     }
                     if named || met {
                         return Err(empty_intersection(f, &[target.name.as_str()]));
                     }
-                    return Ok(if touched { CutOutcome::OnlyTouched } else { CutOutcome::Remove(None) });
+                    return Ok(CutOutcome::Remove(None));
                 }
                 match acc {
                     Some(b) => Ok(CutOutcome::Replace(Box::new(b), removed)),
@@ -17933,7 +17890,6 @@ fn apply_traced_with(
             // for a target the cut took whole, after every other body.
             let mut kept: std::collections::BTreeMap<String, Traced> = std::collections::BTreeMap::new();
             let mut kept_whole: Vec<(ModelBody, Traced)> = Vec::new();
-            let mut only_touched: Vec<String> = Vec::new();
             for ((ti, _), outcome) in jobs.into_iter().zip(outcomes) {
                 #[cfg(test)]
                 cost_tests::count(|c| c.cut += 1);
@@ -17954,19 +17910,11 @@ fn apply_traced_with(
                         }
                         remove.push(ti);
                     }
-                    CutOutcome::OnlyTouched => {
-                        only_touched.extend(state.bodies.get(ti).map(|b| format!("`{}`", b.name)));
-                        remove.push(ti);
-                    }
                 }
             }
             if op == Operation::Intersect && target_idx.iter().all(|i| remove.contains(i)) {
                 let names: Vec<&str> = target_idx.iter().filter_map(|i| state.bodies.get(*i)).map(|b| b.name.as_str()).collect();
                 return Err(empty_intersection(f, &names));
-            }
-            if !only_touched.is_empty() {
-                let note = format!("the intersect removes all of {}, which it only touches", only_touched.join(", "));
-                JOINED_TARGETS.with(|n| n.borrow_mut().push(note));
             }
             let mut i = 0;
             state.bodies.retain(|_| {
@@ -22963,23 +22911,12 @@ fn hole_reach(
         && !floor_under(st, at(bottom), dir, |b| !b.body.is_mesh() || in_hole_scope(mesh_scope, b));
     // Its bore runs on past the exit face as it does above the entry, never to the material
     // beyond: a floor ending on that face, which is rarely square to the axis to the last 1e-5 rad,
-    // crossed it and the cut left half of it across the exit (#17873). As at the entry, it runs on
-    // past all of a slanted or curved exit face, or a wedge of it is left across the exit; where
-    // material beyond is in that longer way, past the face's level at the axis only. So too where
-    // material comes back nearer than the face rises (a flange just past it), which a run sized
-    // for the rise would take for the face's own.
+    // crossed it and the cut left half of it across the exit (#17873).
     let bore_end = match (exits && from_position.is_none()).then(|| Plane::from_normal(at(bottom), dir)).flatten() {
-        Some(exit) => {
-            let past = (size * 0.01).max(0.1);
-            let clear = |(run, near): (f64, Vec<(Body, f64)>)| near.is_empty().then_some(bottom - run);
-            let rise = entry_face_rise(st, &at(bottom), &exit, r);
-            let comes_back = rise > 0.0 && !hole_run_on(st, &exit, r, rise, cut).1.is_empty();
-            (!comes_back)
-                .then(|| hole_run_on_clearing(st, &exit, r, past + rise, rise, cut))
-                .and_then(clear)
-                .or_else(|| clear(hole_run_on(st, &exit, r, past, cut)))
-                .unwrap_or(bottom)
-        }
+        Some(exit) => match hole_run_on(st, &exit, r, (size * 0.01).max(0.1), cut) {
+            (run, near) if near.is_empty() => bottom - run,
+            _ => bottom,
+        },
         None => bottom,
     };
     let exit = match far {
@@ -37747,18 +37684,7 @@ fn chamfer_with(
             }
             // A refusal as too large that names no fit: as for an equal chamfer, it names the
             // largest scale of its sizes that builds, or says that none tried builds (#19691).
-            // So too where it names a distance by an angle that does not build: the kernel names its
-            // estimate there, not a size it built.
-            Err(kernel::KernelError::TooLarge(why))
-                if EVAL_VALIDATION.get() != kernel::Validation::Off
-                    && (!kernel::names_largest_fit(&why) || matches!(s, kernel::ChamferSide::Angle(_))) =>
-            {
-                if let (Some(fits), kernel::ChamferSide::Angle(a)) = (kernel::named_fit(&why), s)
-                    && kernel::chamfer_angle_builds(b, edges, fits, a, first)
-                {
-                    return Err(kernel::KernelError::TooLarge(why).into());
-                }
-                let why = if kernel::names_largest_fit(&why) { kernel::without_fit_note(&why).to_string() } else { why };
+            Err(kernel::KernelError::TooLarge(why)) if !kernel::names_largest_fit(&why) && EVAL_VALIDATION.get() != kernel::Validation::Off => {
                 let why = match kernel::chamfer_sides_max_why(b, edges, d, s, first) {
                     Ok(kernel::FitSearch { found: Some((scale, _)), .. }) => match s {
                         kernel::ChamferSide::Distance(_) => format!("{why}; {}", kernel::scale_fit_note(scale)),
@@ -41312,23 +41238,15 @@ fn eval_feature_kind(
                             made.surface_faces, made.facet_faces, made.tolerance
                         ));
                     }
-                    let mut also = |note: String| {
+                    if made.also_round > 0 {
+                        let note = format!(
+                            "bands read as cylinders or cones in {} place(s) could also be one round face of a ball or ring, as the mesh's corners fit both",
+                            made.also_round
+                        );
                         *warning = Some(match warning.take() {
                             Some(other) => format!("{other}; {note}"),
                             None => note,
                         });
-                    };
-                    if made.also_round > 0 {
-                        also(format!(
-                            "bands read as cylinders or cones in {} place(s) could also be one round face of a ball or ring, as the mesh's corners fit both",
-                            made.also_round
-                        ));
-                    }
-                    if made.also_bands > 0 {
-                        also(format!(
-                            "{} round face(s) of a ring could also be two bands of cylinders or cones, as the mesh's corners fit both; the middles of the sides of the mesh's facets are up to {:.3} mm from the round face",
-                            made.also_bands, made.also_bands_off
-                        ));
                     }
                     let converted = made.body.with_color(source.body.color());
                     crate::lineage::reconstructed_primitives_tool(converted, positions, triangles, tolerance)
@@ -41447,7 +41365,6 @@ fn eval_feature_kind(
                     Err(e) => match last.as_ref().and_then(|last| keep_import(last, f, &e, st)) {
                         Some(said) => {
                             *warning = Some(said);
-                            *import_report = last.as_ref().and_then(LastImport::kept_report);
                             return Ok(());
                         }
                         None => return Err(e),
@@ -41561,7 +41478,7 @@ fn eval_feature_kind(
                 // SMLib's check of the parts may still be running: the report holds it, and what it
                 // finds joins the warning when it ends ([`Model::settle_import_checks`]).
                 *warning = import_warning(&read_warnings);
-                if warning.is_some() || read_report.says_something() || !read_report.checks.is_empty() {
+                if warning.is_some() || !read_report.issues.is_empty() || !read_report.checks.is_empty() {
                     *import_report = Some(Arc::new(read_report.clone()));
                 }
             }

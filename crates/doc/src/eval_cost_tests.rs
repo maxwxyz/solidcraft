@@ -68,8 +68,6 @@ pub(crate) struct Counts {
     /// Faces measured one by one for a point near them (`faces_near`).
     pub faces_measured: usize,
     pub flats: usize,
-    /// The planar booleans a sheet's flat ran ([`crate::sheet_surface::planar_boolean`]).
-    pub flat_booleans: usize,
     pub joined_apart: usize,
     pub kept_checks: usize,
     pub detached_checks: usize,
@@ -160,7 +158,6 @@ thread_local! {
             surfaces: 0,
             faces_measured: 0,
             flats: 0,
-            flat_booleans: 0,
             joined_apart: 0,
             kept_checks: 0,
             detached_checks: 0,
@@ -315,11 +312,6 @@ pub(crate) fn count_flat() {
     count(|c| c.flats += 1);
 }
 
-/// A planar boolean run on this thread for a sheet's flat.
-pub(crate) fn count_flat_boolean() {
-    count(|c| c.flat_booleans += 1);
-}
-
 /// The searches `f` makes on this thread through all features or all bodies.
 fn searched(f: impl FnOnce()) -> usize {
     let n = counted(f);
@@ -395,7 +387,6 @@ pub(crate) fn add(delta: Counts) {
         surfaces,
         faces_measured,
         flats,
-        flat_booleans,
         joined_apart,
         kept_checks,
         detached_checks,
@@ -455,7 +446,6 @@ pub(crate) fn add(delta: Counts) {
         c.surfaces += surfaces;
         c.faces_measured += faces_measured;
         c.flats += flats;
-        c.flat_booleans += flat_booleans;
         c.joined_apart += joined_apart;
         c.kept_checks += kept_checks;
         c.detached_checks += detached_checks;
@@ -1559,17 +1549,7 @@ fn a_boundary_surface_keeps_its_result_when_another_sketch_changes() {
     let loop_sketch = doc.add_feature(FeatureKind::Sketch { plane: PlaneRef::Origin { name: "XY".into() }, sketch: square }, None).unwrap();
     let other = doc.add_feature(line_sketch(PlaneRef::Origin { name: "XZ".into() }, Vec2::new(10.0, 1.0)), None).unwrap();
     let patch = doc
-        .add_feature(
-            FeatureKind::SurfaceBoundary {
-                sketch: loop_sketch.into(),
-                curves,
-                orders: Vec::new(),
-                crown: 0.0,
-                samples: 25,
-                omit_construction: false,
-            },
-            None,
-        )
+        .add_feature(FeatureKind::SurfaceBoundary { sketch: loop_sketch.into(), curves, orders: Vec::new(), crown: 0.0, samples: 25 }, None)
         .unwrap();
     let mut model = Model::new();
     model.evaluate(&doc);
@@ -2149,7 +2129,7 @@ fn deleting_an_early_import_keeps_later_independent_imports() {
     let (_comp_d, feat_d) = add_imported_part(&mut doc, "PartD", "BlockD", 60.0, 10.0);
     let (_comp_e, _feat_e) = add_imported_part(&mut doc, "PartE", "BlockE", 80.0, 10.0);
 
-    doc.feature_mut(feat_c).unwrap().link_faces = vec![vec!["F1:top".into(), "F1:bottom".into()]].into();
+    doc.feature_mut(feat_c).unwrap().link_faces = vec![vec!["F1:top".into(), "F1:bottom".into()]];
     doc.feature_mut(feat_d).unwrap().link_threads = vec![vec![ThreadInfo {
         feature: 0,
         body: String::new(),
@@ -7669,15 +7649,8 @@ fn an_imports_healed_parts_replace_its_bodies_once_its_checks_end() {
         vec![kernel::HealedBody { index: 0, body: healed, face_origin, face_source: face_source.clone() }],
     );
     let r = model.results.iter_mut().find(|r| r.id == import).unwrap();
-    r.import_report = Some(Arc::new(kernel::ImportReport {
-        parts: 2,
-        solids: 2,
-        issues: Vec::new(),
-        single_root: false,
-        split_edges: 0,
-        holes: Default::default(),
-        checks: checks.clone(),
-    }));
+    r.import_report =
+        Some(Arc::new(kernel::ImportReport { parts: 2, solids: 2, issues: Vec::new(), single_root: false, split_edges: 0, checks: checks.clone() }));
 
     assert!(model.settle_import_checks(), "a heal changes the import");
     assert!(model.settle_import_checks(), "until an evaluation brings it in, it is still owed");
@@ -7696,15 +7669,7 @@ fn an_imports_healed_parts_replace_its_bodies_once_its_checks_end() {
 
     // The same heal settled again: nothing to do.
     let r = model.results.iter_mut().find(|r| r.id == import).unwrap();
-    r.import_report = Some(Arc::new(kernel::ImportReport {
-        parts: 2,
-        solids: 2,
-        issues: Vec::new(),
-        single_root: false,
-        split_edges: 0,
-        holes: Default::default(),
-        checks,
-    }));
+    r.import_report = Some(Arc::new(kernel::ImportReport { parts: 2, solids: 2, issues: Vec::new(), single_root: false, split_edges: 0, checks }));
     assert!(!model.settle_import_checks());
     model.evaluate(&doc);
     assert_eq!(model.last_recomputed, 0);
@@ -7746,15 +7711,8 @@ fn an_imports_healed_parts_come_from_the_read_it_made() {
             vec![kernel::HealedBody { index: 0, body: healed, face_origin: vec![0; n], face_source: (0..n).collect() }],
         );
         let r = model.results.iter_mut().find(|r| r.id == import).unwrap();
-        r.import_report = Some(Arc::new(kernel::ImportReport {
-            parts: 2,
-            solids: 2,
-            issues: Vec::new(),
-            single_root: false,
-            split_edges: 0,
-            holes: Default::default(),
-            checks,
-        }));
+        r.import_report =
+            Some(Arc::new(kernel::ImportReport { parts: 2, solids: 2, issues: Vec::new(), single_root: false, split_edges: 0, checks }));
         assert!(model.settle_import_checks(), "the heal is owed");
         assert!(model.holds_import_read(import), "held for the evaluation that brings the heal in");
         model.evaluate(&doc);
@@ -7769,28 +7727,6 @@ fn an_imports_healed_parts_come_from_the_read_it_made() {
     assert!(read_run.wait().is_some());
     assert!(!model.settle_import_checks());
     assert!(!model.holds_import_read(import), "let go once its check is settled");
-}
-
-/// A report kept for the holes its file describes is kept without its check, once that has ended
-/// and found nothing: there is nothing left to settle, or to hold the check's parts for.
-#[test]
-fn a_report_kept_for_its_holes_lets_its_ended_check_go() {
-    let doc = placed_imports(1);
-    let mut model = Model::new();
-    model.evaluate(&doc);
-    let import = doc.features[0].id;
-    let end = model.running_import_check_for_tests(import);
-    let r = model.results.iter_mut().find(|r| r.id == import).unwrap();
-    let mut report = (**r.import_report.as_ref().unwrap()).clone();
-    report.holes.not_read = vec!["a hole on no part".into()];
-    r.import_report = Some(Arc::new(report));
-    model.settle_import_checks();
-    let kept = |model: &Model| model.result(import).and_then(|r| r.import_report.clone()).expect("the report");
-    assert!(kept(&model).checking(), "it runs still");
-    end(Vec::new());
-    assert!(!model.settle_import_checks());
-    assert!(kept(&model).checks.is_empty(), "the ended check is let go");
-    assert_eq!(kept(&model).holes.not_read.len(), 1);
 }
 
 /// #17708 review: when the checks of the import's read end with the heals the model already has
@@ -7825,15 +7761,8 @@ fn a_heal_the_next_read_finds_again_is_told_once() {
     };
     let ended = |model: &mut Model, checks: kernel::ImportChecks| {
         let r = model.results.iter_mut().find(|r| r.id == import).unwrap();
-        r.import_report = Some(Arc::new(kernel::ImportReport {
-            parts: 2,
-            solids: 2,
-            issues: Vec::new(),
-            single_root: false,
-            split_edges: 0,
-            holes: Default::default(),
-            checks,
-        }));
+        r.import_report =
+            Some(Arc::new(kernel::ImportReport { parts: 2, solids: 2, issues: Vec::new(), single_root: false, split_edges: 0, checks }));
     };
     ended(&mut model, run());
     assert!(model.settle_import_checks());
@@ -7861,15 +7790,7 @@ fn a_save_while_an_import_is_checked_keeps_no_model_and_does_not_wait() {
     let import = doc.features[0].id;
     let (checks, end) = kernel::ImportChecks::running_for_tests();
     let r = model.results.iter_mut().find(|r| r.id == import).unwrap();
-    r.import_report = Some(Arc::new(kernel::ImportReport {
-        parts: 2,
-        solids: 2,
-        issues: Vec::new(),
-        single_root: false,
-        split_edges: 0,
-        holes: Default::default(),
-        checks,
-    }));
+    r.import_report = Some(Arc::new(kernel::ImportReport { parts: 2, solids: 2, issues: Vec::new(), single_root: false, split_edges: 0, checks }));
     assert!(model.checking_imports());
     // (were it to wait, this would never return: nothing else ends the check)
     assert!(model.saved_if_checked(&doc).is_none(), "no model while the check runs");
@@ -8097,15 +8018,7 @@ fn a_heal_that_ends_after_the_preference_turned_off_leaves_no_healed_note() {
         vec![kernel::HealedBody { index: 0, body: healed, face_origin: vec![0; n], face_source: (0..n).collect() }],
     );
     let r = model.results.iter_mut().find(|r| r.id == import).unwrap();
-    r.import_report = Some(Arc::new(kernel::ImportReport {
-        parts: 2,
-        solids: 2,
-        issues: Vec::new(),
-        single_root: false,
-        split_edges: 0,
-        holes: Default::default(),
-        checks,
-    }));
+    r.import_report = Some(Arc::new(kernel::ImportReport { parts: 2, solids: 2, issues: Vec::new(), single_root: false, split_edges: 0, checks }));
 
     assert!(model.settle_import_checks_under(false), "an evaluation is owed: the import is read again");
     assert!(!model.has_import_heals(), "the heal is not taken");
@@ -8150,15 +8063,7 @@ fn a_healed_import_keeps_its_model_cache_across_save_and_open() {
         vec![kernel::HealedBody { index: 0, body: healed, face_origin: vec![0; n], face_source: (0..n).collect() }],
     );
     let r = model.results.iter_mut().find(|r| r.id == import).unwrap();
-    r.import_report = Some(Arc::new(kernel::ImportReport {
-        parts: 2,
-        solids: 2,
-        issues: Vec::new(),
-        single_root: false,
-        split_edges: 0,
-        holes: Default::default(),
-        checks,
-    }));
+    r.import_report = Some(Arc::new(kernel::ImportReport { parts: 2, solids: 2, issues: Vec::new(), single_root: false, split_edges: 0, checks }));
 
     // Before settling the new heal, saving reports why it skips the cache.
     assert!(model.cache_skip_reason(&doc).is_some_and(|r| r.contains("healed after evaluation")), "{:?}", model.cache_skip_reason(&doc));
@@ -12228,7 +12133,6 @@ fn capture_position_flushes_joints_for_foreign_revolve_axis_in_adopt() {
                 faced: true,
                 stays_surface: true,
                 whole_curves: false,
-                omit_construction: false,
             },
             Some("SurfRevRoot"),
         )
@@ -13775,7 +13679,6 @@ fn planar_surface_sweep_rail_in_moved_component_recomputes_and_matches_fresh() {
                 spline_as_samples: false,
                 stays_surface: true,
                 whole_curves: false,
-                omit_construction: false,
                 edge_path_stays: false,
             },
             None,
@@ -13831,7 +13734,6 @@ fn planar_surface_loft_rail_in_moved_component_recomputes_and_matches_fresh() {
                 keep_between: None,
                 rails_leaning: false,
                 measured_spacing: true,
-                omit_construction: false,
                 measured_ends: true,
             },
             None,
@@ -13877,15 +13779,7 @@ fn planar_surface_network_in_moved_component_recomputes_and_matches_fresh() {
         strength: None,
     };
     let net = doc
-        .add_feature(
-            FeatureKind::SurfaceNetwork {
-                u: vec![nc("u0"), nc("u1")],
-                v: vec![nc("v0"), nc("v1")],
-                operation: Operation::NewBody,
-                omit_construction: false,
-            },
-            None,
-        )
+        .add_feature(FeatureKind::SurfaceNetwork { u: vec![nc("u0"), nc("u1")], v: vec![nc("v0"), nc("v1")], operation: Operation::NewBody }, None)
         .unwrap();
     doc.feature_mut(net).unwrap().component = c1;
     doc.feature_mut(net).unwrap().body_names = vec!["NetPatch".into()];

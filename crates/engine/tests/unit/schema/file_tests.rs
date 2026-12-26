@@ -21,7 +21,6 @@ fn schemas_and_the_key_check_agree() {
             "ap242_edition",
             "bodies",
             "face_names",
-            "holes",
             "instance_suffix",
             "named_selections",
             "path",

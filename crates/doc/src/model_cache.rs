@@ -1190,7 +1190,7 @@ impl PendingChecks {
                 None => f.remove("warning"),
             };
             match serde_json::to_value(&settled) {
-                Ok(v) if settled.says_something() => f.insert("import_report".into(), v),
+                Ok(v) if !settled.issues.is_empty() => f.insert("import_report".into(), v),
                 _ => f.remove("import_report"),
             };
         }
@@ -3568,7 +3568,6 @@ mod tests {
                 extent: serde_json::from_value(json!({"distance": "10"})).unwrap(),
                 to_next: false,
                 whole_curves: false,
-                omit_construction: false,
             },
             None,
         )

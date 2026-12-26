@@ -275,7 +275,6 @@ pub use join_pieces::addition;
 pub use joints::FRAME_BUDGET;
 pub use joints::MAX_REACH_JOINTS;
 pub use joints::automatic_joint_name;
-pub use joints::automatic_joint_suffix;
 pub use joints::drive_preview;
 pub use joints::joint_name_for_kind;
 pub use joints::posed_joints;
@@ -333,7 +332,6 @@ pub(crate) mod config;
 mod design_link;
 mod documents;
 mod file;
-mod file_holes;
 pub use file::save_all_skip_reason;
 #[cfg(test)]
 pub(crate) use file::split_step::{test_fail_after_saves, test_fail_clear};

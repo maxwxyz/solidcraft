@@ -14,7 +14,6 @@ use crate::geom::{
 };
 use crate::p21::Param;
 
-mod holes;
 pub mod product;
 pub mod topology;
 
