@@ -1,6 +1,6 @@
 # Stand zu 39179
 
-Es fehlen noch die Engine-Tests (mit den neuen Tests des PR in `drawing_gdt_tests.rs`) und die Oberflächentests, beide laufen auf `7044b37e2abdfebc11af0b3035ef35757694eae8`; auf dem neuen Kopf ist nichts gebaut.
+Es fehlen nur noch die Oberflächentests (`solidcraft-ui-egui`), sie bauen auf `7044b37e2abdfebc11af0b3035ef35757694eae8`; auf dem neuen Kopf ist nichts gebaut.
 
 Neuer Kopf `7446c1f6e694e96c162274433ed66bf6690d7990`, nur gelesen:
 
@@ -16,5 +16,6 @@ Bisher auf `7044b37e2a`, ohne Änderung am Code:
 - `solidcraft-sketch` vollständig: 1002 bestanden, 0 Fehler, 15 ignoriert.
 - `solidcraft-io`, Auswahl `pmi step`: 29 bestanden, 0 Fehler, 1 ignoriert.
 - `solidcraft-doc`, Auswahl `annotation dimension pmi tolerance drawing`: 595 bestanden, 0 Fehler, 2 ignoriert.
+- `solidcraft-engine`, Auswahl `drawing_gdt annotation pmi step_metadata insert_step schema cmd::file:: export dimension`: 1727 bestanden, 0 Fehler, 4 ignoriert.
 - xtask `assets`, `lists`, `layers`, `app-geometry`, `mesh-decisions`, `licences --check`, `ui-text-ids`, `ui-containers`, `skills`, `maths-copies`, `raw-files` und die beiden Skripte für `pending`: ohne Fehler.
 - Von Hand gelöste Merge-Stellen gelesen: kein Fehler gefunden. Gegenüber dem hineingemergten main unterscheiden sich nur die 19 Dateien des PR.
