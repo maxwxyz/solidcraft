@@ -8,7 +8,7 @@
 **Annotate › GD&T** now has **Surface Text.** beside GD&T and Datum. It works as those two do: pick a face, place the symbol, fill in the panel, OK.
 
 - **The panel holds what the record holds:** standard, parameter, upper or lower limit with its unit (µm, or µin for ASME), acceptance rule, material removal, lay, process and all around. What the record can't hold has no field.
-- **Nothing is filled in silently.** ISO 21920-1 needs an acceptance rule, so the panel asks for it and OK waits. The panel says what is missing right under its field, and until then the symbol reads `Ra ?`.
+- **Nothing is filled in silently.** The record saves an acceptance rule with each ISO limit and has no default for it, so the panel asks for one and OK waits. The panel says what is missing right under its field, and until then the symbol reads `Ra ?`.
 - **No value changes its meaning.** Each standard keeps its own values while the panel is open. Switching the standard or the design's units converts nothing.
 - **The symbol stands in the view** at a constant size, with a leader from its tip to the face, like a tolerance frame. A lost one is drawn in the warning colour with a ✕ at its last place, also like a frame.
 - **Select, drag, edit, delete, context menu, Browser, show and hide, and undo** go the same ways as for frames and datums. The Browser row says `Ra 0.8 µm, ground`.
