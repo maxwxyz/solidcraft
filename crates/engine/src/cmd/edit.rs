@@ -3062,24 +3062,12 @@ fn edit_feature(s: &mut Session, p: &Value) -> Result<Value> {
         };
         // The bodies whose faces decide, as `solid.hole` chooses them: those named, every body for
         // `*`, else the bodies a pick at the position met.
-        let st = s.model.state_before(id);
-        let scope: Vec<String> = if nf.participants.iter().any(|b| b == "*") {
-            Vec::new()
-        } else if !nf.participant_features.is_empty() {
-            let mut names = nf.participants.clone();
-            for fid in &nf.participant_features {
-                for name in st.feature_body_names(fid.0) {
-                    if !names.iter().any(|n| n == name) {
-                        names.push(name.to_string());
-                    }
-                }
-            }
-            names
-        } else if nf.participants.is_empty() {
-            super::features::picked_bodies(s, spot).unwrap_or_default()
-        } else {
-            nf.participants.clone()
+        let scope: Vec<String> = match (nf.participants.iter().any(|b| b == "*"), nf.participants.is_empty()) {
+            (true, _) => Vec::new(),
+            (false, true) => super::features::picked_bodies(s, spot).unwrap_or_default(),
+            (false, false) => nf.participants.clone(),
         };
+        let st = s.model.state_before(id);
         let face = solidcraft_doc::hole_direction_at(&st, spot, &scope);
         *direction = solidcraft_doc::dir_expr(face.ok_or_else(|| bad(cmd, "no face at the hole's position, so it has no normal to drill along"))?);
     }
@@ -3228,9 +3216,7 @@ fn edit_feature(s: &mut Session, p: &Value) -> Result<Value> {
     }
     // Hole edits refuse out-of-range drill tip angles (#9088), matching `solid.hole` while leaving
     // saved designs untouched when evaluated directly.
-    if matches!(nf.kind, FeatureKind::Hole { .. })
-        && (nf.kind != f.kind || nf.participants != f.participants || nf.participant_features != f.participant_features)
-    {
+    if matches!(nf.kind, FeatureKind::Hole { .. }) && (nf.kind != f.kind || nf.participants != f.participants) {
         super::features::check_hole_tip_angle_on(s, &nf.kind, cmd)?;
     }
     // A new To or From Object pick measures against the placements shown now (#16732).
@@ -3431,7 +3417,6 @@ fn convert_blend_kind(kind: &FeatureKind, target: Option<BlendTarget>) -> std::r
     use solidcraft_doc::{FilletCorner, FilletFit, FilletOverflow, FilletStyle, FilletTurn};
     match kind {
         FeatureKind::Fillet {
-            continuity,
             faces,
             edges,
             radius,
@@ -3452,9 +3437,6 @@ fn convert_blend_kind(kind: &FeatureKind, target: Option<BlendTarget>) -> std::r
             }
             if !faces.is_empty() {
                 return Err("cannot convert a fillet picked by faces to a chamfer".into());
-            }
-            if continuity.is_some() {
-                return Err("cannot convert a smooth fillet to a chamfer".into());
             }
             if !edge_radii.is_empty() {
                 return Err("cannot convert a fillet with per-edge radii to a chamfer".into());
@@ -3523,7 +3505,6 @@ fn convert_blend_kind(kind: &FeatureKind, target: Option<BlendTarget>) -> std::r
                 BlendTarget::Chamfer,
                 BlendTarget::Fillet,
                 FeatureKind::Fillet {
-                    continuity: None,
                     faces: Vec::new(),
                     edges: edges.clone(),
                     radius: distance.clone(),
@@ -5034,24 +5015,8 @@ fn input_keys(kind: &FeatureKind, edge_names: &[String]) -> Vec<(String, solidcr
         }
         match style {
             solidcraft_doc::FilletStyle::Variable { mid, .. } => {
-                use solidcraft_doc::{FilletMid, FilletPosition};
-                // The walk visits the start and end radii, then each position's distance
-                // (if any) and radius. Inserting a row must keep both names at their position.
-                let mut fields = keys.iter_mut().skip(2);
-                for FilletMid(position, _) in mid {
-                    let at = match position {
-                        FilletPosition::Fraction(t) => t.to_bits().to_string(),
-                        FilletPosition::Distance { distance } => {
-                            if let Some((key, _)) = fields.next() {
-                                *key = format!("fillet.distance.{distance}");
-                            }
-                            format!("distance.{distance}")
-                        }
-                        FilletPosition::Point { construct_point } => format!("point.{}", construct_point.0),
-                    };
-                    if let Some((key, _)) = fields.next() {
-                        *key = format!("fillet.mid.{at}");
-                    }
+                for ((key, _), (position, _)) in keys.iter_mut().skip(2).zip(mid) {
+                    *key = format!("fillet.mid.{}", position.to_bits());
                 }
             }
             solidcraft_doc::FilletStyle::Spline { .. } => {
@@ -6287,16 +6252,9 @@ fn redefine(s: &mut Session, p: &Value) -> Result<Value> {
     // A hole's and a primitive's `targets` are the bodies it takes part in: an edit that names
     // them changes them (#17623), rather than the old participants overriding them. An explicitly
     // empty `targets: []` on a Hole clears stored participants back to automatic scoping (#25466).
-    let explicit_participants = params.get("participants").is_some();
-    let has_target_features_param = params.get("target_features").is_some_and(|v| match v {
-        Value::Array(a) => !a.is_empty(),
-        Value::Number(_) => true,
-        Value::String(s) => !s.trim().is_empty(),
-        _ => false,
-    });
     // A hole's `body` given alone is the one body drilled, as `solid.hole` reads it (#36994).
     let hole_body = matches!(old.kind, FeatureKind::Hole { .. })
-        && !explicit_participants
+        && params.get("participants").is_none()
         && params.get("body").and_then(Value::as_str).is_some_and(|b| !b.trim().is_empty());
     let targets_are_participants = hole_body
         || matches!(
@@ -6308,28 +6266,18 @@ fn redefine(s: &mut Session, p: &Value) -> Result<Value> {
                 | FeatureKind::Torus { .. }
                 | FeatureKind::Cone { .. }
                 | FeatureKind::Wedge { .. }
-        ) && !explicit_participants
-            && (has_target_features_param
-                || params.get("targets").and_then(Value::as_array).is_some_and(|t| !t.is_empty() || matches!(old.kind, FeatureKind::Hole { .. })));
+        ) && params.get("participants").is_none()
+            && params.get("targets").and_then(Value::as_array).is_some_and(|t| !t.is_empty() || matches!(old.kind, FeatureKind::Hole { .. }));
     // An extrude's explicit All (`all_bodies_touched` with no targets) takes every body it
     // touches: the old participants are no scope of its, and none are kept.
     let all_touched = params.get("all_bodies_touched").and_then(Value::as_bool) == Some(true)
-        && params.get("targets").and_then(Value::as_array).is_none_or(|t| t.is_empty())
-        && !has_target_features_param;
+        && params.get("targets").and_then(Value::as_array).is_none_or(|t| t.is_empty());
     if !old.participants.is_empty()
         && !targets_are_participants
         && let Some(parameters) = params.as_object_mut()
     {
         let kept = if all_touched { json!([]) } else { json!(old.participants) };
         parameters.entry("participants").or_insert(kept);
-    }
-    if !old.participant_features.is_empty()
-        && !targets_are_participants
-        && !all_touched
-        && !explicit_participants
-        && let Some(parameters) = params.as_object_mut()
-    {
-        parameters.entry("target_features").or_insert_with(|| json!(old.participant_features));
     }
     let flange_corners = if matches!(old.kind, FeatureKind::SheetFlange { .. })
         && cid == "sheet.flange"
@@ -6896,9 +6844,8 @@ fn redefine(s: &mut Session, p: &Value) -> Result<Value> {
         slot.plain_face_names = new.plain_face_names;
         slot.piece_face_names = new.piece_face_names;
         slot.param_names = param_names;
-        if params.get("participants").is_some() || params.get("target_features").is_some() || targets_are_participants || all_touched {
+        if params.get("participants").is_some() || targets_are_participants {
             slot.participants = new.participants;
-            slot.participant_features = new.participant_features;
         }
         slot.keep_removed = keep_removed;
         // A join that names how it treats pieces that share no face takes it; one that doesn't keeps its own.
