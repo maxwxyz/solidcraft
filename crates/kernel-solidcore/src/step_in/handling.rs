@@ -2,13 +2,13 @@
 //! ([`solidcore_step::handling`]) with the names and placements of what they are given to, and how
 //! many sections the parser passed over. The texts stay as the file writes them. Nothing is judged.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::BTreeMap;
 
 use solidcore_step::handling::SecurityClass as Stated;
 use solidcraft_kernel_api::import::{Handling, MarkedItem, MarkedKind, SecurityClass};
 
 use super::p21::{Entity, Param};
-use super::{MAX_ASSEMBLY_DEPTH, MAX_VISITS, Reader, usable_identifier};
+use super::{Reader, usable_identifier};
 
 /// How many classes are listed, and how many items of each.
 const MAX_CLASSES: usize = 100;
@@ -61,9 +61,6 @@ struct Products {
     definitions: BTreeMap<u64, Vec<u64>>,
     /// The versions of each product.
     versions: BTreeMap<u64, Vec<u64>>,
-    /// How many times the product tree places each definition, and how many times each usage
-    /// places its component.
-    placed: HashMap<u64, usize>,
 }
 
 fn is_version(e: &Entity) -> bool {
@@ -110,7 +107,7 @@ impl Reader {
         // Each with the placements that have the mark themselves.
         let mut found: BTreeMap<Marked, usize> = BTreeMap::new();
         for id in ids {
-            let Some((marked, times)) = self.marked(*id, products) else { continue };
+            let Some((marked, times)) = self.marked(*id) else { continue };
             let placements = found.entry(marked).or_insert_with(|| {
                 order.push(marked);
                 0
@@ -127,7 +124,7 @@ impl Reader {
 
     /// What entity `id` stands for, and for a usage of a part how many placements that is. `None`
     /// when the file has no such entity.
-    fn marked(&self, id: u64, products: &Products) -> Option<(Marked, usize)> {
+    fn marked(&self, id: u64) -> Option<(Marked, usize)> {
         let e = self.ex.get(id)?;
         let version_of = |definition: u64| {
             let version = self.ex.get(definition).filter(|e| is_definition(e))?.params().get(2)?.as_ref_id()?;
@@ -146,7 +143,7 @@ impl Reader {
         if matches!(e.name(), "NEXT_ASSEMBLY_USAGE_OCCURRENCE" | "ASSEMBLY_COMPONENT_USAGE" | "SPECIFIED_HIGHER_USAGE_OCCURRENCE")
             && let Some(version) = e.params().get(4).and_then(Param::as_ref_id).and_then(version_of)
         {
-            return Some((Marked::Placed(version), products.placed.get(&id).copied().unwrap_or(0)));
+            return Some((Marked::Placed(version), self.placed.get(&id).copied().unwrap_or(0)));
         }
         whole(if e.has("DOCUMENT") || e.has("DOCUMENT_FILE") { Marked::Document(id) } else { Marked::Record(id) })
     }
@@ -154,7 +151,7 @@ impl Reader {
     fn marked_item(&self, marked: Marked, usages: usize, products: &Products, mut keep: impl FnMut(&str) -> String) -> MarkedItem {
         let placed = |version: &u64| -> usize {
             let definitions = products.definitions.get(version).into_iter().flatten();
-            definitions.filter_map(|d| products.placed.get(d)).fold(0, |sum, n| sum.saturating_add(*n))
+            definitions.filter_map(|d| self.placed.get(d)).fold(0, |sum, n| sum.saturating_add(*n))
         };
         // The record it is called after when it has no name, and its name.
         let version_of = |version: u64| {
@@ -205,85 +202,6 @@ impl Reader {
                 versions.entry(of().unwrap_or(0)).or_default().push(id);
             }
         }
-        let placed = self.placed_definitions(definitions.values().flatten());
-        Products { definitions, versions, placed }
-    }
-
-    /// How many times the product tree places each of `definitions`, once for a top-level one, and
-    /// how many times each usage places its component: once for every placement of its assembly.
-    /// What no top-level product leads to has no count.
-    fn placed_definitions<'a>(&self, definitions: impl Iterator<Item = &'a u64>) -> HashMap<u64, usize> {
-        let used: HashSet<u64> = self.children.values().flatten().filter_map(|usage| self.component(*usage)).collect();
-        let roots: Vec<u64> = definitions.copied().filter(|definition| !used.contains(definition)).collect();
-        // The usages of each component by the assemblies the roots lead to.
-        let mut waiting: HashMap<u64, usize> = HashMap::new();
-        let mut todo = roots.clone();
-        while let Some(assembly) = todo.pop() {
-            for component in self.children.get(&assembly).into_iter().flatten().filter_map(|usage| self.component(*usage)) {
-                let uses = waiting.entry(component).or_insert_with(|| {
-                    todo.push(component);
-                    0
-                });
-                *uses += 1;
-            }
-        }
-        // Each assembly once all its own usages are counted.
-        let mut placed: HashMap<u64, usize> = roots.iter().map(|root| (*root, 1)).collect();
-        let mut ready = roots.clone();
-        while let Some(assembly) = ready.pop() {
-            let times = placed.get(&assembly).copied().unwrap_or(0);
-            for usage in self.children.get(&assembly).into_iter().flatten() {
-                let Some(component) = self.component(*usage) else { continue };
-                placed.insert(*usage, times);
-                let count = placed.entry(component).or_default();
-                *count = count.saturating_add(times);
-                if let Some(left) = waiting.get_mut(&component) {
-                    *left -= 1;
-                    if *left == 0 {
-                        waiting.remove(&component);
-                        ready.push(component);
-                    }
-                }
-            }
-        }
-        // Assemblies that contain one another never have all their usages counted.
-        if waiting.is_empty() { placed } else { self.walked_placements(&roots) }
-    }
-
-    /// The same where assemblies contain one another: the product tree is walked as the import
-    /// walks it ([`Reader::node`]), which leaves an assembly out where it is inside itself. Nothing
-    /// is counted in a file with more than [`MAX_VISITS`] steps, which the import cuts too.
-    fn walked_placements(&self, roots: &[u64]) -> HashMap<u64, usize> {
-        let mut placed: HashMap<u64, usize> = HashMap::new();
-        let mut steps = 0;
-        for root in roots {
-            *placed.entry(*root).or_default() += 1;
-            // The assemblies the walk is in, each with its usages still to go through.
-            let usages = |assembly: u64| self.children.get(&assembly).into_iter().flatten();
-            let mut inside = vec![(*root, usages(*root))];
-            while let Some((_, left)) = inside.last_mut() {
-                let Some(usage) = left.next() else {
-                    inside.pop();
-                    continue;
-                };
-                steps += 1;
-                if steps > MAX_VISITS {
-                    return HashMap::new();
-                }
-                let Some(component) = self.component(*usage) else { continue };
-                if inside.len() > MAX_ASSEMBLY_DEPTH || inside.iter().any(|(assembly, _)| *assembly == component) {
-                    continue;
-                }
-                *placed.entry(*usage).or_default() += 1;
-                *placed.entry(component).or_default() += 1;
-                inside.push((component, usages(component)));
-            }
-        }
-        placed
-    }
-
-    /// The definition that `usage` places.
-    fn component(&self, usage: u64) -> Option<u64> {
-        self.ex.get(usage)?.params().get(4)?.as_ref_id()
+        Products { definitions, versions }
     }
 }

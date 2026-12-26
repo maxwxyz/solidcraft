@@ -14921,7 +14921,8 @@ fn placements_in_a_loop_are_those_the_import_makes() {
         [marked(MarkedKind::Part, "A", "", 1), marked(MarkedKind::Part, "B", "", 1), marked(MarkedKind::Part, "C", "", 0)]
     );
 
-    // Twenty levels of two each, the last with the first in it: a million placements aren't walked.
+    // Twenty levels of two each, the last with the first in it: the import stops at its limit, and
+    // so does the count. A product it left out has nothing below it in the tree.
     let mut deep = usage(190, 90, 1_000) + &usage(191, 1_200, 1_000);
     for level in 0..=20 {
         deep += &product(1_000 + level * 10, &format!("L{level}"));
@@ -14931,5 +14932,60 @@ fn placements_in_a_loop_are_those_the_import_makes() {
         deep += &(usage(2_000 + level * 2, parent, component) + &usage(2_001 + level * 2, parent, component));
     }
     let imp = unreached_file(&format!("{deep}{}", security_class(910, "secret", "x", "", "#1200")));
-    assert_eq!(imp.handling.security[0].items, [marked(MarkedKind::Part, "L20", "", 0)]);
+    fn placed(nodes: &[StepNode], name: &str) -> usize {
+        nodes.iter().map(|n| usize::from(n.name == name && !n.children.is_empty()) + placed(&n.children, name)).sum()
+    }
+    let last = placed(&imp.tree, "L20");
+    assert!((10_000..MAX_VISITS).contains(&last), "{last}");
+    assert_eq!(imp.handling.security[0].items, [marked(MarkedKind::Part, "L20", "", last)]);
+}
+
+/// The import follows assemblies 32 levels deep and visits 100,000 products and shapes. What it
+/// leaves out there is not counted, in a file without a loop too.
+#[test]
+fn placements_the_import_leaves_out_are_not_counted() {
+    let usage = |id: u64, parent: u64, component: u64| format!("#{id}=NEXT_ASSEMBLY_USAGE_OCCURRENCE('{id}','','',#{parent},#{component},$);\n");
+    // L0/L1/…/L39: L32 is the last one placed, by usage #2031.
+    let mut chain = String::new();
+    for level in 0..40 {
+        chain += &product(1_000 + level * 10, &format!("L{level}"));
+        if level > 0 {
+            chain += &usage(1_999 + level, 990 + level * 10, 1_000 + level * 10);
+        }
+    }
+    let imp = unreached_file(&format!("{chain}{}", security_class(910, "secret", "x", "", "#1000,#1320,#1330,#2031,#2032")));
+    assert!(imp.warnings.iter().any(|w| w.contains("nested too deeply")), "{:?}", imp.warnings);
+    assert_eq!(
+        imp.handling.security[0].items,
+        [
+            marked(MarkedKind::Part, "L0", "", 1),
+            marked(MarkedKind::Part, "L32", "", 1),
+            marked(MarkedKind::Part, "L33", "", 0),
+            marked(MarkedKind::Placement, "L32", "", 1),
+            marked(MarkedKind::Placement, "L33", "", 0),
+        ]
+    );
+
+    // Top has B 50 times, and B has C 2,500 times: 125,000 placements. A and Top take 3 visits, a
+    // B 1 and a C 2, itself and its shape. 19 whole B take 95,019, and the 20th has the rest: its
+    // C number 2,489 is visited, but not its shape.
+    let mut wide = product(110, "C") + "#160=SHAPE_REPRESENTATION('',(),#20);\n#161=SHAPE_DEFINITION_REPRESENTATION(#114,#160);\n";
+    for k in 0..50 {
+        wide += &usage(2_000 + k, 90, 70);
+    }
+    for k in 0..2_500 {
+        wide += &usage(3_000 + k, 70, 110);
+    }
+    let imp = unreached_file(&format!("{wide}{}", security_class(910, "secret", "x", "", "#90,#70,#110,#2019,#2020,#3000")));
+    assert!(imp.warnings.iter().any(|w| w.contains("more than 100000 component instances")), "{:?}", imp.warnings);
+    assert_eq!(
+        imp.handling.security[0].items,
+        [
+            marked(MarkedKind::Part, "Top", "", 1),
+            marked(MarkedKind::Part, "B", "", 20),
+            marked(MarkedKind::Part, "C", "", 19 * 2_500 + 2_488),
+            marked(MarkedKind::Placement, "B", "", 1),
+            marked(MarkedKind::Placement, "C", "", 20),
+        ]
+    );
 }

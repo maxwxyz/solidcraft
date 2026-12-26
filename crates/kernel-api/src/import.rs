@@ -293,11 +293,11 @@ pub struct MarkedItem {
     pub name: String,
     /// The product's version; empty when the file gives none.
     pub revision: String,
-    /// How many times the file places the part, 1 for a top-level product; for
-    /// [`MarkedKind::Placement`], how many of its placements have the mark. An assembly inside
-    /// itself is not placed again, as the import leaves it out. 0 when no top-level product leads
-    /// to it, for what is not placed, and when assemblies that contain one another have too many
-    /// placements to count.
+    /// How many times the import places the part, 1 for a top-level product; for
+    /// [`MarkedKind::Placement`], how many of its placements have the mark. What the import leaves
+    /// out is not counted: an assembly inside itself, and what is past
+    /// [`crate::import_records::MAX_ASSEMBLY_DEPTH`] and [`crate::import_records::MAX_VISITS`]. 0
+    /// when no top-level product leads to it, and for what is not placed.
     pub placements: usize,
 }
 
