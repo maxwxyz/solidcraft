@@ -1,5 +1,3 @@
-<!-- DRAFT, do not use yet: the results, the reply of the real call and the commit (the @@ marks) are still missing. -->
-
 ## Change
 
 A part's dimensions, datums and tolerances can sit on the 3D model itself (PMI, product and manufacturing information). When a new version of the part arrives, someone has to find out what became stricter, what became looser and what only looks different. Until now that meant reading two models side by side.
@@ -52,7 +50,41 @@ The command also joins the lists of commands that read a file, so a plugin or th
 
 ## Validation
 
-@@VALIDATION@@
+Run on Linux at 0b34136d6e. All passed unless noted.
+
+| What | Result |
+|---|---|
+| Tests of model annotations and drawing tolerances (`drawing_gdt`), 13 of them new | 58 passed |
+| Hostile parameters for every command (`hostile_params_never_panic`) | 5 passed |
+| Command schemas (`schema::`) | 411 passed |
+| Plugins and their permissions (`plugin::`) | 298 passed, 1 ignored |
+| A selection of tests that go over all commands, files and naming | 200 passed, 3 ignored |
+| `solidcraft-ui-egui`: file permission of the assistant, reading on a copy, all commands | 85 passed, 2 ignored |
+| `solidcraft-doc`: model annotations (`annotations`) and finding faces and edges by name (`name_lookup`) | 30 passed, 1 ignored |
+| Clippy with `-D warnings`, all targets, for `solidcraft-doc`, `solidcraft-engine`, `solidcraft-ui-egui` | clean |
+| `xtask fmt --check`, `i18n --check`, `kernel-cases --coverage`, `lists`, `layers`, `app-geometry`, `mesh-decisions`, `assets`, `licences --check`, `skills`, `ui-containers`, `ui-modules`, `ui-text-ids`, `package-includes`, `maths-copies`, `raw-files` | passed |
+
+Not run here: the whole engine test suite, `cargo xtask ci` as one run, and the browser (wasm) checks. These are left to CI.
+
+The new tests cover the examples of the issue that need no window, with values worked out by hand:
+
+- A tighter bore and a moved leader are two reasons. ±0.05 to ±0.02 is 0.06 mm less.
+- The same design shown in inches is unchanged.
+- A trimmed top of 3200 mm² has 2400 mm² left and lost 800. A longer box gained 400.
+- Swapped datum order and another modifier are `changed`, never tighter or looser.
+- Twins that can't be told apart, and copies of a pattern that were numbered anew, stay `unresolved`.
+- A missing file, a broken file and another design are refused or matched with nothing.
+- 3,007 annotations are read page by page. More than 20,000 are refused.
+
+Time with the command line tool in the `ci` build, opening both files included:
+
+| Case | Time |
+|---|---|
+| The example below, 7 requirements | 0.07 s |
+| 200 frames on the walls of 200 holes, plate made thinner, so every wall is measured | 0.35 to 0.40 s |
+| 19,007 requirements | 0.45 to 0.65 s |
+
+If the saved file was written by another build of SolidCraft, its model is rebuilt first. For the plate with 200 holes that took 1.1 s in all.
 
 ## Screenshots of the behavior (when observable)
 
@@ -69,9 +101,26 @@ The part is a block of 80 × 40 × 30 mm with a ⌀12 bore, three datums, one di
 solidcraft-cli exec --in after.sc annotation.compare '{"path": "before.sc"}'
 ```
 
-The reply, shortened to the changed rows and their reasons:
+The reply, shortened: only the changed rows, and of each version only the text. Reasons and values are as returned:
 
-@@REPLY@@
+```
+{
+  "counts": [{"change": "changed", "count": 3}, {"change": "tighter", "count": 1}, {"change": "presentation_only", "count": 1}, {"change": "unchanged", "count": 2}],
+  "total": 7,
+  "rows": [
+    {"kind": "datum", "id": 6, "change": "changed", "before": "C", "after": "C", "face": "F1:+y",
+     "causes": [{"added_mm2": 0.0, "after": 2086.902664471, "before": 2286.902664471, "change": "changed", "delta": -200.0, "lost_mm2": 200.0, "unit": "mm2", "what": "scope", "why": "the face covers another area now"}]},
+    {"kind": "frame", "id": 7, "change": "changed", "before": "⌓ | 0.1 | A | B | C", "after": "⌓ | 0.1 | A | C | B", "face": "F2:side",
+     "causes": [{"after": ["A", "C", "B"], "before": ["A", "B", "C"], "change": "changed", "what": "datums", "why": "the same datums in another order"}]},
+    {"kind": "frame", "id": 9, "change": "changed", "before": "⏥ | 0.02", "after": "⏥ | 0.02", "face": "F1:+z",
+     "causes": [{"added_mm2": 0.0, "after": 2400.0, "before": 3200.0, "change": "changed", "delta": -800.0, "lost_mm2": 800.0, "unit": "mm2", "what": "scope", "why": "the face covers another area now"}]},
+    {"kind": "dimension", "id": "k1", "change": "tighter", "before": "⌀12 ±0.05", "after": "⌀12 ±0.02", "face": "F1:-y|F2:side",
+     "causes": [{"after": {"lower": -0.02, "max": 12.02, "min": 11.98, "text": "±0.02", "upper": 0.02}, "before": {"lower": -0.05, "max": 12.05, "min": 11.95, "text": "±0.05", "upper": 0.05}, "change": "tighter", "delta": -0.06, "unit": "mm", "what": "tolerance", "why": "the new limits lie inside the old ones"}]},
+    {"kind": "frame", "id": 8, "change": "presentation_only", "before": "⌭ | 0.05", "after": "⌭ | 0.05", "face": "F2:side",
+     "causes": [{"after": [34.0, 20.0, 15.0], "before": [46.0, 20.0, 15.0], "change": "presentation_only", "unit": "mm", "what": "leader", "why": "its leader ends at another point of the same face or edge"}]}
+  ]
+}
+```
 
 By hand:
 
@@ -84,7 +133,7 @@ The checksum of `before.sc` was the same before and after the call.
 ## Integration status
 
 - Based on `main` at 47d91ba1d8, start commit 17a427ae84. `main` hasn't been merged in since.
-- Code commit: @@CODE@@.
+- Code commit: 0b34136d6e.
 - No design format change, no new dependency, no new window or setting.
 - The command's name and messages are in `assets/locales/pending/pmi-compare-versions.json`.
 - The matching works with the ids designs have today. If #36632 brings ids that survive more edits, more rows can be matched for certain.
