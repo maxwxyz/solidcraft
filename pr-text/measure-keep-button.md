@@ -76,7 +76,7 @@ Test runs, by name filter:
 
 After `7ead19c77c` only `kept_measurements.rs` and `measurement_ui_tests.rs` in `solidcraft-ui-egui` changed.
 
-Also clean: `cargo clippy --all-targets -- -D warnings` for `solidcraft-doc`, `solidcraft-engine`, `solidcraft-ui-intent`, `solidcraft-ui-kit` and `solidcraft-ui-egui`; `cargo fmt --check`; `scripts/test-format-pending.sh`; `cargo xtask` `lists`, `layers`, `app-geometry`, `mesh-decisions`, `skills`, `ui-containers`, `maths-copies`, `raw-files`, `ui-text-ids`, `assets`, `icons`, `i18n --check` and `kernel-cases --coverage`. The web build was not checked here.
+Also clean: `cargo clippy --all-targets -- -D warnings` for `solidcraft-doc`, `solidcraft-engine`, `solidcraft-ui-intent`, `solidcraft-ui-kit` and `solidcraft-ui-egui`; `cargo fmt --check`; `scripts/test-format-pending.sh`; `cargo xtask` `lists`, `layers`, `app-geometry`, `mesh-decisions`, `skills`, `ui-containers`, `maths-copies`, `raw-files`, `ui-text-ids`, `assets`, `icons`, `i18n --check` and `kernel-cases --coverage`. `cargo check` of `solidcraft-web` for the browser passes; the list was not tried in a browser.
 
 ## Screenshots of the behavior (when observable)
 
