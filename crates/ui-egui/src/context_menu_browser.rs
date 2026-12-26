@@ -131,6 +131,7 @@ pub(crate) fn run(app: &mut SolveApp, item: &Item, p: &Value, bodies: &[String],
                 app.tree.picked_components.clear();
             }
             app.start("solid.move");
+            crate::dialogs_move::start_at_menu_point(app);
         }
         "ui.rename" => {
             let several: Option<Vec<String>> =
@@ -380,6 +381,11 @@ pub(crate) fn run(app: &mut SolveApp, item: &Item, p: &Value, bodies: &[String],
             if let Some(id) = id_of(p, "sketch") {
                 let name = app.session.doc.feature(id).map(|f| f.name.clone()).unwrap_or_default();
                 app.pick_save_command(&format!("{name}.svg"), &["svg"], "sketch.export_svg", json!({"sketch": id}));
+            }
+        }
+        "ui.exportSketchCurves" => {
+            if let Some(id) = id_of(p, "sketch") {
+                crate::toolbar::export_sketch(app, id);
             }
         }
         "ui.extrudeSketch" | "ui.revolveSketch" => {

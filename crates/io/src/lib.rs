@@ -355,7 +355,7 @@ use cad_values::Vec3;
 use solidcraft_doc::{Document, Metadata, ModelState};
 use solidcraft_geom::prelude::*;
 use solidcraft_geom::{MassProperties, Mesh, weld_distance};
-use solidcraft_kernel::Ap242Edition;
+use solidcraft_kernel::{Ap242Edition, CurveSet};
 
 static SOURCE_COMMIT: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
 
@@ -1825,7 +1825,9 @@ pub fn obj(meshes: &[(String, Mesh)]) -> String {
 /// name.
 ///
 /// Only the colour of the body travels: the colours of single faces and the transparency of a
-/// body are left out, as a face colour needs material groups inside one object.
+/// body are left out, as a face colour needs material groups inside one object. A body without a
+/// colour beside ones that have one is written in the default grey: OBJ keeps the last material
+/// until another is named, so without its own it would show in the colour of the body before it.
 ///
 /// Positions and normals are each written once per distinct value, so a face's vertices are
 /// shared while the normals keep edges between faces sharp. Names are written as they are (OBJ
@@ -1835,14 +1837,22 @@ pub fn obj_files(bodies: &[ObjBody<'_>], mtl_name: &str) -> ObjFiles {
     obj_files_checked(bodies, &[], mtl_name)
 }
 
+/// The material of the bodies without a colour. No body's own has this name: [`safe_name`] writes
+/// no hyphen.
+const OBJ_NO_COLOR: &str = "no-colour";
+
 /// [`obj_files`], using each body's optional topology check when known from its B-rep.
 fn obj_files_checked(bodies: &[ObjBody<'_>], checks: &[Option<bool>], mtl_name: &str) -> ObjFiles {
     let materials = material_names(bodies);
     let mut obj = String::from("# SolidCraft OBJ export (mm)\n");
     let mut mtl = String::new();
-    if materials.iter().any(|m| m.is_some()) {
+    let colored = materials.iter().any(|m| m.is_some());
+    if colored {
         obj += &format!("mtllib {mtl_name}\n");
         mtl = String::from("# SolidCraft material library\n");
+        if materials.iter().any(|m| m.is_none()) {
+            mtl += &format!("newmtl {OBJ_NO_COLOR}\nKd {}\n", kd(GLB_DEFAULT_COLOR.map(|c| f32::from(c) / 255.0)));
+        }
     }
     let mut warnings = Vec::new();
     let (mut vbase, mut nbase) = (1usize, 1usize);
@@ -1852,6 +1862,8 @@ fn obj_files_checked(bodies: &[ObjBody<'_>], checks: &[Option<bool>], mtl_name: 
         if let (Some(material), Some(color)) = (materials.get(i).and_then(|m| m.as_deref()), b.color) {
             obj += &format!("usemtl {material}\n");
             mtl += &format!("newmtl {material}\nKd {}\n", kd(color));
+        } else if colored {
+            obj += &format!("usemtl {OBJ_NO_COLOR}\n");
         }
         let (text, vb, nb, note) = mesh_text(b.mesh, checks.get(i).copied(), vbase, nbase);
         if let Some(note) = note {
@@ -2028,6 +2040,15 @@ fn selected<'a>(state: &'a ModelState, bodies: &[String]) -> Result<Vec<&'a soli
     Ok(sel)
 }
 
+/// [`selected`] with `curves` to write beside the bodies: a design with curves and no body exports
+/// too (#40200).
+fn selected_beside<'a>(state: &'a ModelState, bodies: &[String], curves: &[CurveSet]) -> Result<Vec<&'a solidcraft_doc::ModelBody>> {
+    match selected(state, bodies) {
+        Err(IoError::Empty) if !curves.is_empty() => Ok(Vec::new()),
+        found => found,
+    }
+}
+
 /// How many mesh bodies a refusal of an all-mesh STEP or IGES export names before it counts the
 /// rest (#25828): a design of a few hundred meshes named them all, thousands of characters, a
 /// message too tall for the view's toast to show at all.
@@ -2038,12 +2059,26 @@ const NAMED_MESHES: usize = 3;
 /// stops the solids beside it, hidden or shown, from being written. Each note is led by the
 /// body's name, as the mesh exports' skip notes are. When every body is a mesh there is nothing
 /// to write: the error names them, the first [`NAMED_MESHES`] and a count of the rest, and says
-/// how to make them solids.
-fn exact_bodies<'a>(sel: &[&'a solidcraft_doc::ModelBody], format: &str) -> Result<(Vec<&'a solidcraft_doc::ModelBody>, Vec<String>)> {
-    let (meshes, exact): (Vec<&solidcraft_doc::ModelBody>, Vec<&solidcraft_doc::ModelBody>) = sel.iter().copied().partition(|b| b.body.is_mesh());
-    if exact.is_empty() && !meshes.is_empty() {
+/// how to make them solids. With curves to write beside the bodies (`curves`) there is something
+/// to write then too, so the meshes are only noted.
+fn exact_bodies<'a>(sel: &[&'a solidcraft_doc::ModelBody], format: &str, curves: bool) -> Result<(Vec<&'a solidcraft_doc::ModelBody>, Vec<String>)> {
+    let named: Vec<(&solidcraft_doc::ModelBody, &str)> = sel.iter().map(|b| (*b, b.name.as_str())).collect();
+    exact_bodies_named(&named, format, curves)
+}
+
+/// [`exact_bodies`] of bodies each named as the export names it: a body chosen where a component
+/// is placed is named by its world name, once for each placement (#31156).
+fn exact_bodies_named<'a>(
+    sel: &[(&'a solidcraft_doc::ModelBody, &str)],
+    format: &str,
+    curves: bool,
+) -> Result<(Vec<&'a solidcraft_doc::ModelBody>, Vec<String>)> {
+    let (meshes, exact): (Vec<(&solidcraft_doc::ModelBody, &str)>, Vec<(&solidcraft_doc::ModelBody, &str)>) =
+        sel.iter().copied().partition(|(b, _)| b.body.is_mesh());
+    let exact: Vec<&solidcraft_doc::ModelBody> = exact.into_iter().map(|(b, _)| b).collect();
+    if exact.is_empty() && !meshes.is_empty() && !curves {
         let n = meshes.len();
-        let mut names: Vec<String> = meshes.iter().take(NAMED_MESHES).map(|b| format!("`{}`", b.name)).collect();
+        let mut names: Vec<String> = meshes.iter().take(NAMED_MESHES).map(|(_, name)| format!("`{name}`")).collect();
         let what = if n == 1 {
             format!("{} is a mesh: convert it to a solid with Convert Mesh first, or export it as STL, OBJ or 3MF", names.concat())
         } else {
@@ -2059,7 +2094,7 @@ fn exact_bodies<'a>(sel: &[&'a solidcraft_doc::ModelBody], format: &str) -> Resu
     }
     let notes = meshes
         .iter()
-        .map(|b| format!("{}: skipped: a mesh body is not written to {format}; convert it with Convert Mesh to include it", b.name))
+        .map(|(_, name)| format!("{name}: skipped: a mesh body is not written to {format}; convert it with Convert Mesh to include it"))
         .collect();
     Ok((exact, notes))
 }
@@ -2074,8 +2109,21 @@ pub fn export_step_products(
     meta: &Metadata,
     edition: Ap242Edition,
 ) -> Result<(Vec<u8>, Vec<String>)> {
+    export_step_products_with_curves(state, bodies, &[], name, meta, edition)
+}
+
+/// [`export_step_products`] with the curves of sketches, placed as the bodies are, in the top
+/// product.
+pub fn export_step_products_with_curves(
+    state: &ModelState,
+    bodies: &[String],
+    curves: &[CurveSet],
+    name: &str,
+    meta: &Metadata,
+    edition: Ap242Edition,
+) -> Result<(Vec<u8>, Vec<String>)> {
     use solidcraft_kernel::{ExportBody, ExportProduct};
-    let (bodies, notes) = exact_bodies(&selected(state, bodies)?, "STEP")?;
+    let (bodies, notes) = exact_bodies(&selected_beside(state, bodies, curves)?, "STEP", !curves.is_empty())?;
     let exchange: Vec<std::borrow::Cow<'_, solidcraft_kernel::Body>> =
         bodies.iter().map(|b| b.exchange_body()).collect::<std::result::Result<_, _>>()?;
     let mut products = vec![ExportProduct {
@@ -2093,7 +2141,7 @@ pub fn export_step_products(
         children: Vec::new(),
     }));
     let header = solidcraft_kernel::StepHeader { edition, ..step_header(format!("{name}.step"), meta) };
-    Ok((solidcraft_kernel::step_export_products(&products, 0, &header)?.into_bytes(), notes))
+    Ok((solidcraft_kernel::step_export_products_with_curves(&products, &[curves.to_vec()], 0, &header)?.into_bytes(), notes))
 }
 
 /// Names for flat STEP export by placed body name and persistent face reference.
@@ -2112,18 +2160,35 @@ pub fn export_named_step(
     meta: &Metadata,
     edition: Ap242Edition,
 ) -> Result<(Vec<u8>, Vec<String>)> {
+    export_named_step_with_curves(state, bodies, &[], names, persistent, name, meta, edition)
+}
+
+/// [`export_named_step`] with the curves of sketches beside the bodies, placed as they are.
+#[allow(clippy::too_many_arguments)]
+pub fn export_named_step_with_curves(
+    state: &ModelState,
+    bodies: &[String],
+    curves: &[CurveSet],
+    names: &StepFaceNames,
+    persistent: bool,
+    name: &str,
+    meta: &Metadata,
+    edition: Ap242Edition,
+) -> Result<(Vec<u8>, Vec<String>)> {
     let names = (persistent || !names.is_empty()).then_some((names, persistent));
-    export_step_bodies(&selected(state, bodies)?, name, meta, edition, names, None).map(|(bytes, notes, _)| (bytes, notes))
+    let bodies = selected_beside(state, bodies, curves)?;
+    export_step_bodies(&bodies, curves, name, meta, edition, names, None).map(|(bytes, notes, _)| (bytes, notes))
 }
 
 /// A flat STEP export of the given bodies (all when `bodies` is empty) with the model annotations'
 /// datums and geometric tolerances as AP242 semantic PMI (RFC 0025 S3), and face names when
-/// `names` has any or `persistent` asks for them (as [`export_named_step`]). What could not be
-/// written is listed in the report, never dropped silently.
+/// `names` has any or `persistent` asks for them (as [`export_named_step`]), and `curves` beside
+/// the bodies. What could not be written is listed in the report, never dropped silently.
 #[allow(clippy::too_many_arguments)]
 pub fn export_step_with_pmi(
     state: &ModelState,
     bodies: &[String],
+    curves: &[CurveSet],
     names: Option<&StepFaceNames>,
     persistent: bool,
     name: &str,
@@ -2137,19 +2202,21 @@ pub fn export_step_with_pmi(
         Some(names) => Some((names, persistent)),
         None => persistent.then_some((&none, true)),
     };
-    let (bytes, notes, report) = export_step_bodies(&selected(state, bodies)?, name, meta, edition, names, Some((annotations, units)))?;
+    let bodies = selected_beside(state, bodies, curves)?;
+    let (bytes, notes, report) = export_step_bodies(&bodies, curves, name, meta, edition, names, Some((annotations, units)))?;
     Ok((bytes, notes, report.unwrap_or_default()))
 }
 
 fn export_step_bodies(
     selected: &[&solidcraft_doc::ModelBody],
+    curves: &[CurveSet],
     name: &str,
     meta: &Metadata,
     edition: Ap242Edition,
     names: Option<(&StepFaceNames, bool)>,
     pmi: Option<(&solidcraft_doc::annotations::Annotations, &str)>,
 ) -> Result<(Vec<u8>, Vec<String>, Option<PmiReport>)> {
-    let (bodies, notes) = exact_bodies(selected, "STEP")?;
+    let (bodies, notes) = exact_bodies(selected, "STEP", !curves.is_empty())?;
     let header = solidcraft_kernel::StepHeader { edition, ..step_header(format!("{name}.step"), meta) };
     let exchange: Vec<std::borrow::Cow<'_, solidcraft_kernel::Body>> =
         bodies.iter().map(|b| b.exchange_body()).collect::<std::result::Result<_, _>>()?;
@@ -2158,7 +2225,7 @@ fn export_step_bodies(
         .zip(&exchange)
         .map(|(b, body)| solidcraft_kernel::ExportBody { name: b.name.clone(), body: body.as_ref(), color: b.body.color() })
         .collect();
-    if names.is_none() && pmi.is_none() {
+    if names.is_none() && pmi.is_none() && curves.is_empty() {
         return Ok((solidcraft_kernel::step_export_bodies(&exported, &header)?.into_bytes(), notes, None));
     }
     let persistent = names.is_some_and(|(_, persistent)| persistent);
@@ -2192,8 +2259,9 @@ fn export_step_bodies(
         None => (solidcraft_kernel::StepPmi::default(), None),
     };
     let refs: Vec<_> = if persistent { bodies.iter().map(|b| solidcraft_doc::naming::face_names(b)).collect() } else { Vec::new() };
-    let out = solidcraft_kernel::step_export_bodies_with_pmi(
+    let out = solidcraft_kernel::step_export_bodies_with_curves(
         &exported,
+        curves,
         &header,
         |body, face| match resolved.get(&(body, face)) {
             Some(label) => (*label).to_owned(),
@@ -2906,7 +2974,29 @@ pub fn export_with_parts_as_noted(
     thumbnail: Option<&[u8]>,
 ) -> Result<(Vec<u8>, Vec<String>)> {
     let quality = quality.into();
-    format.write(&formats::WriteRequest { state, bodies, parts, parts_as, name, meta, quality, thumbnail })
+    format.write(&formats::WriteRequest { state, bodies, curves: &[], parts, parts_as, name, meta, quality, thumbnail })
+}
+
+/// The bodies as STEP or IGES (`format`) with the curves of sketches beside them, placed as they
+/// are, or instead of them where the design has no body (#40200); with what was left out.
+///
+/// # Errors
+/// As [`export_with_parts_noted`], and for a format that takes no curves
+/// (`takes("sketch_curves")`).
+pub fn export_with_curves_noted(
+    state: &ModelState,
+    bodies: &[String],
+    curves: &[CurveSet],
+    format: Format,
+    name: &str,
+    meta: &Metadata,
+    quality: impl Into<MeshOptions>,
+) -> Result<(Vec<u8>, Vec<String>)> {
+    if !curves.is_empty() && !format.takes("sketch_curves") {
+        return Err(IoError::Invalid(format!("{} export writes no sketch curves", format.label())));
+    }
+    let (parts, parts_as, quality) = (&[], PartsAs::Components, quality.into());
+    format.write(&formats::WriteRequest { state, bodies, curves, parts, parts_as, name, meta, quality, thumbnail: None })
 }
 
 /// Most threads an export meshes its bodies on, as many as the model cache encodes them on.
@@ -3073,15 +3163,21 @@ pub fn step_assembly(doc: &Document, local: &ModelState, name: &str) -> Result<(
 
 /// [`step_assembly`] with explicit export options.
 pub fn step_assembly_with_options(doc: &Document, local: &ModelState, name: &str, options: StepAssemblyOptions) -> Result<(Vec<u8>, Vec<String>)> {
-    step_assembly_from(doc, local, name, StepAssemblyRoot::Design, options)
+    step_assembly_from(doc, local, &ComponentCurves::new(), name, StepAssemblyRoot::Design, options)
 }
+
+/// The curves of sketches an assembly export writes, by the component they are in (0: the design
+/// itself), in that component's own frame.
+pub type ComponentCurves = std::collections::BTreeMap<u64, Vec<CurveSet>>;
 
 /// As [`step_assembly_with_options`], optionally starting at the sole component of an otherwise
 /// empty design. This removes just the wrapper around an inserted STEP file, never a level inside
-/// that file.
+/// that file. `curves` go into the products of their components, so the file has them at every
+/// placement of the component.
 pub fn step_assembly_from(
     doc: &Document,
     local: &ModelState,
+    curves: &ComponentCurves,
     name: &str,
     root: StepAssemblyRoot,
     options: StepAssemblyOptions,
@@ -3107,30 +3203,17 @@ pub fn step_assembly_from(
             children: Vec::new(),
         });
     }
-    let framed: Vec<Option<solidcraft_kernel::Body>> = local
-        .bodies
-        .iter()
-        .map(|b| {
-            if b.body.is_mesh() {
-                return Ok(None);
-            }
-            let base = b.exchange_body()?;
-            match doc.model_body_offset(b) {
-                Some(offset) if !solidcraft_doc::is_identity(offset) => solidcraft_kernel::transform_matrix(&base, *offset).map(Some),
-                _ => match base {
-                    std::borrow::Cow::Owned(body) => Ok(Some(body)),
-                    std::borrow::Cow::Borrowed(_) => Ok(None),
-                },
-            }
-        })
-        .collect::<std::result::Result<_, _>>()?;
+    let framed = framed_bodies(doc, local)?;
     let owners = doc.model_body_components(local);
     // Check ownership before skipping meshes.
     if root == StepAssemblyRoot::Component && owners.contains(&0) {
         return Err(IoError::Invalid("`structure: component` needs a design with no bodies at the root".into()));
     }
+    if root == StepAssemblyRoot::Component && curves.get(&0).is_some_and(|sets| !sets.is_empty()) {
+        return Err(IoError::Invalid("`structure: component` needs a design with no sketch curves at the root".into()));
+    }
     let all: Vec<&solidcraft_doc::ModelBody> = local.bodies.iter().collect();
-    let (_, notes) = exact_bodies(&all, "STEP")?;
+    let (_, notes) = exact_bodies(&all, "STEP", curves.values().any(|sets| !sets.is_empty()))?;
     for ((b, framed), comp) in local.bodies.iter().zip(&framed).zip(owners) {
         if b.body.is_mesh() {
             continue;
@@ -3163,7 +3246,213 @@ pub fn step_assembly_from(
         },
     };
     let header = solidcraft_kernel::StepHeader { edition: options.edition, ..step_header(format!("{name}.step"), &doc.metadata) };
-    Ok((solidcraft_kernel::step_export_products(&products, start, &header)?.into_bytes(), notes))
+    let mut sets = vec![Vec::new(); products.len()];
+    let shared = index.iter().map(|(component, at)| (*component, *at));
+    // A component's own arrangement of a posed occurrence holds what the component does.
+    for (component, at) in shared.chain(posed.made.iter().map(|((component, _), at)| (*component, *at))) {
+        if let (Some(set), Some(own)) = (sets.get_mut(at), curves.get(&component)) {
+            set.clone_from(own);
+        }
+    }
+    Ok((solidcraft_kernel::step_export_products_with_curves(&products, &sets, start, &header)?.into_bytes(), notes))
+}
+
+/// Each body of the model before placing occurrences as a STEP assembly writes it, where that is
+/// not the body itself: a closed surface body as a surface ([`solidcraft_doc::ModelBody::exchange_body`]),
+/// and a body in its component's frame. Mesh bodies are none: the export leaves them out.
+fn framed_bodies(doc: &Document, local: &ModelState) -> Result<Vec<Option<solidcraft_kernel::Body>>> {
+    let framed = local
+        .bodies
+        .iter()
+        .map(|b| {
+            if b.body.is_mesh() {
+                return Ok(None);
+            }
+            let base = b.exchange_body()?;
+            match doc.model_body_offset(b) {
+                Some(offset) if !solidcraft_doc::is_identity(offset) => solidcraft_kernel::transform_matrix(&base, *offset).map(Some),
+                _ => match base {
+                    std::borrow::Cow::Owned(body) => Ok(Some(body)),
+                    std::borrow::Cow::Borrowed(_) => Ok(None),
+                },
+            }
+        })
+        .collect::<std::result::Result<Vec<_>, solidcraft_kernel::KernelError>>()?;
+    Ok(framed)
+}
+
+/// A body chosen for a STEP export where it is placed: the occurrence ids from the design down
+/// to the placement (empty for the design's own bodies), and the body's index in the model
+/// before placing occurrences.
+pub type ChosenBody = (Vec<u64>, usize);
+
+/// STEP assembly of the bodies `chosen` in a design with components (#31156): as
+/// [`step_assembly`], with only the chosen bodies, and only the occurrences that hold one at
+/// some depth, each with the name `options` gives it ([`StepAssemblyOptions`]). Placements that keep the same bodies
+/// and children share one product, as every placement of a component shares one in
+/// [`step_assembly`]; a placement that keeps other bodies of its component than another one
+/// does gets a product of its own, with the component's name. Each occurrence is placed where
+/// the world shows it ([`Document::posed_local`]).
+///
+/// `chosen` gives each chosen body's name in the design (its world name). Mesh bodies are left
+/// out with a note each, by that name, one for each placement chosen, as in [`step_assembly`].
+/// Nothing chosen is [`IoError::Empty`], as for a STEP of bodies.
+pub fn step_assembly_of(
+    doc: &Document,
+    local: &ModelState,
+    name: &str,
+    chosen: &std::collections::HashMap<ChosenBody, String>,
+    options: StepAssemblyOptions,
+) -> Result<(Vec<u8>, Vec<String>)> {
+    let _span = solidcraft_profile::span("io", "step_assembly_of");
+    use solidcraft_kernel::{ExportBody, ExportProduct};
+    // (by world name, so the notes come in one order whatever the map's)
+    let mut picked: Vec<(&solidcraft_doc::ModelBody, &str)> =
+        chosen.iter().filter_map(|((_, i), world)| Some((local.bodies.get(*i)?, world.as_str()))).collect();
+    picked.sort_by(|a, b| a.1.cmp(b.1));
+    if picked.is_empty() {
+        return Err(IoError::Empty);
+    }
+    let (_, notes) = exact_bodies_named(&picked, "STEP", false)?;
+    let framed = framed_bodies(doc, local)?;
+    let owners = doc.model_body_components(local);
+    let mut children: std::collections::HashMap<u64, Vec<&solidcraft_doc::Occurrence>> = std::collections::HashMap::new();
+    for o in doc.active_occurrences() {
+        children.entry(o.parent).or_default().push(o);
+    }
+    let names: std::collections::HashMap<u64, &str> = doc.components.iter().map(|c| (c.id, c.name.as_str())).collect();
+    let mut chosen_tree = ChosenTree {
+        doc,
+        local,
+        framed: &framed,
+        owners: &owners,
+        chosen,
+        children: &children,
+        names: &names,
+        products: vec![ExportProduct {
+            name: doc.name.clone(),
+            part_number: doc.metadata.part_number().unwrap_or_default().into(),
+            revision: doc.metadata.revision().unwrap_or_default().into(),
+            bodies: Vec::new(),
+            children: Vec::new(),
+        }],
+        made: std::collections::HashMap::new(),
+        placements: 0,
+        instance_suffix: options.instance_suffix,
+    };
+    let (bodies, inner) = chosen_tree.content(0, &mut Vec::new(), 0)?;
+    let mut products = chosen_tree.products;
+    if let Some(root) = products.first_mut() {
+        root.bodies = bodies.iter().filter_map(|i| chosen_tree_body(local, &framed, *i)).collect::<Vec<ExportBody<'_>>>();
+        root.children = inner;
+    }
+    let header = solidcraft_kernel::StepHeader { edition: options.edition, ..step_header(format!("{name}.step"), &doc.metadata) };
+    Ok((solidcraft_kernel::step_export_products(&products, 0, &header)?.into_bytes(), notes))
+}
+
+/// A body of the model before placing occurrences as the STEP writer takes it: in its
+/// component's frame ([`step_assembly`]). Mesh bodies are none: the export leaves them out.
+fn chosen_tree_body<'a>(local: &'a ModelState, framed: &'a [Option<solidcraft_kernel::Body>], i: usize) -> Option<solidcraft_kernel::ExportBody<'a>> {
+    let b = local.bodies.get(i)?;
+    if b.body.is_mesh() {
+        return None;
+    }
+    let body = framed.get(i).and_then(Option::as_ref).unwrap_or(&b.body);
+    Some(solidcraft_kernel::ExportBody { name: b.name.clone(), body, color: b.body.color() })
+}
+
+/// A product's chosen bodies (indices in the model before placing) and its children, as
+/// [`solidcraft_kernel::ExportProduct::children`] lists them.
+type ChosenContent = (Vec<usize>, Vec<(usize, solidcraft_doc::Mat, String)>);
+
+/// The walk [`step_assembly_of`] makes of a design's placements, keeping what was chosen.
+struct ChosenTree<'d, 'a> {
+    doc: &'d Document,
+    local: &'a ModelState,
+    framed: &'a [Option<solidcraft_kernel::Body>],
+    owners: &'d [u64],
+    chosen: &'d std::collections::HashMap<ChosenBody, String>,
+    /// The active occurrences placed in each component.
+    children: &'d std::collections::HashMap<u64, Vec<&'d solidcraft_doc::Occurrence>>,
+    names: &'d std::collections::HashMap<u64, &'d str>,
+    products: Vec<solidcraft_kernel::ExportProduct<'a>>,
+    /// The product made for each component with the same content, so placements that keep the
+    /// same bodies and children share it. A child's placement is keyed by its bits.
+    made: std::collections::HashMap<(u64, Vec<usize>, Vec<(usize, [u64; 16], String)>), usize>,
+    /// The placements walked so far, against [`solidcraft_doc::MAX_PLACEMENTS`].
+    placements: usize,
+    /// Whether exported occurrence names keep their `:n` instance suffix.
+    instance_suffix: bool,
+}
+
+impl<'a> ChosenTree<'_, 'a> {
+    /// What the placement `path` of `component` keeps: its chosen bodies, and each occurrence in
+    /// it that keeps something, with the product made for that occurrence's component there.
+    fn content(&mut self, component: u64, path: &mut Vec<u64>, depth: usize) -> Result<ChosenContent> {
+        let bodies: Vec<usize> = self
+            .owners
+            .iter()
+            .enumerate()
+            .filter(|(i, owner)| **owner == component && self.chosen.contains_key(&(path.clone(), *i)))
+            .map(|(i, _)| i)
+            .collect();
+        let mut inner = Vec::new();
+        // (a leaf at the deepest placement the design allows is written: only deeper is refused)
+        if depth > solidcraft_doc::MAX_PLACEMENT_DEPTH {
+            return Err(IoError::Invalid("the design's components are placed too deep to write as a STEP assembly".into()));
+        }
+        let occurrences: Vec<&solidcraft_doc::Occurrence> = self.children.get(&component).cloned().unwrap_or_default();
+        for o in occurrences {
+            // An occurrence that leads back to itself places nothing more.
+            if path.contains(&o.id) {
+                continue;
+            }
+            self.placements += 1;
+            if self.placements > solidcraft_doc::MAX_PLACEMENTS {
+                return Err(IoError::Invalid("the design has more placements than a STEP assembly can hold".into()));
+            }
+            path.push(o.id);
+            let placement = step_placement(&self.doc.posed_local(path, o));
+            let kept = self.content(o.component, path, depth + 1)?;
+            path.pop();
+            if kept.0.is_empty() && kept.1.is_empty() {
+                continue;
+            }
+            let child = self.product(o.component, kept);
+            inner.push((child, placement, step_occurrence_name(self.doc, o, self.instance_suffix)));
+        }
+        Ok((bodies, inner))
+    }
+
+    /// The product for `component` keeping `content`: one already made with the same content,
+    /// else a new one with the component's name.
+    fn product(&mut self, component: u64, (bodies, children): ChosenContent) -> usize {
+        let key_children = children.iter().map(|(at, m, name)| (*at, mat_bits(m), name.clone())).collect();
+        let key = (component, bodies.clone(), key_children);
+        if let Some(made) = self.made.get(&key) {
+            return *made;
+        }
+        let at = self.products.len();
+        let name = self.names.get(&component).map(|n| n.to_string()).unwrap_or_default();
+        // The component's part number and revision, as the whole design's export writes them.
+        let meta = self.doc.components.iter().find(|c| c.id == component).map(|c| &c.metadata);
+        let part_number = meta.and_then(|m| m.part_number()).unwrap_or_default().into();
+        let revision = meta.and_then(|m| m.revision()).unwrap_or_default().into();
+        let bodies = bodies.iter().filter_map(|i| chosen_tree_body(self.local, self.framed, *i)).collect();
+        self.products.push(solidcraft_kernel::ExportProduct { name, part_number, revision, bodies, children });
+        self.made.insert(key, at);
+        at
+    }
+}
+
+/// A placement's numbers as bits, so two placements that are the same number for number are
+/// one key.
+fn mat_bits(m: &solidcraft_doc::Mat) -> [u64; 16] {
+    let mut bits = [0; 16];
+    for (slot, x) in bits.iter_mut().zip(m.iter().flatten()) {
+        *slot = x.to_bits();
+    }
+    bits
 }
 
 /// An occurrence's placement as the STEP writer takes it: its rotation made exact
@@ -4090,6 +4379,17 @@ mod tests {
         assert!(files.obj.contains("\nusemtl Body1\n"), "{}", files.obj);
         assert!(files.mtl.contains("\nnewmtl Body1\n"), "{}", files.mtl);
         assert!(files.mtl.contains("Kd 0.816 0.188 0.188"), "{}", files.mtl);
+        assert!(!files.mtl.contains("no-colour"), "every body has a colour of its own: {}", files.mtl);
+        // A material holds until the next `usemtl`: a body without a colour names one too, or it
+        // would show in the red of the body before it. Without any colour there is no library.
+        let mesh = m.state().bodies[0].mesh();
+        let body = |name, color| ObjBody { name, mesh: &mesh, color };
+        let files = obj_files(&[body("Red", Some([1.0, 0.0, 0.0])), body("Bare", None), body("Plain", None)], "part.mtl");
+        let used: Vec<&str> = files.obj.lines().filter(|l| l.starts_with("o ") || l.starts_with("usemtl ")).collect();
+        assert_eq!(used, ["o Red", "usemtl Red", "o Bare", "usemtl no-colour", "o Plain", "usemtl no-colour"]);
+        assert_eq!(files.mtl, "# SolidCraft material library\nnewmtl no-colour\nKd 0.690 0.729 0.776\nnewmtl Red\nKd 1.000 0.000 0.000\n");
+        let files = obj_files(&[body("Bare", None)], "part.mtl");
+        assert!(files.mtl.is_empty() && !files.obj.contains("usemtl") && !files.obj.contains("mtllib"), "{}", files.obj);
         // The export that writes one file names no material library it cannot write.
         let o = String::from_utf8(export(&st, &[], Format::OBJ, "part").unwrap()).unwrap();
         assert!(!o.contains("mtllib"), "{o}");
@@ -6092,3 +6392,44 @@ mod tests {
 pub const BRACKET_FCSTD: &[u8] = include_bytes!("native_cad/fixtures/bracket.FCStd");
 /// Path for file-based readers of `crates/io/src/native_cad/fixtures/bracket.FCStd`.
 pub const BRACKET_FCSTD_PATH: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src/native_cad/fixtures/bracket.FCStd");
+
+/// The bracket's file with two drawing views of its Body added to Document.xml, one placed by a
+/// projection group's item.
+#[cfg(any(test, feature = "test-support"))]
+#[allow(clippy::unwrap_used)]
+pub fn bracket_with_drawing_views() -> Vec<u8> {
+    use std::io::{Cursor, Read, Write};
+
+    let mut source = zip::ZipArchive::new(Cursor::new(BRACKET_FCSTD)).unwrap();
+    let mut out = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    for i in 0..source.len() {
+        let mut entry = source.by_index(i).unwrap();
+        if entry.name().unwrap() != "Document.xml" {
+            out.raw_copy_file(entry).unwrap();
+            continue;
+        }
+        let mut xml = String::new();
+        entry.read_to_string(&mut xml).unwrap();
+        let views = [("TechDraw::DrawViewPart", "View"), ("TechDraw::DrawProjGroupItem", "Item")];
+        let declared: String = views.iter().zip(3573..).map(|((t, n), id)| format!(r#"<Object type="{t}" name="{n}" id="{id}" />"#)).collect();
+        let data: String = views
+            .iter()
+            .map(|(_, n)| {
+                format!(
+                    r#"<Object name="{n}"><Properties Count="1" TransientCount="0"><Property name="Source" type="App::PropertyLinkList"><LinkList count="1"><Link value="Bracket"/></LinkList></Property></Properties></Object>"#
+                )
+            })
+            .collect();
+        let depends: String = views.iter().map(|(_, n)| format!(r#"<ObjectDeps Name="{n}" Count="1"><Dep Name="Bracket"/></ObjectDeps>"#)).collect();
+        let xml = xml
+            .replace(r#"<Objects Count="14" Dependencies="1">"#, r#"<Objects Count="16" Dependencies="1">"#)
+            // The dependencies are listed in the objects' order, before the first of them.
+            .replacen("<Object type=", &format!("{depends}<Object type="), 1)
+            .replace("</Objects>", &format!("{declared}</Objects>"))
+            .replace(r#"<ObjectData Count="14">"#, r#"<ObjectData Count="16">"#)
+            .replace("</ObjectData>", &format!("{data}</ObjectData>"));
+        out.start_file("Document.xml", zip::write::SimpleFileOptions::default()).unwrap();
+        out.write_all(xml.as_bytes()).unwrap();
+    }
+    out.finish().unwrap().into_inner()
+}

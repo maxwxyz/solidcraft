@@ -66,6 +66,7 @@ trait PmiToleranceKindStep {
     fn entity(self) -> &'static str;
     fn needs_datums(self) -> bool;
     fn takes_no_datums(self) -> bool;
+    fn own_params(self) -> &'static str;
 }
 
 impl PmiToleranceKindStep for PmiToleranceKind {
@@ -108,6 +109,12 @@ impl PmiToleranceKindStep for PmiToleranceKind {
     /// Whether the form tolerance has no datum at all.
     fn takes_no_datums(self) -> bool {
         matches!(self, Self::Straightness | Self::Flatness | Self::Roundness | Self::Cylindricity)
+    }
+
+    /// The entity's own explicit attributes after the inherited ones: the circular runout's
+    /// optional angle, left unset.
+    fn own_params(self) -> &'static str {
+        if self == Self::CircularRunout { "$" } else { "" }
     }
 }
 
@@ -421,20 +428,14 @@ pub fn write_pmi(
                     let (aspect, rep) = aspect(&mut out, items)?;
                     (out.add(&format!("DIMENSIONAL_SIZE({},{})", r(aspect), string(size.name()))), rep)
                 }
-                // One entity is both the datum feature and the size, so what the size applies to is
-                // the entity itself: the schema asks for that reference, `applies_to` is not derived.
+                // One entity is both the datum feature and the size; its `applies_to` is derived
+                // (itself).
                 Some(label) => {
                     if label.is_empty() || datums.contains_key(label.as_str()) {
                         return Err(invalid(format!("datum `{label}` is empty or repeated")));
                     }
-                    let feature = out.next;
-                    out.add(&format!(
-                        "DIMENSIONAL_SIZE_WITH_DATUM_FEATURE({},'',{},.T.,{},{})",
-                        string(label),
-                        r(pds),
-                        r(feature),
-                        string(size.name())
-                    ));
+                    let feature =
+                        out.add(&format!("DIMENSIONAL_SIZE_WITH_DATUM_FEATURE({},'',{},.T.,*,{})", string(label), r(pds), string(size.name())));
                     let rep = usages(&mut out, feature, items)?;
                     let datum = out.add(&format!("DATUM({},'',{},.F.,{})", string(label), r(pds), string(label)));
                     out.add(&format!("SHAPE_ASPECT_RELATIONSHIP('','',{},{})", r(feature), r(datum)));
@@ -559,10 +560,11 @@ pub fn write_pmi(
         let base = format!("{},'',{},{}", string(&t.name), r(magnitude), r(aspect));
         let datum_ref = system.map(|system| refs(&[system]));
         let tolerance = if t.material.is_none() && (datum_ref.is_none() || t.kind.needs_datums()) {
-            let params: Vec<&str> = [Some(base.as_str()), datum_ref.as_deref()].into_iter().flatten().collect();
+            let params: Vec<&str> =
+                [Some(base.as_str()), datum_ref.as_deref(), Some(t.kind.own_params())].into_iter().flatten().filter(|p| !p.is_empty()).collect();
             out.add(&format!("{}({})", t.kind.entity(), params.join(",")))
         } else {
-            let mut records: Vec<(&str, String)> = vec![("GEOMETRIC_TOLERANCE", base), (t.kind.entity(), String::new())];
+            let mut records: Vec<(&str, String)> = vec![("GEOMETRIC_TOLERANCE", base), (t.kind.entity(), t.kind.own_params().to_owned())];
             if let Some(datum_ref) = datum_ref {
                 records.push(("GEOMETRIC_TOLERANCE_WITH_DATUM_REFERENCE", datum_ref));
             }
