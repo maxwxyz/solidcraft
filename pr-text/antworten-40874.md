@@ -8,3 +8,7 @@ Head `f3c4de6e68ab829de6c935080688c73c7b933fd8`.
 - 5058586936 (redefine, other bodies): Fixed in f3c4de6e68: the saved origin is carried over only when the redefinition keeps the bodies.
 - 5058586928 (format notes): Fixed in f3c4de6e68: both notes now say that an edit keeps the older reading when it keeps the point and the bodies.
 - 5058586940 (schema of a reference): Fixed in f3c4de6e68: the schema refuses an edge with another snap than the middle whatever else is given, as the reader does, and `references_match_the_reference_reader` covers it with every other form.
+
+Head `17cd7756144f92b8d35411d0e52cdb52210b02af` on `claude/stoic-wright-urfip9`, one commit after `f3c4de6e68`; not on the branch of the pull request yet.
+
+- 5059155079 (nearest corner searched in `crates/doc`): Fixed in 17cd775614: the vertex reference and the body it is on now share one helper that asks solidcore's existing `cad_geom::vec_geom::nearest_point` with the body as the key, so no distance is measured in `crates/doc` for this and the results are unchanged.
