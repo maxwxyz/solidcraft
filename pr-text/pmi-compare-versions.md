@@ -12,9 +12,9 @@ Changes a default: no
 
 | Result | Meaning |
 |---|---|
-| `unresolved` | Not known. Several could be it, or its face isn't found. Never read as equal |
-| `moved_to_other_faces` | The same requirement, on other faces or edges |
-| `changed` | Different in a way that is neither tighter nor looser: another datum order, another modifier, another size, a trimmed face |
+| `unresolved` | Not known. Several could be it, its face isn't found, or it can't be proven that it is the same one. Never read as equal or as moved |
+| `moved_to_other_faces` | The same requirement, on faces or edges that are surely others, or on another placement of the same part |
+| `changed` | Different in a way that is neither tighter nor looser: another datum order, another modifier, another size, a trimmed face, a face turned over, a datum that moved |
 | `tighter`, `looser` | The new limits lie inside the old ones, or the other way round |
 | `added`, `removed` | Only in one of the two versions |
 | `presentation_only` | Only its place, its leader or how its limits are written |
@@ -32,7 +32,9 @@ Each row has the old and the new value, the faces, and every reason on its own w
 **What is compared**
 
 - Values are compared in mm and degrees. Showing a design in inches instead of mm changes nothing.
-- Tighter and looser are only said of the same size on the same faces.
+- Tighter and looser are only said of the same size on the same faces. A tolerance on a bore that went from 12 to 14 mm is `changed`, whatever its new value is.
+- A frame is read from its datums. If one of them moved, the frame is `changed`. If it isn't certain what a datum is on, the frame is `unresolved` too. A flat datum face that was only trimmed still gives the same plane, so only the datum's own row says it.
+- A bore that was deleted and drilled again in the same place has a wall with a new name. That isn't a move. It stays `unresolved`, with the reason, for a person to confirm.
 - A trimmed flat face gives the area it lost and the area it gained. A curved face gives its old and new area.
 - Without `path`, the design's own file is used: what changed since the last save.
 
@@ -41,28 +43,32 @@ Each row has the old and the new value, the faces, and every reason on its own w
 - Notes, and where a component is placed in an assembly, aren't compared.
 - Fit codes such as H7 are compared as text. Their limits in mm aren't known here.
 - On a curved face, lost and gained area aren't told apart.
+- Construction planes and axes, and curves of other sketches, aren't followed on the model. A dimension on one that lies differently on its annotation plane now is `unresolved`.
 - A design file keeps no older versions inside, so there is no choice of revision, only of a file.
 - Window, review marks and the supplier report of #36628 are left for later steps.
 
-Limits: 20,000 requirements per version, 1,000 rows per reply (200 if not given, `offset` for the next ones), 2,000 changed faces and edges measured. What is past the last limit is `unresolved`, with the reason.
+Limits: 20,000 requirements per version, 1,000 rows per reply (200 if not given, `offset` for the next ones), 2,000 changed faces, edges and corners measured. What is past the last limit is `unresolved`, with the reason.
 
 The command also joins the lists of commands that read a file, so a plugin or the assistant needs the same permission for it as for other file reading.
 
 ## Validation
 
-Run on Linux at 0b34136d6e. All passed unless noted.
+Run on Linux at 13bde42044. All passed unless noted.
 
 | What | Result |
 |---|---|
-| Tests of model annotations and drawing tolerances (`drawing_gdt`), 13 of them new | 58 passed |
+| Tests of model annotations and drawing tolerances (`drawing_gdt`, `annotation_compare`), 21 of them new | 66 passed |
+| `cad-geom`: points, cylinders and measured values (`loop_flatten`, `cylinder`, `expected_measure`), 1 of them new | 30 passed |
 | Hostile parameters for every command (`hostile_params_never_panic`) | 5 passed |
 | Command schemas (`schema::`) | 411 passed |
 | Plugins and their permissions (`plugin::`) | 298 passed, 1 ignored |
 | A selection of tests that go over all commands, files and naming | 200 passed, 3 ignored |
-| `solidcraft-ui-egui`: file permission of the assistant, reading on a copy, all commands | 85 passed, 2 ignored |
-| `solidcraft-doc`: model annotations (`annotations`) and finding faces and edges by name (`name_lookup`) | 30 passed, 1 ignored |
-| Clippy with `-D warnings`, all targets, for `solidcraft-doc`, `solidcraft-engine`, `solidcraft-ui-egui` | clean |
+| `solidcraft-ui-egui`: file permission of the assistant, reading on a copy, all commands, run at 0b34136d6e | 85 passed, 2 ignored |
+| `solidcraft-doc`: model annotations (`annotations`) and finding faces and edges by name (`name_lookup`), run at 0b34136d6e | 30 passed, 1 ignored |
+| Clippy with `-D warnings`, all targets, for `solidcraft-doc`, `solidcraft-engine`, `solidcraft-ui-egui`, `cad-geom` | clean |
 | `xtask fmt --check`, `i18n --check`, `kernel-cases --coverage`, `lists`, `layers`, `app-geometry`, `mesh-decisions`, `assets`, `licences --check`, `skills`, `ui-containers`, `ui-modules`, `ui-text-ids`, `package-includes`, `maths-copies`, `raw-files` | passed |
+
+The two rows marked 0b34136d6e weren't repeated: neither crate's own code has changed since that commit.
 
 Not run here: the whole engine test suite, `cargo xtask ci` as one run, and the browser (wasm) checks. These are left to CI.
 
@@ -73,6 +79,10 @@ The new tests cover the examples of the issue that need no window, with values w
 - A trimmed top of 3200 mm² has 2400 mm² left and lost 800. A longer box gained 400.
 - Swapped datum order and another modifier are `changed`, never tighter or looser.
 - Twins that can't be told apart, and copies of a pattern that were numbered anew, stay `unresolved`.
+- A position tolerance that went from 0.1 to 0.05 while its bore grew from ⌀12 to ⌀14 is `changed`, never tighter.
+- A frame that names a datum on a renumbered hole is `unresolved`. One whose datum moved is `changed`.
+- A bore drilled again from the other side stays `unresolved`. A sheet that was turned over is `changed`, flat or curved.
+- The same edge measured on the other placement of a part is `moved_to_other_faces`.
 - A missing file, a broken file and another design are refused or matched with nothing.
 - 3,007 annotations are read page by page. More than 20,000 are refused.
 
@@ -81,10 +91,10 @@ Time with the command line tool in the `ci` build, opening both files included:
 | Case | Time |
 |---|---|
 | The example below, 7 requirements | 0.07 s |
-| 200 frames on the walls of 200 holes, plate made thinner, so every wall is measured | 0.35 to 0.40 s |
-| 19,007 requirements | 0.45 to 0.65 s |
+| 200 frames on the walls of 200 holes, plate made thinner, so every wall is measured | 0.34 to 0.37 s |
+| 19,007 requirements | 0.49 to 0.74 s |
 
-If the saved file was written by another build of SolidCraft, its model is rebuilt first. For the plate with 200 holes that took 1.1 s in all.
+If the saved file was written by another build of SolidCraft, its model is rebuilt first. With both files of the plate with 200 holes from another build, the call took 1.2 to 2.1 s.
 
 ## Screenshots of the behavior (when observable)
 
@@ -133,7 +143,8 @@ The checksum of `before.sc` was the same before and after the call.
 ## Integration status
 
 - Based on `main` at 47d91ba1d8, start commit 17a427ae84. `main` hasn't been merged in since.
-- Code commit: 0b34136d6e.
+- Code commit: 13bde42044.
+- The maths on points and circles is in `solidcore/crates/cad-geom`, with one new function, `same_ends`. The matching and the words are in the engine.
 - No design format change, no new dependency, no new window or setting.
 - The command's name and messages are in `assets/locales/pending/pmi-compare-versions.json`.
 - The matching works with the ids designs have today. If #36632 brings ids that survive more edits, more rows can be matched for certain.
