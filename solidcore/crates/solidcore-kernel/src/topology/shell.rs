@@ -1103,12 +1103,7 @@ fn refresh_faceuse_sibling_links(brep: &mut Brep, owner: ShellId) -> Result<()> 
     let members = brep.shell(owner)?.get_faceuses()?;
     let mut previous = members.last().copied();
     for (&member, &next) in members.iter().zip(members.iter().cycle().skip(1)) {
-        // (a link that stays is not written, so an edit's undo log keeps no copy of its face
-        // use: removing one face would else write every face use of the shell)
-        let links = Some((Some(next), previous));
-        if brep.faceuse(member)?.sibling_links != links {
-            brep.faceuse_mut(member)?.sibling_links = links;
-        }
+        brep.faceuse_mut(member)?.sibling_links = Some((Some(next), previous));
         previous = Some(member);
     }
     Ok(())

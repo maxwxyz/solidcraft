@@ -943,9 +943,7 @@ mod tests {
         std::fs::remove_file(new.join("crates/doc/src/new.rs")).unwrap();
         let parsed = Parsed::read(&[(&new, true), (&old, true)], &crates);
         let e = scan(&new, &crates, true, &parsed).unwrap_err();
-        let bad_file = new.join("crates/doc/src/deep/b.rs");
-        let expected = format!("{}: cannot parse Rust source", bad_file.display()).replace('\\', "/");
-        assert!(e.replace('\\', "/").contains(&expected), "{e}");
+        assert!(e.contains("deep/b.rs: cannot parse Rust source"), "{e}");
         assert!(scan(&old, &crates, true, &parsed).is_ok());
     }
 

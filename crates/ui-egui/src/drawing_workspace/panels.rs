@@ -756,8 +756,9 @@ fn tolerance_fields(tolerance: Option<&DimensionTolerance>, angle: bool, units: 
 }
 
 /// A number typed in a tolerance field, with or without `suffix`, a minus or a hyphen for below 0.
-pub(super) fn tolerance_number(typed: &str, suffix: &str) -> Option<f64> {
-    ui_kit::parse_number(typed.trim().trim_end_matches(suffix))
+fn tolerance_number(typed: &str, suffix: &str) -> Option<f64> {
+    let typed = typed.trim().trim_end_matches(suffix).trim().replace('\u{2212}', "-");
+    typed.parse::<f64>().ok().filter(|value| value.is_finite())
 }
 
 /// The `tolerance` `drawing.dimension.edit` takes for `fields`, in the drawing's units or degrees
@@ -830,8 +831,8 @@ fn reading_choice(kind: &DimensionKind) -> Option<usize> {
 }
 
 /// A length typed in the Offset field: a number of millimetres, with or without its unit.
-pub(super) fn offset_mm(typed: &str) -> Option<f64> {
-    ui_kit::parse_number(typed.trim().trim_end_matches("mm"))
+fn offset_mm(typed: &str) -> Option<f64> {
+    typed.trim().trim_end_matches("mm").trim().parse::<f64>().ok().filter(|value| value.is_finite())
 }
 
 /// A placed dimension's options: how far its line sits from what it measures, whether it reads
@@ -1193,8 +1194,8 @@ pub(super) fn add_window(app: &mut SolveApp, ctx: &egui::Context, mut form: AddS
 pub(super) struct PaperChoice {
     size: Option<PaperSize>,
     orientation: usize,
-    pub(super) short: String,
-    pub(super) long: String,
+    short: String,
+    long: String,
 }
 
 impl PaperChoice {
@@ -1213,7 +1214,7 @@ impl PaperChoice {
         let size = if let Some(size) = self.size {
             SheetSize::Standard(size)
         } else {
-            SheetSize::Custom { sides_mm: [ui_kit::parse_number(&self.short)?, ui_kit::parse_number(&self.long)?] }
+            SheetSize::Custom { sides_mm: [self.short.trim().parse().ok()?, self.long.trim().parse().ok()?] }
         };
         let orientation = if self.orientation == 0 { Orientation::Landscape } else { Orientation::Portrait };
         let paper = Paper { size, orientation };

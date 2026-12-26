@@ -5,13 +5,11 @@
 //! ([`solidcraft_kernel::body_distance`]) and overlaps by intersecting the bodies. The pairs
 //! that are left run in parallel. A pair whose bodies have not changed or moved since a call
 //! with the same settings measured it is not measured again ([`PairCache`]), nor are a body's box
-//! and the nearest neighbours' distances; within one sweep, nor is a body's triangle set.
+//! and the nearest neighbours' distances.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
-use cad_geom::affine::translation_between;
-use cad_geom::shared_part::{SharedPiece, make_up, narrowest, turn_onto_z};
 use serde_json::Value;
 use solidcraft_geom::mesh_distance::{TriangleSet, box_gap};
 use solidcraft_geom::prelude::*;
@@ -42,8 +40,8 @@ pub static COMMANDS: &[CommandSpec] = &[CommandSpec::new("inspect.clearance", "C
      nearest?: n (each body of `bodies` gets its n nearest others); pairs?: [[body_a, body_b], …] (exactly these pairs, no `bodies` × `against` product: not with `bodies` or `against`; a body paired with itself is refused, a pair listed twice or in both orders is checked once); skip_within?: \"occurrence\" (pairs of bodies of one occurrence) | \
      \"component\" (pairs of bodies inside one placed component, its subcomponents included) | null; envelopes?: bool (default false: component envelopes, solid.bounding_solid with `component`, are left out unless named; true: each is checked instead of the bodies inside it, and a body named inside one means it; an envelope is never paired with a body inside it); tolerance?: mm (default 1e-6: a gap \
      below it is contact, 0) → overlaps: [{a, b, volume_mm3, area_mm2, bbox, center}] and near (below) leave out the pairs declared intended, for the session (inspect.interference exclude_pairs with a reason) or saved in the design (assembly.intended_contact.add): those are intended?: [{a, b, reason, volume_mm3? | distance_mm?, saved?: {a, b: {body? | occurrence? | gone_body?}} (the saved contact's sides: pass each one's value, a body's name or an occurrence's id, to assembly.intended_contact.remove; absent for a pair declared for this session only), session?: true (declared for this session, whose reason is shown; removing the saved contact leaves it intended until the session ends)}]; near: [{a, b, distance_mm, from, to, overlap_mm3?: \
-     a contact's shared volume below min_volume, exact?: false when measured on the meshes}], nearest by body (the same for pairs that overlap: 0); \
-     nearest: {body: [{body, distance_mm}]} (omits pairs in unchecked); unchecked: [{a, b, reason, distance_mm?, exact?}] (pairs whose overlap could not be worked out, with non-boolean minimum distance when computable and exact: false when measured on the meshes; each mesh body, STL/3MF/OBJ import, is not measured and is listed as {a: name, b: null, reason: \"mesh body: not checked\"}, also when named in `bodies` or `against`; each pair with an open body (surface body or open shell) that touches or lies inside the other is listed with reason \"open body: not checked ...\" (and distance_mm when computable); the result's `bodies` counts the solid bodies only); unchecked_count (length of `unchecked`; non-zero means the check is incomplete); pairs_checked; \
+     a contact's shared volume below min_volume, exact?: false when measured on the meshes, or where the search for the nearest points ended while the gap was still closing}], nearest by body (the same for pairs that overlap: 0); \
+     nearest: {body: [{body, distance_mm}]} (omits pairs in unchecked); unchecked: [{a, b, reason, distance_mm?, exact?}] (pairs whose overlap could not be worked out, with non-boolean minimum distance when computable and exact: false as in near; each mesh body, STL/3MF/OBJ import, is not measured and is listed as {a: name, b: null, reason: \"mesh body: not checked\"}, also when named in `bodies` or `against`; each pair with an open body (surface body or open shell) that touches or lies inside the other is listed with reason \"open body: not checked ...\" (and distance_mm when computable); the result's `bodies` counts the solid bodies only); unchecked_count (length of `unchecked`; non-zero means the check is incomplete); pairs_checked; \
      pairs_reused (of those, measured by an earlier call: neither body changed or moved since); pairs_pruned (ruled out by their boxes); pairs_tested (the pairs measured or taken from an earlier call, as pairs_checked); truncated (true when more than 200000 pairs have boxes that meet, each box grown by half the clearance: the pairs past 200000 are not measured); ms and elapsed_ms (how long it took); note?: string (when the call makes no pair, so nothing was checked: one body in `bodies` and no `against`, or fewer than two solid bodies, or `bodies`, `against`, `pairs`, `skip_within` or `envelopes` leave none). Distances are measured on the exact faces and edges, the meshes only rule pairs out",
 )];
 
@@ -118,19 +116,11 @@ fn chunk_size_for_memory(avail_bytes: Option<u64>) -> usize {
 }
 
 /// Live `DistanceShape` byte budget, scaled down to at most one eighth of available headroom.
-pub(super) fn shape_cache_budget(avail_bytes: Option<u64>) -> usize {
+fn shape_cache_budget(avail_bytes: Option<u64>) -> usize {
     match avail_bytes {
         Some(avail) => usize::try_from(avail / 8).unwrap_or(MAX_SHAPE_CACHE_BYTES).clamp(MIN_SHAPE_CACHE_BYTES, MAX_SHAPE_CACHE_BYTES),
         None => MAX_SHAPE_CACHE_BYTES,
     }
-}
-
-/// What the triangles of one pair may take (bytes) while it is measured: an eighth of the available
-/// headroom as well, however much that is, and never less than what may be kept
-/// ([`shape_cache_budget`]).
-pub(super) fn pair_shape_budget(avail_bytes: Option<u64>) -> usize {
-    let share = avail_bytes.map_or(0, |avail| usize::try_from(avail / 8).unwrap_or(usize::MAX));
-    share.max(shape_cache_budget(avail_bytes))
 }
 
 /// Refuses to start or continue a clearance batch when host memory or commit headroom has fallen
@@ -195,20 +185,13 @@ const MAX_CACHED: usize = 2 * MAX_PAIRS;
 pub(crate) struct PairCache(HashMap<(u64, u64, [u64; 3]), PairResult>, Kept);
 
 impl PairCache {
-    /// A cache that also keeps the bodies' triangle sets ([`Kept::sets`]), for one sweep: they go
-    /// with it when it ends.
-    pub(crate) fn keeping_sets() -> PairCache {
-        PairCache(HashMap::new(), Kept { sets: Some(HashMap::new()), ..Kept::default() })
-    }
-
     pub(crate) fn clear(&mut self) {
         self.0.clear();
-        // A cache that keeps sets goes on keeping them, from empty.
-        self.1 = Kept { sets: self.1.sets.as_ref().map(|_| HashMap::new()), ..Kept::default() };
+        self.1 = Kept::default();
     }
 }
 
-/// Most bodies' boxes, and most triangle sets, [`Kept`] keeps; each table starts over when full.
+/// Most bodies' boxes [`Kept`] keeps; it starts over when full.
 const MAX_KEPT_BOXES: usize = 4 * MAX_BODIES;
 
 /// What `inspect.clearance` worked out besides the pairs, by geometry as [`PairCache`] keeps them.
@@ -221,11 +204,6 @@ struct Kept {
     /// Each body's exact box over its placed mesh (or exact bounds when a face was unmeshed), and
     /// whether some face was left unmeshed.
     boxes: HashMap<u64, (Aabb3, bool)>,
-    /// In a sweep's own cache only ([`PairCache::keeping_sets`]; `None` in the session's): each
-    /// body's triangle set over its placed mesh, by its geometry as [`Kept::boxes`] keeps the box
-    /// worked out from that same mesh. A body that stays put while another moves is indexed once
-    /// per sweep, not at every position. The sets share the live shapes' budget ([`trim_sets`]).
-    sets: Option<HashMap<u64, Arc<TriangleSet>>>,
 }
 
 /// Result of computing one body's clearance box: the box itself, whether any face was left
@@ -312,55 +290,6 @@ fn resolve_boxes(
         }
     }
     (boxes, incomplete)
-}
-
-/// Each body's triangle set for `missing`, in order: from `cache` when it keeps sets and holds one
-/// for the body's geometry ([`Kept::sets`]), else built by `index` on worker threads and kept
-/// there. `None` for a worker that failed, `Ok(None)` for a body with no mesh, as `index` gives.
-fn resolve_sets(
-    missing: &[usize],
-    avail: Option<u64>,
-    cache: &std::sync::Mutex<PairCache>,
-    set_key: impl Fn(usize) -> Option<u64>,
-    index: impl Fn(&usize) -> Result<Option<TriangleSet>> + Sync,
-) -> Vec<Option<Result<Option<Arc<TriangleSet>>>>> {
-    let kept: Vec<Option<Arc<TriangleSet>>> = {
-        let guard = cache.lock().ok();
-        missing.iter().map(|&i| guard.as_ref().and_then(|c| c.1.sets.as_ref()?.get(&set_key(i)?).cloned())).collect()
-    };
-    let make: Vec<usize> = missing.iter().zip(&kept).filter(|(_, k)| k.is_none()).map(|(&i, _)| i).collect();
-    let built: Vec<Option<Result<Option<Arc<TriangleSet>>>>> = if make.is_empty() {
-        Vec::new()
-    } else {
-        let threads = clearance_worker_limit(make.len(), avail);
-        solidcraft_kernel::map_on_threads(&make, threads, |i| index(i).map(|set| set.map(Arc::new)))
-    };
-    #[cfg(test)]
-    tests::set_cache::SETS_MADE.with(|c| c.set(c.get() + built.iter().filter(|r| matches!(r, Some(Ok(Some(_))))).count()));
-    if let Ok(mut guard) = cache.lock()
-        && let Some(sets) = &mut guard.1.sets
-    {
-        for (&i, made) in make.iter().zip(&built) {
-            let (Some(Ok(Some(set))), Some(key)) = (made, set_key(i)) else { continue };
-            if sets.len() >= MAX_KEPT_BOXES {
-                sets.clear();
-            }
-            sets.insert(key, set.clone());
-        }
-    }
-    let mut built = built.into_iter();
-    kept.into_iter().map(|k| k.map_or_else(|| built.next().flatten(), |set| Some(Ok(Some(set))))).collect()
-}
-
-/// Keeps the sets only `sets` holds within `room`, what the live shapes leave of their budget
-/// ([`shape_cache_budget`]): a set a live shape holds too is counted once, with that shape. When
-/// they do not fit, they all go.
-fn trim_sets(sets: &mut HashMap<u64, Arc<TriangleSet>>, room: usize) {
-    let alone = |set: &Arc<TriangleSet>| Arc::strong_count(set) == 1;
-    let bytes = sets.values().filter(|set| alone(set)).fold(0usize, |sum, set| sum.saturating_add(set.estimated_bytes()));
-    if bytes > room {
-        sets.retain(|_, set| !alone(set));
-    }
 }
 
 /// Measures the exact distance between two distance shapes for the nearest-neighbour search,
@@ -641,18 +570,6 @@ pub(super) fn clearance(s: &mut Session, p: &Value) -> Result<Value> {
     // it was ([`Kept`]), the others are worked out here and kept when exact.
     let box_key = |i: usize| solid.get(i).and_then(|b| b.geometry_key());
     let (boxes, incomplete) = resolve_boxes(n, &idx, avail_start, &s.clearance_cache, box_key, compute_box);
-    // A body's triangle set over the same placed mesh, for its distance shape. In a sweep, a set
-    // indexed at an earlier position with the body where it stands now is taken again, by the
-    // box's key ([`Kept::sets`]); the others are indexed here.
-    let index = |&i: &usize| -> Result<Option<TriangleSet>> {
-        let (Some(b), Some((m, mat))) = (solid.get(i), placed_meshes.get(i).and_then(Option::as_ref)) else {
-            return Ok(None);
-        };
-        let set = TriangleSet::try_from_indexed(&m.positions, &m.triangles, &m.tri_face, mat.as_ref()).map_err(|_| {
-            bad(cmd, format!("not enough memory to index body `{}` for inspect.clearance; reduce the number of bodies/pairs", b.name))
-        })?;
-        Ok(Some(set))
-    };
 
     // Pairs whose boxes, grown by half the clearance each, meet.
     let half = cad_values::Vec3::new(1.0, 1.0, 1.0) * (gap / 2.0);
@@ -777,13 +694,19 @@ pub(super) fn clearance(s: &mut Session, p: &Value) -> Result<Value> {
         }
         let missing: Vec<usize> = chunk_bodies.iter().copied().filter(|&i| shapes.get(i).is_some_and(Option::is_none)).collect();
         if !missing.is_empty() {
-            let built = resolve_sets(&missing, avail, &s.clearance_cache, box_key, index);
+            let build_threads = clearance_worker_limit(missing.len(), avail);
+            let built = solidcraft_kernel::map_on_threads(&missing, build_threads, |&i| -> Result<Option<DistanceShape<'_>>> {
+                let (Some(b), Some((m, mat))) = (solid.get(i), placed_meshes.get(i).and_then(Option::as_ref)) else {
+                    return Ok(None);
+                };
+                let set = TriangleSet::try_from_indexed(&m.positions, &m.triangles, &m.tri_face, mat.as_ref()).map_err(|_| {
+                    bad(cmd, format!("not enough memory to index body `{}` for inspect.clearance; reduce the number of bodies/pairs", b.name))
+                })?;
+                Ok(Some(DistanceShape::with_triangle_set(&b.body, m, *mat, set, b.display_tol())))
+            });
             for (&i, item) in missing.iter().zip(built) {
-                let set = item.ok_or_else(|| bad(cmd, "worker failed while indexing body for inspect.clearance"))??;
-                if let (Some(slot), Some(set), Some(b), Some((m, mat))) =
-                    (shapes.get_mut(i), set, solid.get(i), placed_meshes.get(i).and_then(Option::as_ref))
-                {
-                    let shape = DistanceShape::with_shared_triangle_set(&b.body, m, *mat, set, b.display_tol());
+                let shape = item.ok_or_else(|| bad(cmd, "worker failed while indexing body for inspect.clearance"))??;
+                if let (Some(slot), Some(shape)) = (shapes.get_mut(i), shape) {
                     active_shape_bytes = active_shape_bytes.saturating_add(shape.estimated_bytes());
                     *slot = Some(shape);
                 }
@@ -866,12 +789,6 @@ pub(super) fn clearance(s: &mut Session, p: &Value) -> Result<Value> {
             }
             trim_shapes(&keep_next, budget, &mut shapes, &mut active_shape_bytes);
         }
-        // The sets a sweep keeps share that budget with the live shapes.
-        if let Ok(mut cache) = s.clearance_cache.lock()
-            && let Some(sets) = &mut cache.1.sets
-        {
-            trim_sets(sets, budget.saturating_sub(active_shape_bytes));
-        }
         offset = end;
     }
 
@@ -932,10 +849,19 @@ pub(super) fn clearance(s: &mut Session, p: &Value) -> Result<Value> {
                     }
                 }
                 if !missing.is_empty() {
-                    let built = resolve_sets(&missing, avail, kept_cache, box_key, index);
+                    let build_threads = clearance_worker_limit(missing.len(), avail);
+                    let built = solidcraft_kernel::map_on_threads(&missing, build_threads, |&i| -> Result<Option<DistanceShape<'_>>> {
+                        let (Some(b), Some((m, mat))) = (solid.get(i), placed_meshes.get(i).and_then(Option::as_ref)) else {
+                            return Ok(None);
+                        };
+                        let set = TriangleSet::try_from_indexed(&m.positions, &m.triangles, &m.tri_face, mat.as_ref()).map_err(|_| {
+                            bad(cmd, format!("not enough memory to index body `{}` for inspect.clearance; reduce the number of bodies/pairs", b.name))
+                        })?;
+                        Ok(Some(DistanceShape::with_triangle_set(&b.body, m, *mat, set, b.display_tol())))
+                    });
                     for (&i, item) in missing.iter().zip(built) {
-                        let set = match item {
-                            Some(Ok(set)) => set,
+                        let shape = match item {
+                            Some(Ok(s)) => s,
                             Some(Err(err)) => {
                                 nearest_oom = Some(err);
                                 return None;
@@ -945,10 +871,7 @@ pub(super) fn clearance(s: &mut Session, p: &Value) -> Result<Value> {
                                 return None;
                             }
                         };
-                        if let (Some(slot), Some(set), Some(b), Some((m, mat))) =
-                            (shapes.get_mut(i), set, solid.get(i), placed_meshes.get(i).and_then(Option::as_ref))
-                        {
-                            let shape = DistanceShape::with_shared_triangle_set(&b.body, m, *mat, set, b.display_tol());
+                        if let (Some(slot), Some(shape)) = (shapes.get_mut(i), shape) {
                             active_shape_bytes = active_shape_bytes.saturating_add(shape.estimated_bytes());
                             *slot = Some(shape);
                         }
@@ -978,11 +901,6 @@ pub(super) fn clearance(s: &mut Session, p: &Value) -> Result<Value> {
                         keep_next.insert(j);
                     }
                     trim_shapes(&keep_next, budget, &mut shapes, &mut active_shape_bytes);
-                }
-                if let Ok(mut cache) = kept_cache.lock()
-                    && let Some(sets) = &mut cache.1.sets
-                {
-                    trim_sets(sets, budget.saturating_sub(active_shape_bytes));
                 }
                 pos = end;
             }
@@ -1544,49 +1462,6 @@ fn intersect_pair_with(
 fn run_intersect(a: &solidcraft_kernel::Body, b: &solidcraft_kernel::Body) -> solidcraft_kernel::Result<Option<solidcraft_kernel::Body>> {
     solidcraft_kernel::validating(solidcraft_kernel::Validation::EachStep, || solidcraft_kernel::boolean(a, b, solidcraft_kernel::BoolOp::Intersect))
         .0
-}
-
-/// Most flat faces of a shared piece, the largest first, tried for two parallel planes near each
-/// other that hold it.
-const WIDTHS_TRIED: usize = 4;
-
-/// The connected pieces of the part that the solids `a` and `b` share, of the volume `volume`
-/// (mm³) as [`clearance`] measured it, each as wide as two parallel planes that hold it are apart:
-/// the nearest found, no nearer ones being looked for than `thin` (mm). `None` where neither order
-/// of the two gives a part that passes the kernel's check and has that volume in its pieces.
-pub(super) fn shared_pieces(a: &solidcraft_kernel::Body, b: &solidcraft_kernel::Body, volume: f64, thin: f64) -> Option<Vec<SharedPiece>> {
-    [(a, b), (b, a)].into_iter().find_map(|(x, y)| {
-        if solidcraft_kernel::watch::cancelled() {
-            return None;
-        }
-        let part = run_intersect(x, y).ok()??;
-        // Measured about the origin: far from it a thin piece loses its precision.
-        let to_origin = translation_between(part.exact_bounds().ok()?.center().into(), [0.0; 3]).ok()?;
-        let near = solidcraft_kernel::transform_matrix(&part, to_origin).ok()?;
-        let pieces: Option<Vec<_>> = near.lumps().ok()?.iter().map(|piece| shared_piece(piece, thin)).collect();
-        pieces.filter(|pieces| make_up(pieces, volume))
-    })
-}
-
-fn shared_piece(piece: &solidcraft_kernel::Body, thin: f64) -> Option<SharedPiece> {
-    let m = solidcraft_kernel::measure_mass(piece).ok()?;
-    let mut width = narrowest(&m.bbox);
-    if width > thin {
-        let mut faces: Vec<(f64, usize)> = (0..piece.face_count()).filter_map(|f| Some((piece.face_area(f).ok()??, f))).collect();
-        faces.sort_by(|(x, _), (y, _)| y.total_cmp(x));
-        for (_, f) in faces.into_iter().take(WIDTHS_TRIED) {
-            let Ok(Some(normal)) = piece.face_plane_normal(f) else { continue };
-            let Some((axis, angle)) = turn_onto_z(normal.value.into()) else { continue };
-            let turned = solidcraft_kernel::transform(piece, cad_values::Vec3::ZERO, cad_values::Vec3::ZERO, axis, angle);
-            if let Ok(held) = turned.and_then(|turned| turned.exact_bounds()) {
-                width = width.min(narrowest(&held));
-            }
-            if width <= thin {
-                break;
-            }
-        }
-    }
-    Some(SharedPiece { volume: m.volume, area: m.area, width })
 }
 
 /// Outcome of retrying a failed intersection in recentered and/or rigidly rotated local frames.

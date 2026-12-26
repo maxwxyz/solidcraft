@@ -496,7 +496,6 @@ impl OffsetExecutive {
                         original,
                         &mut b,
                         new_face,
-                        None,
                         notifications,
                     )?;
                 }

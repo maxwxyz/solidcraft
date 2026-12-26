@@ -7,6 +7,7 @@ use serde_json::Value;
 use solidcraft_derive::json;
 use solidcraft_geom::Aabb3;
 use solidcraft_geom::mesh_distance::box_gap;
+use solidcraft_geom::prelude::*;
 
 use super::nearest_lists;
 use crate::Session;
@@ -131,6 +132,132 @@ fn a_pin_in_a_hole_is_as_far_as_the_holes_wall() {
     assert!((f(&r["near"][0]["distance_mm"]) - 0.2).abs() < 1e-6, "{r}");
     let r = run(&mut s, "inspect.clearance", json!({"clearance": 0.15}));
     assert_eq!(r["near"].as_array().map(Vec::len), Some(0), "{r}");
+}
+
+/// A 40 x 40 x 10 plate, "Plate", with a 90° countersink about Z: as wide as it is high, so its wall
+/// is at radius z from z = 5 to the top, with a radius 5 hole on down.
+fn countersunk_plate(s: &mut Session) {
+    run(s, "solid.box", json!({"length": 40, "width": 40, "height": 10, "corner": [-20, -20, 0], "operation": "new", "body_name": "Plate"}));
+    let sink = json!({"base": [0, 0, 5], "axis": [0, 0, 1], "radius": 5, "top_radius": 10, "height": 5, "operation": "cut", "targets": ["Plate"]});
+    run(s, "solid.cone", sink);
+    run(s, "solid.cylinder", json!({"base": [0, 0, -1], "radius": 5, "height": 7, "operation": "cut", "targets": ["Plate"]}));
+}
+
+/// The one near pair of the design is `gap` apart, measured on the exact faces, and so are the points
+/// it gives.
+fn assert_gap(s: &mut Session, gap: f64, what: &str) {
+    let r = run(s, "inspect.clearance", json!({"clearance": 6}));
+    let near = &r["near"][0];
+    assert_eq!(r["near"].as_array().map(Vec::len), Some(1), "{what}: {r}");
+    assert!((f(&near["distance_mm"]) - gap).abs() < 1e-6, "{what}: {gap} mm: {r}");
+    assert!(near.get("exact").is_none(), "{what}: {r}");
+    let between = (0..3).map(|k| (f(&near["from"][k]) - f(&near["to"][k])).det_powi(2)).sum::<f64>().sqrt();
+    assert!((between - gap).abs() < 1e-6, "{what}: the points are {between} apart: {r}");
+}
+
+/// #40930: a pin with a rim of radius 6 at height `h`, its axis `o` to one side of a 90°
+/// countersink's. The rim's point furthest to that side is at radius 6 + o, the wall at that height at
+/// radius h, and it leans by 45°: the gap is (h - 6 - o) / √2. A pin with the countersink's own taper
+/// is that far off all along one line, and a straight one at its rim. The same with the pin to any
+/// side (two of them 1.9° either way of where the rim's circle starts), and with both turned and moved
+/// in space.
+#[test]
+fn a_pin_in_a_countersink_is_as_far_as_its_rim_from_the_wall() {
+    let (c, s) = (3599.0 / 3601.0, 120.0 / 3601.0);
+    let sides = [[1.0, 0.0], [c, s], [c, -s], [0.28, -0.96], [-1.0, 0.0], [-0.6, 0.8], [-0.96, -0.28]];
+    let rows = [(6.02, 0.01), (6.02, 0.015), (6.1, 0.09), (6.1, 0.05), (6.4, 0.1), (6.4, 0.2), (6.4, 0.0)];
+    for ((h, o), [x, y]) in rows.into_iter().zip(sides) {
+        for tapered in [true, false] {
+            let mut s = Session::default();
+            countersunk_plate(&mut s);
+            let mut pin = json!({"base": [o * x, o * y, h], "axis": [0, 0, 1], "radius": 6, "height": 2, "operation": "new", "body_name": "Pin"});
+            if tapered {
+                pin["top_radius"] = json!(8);
+            }
+            run(&mut s, if tapered { "solid.cone" } else { "solid.cylinder" }, pin);
+            let gap = (h - 6.0 - o) / 2f64.sqrt();
+            let what = format!("rim at {h}, {o} towards ({x}, {y}), tapered: {tapered}");
+            assert_gap(&mut s, gap, &what);
+            run(&mut s, "solid.move", json!({"bodies": ["Plate", "Pin"], "axis": [1, 2, 2], "angle": "37 deg"}));
+            run(&mut s, "solid.move", json!({"bodies": ["Plate", "Pin"], "translate": [120, -45, 80]}));
+            assert_gap(&mut s, gap, &format!("{what}, turned in space"));
+        }
+    }
+}
+
+/// #40930: a straight pin that leans in the countersink, set out from the wall so that its gap is
+/// known. The rim's nearest point is set `gap` off a point of the wall at height q, along the wall's
+/// normal n. The rim runs square to n there: along the wall's level circle, turned up the wall by
+/// `lean`. So a step along it brings it no nearer, and a longer one takes it away from the wall, as
+/// the rim, of radius 6, bends in more than the wall's circle, of radius q. The pin's centre is to
+/// another side than that point here, so the centres don't show the way to it.
+#[test]
+fn a_pin_leaning_in_a_countersink_is_as_far_as_its_rim_from_the_wall() {
+    let half = 0.5f64.sqrt();
+    for ([x, y], lean, q, gap) in [([0.8, 0.6], 0.01, 6.02, 0.007), ([-0.6, 0.8], 0.05, 6.1, 0.01), ([0.28, -0.96], -0.03, 6.05, 0.001)] {
+        let (n, up) = (Vec3::new(-x, -y, 1.0) * half, Vec3::new(x, y, 1.0) * half);
+        let nearest = Vec3::new(q * x, q * y, q) + n * gap;
+        let along = (Vec3::new(-y, x, 0.0) + up * lean) * (1.0 / (1.0 + lean * lean).sqrt());
+        // Square to the rim there, towards the countersink's axis: the way to the rim's centre.
+        let inwards = Vec3::new(-x, -y, 0.0);
+        let inwards = inwards - along * inwards.dot(along);
+        let inwards = inwards * (1.0 / inwards.len());
+        let (base, axis) = (nearest + inwards * 6.0, inwards.cross(along) * -1.0);
+        assert!(axis.z > 0.99, "the pin stands up: {axis:?}");
+        let mut s = Session::default();
+        countersunk_plate(&mut s);
+        let pin = json!({"base": [base.x, base.y, base.z], "axis": [axis.x, axis.y, axis.z], "radius": 6, "height": 2, "operation": "new", "body_name": "Pin"});
+        run(&mut s, "solid.cylinder", pin);
+        assert_gap(&mut s, gap, &format!("a pin leaning by {lean}, towards ({x}, {y})"));
+    }
+}
+
+/// #40930: the pin's rim rounded by 1 mm. The circle in the middle of the round has radius 5 and lies
+/// 1 above the pin's end at h, so its nearest point is (h + 1 - 5 - o) / √2 from the wall, and the round
+/// 1 less.
+#[test]
+fn a_rounded_pin_in_a_countersink_is_as_far_as_its_round_from_the_wall() {
+    for (o, gap) in [(0.01, 0.007), (0.1, 0.05)] {
+        let h = 4.0 + o + (1.0 + gap) * 2f64.sqrt();
+        let mut s = Session::default();
+        countersunk_plate(&mut s);
+        run(&mut s, "solid.cylinder", json!({"base": [0.6 * o, 0.8 * o, h], "radius": 6, "height": 3, "operation": "new", "body_name": "Pin"}));
+        run(&mut s, "solid.fillet", json!({"edges": [[0.6 * o + 6.0, 0.8 * o, h]], "radius": 1, "body": "Pin"}));
+        assert_gap(&mut s, gap, &format!("a round {o} to one side"));
+    }
+}
+
+/// #40936: a cone of radius 10 at its top, z = 10, and an upright post of radius 5 beside it, its axis
+/// at (15.2, y). The cone's top rim comes nearest, and both axes are upright, so the gap is the axes'
+/// distance less the radii: √(15.2² + y²) - 15. The way to the post is up to 11° either side of where
+/// the rim's circle starts, and the gap is the same on both. A cone hardly narrower below is as far.
+/// With its axis at (√224, y = ±1), 15 from the cone's, the post touches the rim.
+#[test]
+fn a_post_beside_a_cone_is_as_far_as_the_cones_rim() {
+    let beside = |radius: f64, x: f64, y: f64| {
+        let mut s = Session::default();
+        run(&mut s, "solid.cone", json!({"radius": radius, "top_radius": 10, "height": 10, "operation": "new", "body_name": "Cone"}));
+        run(
+            &mut s,
+            "solid.cylinder",
+            json!({"radius": 5, "height": 30, "base": [x, y, -5], "axis": [0, 0, 1], "operation": "new", "body_name": "Post"}),
+        );
+        s
+    };
+    for radius in [5.0, 9.9] {
+        for y in [0.0, 0.5, 1.0, 1.5, 2.0, 3.0] {
+            let gap = (15.2f64.det_powi(2) + y * y).sqrt() - 15.0;
+            for y in [y, -y] {
+                assert_gap(&mut beside(radius, 15.2, y), gap, &format!("a cone from {radius}, a post at y = {y}"));
+            }
+        }
+        for y in [1.0, -1.0] {
+            assert_gap(&mut beside(radius, 224f64.sqrt(), y), 0.0, &format!("a cone from {radius}, a post touching at y = {y}"));
+        }
+    }
+    // 0.232859 mm: listed with a limit of 0.25 mm.
+    let r = run(&mut beside(5.0, 15.2, 1.0), "inspect.clearance", json!({"clearance": 0.25}));
+    assert_eq!(r["near"].as_array().map(Vec::len), Some(1), "{r}");
 }
 
 /// Three spheres' nearest neighbours against their distances worked out by hand.
@@ -1995,252 +2122,6 @@ fn a_surface_body_through_a_solid_is_unchecked_not_clear() {
     let unchecked = r["unchecked"].as_array().cloned().unwrap_or_default();
     assert!(unchecked.iter().any(|u| u["reason"].as_str().is_some_and(|x| x.starts_with("open body")) && u["b"].is_string()), "{r}");
     assert_ne!(r["unchecked_count"], json!(0), "{r}");
-}
-
-/// The triangle sets a sweep's `inspect.clearance` calls keep with #31640's boxes (`Kept::sets`,
-/// #28214): a body that stays put while another moves, step after step, is indexed once, and every
-/// reply is the one a cache without sets (each set built anew at each call) gives, bit for bit. The
-/// session's cache keeps none.
-pub(super) mod set_cache {
-    use std::cell::Cell;
-    use std::collections::HashMap;
-    use std::sync::{Arc, Mutex};
-
-    use cad_values::Vec3;
-    use serde_json::Value;
-    use solidcraft_derive::json;
-    use solidcraft_geom::Mesh;
-    use solidcraft_geom::mesh_distance::TriangleSet;
-
-    use super::super::{MAX_CLEARANCE, PairCache, trim_sets};
-    use super::run;
-    use crate::Session;
-
-    thread_local! {
-        /// Triangle sets `inspect.clearance` indexed on this thread (not those taken from a sweep's
-        /// cache).
-        pub(crate) static SETS_MADE: Cell<usize> = const { Cell::new(0) };
-    }
-
-    /// The build every call made before #28214, the reference: a set indexed anew from the body's
-    /// shared mesh and placement.
-    fn old_set(m: &Mesh, mat: Option<&solidcraft_doc::Mat>) -> TriangleSet {
-        TriangleSet::try_from_indexed(&m.positions, &m.triangles, &m.tri_face, mat).unwrap()
-    }
-
-    /// Every field of a set, its hierarchy's included, written out: two sets print the same when
-    /// they hold the same values (an `f64` prints the shortest text that reads back to its bits).
-    fn fields(set: &TriangleSet) -> String {
-        format!("{set:?}")
-    }
-
-    fn occurrence(s: &Session, name: &str) -> u64 {
-        s.doc.occurrence_of(s.doc.find_component(name).unwrap()).unwrap().id
-    }
-
-    /// A component holding one box `body` of sides `size`, its corner at `corner`.
-    fn block(s: &mut Session, component: &str, body: &str, size: f64, corner: [f64; 3]) {
-        run(s, "component.activate", json!({"component": 0}));
-        run(s, "component.create", json!({"name": component}));
-        run(s, "solid.box", json!({"length": size, "width": size, "height": size, "corner": corner, "body_name": body}));
-    }
-
-    /// Fixed-seed numbers in [0, 1).
-    struct Lcg(u64);
-
-    impl Lcg {
-        fn unit(&mut self) -> f64 {
-            self.0 = self.0.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
-            (self.0 >> 11) as f64 / (1u64 << 53) as f64
-        }
-    }
-
-    /// A moving 10 mm cube `M` and `fixed` cubes of random sizes along its path, some of which it
-    /// passes through.
-    fn scene(seed: u64, fixed: usize) -> (Session, Vec<String>) {
-        let mut rng = Lcg(seed);
-        let mut s = Session::default();
-        block(&mut s, "Moving", "M", 10.0, [0.0, 0.0, 0.0]);
-        let mut names = Vec::new();
-        for k in 0..fixed {
-            let size = 4.0 + 8.0 * rng.unit();
-            let corner = [-120.0 + 240.0 * rng.unit(), -6.0 + 12.0 * rng.unit(), -6.0 + 12.0 * rng.unit()];
-            let name = format!("F{k}");
-            block(&mut s, &format!("Fixed{k}"), &name, size, corner);
-            names.push(name);
-        }
-        (s, names)
-    }
-
-    /// A copy of `s` with `Moving` slid by `x` along X, its clearance work kept in `cache`, as a
-    /// sweep poses its copies.
-    fn at(s: &Session, x: f64, cache: &Arc<Mutex<PairCache>>) -> Session {
-        let mut t = s.scratch();
-        t.clearance_cache = cache.clone();
-        let moving = occurrence(&t, "Moving");
-        run(&mut t, "occurrence.move", json!({"occurrence": moving, "translate": [x, 0, 0], "space": "world", "move_grounded": true}));
-        t
-    }
-
-    /// `inspect.clearance` of `M` against each fixed body, as a sweep step asks it, without the
-    /// times, written out (`-0.0` and `0.0` differ), and the sets the call indexed.
-    fn step(t: &mut Session, fixed: &[String]) -> (String, usize) {
-        let pairs: Vec<Value> = fixed.iter().map(|f| json!(["M", f])).collect();
-        SETS_MADE.with(|c| c.set(0));
-        let mut reply = super::super::clearance(t, &json!({"pairs": pairs, "clearance": MAX_CLEARANCE})).unwrap();
-        let made = SETS_MADE.with(Cell::get);
-        if let Some(o) = reply.as_object_mut() {
-            o.remove("ms");
-            o.remove("elapsed_ms");
-        }
-        (reply.to_string(), made)
-    }
-
-    /// Each body of `t` whose set the cache keeps, checked field for field against a new build
-    /// from its mesh where it stands: how many were checked.
-    fn kept_sets_match(t: &Session, cache: &Mutex<PairCache>) -> usize {
-        let st = t.world_state().unwrap();
-        let cache = cache.lock().unwrap();
-        let sets = cache.1.sets.as_ref().unwrap();
-        let mut checked = 0;
-        for b in &st.bodies {
-            let Some(set) = b.geometry_key().and_then(|key| sets.get(&key)) else { continue };
-            let (m, mat) = b.mesh_in_place();
-            let transform = (!solidcraft_doc::is_identity(&mat)).then_some(mat);
-            assert_eq!(fields(set), fields(&old_set(&m, transform.as_ref())), "{}", b.name);
-            checked += 1;
-        }
-        checked
-    }
-
-    /// What a sweep of `steps` positions comes to with the sets kept between its calls and with a
-    /// cache that keeps none (every set built anew at each call, as on main), and the sets each
-    /// indexed.
-    struct Sweep {
-        kept: Vec<String>,
-        anew: Vec<String>,
-        made_kept: usize,
-        made_anew: usize,
-        /// Kept sets checked against a new build, over every position.
-        checked: usize,
-    }
-
-    fn sweep(s: &Session, fixed: &[String], steps: usize) -> Sweep {
-        let kept_cache = Arc::new(Mutex::new(PairCache::keeping_sets()));
-        let anew_cache: Arc<Mutex<PairCache>> = Arc::default();
-        let mut r = Sweep { kept: Vec::new(), anew: Vec::new(), made_kept: 0, made_anew: 0, checked: 0 };
-        for k in 0..steps {
-            // Never 0: each position is a move.
-            let x = -97.5 + 25.0 * k as f64;
-            let mut t = at(s, x, &kept_cache);
-            let (reply, made) = step(&mut t, fixed);
-            r.kept.push(reply);
-            r.made_kept += made;
-            r.checked += kept_sets_match(&t, &kept_cache);
-            let (reply, made) = step(&mut at(s, x, &anew_cache), fixed);
-            r.anew.push(reply);
-            r.made_anew += made;
-        }
-        r
-    }
-
-    /// Fixed-seed scenes: the replies are those of a cache without sets at every position, the
-    /// fixed bodies are indexed once instead of at every position, and each kept set is the one a
-    /// new build makes.
-    #[test]
-    fn a_sweep_indexes_the_fixed_bodies_once_with_the_same_replies() {
-        for seed in [1, 7, 42] {
-            let fixed = 3;
-            let steps = 6;
-            let (s, names) = scene(seed, fixed);
-            let r = sweep(&s, &names, steps);
-            for (k, (kept, anew)) in r.kept.iter().zip(&r.anew).enumerate() {
-                assert_eq!(kept, anew, "seed {seed}, position {k}");
-            }
-            // Before: every body at every position. Now: the moving body at each, the fixed ones once.
-            assert_eq!(r.made_anew, steps * (fixed + 1), "seed {seed}");
-            assert_eq!(r.made_kept, steps + fixed, "seed {seed}");
-            // At each position, the moving body's set and the fixed ones' are kept and checked.
-            assert_eq!(r.checked, steps * (fixed + 1), "seed {seed}");
-        }
-    }
-
-    /// One triangle at height `z`, as a body's mesh.
-    fn triangle(z: f64) -> Arc<TriangleSet> {
-        let mesh = Mesh {
-            positions: vec![Vec3::new(0.0, 0.0, z), Vec3::new(1.0, 0.0, z), Vec3::new(0.0, 1.0, z)],
-            triangles: vec![[0, 1, 2]],
-            tri_face: vec![0],
-            ..Mesh::default()
-        };
-        Arc::new(old_set(&mesh, None))
-    }
-
-    /// The sets only the cache holds stay within the room the live shapes leave, and go when they
-    /// do not fit; a set a live shape holds too is counted with that shape, not again.
-    #[test]
-    fn the_kept_sets_share_the_shapes_budget() {
-        let (size_a, size_b) = (triangle(0.0).estimated_bytes(), triangle(1.0).estimated_bytes());
-        let mut sets: HashMap<u64, Arc<TriangleSet>> = HashMap::from([(1, triangle(0.0)), (2, triangle(1.0))]);
-        trim_sets(&mut sets, size_a + size_b);
-        assert_eq!(sets.len(), 2);
-        trim_sets(&mut sets, size_a + size_b - 1);
-        assert!(sets.is_empty());
-        sets.extend([(1, triangle(0.0)), (2, triangle(1.0))]);
-        // A live shape holds the first set: only the second counts.
-        let live = sets[&1].clone();
-        trim_sets(&mut sets, size_b);
-        assert_eq!(sets.len(), 2);
-        trim_sets(&mut sets, size_b - 1);
-        assert!(sets.contains_key(&1));
-        assert!(!sets.contains_key(&2));
-        drop(live);
-        trim_sets(&mut sets, size_a - 1);
-        assert!(sets.is_empty());
-    }
-
-    /// `timeline.compute_all` forgets the sets with the pairs and boxes; a sweep's cache goes on
-    /// keeping sets, the session's keeps none.
-    #[test]
-    fn clearing_the_pairs_forgets_the_sets() {
-        let mut cache = PairCache::keeping_sets();
-        cache.1.sets.as_mut().unwrap().insert(1, triangle(0.0));
-        cache.clear();
-        assert!(cache.1.sets.as_ref().is_some_and(HashMap::is_empty));
-        let mut session = PairCache::default();
-        session.clear();
-        assert!(session.1.sets.is_none());
-    }
-
-    /// A plain `inspect.clearance` and a sweep leave no triangle set in the session's cache, only
-    /// pairs: the sets live in the sweep's own cache and go with it.
-    #[test]
-    fn the_session_keeps_no_sets() {
-        let (mut s, names) = scene(5, 3);
-        let pairs: Vec<Value> = names.iter().map(|f| json!(["M", f])).collect();
-        run(&mut s, "inspect.clearance", json!({"pairs": pairs, "clearance": MAX_CLEARANCE}));
-        let moving = occurrence(&s, "Moving");
-        run(&mut s, "inspect.sweep_clearance", json!({"occurrence": moving, "direction": [1, 0, 0], "from": -100, "to": 100, "step": 25}));
-        let cache = s.clearance_cache.lock().unwrap();
-        assert!(!cache.0.is_empty());
-        assert!(cache.1.sets.is_none());
-    }
-
-    /// Sets indexed over a sweep, before and after (`cargo test -p solidcraft-engine --lib
-    /// cmd::clearance::tests::set_cache -- --ignored --nocapture`).
-    #[test]
-    #[ignore]
-    fn bench_sets_built_over_a_sweep() {
-        println!("| Scenario | Before | After | Speedup |");
-        println!("|---|---|---|---|");
-        for (fixed, steps) in [(4, 10), (8, 20)] {
-            let (s, names) = scene(11, fixed);
-            let r = sweep(&s, &names, steps);
-            assert_eq!(r.kept, r.anew);
-            let speedup = r.made_anew as f64 / r.made_kept.max(1) as f64;
-            println!("| 1 moving, {fixed} fixed, {steps} positions: sets built | {} | {} | {speedup:.1}x |", r.made_anew, r.made_kept);
-        }
-    }
 }
 
 // `nearest_lists` meeting each subject's candidates from a best-first walk of the boxes' `Bvh`,

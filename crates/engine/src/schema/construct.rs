@@ -115,8 +115,7 @@ pub struct PointThreePlanesParams {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct PointCenterParams {
-    /// A circular edge, a sketch circle or arc, a spherical or toroidal face, or a flat face whose
-    /// outer edge is one circle (the end of a cylinder).
+    /// A circular edge, a sketch circle or arc, or a spherical or toroidal face.
     pub of: GeoRefParam,
     #[serde(flatten, deserialize_with = "feature_common")]
     pub common: ConstructionCommon,
