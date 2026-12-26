@@ -73,8 +73,7 @@ impl Fields {
 
     /// The indication the fields make, or why they make none, in the card's words.
     fn indication(&self) -> Result<Indication, String> {
-        // A limit copied off a sheet has the real minus sign the symbol prints.
-        let typed = |text: &str| super::parts_list::millimetres(&text.replace('\u{2212}', "-"));
+        let typed = super::parts_list::millimetres;
         let limits = match SIGNS.get(self.allowance) {
             Some(sign) => Limits::One { sign: *sign, size_mm: typed(&self.size)? },
             None => Limits::Two { upper_mm: typed(&self.upper)?, lower_mm: typed(&self.lower)? },

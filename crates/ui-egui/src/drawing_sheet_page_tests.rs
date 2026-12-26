@@ -5667,7 +5667,7 @@ fn a_placed_edge_indications_card_edits_it_and_picks_another_edge() {
     choose_edge_row(&mut h, "allowance", tr!("ui.drawing_edge_indication.two"));
     retype(&mut h, "drawing:edge_indication:upper", "0.2");
     // As a sheet prints it.
-    retype(&mut h, "drawing:edge_indication:lower", "\u{2212}0.4");
+    retype(&mut h, "drawing:edge_indication:lower", "\u{2212}0,4");
     press(&mut h, "Apply");
     let two = Limits::Two { upper_mm: 0.2, lower_mm: -0.4 };
     assert_eq!((edge_indications(&h)[0].indication.limits, h.app.session.undo.len()), (two, undo + 1), "{:?}", status(&h));
