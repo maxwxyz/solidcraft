@@ -1,7 +1,7 @@
 # Stand der Korrekturen zu den Hinweisen
 
 - #41203 (Hinweise 1 bis 3): Kopf `6f520b5f561fe1795fe000e5928808a0db1f7c03`, drei Commits auf `5f40407086`. **Es fehlt nichts.** Bestanden: `primitive` 128, `undo_` 192, `escape` 134, `typing` 32, `canvas::tests` 152, `dialog_drag` 1, `size_arrows` 1.
-- #41533 (Hinweise 4 bis 6, der Alt-Satz im Bohrungsabschnitt, der neue Hinweis zur verschobenen Fläche und `main`): Kopf `e7667698d96ef451aaaa2251259ff6f960f0e965`, Fast-Forward von `593f49603c`; #41203 und `main` `7032f8a737` sind darin gemergt, `rotation_handle` bekommt `Increments::Automatic`. **Es fehlen** Bau, Clippy und alle Tests nach dem Merge von `main` sowie die Engine-Tests; vor dem Merge (`96e0717a6c`) bestanden `hole` 385, `place_gizmo` 169, `param` 251, `undo_` 192, `dialogs::` 529.
+- #41533 (Hinweise 4 bis 6, der Alt-Satz im Bohrungsabschnitt, der neue Hinweis zur verschobenen Fläche und `main`): Kopf `e7667698d96ef451aaaa2251259ff6f960f0e965`, Fast-Forward von `593f49603c`; #41203 und `main` `7032f8a737` sind darin gemergt, `rotation_handle` bekommt `Increments::Automatic`. **Es fehlen** nur noch die Engine-Tests (`hole_tests`, `hole_face_tests`, `frames`), sie werden gebaut. Auf diesem Kopf sauber: Clippy für `solidcraft-doc`, `solidcraft-engine` und `solidcraft-ui-egui` (`--all-targets -D warnings`) und `cargo fmt --all --check`; bestanden: `hole` 387, `place_gizmo` 169, `param` 252, `undo_` 193, `dialogs::` 535, `revolve` 74, `canvas::tests` 152, `rotat` 91, `size_arrows` 2, `dialog_drag` 1, `angle_plane` 2.
 
 ## Antwortsätze
 
