@@ -1538,10 +1538,6 @@ pub(crate) fn cover_merged_ends(k: &Kernel, b: &mut Brep, v: VertexId) -> Result
 /// distance is measured here instead, once its point, its edges, and its faces are final, and
 /// rounded up: by 4 ulps for each step, and by the rounding of the point's coordinates.
 ///
-/// Without `grow` nothing is changed. Gives whether `v` was grown, or would be: a corner's larger
-/// tolerance changes how later features end there, by up to a few 1e-4 mm, so a round that builds
-/// without it is left without (#36057).
-///
 /// Grow-only, and at most doubles the tolerance. A distance past the tolerance is no rounding,
 /// and is left for the check to report; so is a tolerance the check would refuse as too wide.
 /// (Measuring a face's gap can itself grow the vertex, to cover a face it does not reach; that
@@ -1551,7 +1547,7 @@ pub(crate) fn cover_merged_ends(k: &Kernel, b: &mut Brep, v: VertexId) -> Result
 ///
 /// [`SolidError::NotFound`] for a dangling id; those of the face gaps that are not swallowed
 /// (unported, cancelled).
-pub fn cover_ends_and_faces(k: &Kernel, b: &mut Brep, v: VertexId, grow: bool) -> Result<bool> {
+pub fn cover_ends_and_faces(k: &Kernel, b: &mut Brep, v: VertexId) -> Result<()> {
     let up = |x: f64| x * (1.0 + 4.0 * f64::EPSILON);
     let own = tolerance(b, v)?;
     let at = b.vertex(v)?.point;
@@ -1570,11 +1566,10 @@ pub fn cover_ends_and_faces(k: &Kernel, b: &mut Brep, v: VertexId, grow: bool) -
     set_tolerance(b, v, own, false, true)?;
     let cover = up(2.0 * reach);
     let limit = tol::LARGE_SMALL_SIZE_RATIO * b.tolerance();
-    let grows = reach <= own && cover > own && cover < limit;
-    if grows && grow {
+    if reach <= own && cover > own && cover < limit {
         set_tolerance(b, v, cover, true, true)?;
     }
-    Ok(grows)
+    Ok(())
 }
 
 /// A certified upper bound on the distance from `at` to `curve`'s point at `t`: the
@@ -3401,9 +3396,7 @@ mod tests {
             let r = b.vertex_mut(v).unwrap();
             r.point += Vec3::new(0.0, 0.0, 3e-4);
             r.tolerance = tol;
-            assert_eq!(cover_ends_and_faces(&k, &mut b, v, false).unwrap(), grows);
-            assert_eq!(b.vertex(v).unwrap().tolerance, tol, "asked only whether");
-            assert_eq!(cover_ends_and_faces(&k, &mut b, v, true).unwrap(), grows);
+            cover_ends_and_faces(&k, &mut b, v).unwrap();
             let now = b.vertex(v).unwrap().tolerance;
             if grows {
                 assert!((6e-4..6.000_001e-4).contains(&now), "{tol}: {now}");

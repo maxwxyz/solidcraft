@@ -444,7 +444,6 @@ impl MovePreview {
             evaluated: None,
             report: None,
             tapered: Vec::new(),
-            surface_fillet_positions: Vec::new(),
             grown: None,
             flange_corners: Vec::new(),
             flange_faces: Vec::new(),
