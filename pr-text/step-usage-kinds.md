@@ -1,0 +1,70 @@
+Title: `STEP import: assemblies with quantities, documents or deeper names keep the file's parts and places`
+
+---
+
+## Change
+
+Three kinds of assembly records in STEP files gave a wrong model on import, two of them without a message:
+
+- A file can name one placement deeper in the assembly, seen from the top (`SPECIFIED_HIGHER_USAGE_OCCURRENCE`). SolidCraft added one more part for each such name.
+- A file can write a component with a quantity as one record of several types (`QUANTIFIED_ASSEMBLY_COMPONENT_USAGE`). SolidCraft did not see it, so the part lost its assembly and its position.
+- A top assembly can list its documents (`PRODUCT_DEFINITION_WITH_ASSOCIATED_DOCUMENTS`). SolidCraft did not take it for a top part, so the assembly was lost and each part came in once, at the origin.
+
+Now the number of parts, the assembly and the positions are those of the file. What SolidCraft cannot keep is said in a warning:
+
+- a quantity: `1 component(s) state a quantity, and each is placed once: the file gives 4 pieces of "Screw" (#189)`
+- a position, colour or visibility given for one deeper placement only
+
+| File (one plate or screw is 10 × 20 × 5 mm) | Before | Now |
+|---|---|---|
+| Top > Sub (z = 100 mm) > Plate (x = 50 mm), plus one record that names this plate | 2 plates: (50, 0, 100) and (0, 0, 0), no message | 1 plate at (50, 0, 100), no message |
+| Assembly > 4 screws as one usage with a quantity, at x = 50 mm | 1 screw at (0, 0, 0), no assembly, no message | Assembly > Screw at (50, 0, 0), message with 4 pieces |
+| Assembly with a document > 2 plates at x = 0 and 50 mm | 1 plate at (0, 0, 0) in a node "Import", 1 warning | Assembly > 2 plates at (0, 0, 0) and (50, 0, 0), no message |
+
+### Designs saved before this change
+
+An Import feature keeps the text of its STEP file and stores names, components and positions by body number. This change numbers the bodies of such a file differently. Without the new matching, parts of such a design would be missing when it is opened.
+
+- **Opening the design:** each stored name, component and position now follows its own solid. Components, placements and bodies stay as saved, also an extra placement from the old reading. One exception: in an import made with `flatten: true`, the extra body of a deeper name goes, because the file has no such body. A placement the old reading missed is not added on opening.
+- **Update Links, file unchanged:** nothing changes. The reply lists the link under `unchanged` and repeats the new warning.
+- **Update Links, file changed:** the design gets the structure of a new insert. The reply names what goes, for example `rig: the linked file no longer has these placements, so they were removed: Pin-3`.
+- To get the right structure from an unchanged file, insert it again.
+
+The new matching runs only when the stored product tree differs from the one read now and the existing matching (#13382) gives up because the products differ.
+
+Changes a default: no
+
+## Validation
+
+All of this ran at `d3015117a9`. I did not run the full `cargo xtask ci` or build `main` for comparison. The "Before" values are from the issue, measured with the reader at `47d91ba1d8`.
+
+- **Values from the CLI** (`solidcraft-cli run` with `inspect.measure` on the three new files, volume 1000 mm³ for each body):
+
+  | File in `tests/step-regressions/` | Expected | Measured |
+  |---|---|---|
+  | `assembly_deeper_placement_name.step` | 1 body from (50, 0, 100) to (60, 20, 105) mm | the same, no message |
+  | `assembly_usage_with_quantity.step` | 1 body from (50, 0, 0) to (60, 20, 5) mm | the same, message with 4 pieces |
+  | `assembly_top_part_with_documents.step` | 2 bodies at x = 0 and x = 50 mm | the same, no message |
+
+- **Reader:** `step_in` tests of `solidcraft-kernel-solidcore`: 340 passed, 0 failed, 6 ignored. Six are new. One is a car with two equal axles and four named wheels: it has four wheels, the same result as the car without the names.
+- **Older designs:** two new tests in `import_component.rs` cover five misread files, each nested and flattened. One opens the design and opens it again, the other runs Update Links with the file unchanged and changed. Both pass.
+- **Counter-check:** with the new matching switched off, both tests fail. The first design they open then shows 4 bodies instead of 6: two of the three pins are missing.
+- **Engine:** the tests matching `import_component`, `component_link`, `file_import`, `open_saved_model`, `realign` and `step_`: 819 passed, 1 failed, 11 ignored. The failure is `a_join_right_after_the_first_open_of_a_step_file_works_on_the_part_its_check_healed`. It passes alone (4 of 4 runs). I ran the test binary directly, with all tests in one process, and a test beside it holds all import checks open for the whole process (`hold_open_for_tests`).
+- `cargo clippy --all-targets -- -D warnings` for `solidcraft-kernel-solidcore`, `solidcraft-doc` and `solidcraft-engine`: no warnings. `cargo fmt --check`: clean.
+- `cargo xtask` `lists`, `assets`, `licences --check`, `layers`, `app-geometry`, `mesh-decisions`, `maths-copies`, `raw-files`, `ui-text-ids`, `skills`, and `scripts/test-result-versions-pending.sh`: pass.
+
+## Screenshots of the behavior (when observable)
+
+Drawn with `solidcraft-cli snapshot` from the three new files, same camera, origin axes shown.
+
+| Now | |
+|---|---|
+| Deeper name: one plate, 100 mm up and 50 mm to the side | `now_deeper_placement_name.png` |
+| Quantity: the screw at x = 50 mm in its assembly | `now_usage_with_quantity.png` |
+| Documents: two plates in their assembly | `now_top_part_with_documents.png` |
+
+## Integration status
+
+Based on `main` at `47d91ba1d8`. Newer commits on `main` were not available where this was built, so a merge with them is not checked. No saved format is changed. The result number of the `exchange` family goes up by one file in `crates/kernel/src/result_versions/pending/`.
+
+Fixes #40820
