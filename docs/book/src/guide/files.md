@@ -17,7 +17,7 @@ design · **3** Save · **4** Export: meshes, STEP, a DXF of the view, URDF, JSO
 | `.json` (self-contained plain JSON design) | yes | yes |
 | STEP (AP203, AP214, AP242) | solids, assemblies, units, names, colours, layers (as body folders) | AP242 with names, colours, the component tree and body folders (as layers) |
 | IGES 5.3 | manifold solids, or trimmed surfaces sewn into solids | manifold solids with names and colours |
-| FreeCAD `.FCStd` | sketches and features (Pad, Pocket, Revolution, Groove, Fillet, Chamfer, primitives, Mirrored, patterns, a body's BaseFeature as its solid), else solids and sketches, through cadmpeg | |
+| FreeCAD `.FCStd` | sketches and features (Pad, Pocket, Revolution, Groove, Fillet, Chamfer, primitives, Mirrored, patterns, a body's BaseFeature as its solid), else the solids the file shows (tick **Include hidden shapes** to bring in the others too) and its sketches, through cadmpeg | |
 | Rhino `.3dm` | solids, through cadmpeg | Rhino 8, through cadmpeg: bodies with flat faces and straight edges exact, others as meshes; names and colours (desktop only) |
 | Creo `.prt` part, `.asm` assembly (also versioned, `part.prt.3`) | solids cadmpeg can read, through cadmpeg; an assembly's parts and subassemblies from the files beside it, each where the assembly places it (desktop and CLI; the browser reads parts only) | |
 | 3MF, STL, OBJ | mesh bodies | yes |
@@ -88,6 +88,11 @@ so a body with round faces is written as its mesh, at the export's Mesh quality,
 colour. A face's own colour is not written. The reply's warnings name each body this applies to.
 FreeCAD files cannot be exported yet: cadmpeg only writes back a FreeCAD file it read. Rhino export is
 not available in the browser yet.
+
+An IGES file can hold only ASCII characters in names. In a body name, any other character, such as `ä` or
+`板`, is written as `_`, and a number is added when another body already has that name in the file: `底板` and
+`盖板` become `__` and `__ (2)`. The reply's warnings give the old and the new name of each body this changes.
+STEP keeps such names as they are.
 
 STEP and IGES are written by SolidCraft's own writers. To compare them with cadmpeg's, turn on
 Preferences › General › Export STEP and IGES with cadmpeg (off by default), or pass `writer: "cadmpeg"`
@@ -274,6 +279,12 @@ known slicers only, found in the usual program folders and on `PATH`. It falls b
 with a `slicer`, which sends without a dialog. They can start only the slicers in the
 list and programs you added under **Custom…**; any other program path is refused, and an AI agent's
 request to save a mesh or send it to a slicer asks first and names the slicer.
+
+The bodies of one placed component go to the slicer as one object, each body a part of it, so a
+print-in-place design keeps its parts where they are. Tick **Each body as its own object** (3MF only)
+to send every body as an object of its own instead, laid on its own print face, which the slicer can
+then move, turn and arrange apart. The window remembers it for the next send. Scripts pass
+`objects: "body"` to `file.send_to_slicer`.
 
 **The Linux Flatpak can't open slicers installed on your computer.** It runs in a sandbox, and a
 program added with **Custom…** is started inside that sandbox too. An AppImage slicer doesn't open
@@ -607,8 +618,11 @@ limit is raised.
 A larger file is refused before it is read, and the message says how to raise the limit. In the
 desktop app you can raise both:
 
-- **Preferences › General › Largest file to open** sets each limit in MB, from its default up to
-  16 GB (16384 MB). It is kept between runs; Restore page defaults on the General page puts back 512 MB
+- **Preferences › General › File size limits** sets each limit in MB, from its default up to
+  16 GB (16384 MB). **STEP and import** also controls how much data the FreeCAD reader can
+  keep while opening a file. Even a small compressed file can reach that limit. When you
+  can raise it, **Open import settings** in the error takes you to the highlighted field.
+  The setting is kept between runs; Restore page defaults on the General page puts back 512 MB
   and 256 MB.
 - **`--max-file-size SIZE`** at launch (`solidcraft --max-file-size 2GB big-assembly.step`) raises
   both limits for that run only, over the preference, without saving anything. SIZE is a number

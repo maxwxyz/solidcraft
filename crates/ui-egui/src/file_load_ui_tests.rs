@@ -1888,6 +1888,32 @@ fn the_stand_up_offer_waits_beside_the_window_for_the_bodies_meshed_on_open() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// An offer still waiting for its estimate stays with its design through a tab switch (#6990). The
+/// switch moves the design's revision on, which read as a change to the design and dropped the
+/// offer: of several files opened at once, only the last was offered.
+#[test]
+fn a_waiting_stand_up_offer_waits_with_its_design_through_a_tab_switch() {
+    let dir = scratch("stand-up-later-tabs");
+    let path = dir.join("on_its_back.step").to_string_lossy().to_string();
+    let mut src = solidcraft_engine_app::session();
+    src.execute("solid.box", &json!({"length": 10, "width": 5, "height": 40})).unwrap();
+    src.execute("file.export", &json!({"path": path})).unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    std::fs::write(&path, text.replace("'SolidCraft','SolidCraft'", "'SolidCraft','Example CAD'")).unwrap();
+    let mut w = Win::new();
+    let result = w.app.session.execute("file.insert_step", &json!({"path": path})).unwrap();
+    crate::open_meshing::start(&mut w.app, None);
+    crate::stand_up::offer(&mut w.app, &path, &[], Some(&result));
+    assert!(w.app.stand_up_later.is_some(), "the offer waits for its estimate");
+    crate::documents::new_design(&mut w.app);
+    assert!(w.app.stand_up_later.is_none(), "it waits in the other design's tab");
+    w.frame(vec![]);
+    crate::documents::switch(&mut w.app, 0);
+    frames_until(&mut w, "the offer is made", |app| app.stand_up_later.is_none());
+    assert!(w.app.stand_up.is_some() && w.app.stand_up_note, "the file is offered once its tab is shown again");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// An offer waiting for its estimate is not made when the offer was turned off meanwhile, and a
 /// file from another program gets no estimate at all when such files get no offer.
 #[test]
@@ -1977,6 +2003,160 @@ fn an_opened_files_import_warnings_are_said_on_the_web_as_on_the_desktop() {
         std::thread::sleep(std::time::Duration::from_millis(1));
     }
     assert_eq!(desktop.app.status.as_ref().map(|s| (s.0.as_str(), s.2)), Some((warned.as_str(), false)));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The status line has room for the first warning only: the others are read in Messages, after
+/// a web or desktop open and after a drawing goes into a sketch.
+#[test]
+fn every_import_warning_is_kept_in_messages() {
+    let dir = scratch("every-warning");
+    let path = dir.join("triangle.obj");
+    std::fs::write(&path, "v 0 0 0\nv 10 0 0\nv 0 10 0\nv 1 nope 2\nf 1 2 3\nl 1 2\n").unwrap();
+    let path = path.to_string_lossy().into_owned();
+    let second = "1 line (l) element(s) are not faces and were left out";
+    let kept = |w: &Win, text: &str| w.app.messages.iter().any(|m| m.text == text);
+    let units = json!({"units": "mm"});
+
+    let mut web = Win::new();
+    web.app.open_path_with(&path, units.as_object().unwrap()).unwrap();
+    assert!(kept(&web, second), "web open");
+
+    let mut desktop = Win::new();
+    desktop.app.open_path_async_with_options(&path, units);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while desktop.app.file_load.busy() || desktop.app.session.model.state().bodies.is_empty() {
+        desktop.frame(vec![]);
+        assert!(std::time::Instant::now() < deadline, "the open finishes");
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    assert!(kept(&desktop, second), "desktop open");
+
+    let svg = concat!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"20mm\" height=\"20mm\" viewBox=\"0 0 20 20\">",
+        "<rect width=\"5\" height=\"5\"/><image width=\"1\" height=\"1\" href=\"p.png\"/><use href=\"#nothing\"/></svg>"
+    );
+    let drawing = dir.join("drawing.svg");
+    std::fs::write(&drawing, svg).unwrap();
+    let mut sketch = Win::new();
+    sketch.app.run("sketch.create", json!({"plane": "XY"})).unwrap();
+    sketch.app.run("sketch.insert_svg", json!({"path": drawing.to_string_lossy()})).unwrap();
+    assert!(kept(&sketch, "1 <use> element(s) point at an id the file does not hold and were left out"), "sketch.insert_svg");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A FreeCAD file at `dir` that shows one block and hides `hidden` more, which no history rebuilds.
+fn freecad_with_hidden_blocks(dir: &std::path::Path, hidden: usize) -> String {
+    let names: Vec<String> = (1..=hidden).map(|k| format!("Hidden{k}")).collect();
+    let mut objects: Vec<(&str, bool, &str, &str)> = names.iter().map(|name| (name.as_str(), false, "Part::Feature", "")).collect();
+    objects.push(("Block", true, "Part::Feature", ""));
+    let path = dir.join(format!("hides-{hidden}.FCStd"));
+    std::fs::write(&path, solidcraft_io::freecad_blocks(&objects, true)).unwrap();
+    path.to_string_lossy().into_owned()
+}
+
+/// The status line and every message of `w` that speaks of hidden shapes.
+fn said_of_hidden_shapes(w: &Win) -> (String, Vec<String>) {
+    let status = w.app.status.as_ref().map(|s| s.0.clone()).unwrap_or_default();
+    (status, w.app.messages.iter().filter(|m| m.text.contains("hidden shape")).map(|m| m.text.clone()).collect())
+}
+
+/// #26600: after an open the window says how many hidden shapes of a FreeCAD file were left out
+/// and what brings them in, on the web as on the desktop, once: the engine's own warning, which
+/// names a parameter, is not said beside it.
+#[test]
+fn an_opened_freecad_file_says_how_many_hidden_shapes_it_left_out() {
+    let dir = scratch("hidden-open");
+    let path = freecad_with_hidden_blocks(&dir, 2);
+    let note = "2 hidden shapes were left out. To bring them in, import the file again with Include hidden shapes.";
+    // Alone, and with the warning that the history was not rebuilt after it.
+    for history in ["solids", "features"] {
+        let options = json!({"history": history});
+        let mut web = Win::new();
+        web.app.open_path_with(&path, options.as_object().unwrap()).unwrap();
+
+        let mut desktop = Win::new();
+        desktop.app.open_path_async_with_options(&path, options);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while desktop.app.file_load.busy() || desktop.app.session.model.state().bodies.is_empty() {
+            desktop.frame(vec![]);
+            assert!(std::time::Instant::now() < deadline, "the open finishes");
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        for (w, on) in [(&web, "web"), (&desktop, "desktop")] {
+            assert_eq!(w.app.session.model.state().bodies.len(), 1, "{on} {history}");
+            let (status, messages) = said_of_hidden_shapes(w);
+            assert!(status.starts_with(note), "{on} {history}: {status}");
+            assert_eq!(status.contains("feature history was not rebuilt"), history == "features", "{on} {history}: {status}");
+            assert_eq!(messages, [status], "{on} {history}: said once");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// #26600: an insert says it as an open does, in the app's language, and still says it when the
+/// check of the inserted parts, which runs on after the design shows, puts what it found on the
+/// status line.
+#[test]
+fn an_inserted_freecad_file_says_how_many_hidden_shapes_it_left_out() {
+    let dir = scratch("hidden-insert");
+    let solids = json!({"history": "solids"});
+    let notes = [
+        ("en", 1, "1 hidden shape was left out. To bring it in, import the file again with Include hidden shapes."),
+        (
+            "de",
+            2,
+            "2 ausgeblendete Formen wurden weggelassen. Um sie einzubeziehen, die Datei erneut mit „Ausgeblendete Formen einschließen“ importieren.",
+        ),
+    ];
+    for (language, hidden, note) in notes {
+        let path = freecad_with_hidden_blocks(&dir, hidden);
+        let mut w = Win::new();
+        w.app.preferences.language = language.into();
+        w.app.insert_path_with(&path, solids.as_object().unwrap(), false).unwrap();
+        assert_eq!(w.app.status.as_ref().map(|s| (s.0.as_str(), s.2)), Some((note, false)));
+
+        let import = |f: &&solidcraft_engine::doc::Feature| matches!(f.kind, solidcraft_engine::doc::FeatureKind::Import { .. });
+        let id = w.app.session.doc.features.iter().find(import).expect("the import").id;
+        let end = w.app.session.model.running_import_check_for_tests(id);
+        end(vec![solidcraft_kernel::ImportIssue {
+            kind: solidcraft_kernel::IssueKind::NeedsRepair,
+            item: Some(1),
+            part: "Block".into(),
+            paths: Vec::new(),
+            faces: 0,
+            times: 1,
+            detail: "solid 'Block': needs repair".into(),
+        }]);
+        w.app.status = None;
+        crate::timeline::tick_import_checks(&mut w.app, &crate::fonts::test_context());
+        let status = w.app.status.clone().expect("the check's end is said").0;
+        let rest = status.strip_prefix(note).unwrap_or_else(|| panic!("{status}"));
+        assert!(rest.len() > 1, "with what the check found: {status}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// #26600: with Include hidden shapes ticked nothing is left out, and a file that hides nothing
+/// has nothing to leave out: neither says a word of hidden shapes.
+#[test]
+fn a_freecad_file_that_leaves_no_hidden_shape_out_says_nothing_of_them() {
+    let dir = scratch("hidden-ticked");
+    for (hidden, include, bodies) in [(2, true, 3), (0, false, 1)] {
+        let path = freecad_with_hidden_blocks(&dir, hidden);
+        let options = json!({"history": "solids", "include_hidden": include});
+        for insert in [false, true] {
+            let mut w = Win::new();
+            if insert {
+                w.app.insert_path_with(&path, options.as_object().unwrap(), false).unwrap();
+            } else {
+                w.app.open_path_with(&path, options.as_object().unwrap()).unwrap();
+            }
+            assert_eq!(w.app.session.model.state().bodies.len(), bodies, "{hidden} {insert}");
+            let (status, messages) = said_of_hidden_shapes(&w);
+            assert!(!status.contains("hidden shape") && messages.is_empty(), "{hidden} {insert}: {status} {messages:?}");
+        }
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }
 

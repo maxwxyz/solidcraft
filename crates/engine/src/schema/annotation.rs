@@ -84,8 +84,7 @@ pub struct PlaneResult {
     pub name: String,
     /// What it lies on, as saved.
     pub on: Value,
-    /// `ok`, `lost` (its face or named plane is gone), or `suppressed` or `failed` (away with the
-    /// feature that made its face). It stays where it was last found.
+    /// `ok` or `lost` (its face or named plane is gone; it stays where it was last found).
     pub status: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub why: Option<String>,
@@ -362,10 +361,10 @@ pub struct ItemResult {
     pub dry_run: bool,
 }
 
-/// One face, edge or corner an annotation references.
-#[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]
+/// One face or edge an annotation references.
+#[derive(Debug, Serialize, JsonSchema)]
 pub struct ReferenceResult {
-    /// `face` or `edge`, or in `annotation.query` `vertex`, a corner a dimension is taken from.
+    /// `face` or `edge`.
     pub kind: String,
     pub body: String,
     pub name: String,
@@ -401,7 +400,7 @@ pub struct ListParams {
 }
 
 /// An annotation kind.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum KindParam {
     Frame,

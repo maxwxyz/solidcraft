@@ -7,7 +7,7 @@
 //! together by one rigid group (`RigidGroup`), so the import moves as one; `component.unlock`
 //! releases them.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 
 use solidcraft_doc::joints::{JointKind, RigidGroup};
@@ -38,6 +38,9 @@ struct Place {
     /// The occurrence's own name, from the file (a STEP usage's name or id, a glTF node's name;
     /// `None`: the component's name and a number).
     name: Option<String>,
+    /// The bodies the component shows here, when the file hides them all at this placement and
+    /// not already with one above it.
+    hidden: Vec<u64>,
 }
 
 /// How a STEP file's tree becomes components.
@@ -50,6 +53,31 @@ struct Plan {
     bodies: Vec<(usize, usize, Mat)>,
     /// Bodies not built: later instances.
     skip: Vec<u64>,
+    /// Bodies that a later instance, which is not built, shows.
+    shown_again: HashSet<u64>,
+}
+
+/// What [`Plan::walk`] goes by: the import, which of its bodies the file hides, where it places
+/// each, and the parts met.
+struct Reading<'a> {
+    imp: &'a StepImport,
+    /// Empty when it hides none.
+    hidden: &'a [bool],
+    /// By part ([`node_key`]): its slot, and its bodies at the first placement.
+    seen: HashMap<u64, (usize, Vec<u64>)>,
+    /// The body built for each one that is not.
+    built: HashMap<u64, u64>,
+}
+
+impl Reading<'_> {
+    fn hides(&self, body: u64) -> bool {
+        self.hidden.get(body as usize).copied().unwrap_or(false)
+    }
+
+    /// The body built for `body`: itself, or that of the part's first placement.
+    fn built(&self, body: u64) -> u64 {
+        self.built.get(&body).copied().unwrap_or(body)
+    }
 }
 
 /// A placement STEP assemblies can carry over as an occurrence: finite, rigid, not mirrored.
@@ -137,7 +165,7 @@ pub(crate) fn add_step_in_component(s: &mut Session, component: u64, file: &str,
         body_index: None,
     };
     let mut body_names = Vec::new();
-    avoid_stale_body_names(s, &kind, Some(&imp), &mut body_names);
+    avoid_stale_body_names(s, &kind, Some(&imp), &[], &Default::default(), &mut body_names);
     let id = s.doc_mut().add_feature(kind, Some(feature_name))?;
     if let Some(f) = s.doc_mut().feature_mut(id) {
         f.component = component;
@@ -175,19 +203,20 @@ impl Plan {
             if p.slot == made {
                 made += 1;
             }
-            places.push(Place { slot: p.slot, parent: p.parent, transform: p.transform, name: p.name.clone() });
+            places.push(Place { slot: p.slot, parent: p.parent, transform: p.transform, name: p.name.clone(), hidden: Vec::new() });
         }
         if plan.bodies.iter().flatten().any(|s| *s >= made) {
             return None;
         }
         let slots = plan.slots.iter().take(made).map(|n| Slot { name: n.clone(), metadata: Default::default() }).collect();
         let bodies = plan.bodies.iter().enumerate().filter_map(|(b, slot)| slot.map(|s| (b, s, IDENTITY))).collect();
-        Some(Plan { slots, places, bodies, skip: Vec::new() })
+        Some(Plan { slots, places, bodies, ..Plan::default() })
     }
 
     /// `selected`: the import reads one body occurrence of the file (`body_index`), so a root it
-    /// keeps is the import's own component only when the file had no other root.
-    fn of(imp: &StepImport, selected: bool) -> Plan {
+    /// keeps is the import's own component only when the file had no other root. `hidden`: by body,
+    /// whether the file hides it where it places it.
+    fn of(imp: &StepImport, selected: bool, hidden: &[bool]) -> Plan {
         let mut plan = Plan::default();
         // One root product is the import's own component; several are components under it.
         // (A root whose solids all failed holds no component.)
@@ -196,16 +225,18 @@ impl Plan {
             [root] if !selected || imp.report.single_root => root.children.iter().collect(),
             roots => roots.to_vec(),
         };
-        let mut seen: HashMap<u64, usize> = HashMap::new();
+        let hidden = if hidden.contains(&true) { hidden } else { &[] };
+        let mut read = Reading { imp, hidden, seen: HashMap::new(), built: HashMap::new() };
         for n in nodes {
-            plan.walk(imp, n, None, &IDENTITY, &mut seen, 0);
+            plan.walk(&mut read, n, None, &IDENTITY, false, 0);
         }
         plan.skip.sort_unstable();
         plan.skip.dedup();
         plan
     }
 
-    fn walk(&mut self, imp: &StepImport, node: &StepNode, parent: Option<usize>, parent_world: &Mat, seen: &mut HashMap<u64, usize>, depth: usize) {
+    /// `covered`: a placement above this one is hidden with all it holds.
+    fn walk(&mut self, read: &mut Reading<'_>, node: &StepNode, parent: Option<usize>, parent_world: &Mat, covered: bool, depth: usize) {
         if !has_bodies(node, 0) {
             return;
         }
@@ -217,24 +248,50 @@ impl Plan {
             self.flatten(node, parent, parent_world);
             return;
         };
-        let key = node_key(imp, node, 0);
-        if let Some(&slot) = seen.get(&key) {
+        let mut place = Place { slot: self.slots.len(), parent, transform: node.transform, name: node.occurrence.clone(), hidden: Vec::new() };
+        // Asked only of a file that hides something: which bodies each placement shows.
+        let mut bodies = Vec::new();
+        if !read.hidden.is_empty() {
+            collect_bodies(node, &mut bodies, 0);
+        }
+        let hidden = !bodies.is_empty() && bodies.iter().all(|b| read.hides(*b));
+        let key = node_key(read.imp, node, 0);
+        if let Some((slot, first)) = read.seen.get(&key) {
             // Another placement of a part already made: an occurrence of its component, and the
             // file's copy of its bodies is not built.
-            self.places.push(Place { slot, parent, transform: node.transform, name: node.occurrence.clone() });
+            place.slot = *slot;
+            let built: Vec<u64> = first.iter().map(|b| read.built(*b)).collect();
+            for (body, built) in bodies.iter().zip(&built) {
+                read.built.insert(*body, *built);
+                if !read.hides(*body) {
+                    self.shown_again.insert(*built);
+                }
+            }
+            if hidden && !covered {
+                place.hidden = built;
+            }
+            self.places.push(place);
             collect_bodies(node, &mut self.skip, 0);
             return;
         }
-        let slot = self.slots.len();
+        let (slot, at) = (place.slot, self.places.len());
         self.slots.push(Slot { name: node.name.trim().to_string(), metadata: node.metadata.clone() });
-        seen.insert(key, slot);
-        self.places.push(Place { slot, parent, transform: node.transform, name: node.occurrence.clone() });
+        self.places.push(place);
         for b in &node.bodies {
             self.bodies.push((*b, slot, inverse));
         }
+        read.seen.insert(key, (slot, bodies.clone()));
         for c in &node.children {
-            self.walk(imp, c, Some(slot), &world, seen, depth + 1);
+            self.walk(read, c, Some(slot), &world, covered || hidden, depth + 1);
         }
+        if let Some(place) = self.places.get_mut(at).filter(|_| hidden && !covered) {
+            place.hidden = bodies.iter().map(|b| read.built(*b)).collect();
+        }
+    }
+
+    /// Whether body `b` is out of sight wherever the file places it, `hidden` where it is built.
+    fn hides(&self, b: usize, hidden: &[bool]) -> bool {
+        hidden.get(b).copied().unwrap_or(false) && !self.shown_again.contains(&(b as u64))
     }
 
     /// Every body below `node` goes to `parent`.
@@ -432,7 +489,7 @@ pub(crate) fn realign_import(f: &mut solidcraft_doc::Feature, imp: &StepImport) 
     }
     let old_skip: std::collections::HashSet<u64> = skip.iter().copied().collect();
     let mut new_skip: std::collections::HashSet<u64> =
-        Plan::of(imp, matches!(f.kind, FeatureKind::Import { body_index: Some(_), .. })).skip.into_iter().collect();
+        Plan::of(imp, matches!(f.kind, FeatureKind::Import { body_index: Some(_), .. }), &[]).skip.into_iter().collect();
     // A flat import (`flatten`) built the later instances a nested one skips: a body only `imp`
     // has is then built too.
     let flat = new_skip.iter().any(|k| matched.by_new.get(*k as usize).copied().flatten().is_some_and(|old| !old_skip.contains(&(old as u64))));
@@ -461,7 +518,7 @@ pub(crate) fn realign_import(f: &mut solidcraft_doc::Feature, imp: &StepImport) 
     let links = (!f.link_faces.is_empty()).then(|| by_new_index(&slots, &f.link_faces));
     let threads = (!f.link_threads.is_empty()).then(|| by_new_index(&slots, &f.link_threads));
     let unchanged = names == f.body_names
-        && links.as_ref().is_none_or(|l| *l == f.link_faces)
+        && links.as_ref().is_none_or(|l| *l == *f.link_faces)
         && threads.as_ref().is_none_or(|t| *t == f.link_threads)
         && matches!(&f.kind, FeatureKind::Import { components, skip: stored, .. } if *components == tree && *stored == skip);
     if unchanged {
@@ -469,7 +526,7 @@ pub(crate) fn realign_import(f: &mut solidcraft_doc::Feature, imp: &StepImport) 
     }
     f.body_names = names;
     if let Some(links) = links {
-        f.link_faces = links;
+        f.link_faces = links.into();
     }
     if let Some(threads) = threads {
         f.link_threads = threads;
@@ -661,9 +718,9 @@ pub(crate) fn file_stem_name(path: &std::path::Path) -> Option<String> {
 
 /// Add an import feature `kind` (named `feature_name`, with the file's `body_names`) inside a
 /// new component named `name`, and for a STEP assembly (`imp`) the components of its tree.
-/// By body, `hidden` says which start hidden, `layers` which folder of the Bodies folder each
-/// goes into (the file's layer) and `materials` the physical material the file states for it
-/// ([`assign_materials`]). Evaluates the design. Returns the feature and the component.
+/// By body, `hidden` says which start hidden where the file places them, `layers` which folder of
+/// the Bodies folder each goes into (the file's layer) and `materials` the physical material the
+/// file states for it ([`assign_materials`]). Evaluates the design. Returns the feature and the component.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn add_in_component(
     s: &mut Session,
@@ -706,7 +763,7 @@ pub(crate) fn add_into_component(
 ) -> Result<(u64, Placed)> {
     let (plan, imp, prepared) = match tree {
         Tree::Flat(prepared) => (Plan::default(), None, prepared),
-        Tree::Step(imp) => (Plan::of(imp, matches!(kind, FeatureKind::Import { body_index: Some(_), .. })), Some(imp), None),
+        Tree::Step(imp) => (Plan::of(imp, matches!(kind, FeatureKind::Import { body_index: Some(_), .. }), hidden), Some(imp), None),
         // The Import feature builds every body where the file places it, in the import's frame:
         // with nothing to move and nothing skipped, that is the flat import.
         Tree::StepFlat(imp) => (Plan::default(), Some(imp), None),
@@ -758,7 +815,7 @@ pub(crate) fn add_into_component(
         skip.sort_unstable();
         skip.dedup();
     }
-    avoid_stale_body_names(s, &kind, imp, &mut body_names);
+    avoid_stale_body_names(s, &kind, imp, &[], &Default::default(), &mut body_names);
     // The bodies' names, as the feature will give them (checked once it is built).
     let names = match (&kind, imp) {
         (FeatureKind::Import { skip, .. }, Some(imp)) => solidcraft_doc::import_body_names(&s.model.state(), &body_names, imp, skip),
@@ -767,7 +824,7 @@ pub(crate) fn add_into_component(
         _ => Vec::new(),
     };
     let names_to_hide = |names: &[Option<String>]| -> Vec<String> {
-        names.iter().enumerate().filter(|(k, _)| hidden.get(*k).copied().unwrap_or(false)).filter_map(|(_, name)| name.clone()).collect()
+        names.iter().enumerate().filter(|(k, _)| plan.hides(*k, hidden)).filter_map(|(_, name)| name.clone()).collect()
     };
     let mut hidden_names = names_to_hide(&names);
     let mut built_names = names.clone();
@@ -783,6 +840,9 @@ pub(crate) fn add_into_component(
     let earlier: Vec<(String, Option<u64>, Option<Mat>)> =
         names.iter().flatten().map(|n| (n.clone(), s.doc.body_components.get(n).copied(), s.doc.body_offsets.get(n).copied())).collect();
     put_bodies(s, &names, &moves);
+    // A part the file hides at one place and shows at another is one body: that placement is hidden.
+    let shows = |p: &Place| p.hidden.iter().any(|b| !plan.hides(*b as usize, hidden));
+    let hidden_places: HashSet<u64> = plan.places.iter().zip(&made).filter(|(p, _)| shows(p)).map(|(_, occurrence)| *occurrence).collect();
     let rigid_group = if plan.places.is_empty() { None } else { Some(add_rigid_group(s, top, made)?) };
     s.active_sketch = None;
     if let Some(prepared) = prepared {
@@ -825,6 +885,14 @@ pub(crate) fn add_into_component(
         for name in hidden_names {
             if !s.visibility.hidden_bodies.contains(&name) {
                 s.visibility.hidden_bodies.push(name);
+            }
+        }
+        s.refresh_display();
+    }
+    if !hidden_places.is_empty() {
+        for (_, path, _) in s.doc.placements() {
+            if path.last().is_some_and(|o| hidden_places.contains(o)) && !s.visibility.hidden_occurrences.contains(&path) {
+                s.visibility.hidden_occurrences.push(path);
             }
         }
         s.refresh_display();
@@ -1176,9 +1244,19 @@ fn slot_base_name<'a>(body_names: &'a [String], index: usize, fallback: &'a str)
 /// `body_components` or `body_offsets`. Those maps are design-wide and keyed by name, so removing
 /// or overwriting an entry would change the ownership or frame of an earlier body of that name at
 /// earlier points in the timeline. Naming the new body past those entries keeps earlier timeline
-/// states unchanged and puts the new body in this import's component and frame.
-fn avoid_stale_body_names(s: &Session, kind: &FeatureKind, imp: Option<&StepImport>, body_names: &mut Vec<String>) {
-    if s.doc.body_components.is_empty() && s.doc.body_offsets.is_empty() {
+/// states unchanged and puts the new body in this import's component and frame. `also_taken`
+/// are names of bodies added before these that the model does not have yet. `also_held` are
+/// names to number past like those with an entry: a caller that is about to write entries passes
+/// the names older bodies have without one.
+pub(crate) fn avoid_stale_body_names(
+    s: &Session,
+    kind: &FeatureKind,
+    imp: Option<&StepImport>,
+    also_taken: &[String],
+    also_held: &std::collections::HashSet<String>,
+    body_names: &mut Vec<String>,
+) {
+    if s.doc.body_components.is_empty() && s.doc.body_offsets.is_empty() && also_held.is_empty() {
         return;
     }
     let slots: Vec<(usize, String)> = match (kind, imp) {
@@ -1203,13 +1281,14 @@ fn avoid_stale_body_names(s: &Session, kind: &FeatureKind, imp: Option<&StepImpo
     // Names the evaluator sees as taken before this import (live bodies plus trailing kept names),
     // updated as each slot claims a name so later slots see the same numbering as `BodyNames`.
     let mut eval_taken: std::collections::HashSet<String> = state.bodies.iter().map(|b| b.name.clone()).collect();
+    eval_taken.extend(also_taken.iter().cloned());
     if let Some(imp) = imp {
         for kept in body_names.iter().skip(imp.bodies.len()).map(|n| n.trim()).filter(|n| !n.is_empty()) {
             eval_taken.insert(kept.to_string());
         }
     }
     let mut next: HashMap<String, u64> = HashMap::new();
-    let has_owner = |name: &str| s.doc.body_components.contains_key(name) || s.doc.body_offsets.contains_key(name);
+    let has_owner = |name: &str| s.doc.body_components.contains_key(name) || s.doc.body_offsets.contains_key(name) || also_held.contains(name);
     for (k, base) in slots {
         let (natural, next_i) = if !eval_taken.contains(&base) {
             (base.clone(), None)
@@ -1320,7 +1399,7 @@ impl Session {
 
 /// Repeated STEP assembly placements omitted by the Import feature.
 pub(crate) fn step_skip(import: &StepImport) -> Vec<u64> {
-    Plan::of(import, false).skip
+    Plan::of(import, false, &[]).skip
 }
 
 /// What a linked STEP import built from the file it last read, for [`sync_step_structure`].
@@ -1562,7 +1641,7 @@ pub(crate) fn sync_step_structure(
             return Ok(Vec::new());
         }
     }
-    let plan = Plan::of(imp, selected);
+    let plan = Plan::of(imp, selected, &[]);
     let grouped: BTreeSet<u64> = doc.rigid_group_of(top).map(|g| g.members.iter().copied().collect()).unwrap_or_default();
     let before: Vec<solidcraft_doc::Occurrence> = doc.occurrences.clone();
     let mut names = PlacementNames::new(&doc.occurrences);
