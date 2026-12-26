@@ -62,9 +62,9 @@ What the new tests measure:
 
 Clippy with `-D warnings`: clean for `cad-geom` (all targets), `solidcraft-geom` and `solidcraft-doc` (library and tests), `solidcraft-engine` and `solidcraft-ui-egui` (library). The tests of the last two were linted with the other test files left out: no warning in a changed line.
 
-`cargo xtask`: `ui-containers`, `ui-modules`, `layers`, `app-geometry`, `ui-text-ids` (the last three against f4477a4564), `mesh-decisions`, `maths-copies`, `raw-files`, `lists`, `i18n --check --no-registry`, `skills`, `assets`, `icons`, `package-includes`, `licences --check` and `fmt --check` pass. `scripts/test-format-pending.sh` passes.
+`cargo xtask`: `ui-containers`, `ui-modules`, `layers`, `app-geometry`, `ui-text-ids` (the last three against f4477a4564), `mesh-decisions`, `maths-copies`, `raw-files`, `lists`, `i18n --check --no-registry`, `skills`, `assets`, `icons`, `package-includes`, `licences --check`, `fmt --check` and `wasm` (61 crates) pass. `scripts/test-format-pending.sh` passes.
 
-Not run: `cargo xtask ci` as a whole, the wasm build and `web-offline-test`. Not tried on Windows or macOS.
+Not run: `cargo xtask ci` as a whole and `web-offline-test`. Not tried on Windows or macOS.
 
 ## Screenshots of the behavior (when observable)
 
