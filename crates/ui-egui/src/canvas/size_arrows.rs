@@ -22,7 +22,7 @@ use crate::dialogs::{Dialog, Kind};
 use crate::place_gizmo::primitive::sizes::{Size, sizes, text_mut};
 use crate::viewport::Proj;
 
-pub(super) mod hole;
+pub(crate) mod hole;
 
 /// An arrow shorter than this on screen (logical points) points at the viewer, or nearly.
 const SHORTEST: f32 = 10.0;
@@ -38,6 +38,8 @@ const PLACES: u8 = 8;
 struct Stand {
     wall: Pos2,
     clear: f32,
+    /// It runs there from `wall`, where the size is zero, instead.
+    runs: bool,
 }
 
 /// The size whose arrow ([`arrow_id`]) was pulled last, in the window opened as `opened`; `held`
@@ -71,6 +73,9 @@ const HANDLES: &[(&str, &str)] = &[
     ("top_z_max", "size:top_z_max"),
     ("pitch", "size:pitch"),
     ("coil_height", "size:height"),
+    ("cb_diameter", "size:cb_diameter"),
+    ("cb_depth", "size:cb_depth"),
+    ("cs_diameter", "size:cs_diameter"),
 ];
 
 fn handle_name(key: &str) -> &'static str {
@@ -93,7 +98,7 @@ pub(crate) fn pass_click(app: &SolveApp, view: &mut egui::Response) {
         return;
     }
     let Some(id) = view.ctx.drag_stopped_id() else { return };
-    let ours = HANDLES.iter().any(|(key, _)| arrow_id(key) == id);
+    let ours = HANDLES.iter().any(|(key, _)| arrow_id(key) == id) || hole::sides_id() == id;
     if ours && view.contains_pointer() && view.ctx.input(|i| i.pointer.primary_clicked()) {
         view.flags.insert(egui::response::Flags::CLICKED);
     }
@@ -231,7 +236,7 @@ fn stands(app: &SolveApp, ctx: &egui::Context, proj: &Proj, d: &Dialog, sizes: &
         };
         ctx.data_mut(|m| m.insert_temp(kept, clear));
         taken.extend(line(clear));
-        found.push((i, Stand { wall: tail, clear }));
+        found.push((i, Stand { wall: tail, clear, runs: false }));
     }
     (0..sizes.len()).map(|i| found.iter().find(|(k, _)| *k == i).map(|(_, stand)| *stand)).collect()
 }
@@ -272,10 +277,13 @@ fn pull(
         head_on_value: false,
         give_way: None,
         base_dot: false,
-        wall: Some(Wall { share: size.wall.share, range: size.range, handle: handle_name(size.key), rests }),
+        wall: Some(Wall { share: size.wall.share, range: size.range, runs: stand.runs, handle: handle_name(size.key), rests }),
     };
     let decimals = app.preferences.length_decimals;
     let (tip, ..) = super::drag_arrow_to(&app.session.doc, ui, painter, proj, line, id, half_height, grid_ctx, &[], decimals, text, ink)?;
+    if stand.runs {
+        return Some((stand.wall, tip));
+    }
     // The wall as it is now: a pull has just moved it.
     let now = crate::length_input::eval(&app.session.doc, text, solidcraft_engine::doc::expr::Kind::Length).ok();
     Some((super::arrow_start(proj.to_screen(wall(size, now))?, tip, stand.clear), tip))

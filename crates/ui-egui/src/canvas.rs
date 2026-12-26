@@ -1026,11 +1026,16 @@ pub fn show(app: &mut SolveApp, ui: &mut egui::Ui, painter: &egui::Painter, proj
 /// of the frame, so the queued hand-back goes to the box. Without boxes in this view the form's
 /// field still gets it.
 fn box_takes_keyboard(ctx: &egui::Context, d: &mut Dialog, dragged: bool, released: bool) {
+    field_takes_keyboard(ctx, d, egui::Id::unique("sc_canvas_value"), dragged, released);
+}
+
+/// [`box_takes_keyboard`] for the value box whose field is `field`.
+fn field_takes_keyboard(ctx: &egui::Context, d: &mut Dialog, field: egui::Id, dragged: bool, released: bool) {
     if !(boxes_shown(ctx) && TOOL_WINDOW.get()) {
         return;
     }
     if released {
-        d.give_keyboard(egui::Id::unique("sc_canvas_value"));
+        d.give_keyboard(field);
     } else if dragged {
         d.restore_value_focus = false;
     }
@@ -1750,12 +1755,16 @@ fn draw(app: &SolveApp, ui: &mut egui::Ui, painter: &egui::Painter, proj: &Proj,
             }
         }
     }
+    // The Depth arrow stands, unless it gives way to the handle of the value being edited.
+    let mut depth_shown = true;
     if let (Kind::Hole { .. }, Some(n)) = (&d.kind, dir) {
-        // The wall of the bore (#41261). Its value is the Diameter box's, which takes the keyboard.
+        // The bore and its recess (#41261). The bore's value is the Diameter box's, which takes the
+        // keyboard.
         let sizes = size_arrows::hole::show(app, ui, painter, proj, d, (base, n), grid_ctx);
         handles.extend(sizes.covered);
         box_takes_keyboard(ui.ctx(), d, sizes.held, sizes.released);
         focus |= sizes.held;
+        depth_shown = !sizes.no_depth;
     }
     if let (Kind::Hole { depth, opts, .. }, Some(n)) = (&mut d.kind, dir) {
         let l = if opts.all {
@@ -1764,23 +1773,25 @@ fn draw(app: &SolveApp, ui: &mut egui::Ui, painter: &egui::Painter, proj: &Proj,
             crate::length_input::eval(&app.session.doc, depth, ValueKind::Length).ok().filter(|v| v.is_finite()).unwrap_or(0.0)
         };
         let before = depth.clone();
-        if let Some(tip) = drag_arrow(
-            &app.session.doc,
-            ui,
-            painter,
-            proj,
-            base,
-            bs,
-            -n,
-            l,
-            false,
-            egui::Id::unique("sc_manipulator_depth"),
-            half_height,
-            grid_ctx,
-            0.0,
-            decimals,
-            depth,
-        ) {
+        if depth_shown
+            && let Some(tip) = drag_arrow(
+                &app.session.doc,
+                ui,
+                painter,
+                proj,
+                base,
+                bs,
+                -n,
+                l,
+                false,
+                egui::Id::unique("sc_manipulator_depth"),
+                half_height,
+                grid_ctx,
+                0.0,
+                decimals,
+                depth,
+            )
+        {
             handles.push(arrow_grab(bs, tip));
         }
         // Dragging the depth turns "through all" into a distance.
@@ -3630,6 +3641,9 @@ struct ArrowLine {
 struct Wall {
     share: f64,
     range: crate::place_gizmo::primitive::sizes::Range,
+    /// The arrow runs to the wall from its base, as a depth's does, instead of standing on it (the
+    /// floor of a hole's counterbore, #41261).
+    runs: bool,
     /// The name the arrow is published under ([`crate::scenario::publish_handle`]).
     handle: &'static str,
     /// Esc took the pull back: the value stays until the button comes up.
@@ -3731,7 +3745,7 @@ fn drag_arrow_to(
     let share = wall.map_or(1.0, |w| w.share);
     // The arrow's tail and head on screen for a value.
     let ends = |length: f64| {
-        if wall.is_some() {
+        if wall.is_some_and(|w| !w.runs) {
             let tail = base + n * (length * share);
             return Some((proj.to_screen(tail)?, proj.to_screen(tail + n * min)?));
         }
@@ -5177,12 +5191,36 @@ fn rotation_handle(
     name: &str,
     value: &mut String,
 ) -> Option<Pos2> {
+    let t = Tokens::get();
+    let ink = [t.manipulator, t.accent];
+    rotation_handle_in(ui, painter, proj, centre, e1, e2, axis, radius, boundary, scale, offset, range, name, value, ink)
+}
+
+/// [`rotation_handle`] in its own colours, at rest and while hovered or dragged.
+#[allow(clippy::too_many_arguments)]
+fn rotation_handle_in(
+    ui: &mut egui::Ui,
+    painter: &egui::Painter,
+    proj: &Proj,
+    centre: Vec3,
+    e1: Vec3,
+    e2: Vec3,
+    axis: Vec3,
+    radius: f64,
+    boundary: f64,
+    scale: f64,
+    offset: f64,
+    range: (f64, f64),
+    name: &str,
+    value: &mut String,
+    [rest, hot_ink]: [Color32; 2],
+) -> Option<Pos2> {
     let end = proj.to_screen(centre + (e1 * boundary.det_cos() + e2 * boundary.det_sin()) * radius)?;
     crate::scenario::publish_handle(name, end);
     let response =
         crate::motion::handle(ui, egui::Rect::from_center_size(end, vec2(20.0, 20.0)), egui::Id::unique(("sc_rotator", name)), egui::Sense::DRAG);
     let hot = response.hovered() || response.dragged();
-    let color = if hot { Tokens::get().accent } else { Tokens::get().manipulator };
+    let color = if hot { hot_ink } else { rest };
     painter.circle(end, if hot { 7.0 } else { 5.5 }, color, Stroke::new(1.5, Color32::WHITE));
     if hot {
         ui.ctx().set_cursor_icon(egui::CursorIcon::Grab);
