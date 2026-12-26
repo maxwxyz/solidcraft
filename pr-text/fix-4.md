@@ -38,7 +38,7 @@ All tests around the change:
 - Clippy with `-D warnings`, all targets, for `solidcraft-kernel-solidcore`, `solidcraft-doc`, `solidcraft-io` and `solidcraft-engine`: no findings.
 - `cargo fmt --all --check`, `cargo xtask lists`, `layers`, `app-geometry` and `mesh-decisions`: passed.
 
-These tests fail without the part of the change they cover: `a_saved_step_template_stays_when_the_design_deleted_another_root`, `a_template_whose_copies_fail_where_the_assembly_places_them_stays` and `a_model_counts_what_its_placed_parts_lost_and_only_names_what_a_template_did`. The other new tests were not run without it. The example of the issue gives four bodies in release 0.73.0 and three with this change.
+These tests fail without the part of the change they cover: `a_saved_step_template_stays_when_the_design_deleted_another_root`, `a_lost_solids_note_finds_its_part_below_one_named_as_the_root`, `a_template_whose_copies_fail_where_the_assembly_places_them_stays` and `a_model_counts_what_its_placed_parts_lost_and_only_names_what_a_template_did`. The other four new tests were not run without it. The example of the issue gives four bodies in release 0.73.0 and three with this change.
 
 Not run: the full test suite and the browser build.
 
