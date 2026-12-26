@@ -1258,8 +1258,8 @@ fn each_value_of_a_kept_measurement_is_measured_and_says_whether_it_is_exact() {
         ("area", json!([top, side, pin]), "one or two"),
         ("perimeter", json!([top]), "the edges of one closed flat loop"),
         ("area", json!([rim, long]), "don't make one closed loop"),
-        ("distance", json!([long; 3]), "one or two"),
-        ("perimeter", json!([long; 65]), "at most 64"),
+        ("distance", json!(vec![&long; 3]), "one or two"),
+        ("perimeter", json!(vec![&long; 65]), "at most 64"),
     ] {
         let (doc, undo) = (s.doc.clone(), s.undo.len());
         let e = refusal(&mut s, "measurement.add", json!({"value": value, "items": items}));

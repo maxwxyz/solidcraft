@@ -463,10 +463,11 @@ fn load_values(view: &mut super::ViewState, setup: RenderSetup) {
 }
 
 /// Creating or undoing a user parameter group, or keeping a measurement, allocates from
-/// `Document.next_id` without changing model geometry or materials. Because undo keeps the engine's issued-ID floor, recreating a
-/// group can skip undone IDs in `start..later.next_id`; require the highest allocated ID to belong
-/// to a newly allocated parameter group or measurement (possibly deleted before refresh) and every newly added group in the span to be absent in
-/// `earlier`, while still rejecting unrelated `next_id` advances.
+/// `Document.next_id` without changing model geometry or materials. Because undo keeps the engine's
+/// issued-ID floor, recreating one can skip undone IDs in `start..later.next_id`; require the
+/// highest allocated ID to belong to a newly allocated parameter group or measurement (possibly
+/// deleted before refresh) and every newly added group in the span to be absent in `earlier`, while
+/// still rejecting unrelated `next_id` advances.
 fn next_id_change_keeps_source(session: &solidcraft_engine::Session, source: &solidcraft_engine::doc::Document) -> bool {
     use solidcraft_engine::doc::Document;
     let current = session.doc.as_ref();
