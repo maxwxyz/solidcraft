@@ -4,12 +4,15 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use solidcraft_doc::ids::ObjectId;
 
+use super::inspect::MEASURE_MAX_ITEMS;
 use super::types::{Point3, present};
 
 /// What a kept measurement measures of its items, as `inspect.measure` gives it. Two items:
 /// `distance` (the closest), `center_distance` (between centres or axes), `max_distance` (the
 /// farthest) and `angle`. One item: `diameter` and `radius` (a circle, an arc, a round face),
-/// `length` (an edge), `area` (a face), `volume` (a closed body) and `angle` (an arc's sweep).
+/// `length` (an edge), `area` (a face), `volume` (a closed body) and `angle` (an arc's sweep). The
+/// edges of one closed flat loop, such as the rim of an opening: `area` (the area inside them) and
+/// `perimeter` (their lengths together).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum MeasurementValue {
@@ -21,6 +24,7 @@ pub enum MeasurementValue {
     Radius,
     Length,
     Area,
+    Perimeter,
     Volume,
 }
 
@@ -60,8 +64,9 @@ pub struct MeasurementAddParams {
     #[serde(default)]
     pub name: Option<String>,
     pub value: MeasurementValue,
-    /// The one or two things to measure.
-    #[schemars(length(min = 1, max = 2))]
+    /// The one or two things to measure. For `area` and `perimeter` also 2 to 64 edges of one body
+    /// that make one closed flat loop, in any order.
+    #[schemars(length(min = 1, max = MEASURE_MAX_ITEMS))]
     pub items: Vec<MeasurementPick>,
 }
 
@@ -81,7 +86,7 @@ pub struct MeasurementEditParams {
     pub name: Option<String>,
     /// The things to measure from now on, as in `measurement.add`: for one that is lost.
     #[serde(default)]
-    #[schemars(length(min = 1, max = 2))]
+    #[schemars(length(min = 1, max = MEASURE_MAX_ITEMS))]
     pub items: Option<Vec<MeasurementPick>>,
 }
 
@@ -102,7 +107,8 @@ pub enum MeasurementState {
     /// Not in the model now but still in the design: the history marker, a suppression or another
     /// configuration leaves it out. It comes back by itself.
     NotNow,
-    /// Deleted or replaced: nothing makes it any more.
+    /// Deleted or replaced: nothing makes it any more. Also edges that made a closed loop and don't
+    /// make one any more.
     Lost,
     /// It is there but could not be measured.
     Unchecked,
@@ -135,7 +141,7 @@ pub struct MeasurementRow {
     /// What it measures, as `measurement.add` takes it.
     pub value: String,
     pub state: MeasurementState,
-    /// A distance, diameter, radius or length.
+    /// A distance, diameter, radius, length or perimeter.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mm: Option<f64>,
     /// An angle, in degrees.

@@ -1255,12 +1255,76 @@ fn each_value_of_a_kept_measurement_is_measured_and_says_whether_it_is_exact() {
         ("distance", json!([face("Nothing", [0.0, 0.0, 0.0]), side]), "no body `Nothing`"),
         ("distance", json!([]), "one or two"),
         ("distance", json!([top, side, pin]), "one or two"),
+        ("area", json!([top, side, pin]), "one or two"),
+        ("perimeter", json!([top]), "the edges of one closed flat loop"),
+        ("area", json!([rim, long]), "don't make one closed loop"),
+        ("distance", json!([long; 3]), "one or two"),
+        ("perimeter", json!([long; 65]), "at most 64"),
     ] {
         let (doc, undo) = (s.doc.clone(), s.undo.len());
         let e = refusal(&mut s, "measurement.add", json!({"value": value, "items": items}));
         assert!(e.contains(says), "{value} {items}: {e}");
         assert!(std::sync::Arc::ptr_eq(&doc, &s.doc) && s.undo.len() == undo, "a refused call changes nothing");
     }
+}
+
+/// The edges round an opening, which has no face of its own: 20 x 10 mm, so 200 mm² inside and
+/// 60 mm round it. Both follow the opening, and are lost once an edge is gone or one more is in
+/// the loop: never the number of what is left.
+#[test]
+fn the_area_and_perimeter_of_a_kept_loop_of_edges_follow_it_and_are_lost_with_an_edge_of_it() {
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length": 60, "width": 40, "height": 10, "body_name": "Plate", "name": "Plate"}));
+    let opening = json!({"corner": [20, 15, -1], "length": 20, "width": 10, "height": 12, "operation": "cut", "name": "Opening"});
+    run(&mut s, "solid.box", opening);
+    let edge = |x: f64, y: f64| json!({"type": "edge", "body": "Plate", "at": [x, y, 10.0]});
+    let round = [edge(30.0, 15.0), edge(30.0, 25.0), edge(20.0, 20.0), edge(40.0, 20.0)];
+    for value in ["area", "perimeter"] {
+        let r = run(&mut s, "measurement.add", json!({"value": value, "items": round}));
+        assert_eq!((&r["exact"], r["items"].as_array().map(Vec::len)), (&json!(true), Some(4)), "{r}");
+    }
+    let rows = kept(&mut s);
+    assert_eq!((&rows[0]["name"], &rows[1]["name"]), (&json!("Area 1"), &json!("Perimeter 1")));
+    assert!(rows[0]["mm2"].is_f64() && rows[1]["mm"].is_f64(), "{rows:?}");
+    assert_numbers(&mut s, &[200.0, 60.0]);
+    let e = refusal(&mut s, "measurement.add", json!({"value": "area", "items": round[..3]}));
+    assert!(e.contains("don't make one closed loop"), "{e}");
+
+    run(&mut s, "timeline.edit", json!({"feature": "Opening", "set": {"length": "24"}}));
+    assert_numbers(&mut s, &[240.0, 68.0]);
+    let bytes = solidcraft_io::write_design_container(&s.doc).unwrap();
+    assert_numbers(&mut Session::new(solidcraft_io::read_design(&bytes).unwrap()), &[240.0, 68.0]);
+    run(&mut s, "edit.undo", json!({}));
+    let states = |s: &mut Session| numbers(s).into_iter().map(|(_, state)| state).collect::<Vec<_>>();
+    run(&mut s, "timeline.suppress", json!({"features": ["Opening"], "suppressed": true}));
+    assert_eq!(states(&mut s), ["not_now", "not_now"]);
+    run(&mut s, "timeline.suppress", json!({"features": ["Opening"], "suppressed": false}));
+    assert_numbers(&mut s, &[200.0, 60.0]);
+
+    // A step across one side of the opening takes its edge at the top away: three are left.
+    let step = json!({"corner": [35, 0, 5], "length": 25, "width": 40, "height": 6, "operation": "cut", "name": "Step"});
+    run(&mut s, "solid.box", step);
+    assert_eq!(states(&mut s), ["lost", "lost"]);
+    run(&mut s, "timeline.delete", json!({"features": ["Step"]}));
+    assert_numbers(&mut s, &[200.0, 60.0]);
+
+    // With a corner rounded, all four are there and a fifth is between two of them.
+    let corner = json!({"edges": [[40, 25, 5]], "radius": 2, "body": "Plate", "name": "Round"});
+    run(&mut s, "solid.fillet", corner);
+    assert_eq!(states(&mut s), ["lost", "lost"]);
+    let row = kept(&mut s)[0].clone();
+    assert!(row["items"].as_array().unwrap().iter().all(|i| i["state"] == "ok"), "{row}");
+    assert!(row["why"].as_str().unwrap().contains("don't make one closed loop"), "{row}");
+    // Picked again with the fifth: the corner takes r²(1 - π/4) off the area, r(2 - π/2) off the
+    // perimeter.
+    let mut five = round.to_vec();
+    let on_arc = 2.0 * std::f64::consts::FRAC_1_SQRT_2;
+    five.push(edge(38.0 + on_arc, 23.0 + on_arc));
+    for row in kept(&mut s) {
+        run(&mut s, "measurement.edit", json!({"measurement": row["id"], "items": five}));
+    }
+    let pi = std::f64::consts::PI;
+    assert_numbers(&mut s, &[200.0 - 4.0 * (1.0 - pi / 4.0), 60.0 - 2.0 * (2.0 - pi / 2.0)]);
 }
 
 /// While a joint drag's frame is shown, what is picked is where the frame shows it: the point is

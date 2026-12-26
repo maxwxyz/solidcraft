@@ -63,6 +63,13 @@ fn inside(body: &ModelBody, edges: &[usize]) -> Result<f64, &'static str> {
     if area.is_finite() && signed.bound <= 1e-6 * area { Ok(area) } else { Err(NOT_READ) }
 }
 
+/// Whether the edges with these indices of `body` make one closed loop.
+pub(super) fn is_closed(body: &ModelBody, edges: &[usize]) -> bool {
+    let topology = body.body.topology();
+    let ends: Option<Vec<[u32; 2]>> = edges.iter().map(|&e| topology.edge_vertices(e)).collect();
+    ends.is_some_and(|ends| ring(&ends).is_some())
+}
+
 /// The edges in order round the one closed loop they make, each with whether it is run from its
 /// start: `None` unless every edge is in it and no vertex is passed twice.
 fn ring(ends: &[[u32; 2]]) -> Option<Vec<(usize, bool)>> {

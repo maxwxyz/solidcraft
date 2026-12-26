@@ -6,7 +6,7 @@ A distance, a diameter or another figure that the design remembers and measures 
 
 | Command | Does |
 |---|---|
-| `measurement.add` | keeps a measurement: `value`, one or two `items`, and a `name` (default: what it measures and a number, such as `Distance 1`) |
+| `measurement.add` | keeps a measurement: `value`, one or two `items` (or the edges of a closed loop), and a `name` (default: what it measures and a number, such as `Distance 1`) |
 | `measurement.list` | measures every kept measurement in the design as it is shown now; it changes nothing and adds no undo step |
 | `measurement.edit` | renames a measurement, or picks what it measures again (`items`), under the same id |
 | `measurement.delete` | takes one out of the design |
@@ -37,10 +37,13 @@ The numbers are those of `inspect.measure`.
 | `angle` | two items, or one arc's sweep | `deg` |
 | `diameter`, `radius` | one circle, arc or round face | `mm` |
 | `length` | one edge | `mm` |
-| `area` | one face | `mm2` |
+| `area` | one face, or the edges of one closed flat loop: the area inside them | `mm2` |
+| `perimeter` | the edges of one closed flat loop: their lengths together | `mm` |
 | `volume` | one closed body | `mm3` |
 
 `exact` says whether the number was read off the exact shape. It is `false` where `inspect.measure` reads the display mesh, such as a farthest distance between flat faces or the distance from a face to a whole body: such a number is only about right. A mesh body's triangles are its exact shape, but the farthest distance between two of them is exact only up to about 660 triangles each: of finer ones only some corners are compared. The distances also give their two ends, `from` and `to`.
+
+The rim of an opening has no face to pick. Its 2 to 64 edges, all of one body and in any order, are kept as the items of an `area` or a `perimeter`.
 
 ## Where it stands now
 
@@ -48,7 +51,7 @@ Each measurement has a `state`, and each of its items too. Only an `ok` one has 
 
 - `ok`: everything was found and measured.
 - `not_now`: something it measures is not in the model now but still in the design: a feature that makes it is suppressed or behind the history marker, or another configuration is active. It comes back by itself.
-- `lost`: what made it was deleted or replaced, its placed component was removed or replaced by another one, or it can't be told from others of its name. `measurement.edit` with new `items` picks it again.
+- `lost`: what made it was deleted or replaced, its placed component was removed or replaced by another one, or it can't be told from others of its name. So are the area and the perimeter of a loop of edges when one of the edges is gone, or when the edges are all there but no longer close, as after a corner between two of them is rounded: they are never measured of the edges that are left. `measurement.edit` with new `items` picks it again.
 - `unchecked`: it is there but could not be measured, or a newer version saved a value this one does not know.
 
 Faces, edges and bodies are found as a [review markup](review-markups.md) finds them, by the same code: by the lasting name, then by the point picked, also on another body it was joined into. A measurement follows its body when it is renamed, and to the sheet Convert to Sheet Metal makes of it. Another body never takes over its measurements: not one given a deleted body's name, nor the last copy left of a pattern for a copy that is gone. When Split Body cuts a body, its measurements stay with the piece that keeps the name, also when the cut goes through the face or edge measured and the point picked is on the other piece. A face or edge that only the other piece has is measured there.
