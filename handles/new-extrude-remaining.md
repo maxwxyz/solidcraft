@@ -1,4 +1,4 @@
-# Extrude: handles for the start offset, the wall thickness and the second taper
+# Extrude: handles for the offset of the start, the wall thickness and the second taper
 
 Part of the [list of all handles](main-issue.md).
 
@@ -12,7 +12,7 @@ Extrude has the most handles of all tools: arrows for Distance and Distance 2, a
 
 | Field | Shown when |
 |---|---|
-| Start offset | the extrusion does not start on the sketch |
+| Offset of the start (`dialogs_dense.rs:1311`) | Start is Offset or From Object |
 | Wall Thickness, and the second one with **Two Sides** | Thin |
 | Taper 2 | two sides |
 | Taper | symmetric |
@@ -21,7 +21,7 @@ Extrude has the most handles of all tools: arrows for Distance and Distance 2, a
 
 | Field | Handle |
 |---|---|
-| Start offset | Arrow from the sketch to the start of the body, second colour. It goes through zero. It is hidden at 0 as long as the start is the sketch, so that a simple extrusion looks as before. |
+| Offset of the start | Arrow from the sketch, or from the picked object, to the start of the body, second colour. It goes through zero. With Start set to Profile Plane there is no arrow, so a simple extrusion looks as before. |
 | Wall Thickness | Arrow across the wall at the middle of the longest line of the profile. Wall Location decides which way it points: Inside, Outside, or both ways for Center. With Two Sides there are two arrows. |
 | Taper 2 | The taper handle at the end of the second side |
 | Taper with symmetric | One handle, both ends follow |
@@ -34,7 +34,7 @@ Square of 20 × 20 mm, Distance 10 mm.
 
 | Start | Pull | Result |
 |---|---|---|
-| Start offset 1 mm | 4 mm further | Start offset 5 mm, the body lies between 5 and 15 mm, volume still 4,000 mm³ |
+| Start is Offset, 1 mm | 4 mm further | Offset 5 mm, the body lies between 5 and 15 mm, volume still 4,000 mm³ |
 | Thin, Inside, 2 mm | 1 mm inwards | Wall Thickness 3 mm, volume 1,440 → 2,040 mm³ |
 | Two sides, 10 and 10 mm | Second taper to 5° | Taper 2 is 5 deg, first side unchanged |
 
@@ -45,7 +45,7 @@ Square of 20 × 20 mm, Distance 10 mm.
 - The wall arrow stops before the inside closes.
 - A field with just a parameter name changes the parameter. A formula has no arrow.
 - Esc during a pull brings back the old value. After OK one Undo removes the feature.
-- 1280 × 720 and 960 × 600, with Distance, Distance 2, both tapers and the start offset at once.
+- 1280 × 720 and 960 × 600, with Distance, Distance 2, both tapers and the Offset of the start at once.
 
 ## Fits into
 

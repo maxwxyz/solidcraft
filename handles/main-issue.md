@@ -49,6 +49,7 @@ They follow #33761 where it already decides something. Marked with **?** are poi
 | **Esc** | During a pull: back to the value before the pull, the window stays open. Again: the window closes. On `main` I found no code in `canvas.rs` that does this, Esc goes straight to the window. #34481 brings it. |
 | **Undo** | Ctrl/Cmd+Z in the open window takes back the last pull (`dialog_drag_undo.rs`). OK is one undo step. |
 | **Slow models** | Arrow and number follow the pointer at once. The body follows when it is ready, at the latest when you stop or let go. |
+| **Value that cannot be built** | The last good body and all handles stay. I can pull back. The message of today appears. |
 | **View from the end** | A handle that points at the viewer is hidden instead of jumping. |
 | **Small window** | At 960 × 600 no window, value box or other handle covers a grip. |
 | **Settings** | None. Size handles are always shown, because they belong to the open window. **Placement handles** stays as it is and only controls the position marker. **?** |
@@ -102,7 +103,7 @@ Links lead to the issue where the details are. "later" means: useful, but rarely
 | **Joint** | Offsets, Angle, limits | none for the values; the preview can play the motion | arrows for the offsets, turn handle for Angle, later two marks for the limits | #34765 |
 | **As-Built Joint** | limits, Angle | none | marks for the limits | #33761 (case 47) |
 | **Constrain** | Offset, Angle | none | arrow for Offset, turn handle for Angle | #33761 (case 47) |
-| **Drive Joints** | one value for each free motion | none in this window; the Move handles of a picked part pull the same motion | arrow or turn handle on the joint | #40922 |
+| **Drive Joints** | one value for each free motion | none in this window; the Move handles of a picked part pull the same motion | arrow or turn handle on the joint | #33761 (case 46) |
 | **Exploded View** | Scale, steps | slider in the window | arrow for each step | #33768 |
 | **Capture Position** | X, Y, Z, Angle | none | triad | #40007 |
 | **Section Analysis** | Distance, two tilt angles, slice thickness | arrow, two rings, pivot, arrow for the slice | complete | done |
@@ -219,7 +220,7 @@ The numbers count tools whose values all have a handle. Today it is 14 of 96.
 | **1, daily tools** | [Shell, Dome, Emboss, Bounding Solid](new-shell-dome-emboss.md), [Hole sizes](new-hole-sizes.md), [Surface distances](new-surface-distances.md), and the angle of Circular Pattern from [Patterns](new-pattern-angle-count.md) | 35 | yes, with the arrow of today |
 | **2, angles and edges** | Construct and Draft #20225, [Fillet and Chamfer](new-fillet-chamfer-values.md), [Sheet metal](new-sheet-metal-handles.md), quantity from [Patterns](new-pattern-angle-count.md) | 53 | angles yes, quantity after question 3 |
 | **3, more shapes** | [Sweep, Pipe, Thread](new-sweep-pipe-thread.md), [Scale](new-scale-handles.md), [Weldments](new-weldment-handles.md), [Plastic](new-plastic-handles.md), [rest of Extrude](new-extrude-remaining.md) | 68 | straight arrows yes, square grips and Extrude after #34576 and #34589 |
-| **4, on the shared handles** | Joint #34765, Joint Origin, As-Built Joint, Constrain, Drive Joints #40922, Exploded View, Capture Position #40007, Align, Endplate, and the tools marked "later" | 96 | no, after #34985 |
+| **4, on the shared handles** | Joint #34765, Joint Origin, As-Built Joint, Constrain, Drive Joints, Exploded View, Capture Position #40007, Align, Endplate, and the tools marked "later" | 96 | no, after #34985 |
 
 **Files.** Most changes are in `crates/ui-egui/src/canvas.rs` (place, direction, one more arrow) and in the tool's own dialog file. The maths of a pull stays where it is, new geometry goes to `solidcore/`. Commands, parameters and the file format do not change.
 
@@ -250,6 +251,6 @@ The numbers count tools whose values all have a handle. Today it is 14 of 96.
 
 ## Related
 
-#33761 shared handles. #41195, #36669, #20225, #40922, #40007 for tools that already have an issue. #33850 pulls the dimensions of a finished feature without opening its window, #28277 does this for joints. #38924 is about the size of the arrows, #31239 about steps, #10647 about angle handles. #37089 is about previews that do not follow while a slider is dragged; the same preview is needed for handles.
+#33761 shared handles. #41195, #36669, #20225, #39481 and #40007 for tools that already have an issue or a pull request. #40922 asks for a move and turn handle for loose parts of an assembly. #33850 pulls the dimensions of a finished feature without opening its window, #28277 does this for joints. #38924 is about the size of the arrows, #31239 about steps, #10647 about angle handles. #37089 is about previews that do not follow while a slider is dragged; the same preview is needed for handles.
 
 All pictures are own drawings and only show the idea.

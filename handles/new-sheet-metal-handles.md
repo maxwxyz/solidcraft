@@ -64,4 +64,4 @@ Case 27 of #33761. It asks to use the real bend line, the side that stays and th
 
 Order: angle of Fold and Flange, offset of Jog, distance of the contour flange, then the ends, Hem and Corner Join. The straight arrows of Jog and the contour flange can start now.
 
-Neighbours: #35958 (height up to a face), #37889 (how each flange end is made) and #38922 (total or half distance with Symmetric). #37889 touches the same ends and should be decided before the end arrows.
+Neighbours: #5926 (other ways to enter the bend angle, a handle is one of them), #35958 (height up to a face), #37889 (how each flange end is made) and #38922 (total or half distance with Symmetric). #37889 touches the same ends and should be decided before the end arrows.

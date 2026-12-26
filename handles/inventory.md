@@ -77,7 +77,7 @@ A **handle** is something in the 3D view that you can drag and that changes a va
 | **Joint** `joint.create` | Offsets, Angle, limits | none for the values; the preview can play the motion | no | arrows for the offsets, turn handle for Angle, later two marks for the limits | high | M | #34765 | `dialogs_assembly.rs:2214` |
 | **As-Built Joint** `joint.as_built` | limits, Angle | none | no | marks for the limits | low | M | #33761 (case 47) | `dialogs_assembly.rs` |
 | **Constrain** `assembly.constraint.create` | Offset, Angle | none | no | arrow for Offset, turn handle for Angle | medium | M | #33761 (case 47) | `dialogs_constrain.rs:439` |
-| **Drive Joints** `joint.drive` | one value for each free motion | none in this window; the Move handles of a picked part pull the same motion | partly | arrow or turn handle on the joint | high | M | #40922 | `dialogs_assembly.rs:2340; joint_handles.rs:719` |
+| **Drive Joints** `joint.drive` | one value for each free motion | none in this window; the Move handles of a picked part pull the same motion | partly | arrow or turn handle on the joint | high | M | #33761 (case 46) | `dialogs_assembly.rs:2340; joint_handles.rs:719` |
 | **Exploded View** `explode.create` | Scale, steps | slider in the window | no | arrow for each step | medium | L | #33768 | `dialogs_motion.rs:590` |
 | **Capture Position** `component.capture_position` | X, Y, Z, Angle | none | no | triad | medium | M | #40007 | `dialogs_capture.rs` |
 | **Section Analysis** `inspect.section` | Distance, two tilt angles, slice thickness | arrow, two rings, pivot, arrow for the slice | yes | - | - | - | - | `canvas.rs:1590` |
@@ -131,7 +131,7 @@ Not useful, with the reason:
 - picks only: Boundary Surface, Patch, Trim, Untrim, Match Surface, Morph, Reverse Normal, Unstitch
 - limits for the search: Midsurface
 - tolerance: Stitch, Fair Surface
-- file: Import Blender Forms, Export Blender Forms
+- file: Import Forms from a mesh program, Export Forms to a mesh program
 - limits for the colours: Continuity Analysis
 
 ## SHEET METAL
