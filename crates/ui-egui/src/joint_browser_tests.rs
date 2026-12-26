@@ -2435,18 +2435,30 @@ fn drawings_of_a_step_file_are_rows_whose_eyes_show_them_on_the_model() {
 
     // Picked: its face is lit, nothing is selected, and Delete leaves the design alone.
     click(&mut h, "row:Drawn F1");
-    let [Sel::Face { body, index, .. }] = lit_faces(&h.app) else { panic!("{:?}", lit_faces(&h.app)) };
+    let lit = lit_faces(&h.app).to_vec();
+    let [Sel::Face { body, index, .. }] = lit.as_slice() else { panic!("{lit:?}") };
     assert_eq!(h.app.session.drawn_faces(import, 9010), [(body.clone(), *index)]);
-    assert!(h.app.highlighted().contains(&lit_faces(&h.app)[0]) && !h.app.session.has_selection());
+    assert!(h.app.highlighted().contains(&lit[0]) && !h.app.session.has_selection());
     let edge = crate::viewport::c4(solidcraft_theme::Tokens::get().sel_edge);
     assert!(crate::viewport::build_highlight(&h.app).palette.entries().contains(&edge));
     h.step(&json!({"key": "Delete"})).unwrap();
     h.frames(3);
     assert!(std::sync::Arc::ptr_eq(&h.app.session.doc, &doc) && h.app.session.is_dirty() == dirty, "{:?}", h.app.status);
     // Another pick lets it go.
-    h.app.run("select.set", json!({"items": [{"type": "body", "name": body.clone()}]})).unwrap();
+    h.app.run("select.set", json!({"items": [{"type": "body", "name": body}]})).unwrap();
     h.frames(3);
     assert!(lit_faces(&h.app).is_empty());
+
+    // Placed again, the part has its folder at both places and its drawings stand on both.
+    let (component, _) = h.app.session.drawn_imports()[0];
+    let folders = |h: &mut Harness| {
+        h.app.run("browser.expand_all", json!({})).unwrap();
+        h.frames(3);
+        crate::browser::drawn_rows().iter().filter(|row| row.0 == "Annotations").count()
+    };
+    assert_eq!(folders(&mut h), 1);
+    h.app.run("occurrence.copy", json!({"component": component, "translate": [0, 0, -300]})).unwrap();
+    assert_eq!((folders(&mut h), lines(&h)), (2, 6), "{:?}", crate::browser::drawn_rows());
 
     // The folder's eye hides them with everything else in it.
     click(&mut h, "eye:Annotations");

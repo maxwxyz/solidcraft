@@ -11,6 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 use std::sync::{Arc, Weak};
 
+use egui::Pos2;
 use serde_json::json;
 use solidcraft_engine::Sel;
 use solidcraft_engine::doc::{Document, FeatureKind, ModelState};
@@ -109,7 +110,8 @@ pub(crate) fn cancel(app: &mut SolveApp) {
     }
     for (_, feature) in app.session.drawn_imports() {
         if matches!(app.session.drawn_known(feature), DrawnList::Unread) {
-            crate::browser::set_open(app, &file_key(feature), false, false);
+            let row = file_key("", feature);
+            app.tree.expanded.retain(|key| !key.ends_with(&row));
         }
     }
     app.drawn.listed.clear();
@@ -380,9 +382,9 @@ fn file(app: &SolveApp, feature: u64) -> Option<File> {
     Some(File { feature, name, shown, list })
 }
 
-/// The Browser key of import `feature`'s row.
-fn file_key(feature: u64) -> String {
-    format!("step_drawings:{feature}")
+/// The Browser key of import `feature`'s row under the component's row `scope`.
+fn file_key(scope: &str, feature: u64) -> String {
+    format!("{scope}/step_drawings:{feature}")
 }
 
 /// Whether component `component` has STEP files that draw annotations.
@@ -394,19 +396,58 @@ fn show(app: &mut SolveApp, params: serde_json::Value) {
     let _ = app.run(VISIBILITY, params);
 }
 
+/// The Annotations folder of component `component` where the Browser lists it at placement
+/// `path`, when its STEP files draw annotations. The folder is the component's, as in
+/// [`crate::model_annotations::browser_rows`], so its eye is for every placement. Returns the menu
+/// a right-click on it asks for.
+pub(crate) fn placed_rows(
+    app: &mut SolveApp,
+    rows: &mut crate::ui_kit::browser::Rows<'_>,
+    component: u64,
+    path: &[u64],
+    depth: usize,
+    faded: bool,
+) -> Option<(Pos2, crate::context_menu::Target)> {
+    use crate::browser::{Row, Spec, is_open, node_row, toggle};
+    if app.tree.search.on() || !any(app, component) {
+        return None;
+    }
+    let scope = crate::browser::occurrence_key(path);
+    let key = format!("{scope}/annotations");
+    let start_open = crate::browser::rows_start_open(app);
+    let open = is_open(app, &key, start_open);
+    let folder = crate::model_annotations::folder_key(component);
+    let shown = !app.session.folder_hidden(&folder);
+    let r = node_row(
+        rows,
+        Spec { key: &key, ..Default::default() },
+        Row { depth, fold: Some(open), eye: Some(shown), icon: "folder", label: "Annotations", dim: faded || !shown, ..Default::default() },
+    );
+    if r.eye {
+        crate::browser::toggle_folder(app, &folder);
+    } else if r.fold || r.clicked {
+        toggle(app, &key, start_open);
+    }
+    if open {
+        browser_rows(app, rows, component, &scope, depth + 1, faded || !shown);
+    }
+    r.secondary.map(|p| (p, crate::context_menu::Target::Folder { component, folder: "annotations".into(), scope }))
+}
+
 /// The rows of component `component`'s STEP files in its Annotations folder: each file with an
-/// eye, its saved views with theirs, and the drawings of each. `faded`: the folder is hidden.
-pub(crate) fn browser_rows(app: &mut SolveApp, rows: &mut crate::ui_kit::browser::Rows<'_>, component: u64, depth: usize, faded: bool) {
+/// eye, its saved views with theirs, and the drawings of each. `scope`: the key of the component's
+/// row they are under. `faded`: the folder is hidden.
+pub(crate) fn browser_rows(app: &mut SolveApp, rows: &mut crate::ui_kit::browser::Rows<'_>, component: u64, scope: &str, depth: usize, faded: bool) {
     use crate::browser::{Row, Spec, is_open, node_row, toggle};
     let Some(files) = files(app).get(&component).cloned() else { return };
     for file in files {
         let feature = file.feature;
-        let key = file_key(feature);
-        let open = is_open(app, &key, false);
+        let file_row = file_key(scope, feature);
+        let open = is_open(app, &file_row, false);
         let label = tr!(app, "ui.drawn_annotations_file", file = &file.name);
         let r = node_row(
             rows,
-            Spec { key: &key, ..Default::default() },
+            Spec { key: &file_row, ..Default::default() },
             Row {
                 depth,
                 fold: Some(open),
@@ -421,13 +462,13 @@ pub(crate) fn browser_rows(app: &mut SolveApp, rows: &mut crate::ui_kit::browser
         if r.eye {
             show(app, json!({"visible": !file.shown, "feature": feature}));
         } else if r.fold || r.clicked {
-            toggle(app, &key, false);
+            toggle(app, &file_row, false);
         }
         if !open {
             continue;
         }
         let says = |rows: &mut crate::ui_kit::browser::Rows<'_>, label: &str, tip: Option<&str>| {
-            let key = format!("step_drawings:{feature}/says");
+            let key = format!("{file_row}/says");
             node_row(
                 rows,
                 Spec { key: &key, ..Default::default() },
@@ -447,7 +488,7 @@ pub(crate) fn browser_rows(app: &mut SolveApp, rows: &mut crate::ui_kit::browser
             List::Read(groups) => groups,
         };
         for (at, group) in groups.iter().enumerate() {
-            let key = format!("step_drawings:{feature}/{at}");
+            let key = format!("{file_row}/{at}");
             let open = is_open(app, &key, false);
             let label = group.view.as_deref().unwrap_or_else(|| tr!(app, "ui.drawn_annotations_no_view"));
             let r = node_row(
@@ -471,17 +512,25 @@ pub(crate) fn browser_rows(app: &mut SolveApp, rows: &mut crate::ui_kit::browser
                 toggle(app, &key, false);
             }
             if open {
-                drawing_rows(app, rows, feature, at, group, depth + 2, faded);
+                drawing_rows(app, rows, feature, &key, group, depth + 2, faded);
             }
         }
     }
 }
 
-/// One row per drawing of `group`, with its eye; a click picks it.
-fn drawing_rows(app: &mut SolveApp, rows: &mut crate::ui_kit::browser::Rows<'_>, feature: u64, at: usize, group: &Group, depth: usize, faded: bool) {
+/// One row per drawing of `group`, whose row is `group_key`, with its eye; a click picks it.
+fn drawing_rows(
+    app: &mut SolveApp,
+    rows: &mut crate::ui_kit::browser::Rows<'_>,
+    feature: u64,
+    group_key: &str,
+    group: &Group,
+    depth: usize,
+    faded: bool,
+) {
     use crate::browser::{Row, Spec, node_row};
     for d in &group.drawings {
-        let key = format!("step_drawings:{feature}/{at}/{}", d.item);
+        let key = format!("{group_key}/{}", d.item);
         let tip = match d.why {
             None => tr!(app, "ui.drawn_annotations_tip"),
             Some(NotShown::PlaceOnly) => tr!(app, "ui.drawn_annotations_place_only"),

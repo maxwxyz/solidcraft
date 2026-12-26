@@ -1366,9 +1366,9 @@ fn drawn_annotations_of_a_step_file_are_listed_and_are_never_tolerances() {
         assert!(!s.drawn_shown(id, 9010) && s.drawn_shown(id, 9020), "a refused call changes nothing");
     }
     // Hidden with the body it is on, and gone with it.
-    run(&mut s, "browser.visibility", json!({"bodies": [body], "visible": false}));
+    run(&mut s, "browser.visibility", json!({"items": [body], "visible": false}));
     assert!(s.drawn_view().pieces.is_empty());
-    run(&mut s, "browser.visibility", json!({"bodies": [body], "visible": true}));
+    run(&mut s, "browser.visibility", json!({"items": [body], "visible": true}));
     assert_eq!(s.drawn_view().pieces.len(), 1);
     let folder = format!("c{}/annotations", s.doc.feature(id).unwrap().component);
     run(&mut s, "browser.visibility", json!({"tree_folders": [folder], "visible": false}));
@@ -1459,7 +1459,7 @@ fn drawn_annotations_stand_on_every_placement_of_their_part() {
             if flatten {
                 continue;
             }
-            // The assembly moves, then one plate is hidden, then taken away.
+            // The assembly moves, then one plate is hidden, then the part is deleted.
             let top = s.doc.occurrences.iter().find(|o| o.parent == 0).unwrap().id;
             let by = rigid(Vec3::new(5.0, 6.0, 7.0), Vec3::ZERO, Vec3::Z, 0.5);
             let was = s.doc.occurrences.iter().find(|o| o.id == top).unwrap().transform;
@@ -1468,12 +1468,13 @@ fn drawn_annotations_stand_on_every_placement_of_their_part() {
             let to: [[f64; 4]; 4] = std::array::from_fn(|r| std::array::from_fn(|c| to[c][r]));
             run(&mut s, "occurrence.move", json!({"occurrence": top, "matrix": to, "capture": true, "move_grounded": true}));
             check(&s, &by);
-            let one = s.doc.occurrences.iter().find(|o| o.parent != 0).unwrap().id;
-            run(&mut s, "browser.visibility", json!({"occurrences": [[top, one]], "visible": false}));
+            let (one, part) = s.doc.occurrences.iter().find(|o| o.parent != 0).map(|o| (o.id, o.component)).unwrap();
+            run(&mut s, "browser.visibility", json!({"paths": [[top, one]], "visible": false}));
             assert_eq!((s.drawn_view().pieces.len(), s.drawn_faces(feature, 9010).len()), (1, 1), "{name}");
-            run(&mut s, "browser.visibility", json!({"occurrences": [[top, one]], "visible": true}));
-            run(&mut s, "occurrence.delete", json!({"occurrence": one}));
-            assert_eq!(s.drawn_view().pieces.len(), 1, "{name}");
+            run(&mut s, "browser.visibility", json!({"paths": [[top, one]], "visible": true}));
+            assert_eq!(s.drawn_view().pieces.len(), 2, "{name}");
+            run(&mut s, "component.delete", json!({"component": part}));
+            assert!(s.drawn_view().pieces.is_empty() && s.drawn_faces(feature, 9010).is_empty(), "{name}");
         }
     }
 }

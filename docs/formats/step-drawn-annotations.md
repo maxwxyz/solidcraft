@@ -30,7 +30,7 @@ The lines of a file are read when the first of its drawings is shown, beside the
 Limits for each file, each said in `not_read`:
 
 - 10,000 drawings. The rest is not read, and one line says how many the file has.
-- 1,000,000 points and 2,000,000 triangles in all drawings together, and 32 sets inside each other. A drawing that passes one of these is left out and named; later ones that fit still come in.
+- 1,000,000 points, 2,000,000 straight pieces of line and 2,000,000 triangles in all drawings together, and 32 sets inside each other. A drawing that passes one of these is left out and named; later ones that fit still come in.
 - Names of 1,000 characters. A longer name is cut, and the drawing comes in.
 - The work of reading: about 20,000,000 list entries. From the drawing that passes it on, all are left out; one line names that drawing and says how many follow it.
 - 1,000 lines in `not_read`. One more line says how many are missing.

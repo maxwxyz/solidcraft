@@ -2550,6 +2550,10 @@ fn collect_component_keys(
         } else {
             keys.add_closed(key)?;
         }
+        if rows.is_some_and(|r| r.drawings) {
+            let open = !visible_only || !s.folder_hidden(&format!("c{component}/annotations"));
+            keys.add_open_or_close(format!("{prefix}/annotations"), open)?;
+        }
     } else {
         collect_annotation_keys(s, component, rows.is_some_and(|r| r.drawings), mode, keys)?;
     }

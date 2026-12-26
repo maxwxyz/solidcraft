@@ -582,7 +582,7 @@ pub(crate) fn browser_rows(
     }
     menu = notes_rows(app, rows, component, &notes, depth + 1, folder_shown).or(menu);
     menu = weld_rows(app, rows, &welds, depth + 1, folder_shown, acts).or(menu);
-    crate::drawn_annotations::browser_rows(app, rows, component, depth + 1, !folder_shown);
+    crate::drawn_annotations::browser_rows(app, rows, component, &format!("c{component}"), depth + 1, !folder_shown);
     menu
 }
 

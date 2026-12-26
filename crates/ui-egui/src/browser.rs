@@ -3087,7 +3087,7 @@ fn component_level(
     }
 }
 
-fn occurrence_key(path: &[u64]) -> String {
+pub(crate) fn occurrence_key(path: &[u64]) -> String {
     use std::fmt::Write;
     let mut key = String::from("o:");
     for (i, id) in path.iter().enumerate() {
@@ -3528,6 +3528,9 @@ fn occurrence_rows_inner(
     }
     if !render {
         features::rows(app, rows, placement.component, path, depth + 1, acts);
+        if let Some(menu) = crate::drawn_annotations::placed_rows(app, rows, placement.component, path, depth + 1, !visible) {
+            acts.menu = Some(menu);
+        }
     }
     if path.len() < 64 {
         let child_faded = !visible;
