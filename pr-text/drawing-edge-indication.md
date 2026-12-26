@@ -33,6 +33,7 @@ Choices to look at:
 - **Turning the view by a quarter** swaps horizontal and vertical. Any other angle leaves the direction as it was.
 - **Another edge** can only be picked in the view the symbol is on.
 - **A placed one is not shown changing** while its panel is open: Apply shows the result.
+- **Its button is the fourth in Symbols.** Weld, which is only announced so far, moved from there to the group's menu.
 - **It has no entry of its own in the browser**, as feature control frames, datum features and weld symbols have none.
 - **An older version** draws the sheet without the symbols, warns about newer drawing data and keeps them when it saves.
 
@@ -107,7 +108,9 @@ Run at 2979291667, which registers the tool with the command registry instead of
 - `cargo clippy --all-targets -- -D warnings` for `solidcraft-ui-egui`: clean
 - `cargo xtask` `fmt --check`, `assets`, `icons`, `licences --check`, `lists`, `skills`, `layers`, `package-includes`, `ui-containers`, `ui-modules`, `mesh-decisions`, `app-geometry`, `maths-copies`, `raw-files`, `ui-text-ids` and `i18n --check`: all passed
 
-Still running at 2979291667, results to be added here: all library tests of `solidcraft-ui-egui` and of `solidcraft-engine`.
+- `solidcraft-ui-egui`, all library tests: 12792 passed, 61 marked ignored, 1 failed. `promoted_long_labels_have_compact_ribbon_names` asked for a short name of the new button
+
+60d0136572 adds that name in all eight languages. The tests were not run again after it; `cargo xtask` `fmt --check`, `lists`, `ui-text-ids`, `ui-modules` and `i18n --check` passed.
 
 Not run here: the full workspace test run and the browser build. A drawing with these symbols was not opened in an older release; a test covers what this version does with data from a newer one.
 
@@ -122,6 +125,8 @@ The same sheet before and after. Before, there was no way to place this symbol; 
 The part made 20 mm longer. The symbols stay and the leaders follow their edges:
 
 ![Longer part](images/edge-indication-longer.png)
+
+The app pictures were taken at 40240c1a5d. Since then the button in the ribbon reads "Edge Indic.", as long names are shortened there.
 
 In the app at 1280 × 720. The tool in the ribbon, and what can be asked of the edge:
 

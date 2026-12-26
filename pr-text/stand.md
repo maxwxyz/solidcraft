@@ -1,0 +1,1 @@
+PR 40933: Alle Bibliothekstests von `solidcraft-ui-egui` auf 2979291667: 12792 bestanden, 61 ignoriert, 1 fehlgeschlagen (`promoted_long_labels_have_compact_ribbon_names`, Kurzname für den Ribbon-Knopf fehlte); behoben mit `60d0136572`, danach nur noch die schnellen Regelprüfungen gelaufen, keine Tests.

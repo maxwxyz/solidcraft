@@ -588,6 +588,7 @@ pub const RIBBON_LABELS: &[(&str, &str)] = &[
     ("drawing.datum", "Datum"),
     ("drawing.dimension", "Dimension"),
     ("drawing.dimension.from_model.planned", "Model Dims."),
+    ("drawing.edge_indication", "Edge Indic."),
     ("drawing.export", "Export"),
     ("drawing.gdt", "GD&T"),
     ("drawing.hole_callout.planned", "Hole Callout"),
