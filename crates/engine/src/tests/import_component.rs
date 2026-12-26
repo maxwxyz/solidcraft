@@ -2174,6 +2174,45 @@ fn an_older_readers_part_stays_in_place_where_the_file_has_another_of_its_name()
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A solid that doesn't read keeps its place in the design of an older reader (#40820, #16857): its
+/// bodies are missing, no other body takes their names, and they come back under their names, each
+/// in its place, once the solid reads.
+#[test]
+fn a_solid_left_out_keeps_its_place_beside_an_older_readers_part() {
+    let dir = temp_dir("older-assembly-left-out");
+    for (what, seen, file) in misread_rigs(&dir) {
+        for flatten in [false, true] {
+            let what = format!("{what}, flatten {flatten}");
+            let mut older = Session::default();
+            inserted_by_an_older_reader(&mut older, &dir, &seen, &file, json!({"flatten": flatten}));
+            let beams: Vec<String> = older.model.state().bodies.iter().map(|b| b.name.clone()).filter(|name| name.contains("Beam")).collect();
+            for (k, beam) in beams.iter().enumerate() {
+                run(&mut older, "body.rename", json!({"body": beam, "name": format!("Girder {k}")}));
+            }
+            let mut expected = shown_bodies(&older);
+            if flatten && what.starts_with("a deeper name") {
+                expected.retain(|(_, at)| *at != extra_pin(&what));
+            }
+            let solid = file.lines().find(|l| l.contains("=MANIFOLD_SOLID_BREP('Beam',")).expect("the beam's solid");
+            let broken = with_record(&file, solid, "MANIFOLD_SOLID_BREP('Beam',#999999)");
+            let reading = |doc: &solidcraft_doc::Document, text: &str| {
+                let mut doc = doc.clone();
+                let solidcraft_doc::FeatureKind::Import { step, .. } = &mut doc.features[0].kind else { panic!("{what}: no import") };
+                *step = text.into();
+                opened_clean(doc, &what)
+            };
+            let without = reading(&older.doc, &broken);
+            let others: Vec<_> = expected.iter().filter(|(name, _)| !name.starts_with("Girder")).cloned().collect();
+            assert!(others.len() < expected.len());
+            assert_eq!(shown_bodies(&without), others, "{what}: without the beam");
+            let again = reading(&without.doc, &broken);
+            assert_eq!(again.doc.features, without.doc.features, "{what}: opened again");
+            assert_eq!(shown_bodies(&reading(&again.doc, &file)), expected, "{what}: with the beam again");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Which place of a solid a design's body goes on with (#40820): the first one where the design
 /// has it, else the first left, the built bodies choosing first. A solid placed 100,000 times, no
 /// place of which is where the design has it, took minutes: each was compared with all the others.

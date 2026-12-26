@@ -528,24 +528,74 @@ impl FreePlaces {
     }
 }
 
-/// An Import feature whose stored tree has other products than `imp`, the same file read now
-/// (#40820): an older reader took a record that only names a part for one more part, or missed
-/// that a part sits in an assembly. The design keeps the components, places and bodies it made
-/// then, so its tree stays too, with each body at the index `imp` gives the same solid: the one
-/// the file places where the tree has it, else another place of that solid. A place of a solid
-/// the design has, but no body for, is not built. Where the file has a body elsewhere than the
-/// tree does, the tree says so and the import builds it where the tree has it. `model` says which
-/// names the bodies before the import have ([`state_before`]). Returns whether anything changed;
-/// the feature at `idx` is left as it is when its tree doesn't say which solids its bodies are.
+/// The places `tree` has for solids that don't read: each one's STEP item and where it is.
+fn left_out_places(tree: &[StepNode]) -> Vec<(u64, Mat)> {
+    let mut out = Vec::new();
+    let mut pending: Vec<(&StepNode, Mat)> = tree.iter().rev().map(|n| (n, IDENTITY)).collect();
+    while let Some((n, parent)) = pending.pop() {
+        let world = solidcraft_doc::mat_mul(&parent, &n.transform);
+        out.extend(n.left_out.iter().map(|l| (l.item, world)));
+        pending.extend(n.children.iter().rev().map(|c| (c, world)));
+    }
+    out
+}
+
+/// Give the bodies of `n` their numbers in `pairs`, and leave out the ones without. The solids
+/// that weren't read keep their places among the ones left.
+fn renumber(n: &mut StepNode, pairs: &BTreeMap<usize, usize>) {
+    let mut bodies = n.bodies.iter().zip(&n.items);
+    let (mut kept, mut items, mut gone) = (Vec::new(), Vec::new(), 0);
+    let mut left_out = n.left_out.iter_mut().peekable();
+    for at in 0.. {
+        if let Some(l) = left_out.next_if(|l| l.at <= at) {
+            l.at = l.at.saturating_sub(gone);
+        } else if let Some((old, item)) = bodies.next() {
+            match pairs.get(old) {
+                Some(new) => {
+                    kept.push(*new);
+                    items.push(*item);
+                }
+                None => gone += 1,
+            }
+        } else {
+            break;
+        }
+    }
+    for l in left_out {
+        l.at = l.at.saturating_sub(gone);
+    }
+    (n.bodies, n.items) = (kept, items);
+}
+
+/// An Import feature whose stored tree has other products than `imp`, the same file read now, or
+/// has them in other places (#40820): an older reader took a record that only names a part for one
+/// more part, or missed that a part sits in an assembly. The design keeps the components, places
+/// and bodies it made then, so its tree stays too, with each body at the index `imp` gives the same
+/// solid: the one the file places where the tree has it, else another place of that solid. A place
+/// of a solid the design has, but no body for, is not built. A solid that doesn't read now has
+/// places in the file too: a body paired with one keeps its name and settings in a slot after
+/// `imp`'s bodies, as in [`realign_import`]. Where the file has a body elsewhere than the tree
+/// does, the tree says so and the import builds it where the tree has it. `model` says which names
+/// the bodies before the import have ([`state_before`]). Returns whether anything changed; the
+/// feature at `idx` is left as it is when its tree doesn't say which solids its bodies are.
 fn realign_by_solid(doc: &mut Document, idx: usize, imp: &StepImport, model: &mut Model) -> bool {
     use std::collections::HashSet;
     let Some(f) = doc.features.get(idx) else { return false };
     let FeatureKind::Import { components, skip, body_index, .. } = &f.kind else { return false };
-    let (Some(was), Some(free)) = (placed_bodies(components), placed_bodies(&imp.tree)) else { return false };
+    let (Some(was), Some(mut free)) = (placed_bodies(components), placed_bodies(&imp.tree)) else { return false };
+    let count = imp.bodies.len();
+    for (k, (item, world)) in left_out_places(&imp.tree).into_iter().enumerate() {
+        free.entry(item).or_default().push(PlacedBody { index: count + k, world });
+    }
     let skipped: HashSet<u64> = skip.iter().copied().collect();
     let is_built = |old: usize| !skipped.contains(&(old as u64));
-    let pairs = pairs_by_solid(&was, free, is_built);
-    let mut old_index: Vec<Option<usize>> = vec![None; imp.bodies.len()];
+    let mut pairs = pairs_by_solid(&was, free, is_built);
+    // The slots of the bodies that don't read now follow the others without a gap.
+    let mut slots = count..;
+    for new in pairs.values_mut().filter(|new| **new >= count) {
+        *new = slots.next().unwrap_or(*new);
+    }
+    let mut old_index: Vec<Option<usize>> = vec![None; slots.start];
     for (old, new) in &pairs {
         match old_index.get_mut(*new) {
             Some(slot @ None) => *slot = Some(*old),
@@ -555,18 +605,17 @@ fn realign_by_solid(doc: &mut Document, idx: usize, imp: &StepImport, model: &mu
     let later: HashSet<u64> = Plan::of(imp, body_index.is_some()).skip.into_iter().collect();
     let new_skip: Vec<u64> = old_index
         .iter()
-        .zip(&imp.bodies)
         .enumerate()
-        .filter(|(k, (old, b))| match old {
+        .filter(|(k, old)| match old {
             Some(old) => !is_built(*old),
-            None => was.contains_key(&b.source_item) || later.contains(&(*k as u64)),
+            None => imp.bodies.get(*k).is_some_and(|b| was.contains_key(&b.source_item)) || later.contains(&(*k as u64)),
         })
         .map(|(k, _)| k as u64)
         .collect();
     let mut tree = components.clone();
     let mut pending: Vec<&mut StepNode> = tree.iter_mut().collect();
     while let Some(n) = pending.pop() {
-        (n.bodies, n.items) = n.bodies.iter().zip(&n.items).filter_map(|(b, item)| Some((*pairs.get(b)?, *item))).unzip();
+        renumber(n, &pairs);
         pending.extend(n.children.iter_mut());
     }
     let mut aligned = f.clone();
@@ -594,8 +643,8 @@ fn realign_by_solid(doc: &mut Document, idx: usize, imp: &StepImport, model: &mu
         // stored for it, else the file's, numbered where another body has it. The names are
         // stored where by this numbering they would be others.
         let Some(before) = state_before(doc, idx, model) else { return false };
-        // A body with no place left had the file's name for it too, and the others were numbered
-        // after it: that of the same solid elsewhere, else of its part.
+        // A body with no place left, or that doesn't read now, had the file's name for it too, and
+        // the others were numbered after it: that of the same solid elsewhere, else of its part.
         let mut named: HashMap<u64, &str> = HashMap::new();
         for b in &imp.bodies {
             named.entry(b.source_item).or_insert(b.name.as_str());
@@ -603,7 +652,7 @@ fn realign_by_solid(doc: &mut Document, idx: usize, imp: &StepImport, model: &mu
         let mut dropped: HashMap<usize, &str> = HashMap::new();
         let mut pending: Vec<&StepNode> = components.iter().collect();
         while let Some(n) = pending.pop() {
-            for (old, item) in n.bodies.iter().zip(&n.items).filter(|(old, _)| !pairs.contains_key(old)) {
+            for (old, item) in n.bodies.iter().zip(&n.items).filter(|(old, _)| pairs.get(old).is_none_or(|new| *new >= count)) {
                 dropped.insert(*old, named.get(item).copied().unwrap_or(n.name.as_str()));
             }
             pending.extend(n.children.iter());
@@ -615,7 +664,7 @@ fn realign_by_solid(doc: &mut Document, idx: usize, imp: &StepImport, model: &mu
         });
         let unbuilt: Vec<u64> = order.iter().zip(0..).filter(|((old, _), _)| !builds(*old)).map(|(_, k)| k).collect();
         let had = solidcraft_doc::numbered_body_names(&before, &stored, own, &unbuilt);
-        let mut names: Vec<Option<String>> = vec![None; imp.bodies.len()];
+        let mut names: Vec<Option<String>> = vec![None; old_index.len()];
         for ((_, new), name) in order.iter().zip(had) {
             match new {
                 Some(new) => {
@@ -626,7 +675,9 @@ fn realign_by_solid(doc: &mut Document, idx: usize, imp: &StepImport, model: &mu
                 None => gone.extend(name),
             }
         }
-        if names != solidcraft_doc::import_body_names(&before, &aligned.body_names, imp, &new_skip) {
+        let mut by_now = solidcraft_doc::import_body_names(&before, &aligned.body_names, imp, &new_skip);
+        by_now.extend(aligned.body_names.iter().skip(count).cloned().map(Some));
+        if names != by_now {
             for (stored, name) in aligned.body_names.iter_mut().zip(names) {
                 if let Some(name) = name {
                     *stored = name;
