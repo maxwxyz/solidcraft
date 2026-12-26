@@ -30,6 +30,7 @@ use schemars::{JsonSchema, Schema, SchemaGenerator};
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Value, json};
+use solidcraft_kernel::{StatedCheck, StatedChecks, StatedQuantity, StatedReason, StatedScope, StatedStatus, StatedValue};
 
 use super::check::{located, whole};
 use super::component::{ExprMatrixParam, MatrixTolerance};
@@ -470,13 +471,136 @@ pub struct StepInserted {
     /// `step.import`. Only for a STEP file read by SolidCraft's own reader.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub step_import: Option<StepImportHeader>,
-    /// The attributes, part numbers and material values a STEP file states, and which of them the
-    /// design keeps. Only when it states some. It is no warning.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub attributes: Option<AttributesRead>,
     /// With `pmi: true`: what of the file's semantic PMI came in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pmi: Option<PmiRead>,
+    /// The values the file states to check an import with (a part's volume, surface area, centre, …),
+    /// compared with the bodies that came in. Only for a STEP file read whole by SolidCraft's own
+    /// reader.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checks: Option<FileChecks>,
+}
+
+/// What came of the values a STEP file states to check an import with (the CAx-IF validation
+/// properties). Each ends as `matches`, `differs` or `not_checked`. A match says that the figures are
+/// the same, not that the shape is: different shapes can have the same volume, area and centre.
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
+pub struct FileChecks {
+    /// Values the bodies that came in match.
+    pub matches: usize,
+    /// Values they do not match; `warnings` names each.
+    pub differs: usize,
+    /// Values that were not compared, each with its reason in `rows`.
+    pub not_checked: usize,
+    /// Parts and assemblies the file states no such value for: nothing about them was checked.
+    pub not_stated: usize,
+    /// The values: those that differ, then those not checked, then those that match. A list of
+    /// more than 200 leaves out those that match, and none is longer than 1000.
+    pub rows: Vec<FileCheck>,
+    /// How many rows were left out. Only when some were.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rows_left_out: Option<usize>,
+}
+
+/// One value a STEP file states, in mm, mm² or mm³.
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
+pub struct FileCheck {
+    /// What it is stated for: `part`, `assembly`, `placement` (one placement of a part), `geometry`
+    /// (some of a part's geometry, such as one solid) or `unknown` (the file does not say, or it is
+    /// for none of these, such as a drawn annotation).
+    #[schemars(with = "String")]
+    pub scope: StatedScope,
+    /// The product names from the file's root to it, at the first place the file puts it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub path: Vec<String>,
+    /// `volume`, `surface_area`, `outer_surface_area` (without the walls of inner voids),
+    /// `sheet_area` (the surface bodies'), `centre`, `sheet_centre`, `child_count`,
+    /// `notional_centre` or `other`.
+    #[schemars(with = "String")]
+    pub quantity: StatedQuantity,
+    /// With `quantity: other`: the file's own name for the value.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub name: String,
+    /// The file's value: a number, or [x, y, z] of a centre in the part's own coordinates. Absent
+    /// when it was not read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<FileCheckValue>")]
+    pub stated: Option<StatedValue>,
+    /// The same, measured on the bodies that came in. Absent when nothing was compared.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<FileCheckValue>")]
+    pub measured: Option<StatedValue>,
+    /// How far the two are apart (for a centre, the distance in mm).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deviation: Option<f64>,
+    /// The largest `deviation` that still matches: 0.1 % of the file's value, or of the part's size
+    /// for a centre.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<f64>,
+    /// `matches`, `differs` or `not_checked`.
+    #[schemars(with = "String")]
+    pub status: StatedStatus,
+    /// Why it was not checked: `unit_not_read`, `value_not_read`, `no_part` (the file does not say
+    /// which part it is for), `kind_not_supported`, `scope_not_supported`, `part_not_imported`,
+    /// `no_body` (no body it could be a value of came in for the part, or the file hides them all),
+    /// `body_open`, `mesh_body`, `inner_shells`, `not_measured` or `too_many`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<String>")]
+    pub reason: Option<StatedReason>,
+    /// How many of the file's values the row stands for, when more than one: values that were not
+    /// read share one for each part, kind and reason.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub count: Option<usize>,
+}
+
+/// A number, or a point as [x, y, z]: what a `FileCheck` compares.
+#[derive(JsonSchema)]
+#[serde(untagged)]
+#[allow(dead_code, reason = "names the schema of the kernel's StatedValue")]
+enum FileCheckValue {
+    Number(f64),
+    Point([f64; 3]),
+}
+
+impl FileChecks {
+    /// The most rows listed with those that match, and the most listed at all.
+    const LISTED: usize = 200;
+    const MOST: usize = 1000;
+
+    /// The reply's list of what an import's report says of the values the file states.
+    pub fn new(checks: &StatedChecks) -> Self {
+        let of = |status| checks.rows.iter().filter(move |r| r.status == status);
+        let bad = of(StatedStatus::Differs).chain(of(StatedStatus::NotChecked));
+        let matching = if checks.rows.len() > Self::LISTED { 0 } else { usize::MAX };
+        let rows: Vec<FileCheck> = bad.chain(of(StatedStatus::Matches).take(matching)).take(Self::MOST).map(FileCheck::new).collect();
+        let left_out = checks.rows.len() - rows.len();
+        Self {
+            matches: checks.count(StatedStatus::Matches),
+            differs: checks.count(StatedStatus::Differs),
+            not_checked: checks.count(StatedStatus::NotChecked),
+            not_stated: checks.not_stated,
+            rows,
+            rows_left_out: (left_out > 0).then_some(left_out),
+        }
+    }
+}
+
+impl FileCheck {
+    fn new(row: &StatedCheck) -> Self {
+        Self {
+            scope: row.scope,
+            path: row.path.clone(),
+            quantity: row.quantity,
+            name: row.name.clone(),
+            stated: row.stated,
+            measured: row.measured,
+            deviation: row.deviation,
+            limit: row.limit,
+            status: row.status,
+            reason: row.reason,
+            count: (row.count != 1).then_some(row.count),
+        }
+    }
 }
 
 /// What `file.insert_step` with `pmi: true` brought in of the file's semantic PMI.
@@ -492,100 +616,6 @@ pub struct PmiRead {
     /// Each datum, tolerance or dimension of the file not brought in, with why.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub not_read: Vec<String>,
-}
-
-/// What a STEP file states of its parts and materials: user defined attributes, part numbers,
-/// revisions, descriptions and material values. The values of its validation properties are not
-/// among them.
-#[derive(Debug, Default, Serialize, serde::Deserialize, JsonSchema)]
-pub struct AttributesRead {
-    /// How many the design keeps.
-    pub kept: usize,
-    /// How many it does not.
-    pub not_kept: usize,
-    /// Each of them, the ones not kept first: 100 at most.
-    pub rows: Vec<AttributeRow>,
-    /// How many more there are than `rows` lists. Only when there are.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub rows_left_out: Option<usize>,
-}
-
-/// One attribute of a STEP file, as the file writes it. A long text is cut and ends in `…`.
-#[derive(Debug, Serialize, serde::Deserialize, JsonSchema)]
-pub struct AttributeRow {
-    /// The file's name for the part it is of; empty when the file says none.
-    pub part: String,
-    /// What it is on: `part`, `occurrence` (one placement of the part), `shape` (some of its
-    /// shape, such as a face), `pmi` (a dimension, a tolerance or a datum) or `other`.
-    pub on: String,
-    /// With `on: occurrence`: the file's name for that placement, when it gives one.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub occurrence: Option<String>,
-    /// Its name. The part's own number, revision and description are `part_number`, `revision`
-    /// and `description`.
-    pub name: String,
-    /// The name of this value, where the attribute has several.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub component: Option<String>,
-    /// Whose it is: `user`, `pdm` (product data), `system` (the program that wrote the file) or
-    /// `material`.
-    pub class: String,
-    /// `text`, `integer`, `real`, `boolean`, `measure`, or `none` when the file gives no value that
-    /// can be read.
-    #[serde(rename = "type")]
-    pub kind: String,
-    /// The value; a measure's in `unit`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub value: Option<FileValue>,
-    /// A measure's unit in words, such as `millimetre`, when the file gives one.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub unit: Option<String>,
-    /// Whether the design keeps it.
-    pub kept: bool,
-    /// Why it does not: `only_with_split_to_files` (part numbers and text attributes),
-    /// `not_with_split_to_files` (materials), `not_text` (a number, a measure or a yes or no),
-    /// `not_on_a_part`, `no_component` (its part is not placed, has no body, or is placed as no
-    /// component can be, such as mirrored), `no_body`, `no_value`, `not_read` (a value of another
-    /// kind), `other_value_kept` (another of that name), `reserved_name`, `name_not_usable`,
-    /// `value_not_usable` (too long, a control character or a placeholder), `too_many` (or, for the
-    /// file of an assembly, too large together), `material_value` (other than the name and density
-    /// a body keeps), `material_form` (a designation, or a material given as a product) or
-    /// `material_not_used` (a name the design has no material of and no density, or a density
-    /// without a name).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub reason: Option<String>,
-}
-
-/// How many attributes of its file an import's `reply` says the design does not keep, with the
-/// first three of their names, for one line of text; `None` when there are none.
-pub fn attributes_not_kept(reply: &serde_json::Value) -> Option<(u64, String)> {
-    const NAMES: usize = 3;
-    const NAME_CHARS: usize = 40;
-    let read = reply.get("attributes")?;
-    let count = read.get("not_kept")?.as_u64().filter(|n| *n > 0)?;
-    let mut names: Vec<&str> = Vec::new();
-    let rows = read.get("rows").and_then(serde_json::Value::as_array).map(Vec::as_slice).unwrap_or_default();
-    for name in rows.iter().filter(|row| row["kept"] == false).filter_map(|row| row["name"].as_str()).filter(|n| !n.is_empty()) {
-        if !names.contains(&name) {
-            names.push(name);
-        }
-    }
-    let shown = |name: &&str| match name.char_indices().nth(NAME_CHARS) {
-        Some((end, _)) => format!("{}…", name.get(..end).unwrap_or_default()),
-        None => name.to_string(),
-    };
-    let more = if names.len() > NAMES { ", …" } else { "" };
-    Some((count, names.iter().take(NAMES).map(shown).collect::<Vec<_>>().join(", ") + more))
-}
-
-/// A value of a STEP file.
-#[derive(Debug, Clone, PartialEq, Serialize, serde::Deserialize, JsonSchema)]
-#[serde(untagged)]
-pub enum FileValue {
-    Text(String),
-    Boolean(bool),
-    Integer(i64),
-    Real(f64),
 }
 
 /// The STEP header fields a split writes into the top-level `.sc` as `step.import`.

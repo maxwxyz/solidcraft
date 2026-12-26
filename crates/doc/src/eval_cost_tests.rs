@@ -68,8 +68,6 @@ pub(crate) struct Counts {
     /// Faces measured one by one for a point near them (`faces_near`).
     pub faces_measured: usize,
     pub flats: usize,
-    /// The planar booleans a sheet's flat ran ([`crate::sheet_surface::planar_boolean`]).
-    pub flat_booleans: usize,
     pub joined_apart: usize,
     pub kept_checks: usize,
     pub detached_checks: usize,
@@ -121,9 +119,6 @@ pub(crate) struct Counts {
     /// Bodies whose edges a blend's pick was measured against ([`super::edge_within_reach`],
     /// [`super::edge_through`]).
     pub edge_searches: usize,
-    /// Bodies whose edges a pass over a blend's edge picks sampled to find the edge nearest each
-    /// pick ([`super::PickLines`]).
-    pub pick_samplings: usize,
     /// Pairs of face surfaces compared to tell whether a cut left a body unchanged
     /// ([`super::has_a_new_surface`]).
     pub surface_compares: usize,
@@ -160,7 +155,6 @@ thread_local! {
             surfaces: 0,
             faces_measured: 0,
             flats: 0,
-            flat_booleans: 0,
             joined_apart: 0,
             kept_checks: 0,
             detached_checks: 0,
@@ -190,7 +184,6 @@ thread_local! {
             literal_reads: 0,
             refingerprint_values: 0,
             edge_searches: 0,
-            pick_samplings: 0,
             surface_compares: 0,
             pick_edge_measures: 0,
         })
@@ -315,11 +308,6 @@ pub(crate) fn count_flat() {
     count(|c| c.flats += 1);
 }
 
-/// A planar boolean run on this thread for a sheet's flat.
-pub(crate) fn count_flat_boolean() {
-    count(|c| c.flat_booleans += 1);
-}
-
 /// The searches `f` makes on this thread through all features or all bodies.
 fn searched(f: impl FnOnce()) -> usize {
     let n = counted(f);
@@ -395,7 +383,6 @@ pub(crate) fn add(delta: Counts) {
         surfaces,
         faces_measured,
         flats,
-        flat_booleans,
         joined_apart,
         kept_checks,
         detached_checks,
@@ -425,7 +412,6 @@ pub(crate) fn add(delta: Counts) {
         literal_reads,
         refingerprint_values,
         edge_searches,
-        pick_samplings,
         surface_compares,
         pick_edge_measures,
     } = delta;
@@ -455,7 +441,6 @@ pub(crate) fn add(delta: Counts) {
         c.surfaces += surfaces;
         c.faces_measured += faces_measured;
         c.flats += flats;
-        c.flat_booleans += flat_booleans;
         c.joined_apart += joined_apart;
         c.kept_checks += kept_checks;
         c.detached_checks += detached_checks;
@@ -485,7 +470,6 @@ pub(crate) fn add(delta: Counts) {
         c.literal_reads += literal_reads;
         c.refingerprint_values += refingerprint_values;
         c.edge_searches += edge_searches;
-        c.pick_samplings += pick_samplings;
         c.surface_compares += surface_compares;
         c.pick_edge_measures += pick_edge_measures;
     });
@@ -1559,17 +1543,7 @@ fn a_boundary_surface_keeps_its_result_when_another_sketch_changes() {
     let loop_sketch = doc.add_feature(FeatureKind::Sketch { plane: PlaneRef::Origin { name: "XY".into() }, sketch: square }, None).unwrap();
     let other = doc.add_feature(line_sketch(PlaneRef::Origin { name: "XZ".into() }, Vec2::new(10.0, 1.0)), None).unwrap();
     let patch = doc
-        .add_feature(
-            FeatureKind::SurfaceBoundary {
-                sketch: loop_sketch.into(),
-                curves,
-                orders: Vec::new(),
-                crown: 0.0,
-                samples: 25,
-                omit_construction: false,
-            },
-            None,
-        )
+        .add_feature(FeatureKind::SurfaceBoundary { sketch: loop_sketch.into(), curves, orders: Vec::new(), crown: 0.0, samples: 25 }, None)
         .unwrap();
     let mut model = Model::new();
     model.evaluate(&doc);
@@ -2149,7 +2123,7 @@ fn deleting_an_early_import_keeps_later_independent_imports() {
     let (_comp_d, feat_d) = add_imported_part(&mut doc, "PartD", "BlockD", 60.0, 10.0);
     let (_comp_e, _feat_e) = add_imported_part(&mut doc, "PartE", "BlockE", 80.0, 10.0);
 
-    doc.feature_mut(feat_c).unwrap().link_faces = vec![vec!["F1:top".into(), "F1:bottom".into()]].into();
+    doc.feature_mut(feat_c).unwrap().link_faces = vec![vec!["F1:top".into(), "F1:bottom".into()]];
     doc.feature_mut(feat_d).unwrap().link_threads = vec![vec![ThreadInfo {
         feature: 0,
         body: String::new(),
@@ -6714,62 +6688,6 @@ fn plate_with_hole_grid(hole: serde_json::Value) -> (f64, f64, Counts) {
     (disc_volume(&model), std::f64::consts::PI * 1.5 * 1.5 * 2.0, work)
 }
 
-/// #28834: a 40 x 40 x 10 plate and a box beside it, the plate's four top edges rounded by a
-/// fillet with no body named, picked at `per_edge` points along each: the plate and the work.
-fn plate_rounded_by_picks(per_edge: usize) -> (Model, Counts) {
-    let mut doc = Document::new("picked round");
-    for (corner, size) in [([0, 0, 0], "40"), ([60, 0, 0], "10")] {
-        let block = serde_json::json!({"type": "box", "corner": corner, "length": size, "width": size, "height": "10", "operation": "new_body"});
-        doc.add_feature(serde_json::from_value(block).unwrap(), None).unwrap();
-    }
-    let along = |k: usize| 40.0 * (k as f64 + 0.5) / per_edge as f64;
-    let edges: Vec<[f64; 3]> =
-        (0..per_edge).flat_map(|k| [[along(k), 0.0, 10.0], [along(k), 40.0, 10.0], [0.0, along(k), 10.0], [40.0, along(k), 10.0]]).collect();
-    let round = serde_json::json!({"type": "fillet", "edges": edges, "radius": "2"});
-    doc.add_feature(serde_json::from_value(round).unwrap(), None).unwrap();
-    let mut model = Model::new();
-    let work = counted(|| model.evaluate(&doc));
-    assert!(model.results.iter().all(|r| r.error.is_none() && r.warning.is_none()), "{:?}", model.results);
-    (model, work)
-}
-
-/// #28834: the bodies a fillet's picks are found on sample their edges once per pass over the
-/// picks, not once per pick: 4 and 32 picks sample as many bodies. The edge and distance each
-/// pick reads from them are `Body::nearest_edge`'s to the bit, at random points (fixed seed) and
-/// at the limits (a corner, a repeated point, NaN, infinite, 1e300), at several chords in turn.
-#[test]
-fn blend_picks_sample_each_body_once_and_find_the_edges_nearest_edge_finds() {
-    let (_, few) = plate_rounded_by_picks(1);
-    let (model, many) = plate_rounded_by_picks(8);
-    assert!(few.pick_samplings > 0 && few.pick_samplings == many.pick_samplings, "{few:?} {many:?}");
-    assert!(many.pick_samplings < 32, "{many:?}");
-
-    let st = model.state();
-    let mut seed = 28834u64;
-    let mut next = move || {
-        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
-        (seed >> 40) as f64 / f64::from(1u32 << 24)
-    };
-    let mut points: Vec<Vec3> = (0..30).map(|_| Vec3::new(next() * 90.0 - 10.0, next() * 60.0 - 10.0, next() * 20.0 - 5.0)).collect();
-    points.extend([
-        points[0],
-        Vec3::new(40.0, 40.0, 0.0),
-        Vec3::new(f64::NAN, 0.0, 0.0),
-        Vec3::new(f64::INFINITY, 1.0, 0.0),
-        Vec3::new(1e300, 1e300, 1e300),
-    ]);
-    let mut lines = super::PickLines::default();
-    for tol in [0.05, 1e-3, 2.0, f64::NAN, 0.05] {
-        for (i, b) in st.bodies.iter().enumerate() {
-            for &p in &points {
-                let kept = lines.nearest(i, &b.body, p, tol).map(|(e, d)| (e, d.to_bits()));
-                let each = b.body.nearest_edge(p, tol).ok().flatten().map(|(e, d)| (e, d.to_bits()));
-                assert_eq!(kept, each, "body {i}, {p:?} at {tol}");
-            }
-        }
-    }
-}
-
 /// A hole as deep as its plate, after `others` boxes 300 mm and more away and, with `under`, a
 /// slab touching the plate's bottom face: the plate's and slab's volumes and the work.
 fn plate_hole_among_bodies(others: usize, under: bool) -> (f64, Option<f64>, Counts) {
@@ -7669,8 +7587,7 @@ fn an_imports_healed_parts_replace_its_bodies_once_its_checks_end() {
         vec![kernel::HealedBody { index: 0, body: healed, face_origin, face_source: face_source.clone() }],
     );
     let r = model.results.iter_mut().find(|r| r.id == import).unwrap();
-    r.import_report =
-        Some(Arc::new(kernel::ImportReport { parts: 2, solids: 2, issues: Vec::new(), single_root: false, split_edges: 0, checks: checks.clone() }));
+    r.import_report = Some(Arc::new(kernel::ImportReport { parts: 2, solids: 2, single_root: false, checks: checks.clone(), ..Default::default() }));
 
     assert!(model.settle_import_checks(), "a heal changes the import");
     assert!(model.settle_import_checks(), "until an evaluation brings it in, it is still owed");
@@ -7689,7 +7606,7 @@ fn an_imports_healed_parts_replace_its_bodies_once_its_checks_end() {
 
     // The same heal settled again: nothing to do.
     let r = model.results.iter_mut().find(|r| r.id == import).unwrap();
-    r.import_report = Some(Arc::new(kernel::ImportReport { parts: 2, solids: 2, issues: Vec::new(), single_root: false, split_edges: 0, checks }));
+    r.import_report = Some(Arc::new(kernel::ImportReport { parts: 2, solids: 2, single_root: false, checks, ..Default::default() }));
     assert!(!model.settle_import_checks());
     model.evaluate(&doc);
     assert_eq!(model.last_recomputed, 0);
@@ -7731,8 +7648,7 @@ fn an_imports_healed_parts_come_from_the_read_it_made() {
             vec![kernel::HealedBody { index: 0, body: healed, face_origin: vec![0; n], face_source: (0..n).collect() }],
         );
         let r = model.results.iter_mut().find(|r| r.id == import).unwrap();
-        r.import_report =
-            Some(Arc::new(kernel::ImportReport { parts: 2, solids: 2, issues: Vec::new(), single_root: false, split_edges: 0, checks }));
+        r.import_report = Some(Arc::new(kernel::ImportReport { parts: 2, solids: 2, single_root: false, checks, ..Default::default() }));
         assert!(model.settle_import_checks(), "the heal is owed");
         assert!(model.holds_import_read(import), "held for the evaluation that brings the heal in");
         model.evaluate(&doc);
@@ -7781,8 +7697,7 @@ fn a_heal_the_next_read_finds_again_is_told_once() {
     };
     let ended = |model: &mut Model, checks: kernel::ImportChecks| {
         let r = model.results.iter_mut().find(|r| r.id == import).unwrap();
-        r.import_report =
-            Some(Arc::new(kernel::ImportReport { parts: 2, solids: 2, issues: Vec::new(), single_root: false, split_edges: 0, checks }));
+        r.import_report = Some(Arc::new(kernel::ImportReport { parts: 2, solids: 2, single_root: false, checks, ..Default::default() }));
     };
     ended(&mut model, run());
     assert!(model.settle_import_checks());
@@ -7810,7 +7725,7 @@ fn a_save_while_an_import_is_checked_keeps_no_model_and_does_not_wait() {
     let import = doc.features[0].id;
     let (checks, end) = kernel::ImportChecks::running_for_tests();
     let r = model.results.iter_mut().find(|r| r.id == import).unwrap();
-    r.import_report = Some(Arc::new(kernel::ImportReport { parts: 2, solids: 2, issues: Vec::new(), single_root: false, split_edges: 0, checks }));
+    r.import_report = Some(Arc::new(kernel::ImportReport { parts: 2, solids: 2, single_root: false, checks, ..Default::default() }));
     assert!(model.checking_imports());
     // (were it to wait, this would never return: nothing else ends the check)
     assert!(model.saved_if_checked(&doc).is_none(), "no model while the check runs");
@@ -8038,7 +7953,7 @@ fn a_heal_that_ends_after_the_preference_turned_off_leaves_no_healed_note() {
         vec![kernel::HealedBody { index: 0, body: healed, face_origin: vec![0; n], face_source: (0..n).collect() }],
     );
     let r = model.results.iter_mut().find(|r| r.id == import).unwrap();
-    r.import_report = Some(Arc::new(kernel::ImportReport { parts: 2, solids: 2, issues: Vec::new(), single_root: false, split_edges: 0, checks }));
+    r.import_report = Some(Arc::new(kernel::ImportReport { parts: 2, solids: 2, single_root: false, checks, ..Default::default() }));
 
     assert!(model.settle_import_checks_under(false), "an evaluation is owed: the import is read again");
     assert!(!model.has_import_heals(), "the heal is not taken");
@@ -8049,6 +7964,168 @@ fn a_heal_that_ends_after_the_preference_turned_off_leaves_no_healed_note() {
     assert!(model.settle_import_checks_under(false), "settled again: still owed");
     assert!(!model.has_import_heals() && model.take_import_notices().is_empty());
     assert!(model.results.iter().all(|r| r.stale), "the import and what follows it are stale");
+}
+
+#[test]
+fn a_saved_import_report_keeps_what_came_of_the_files_check_values() {
+    let doc = placed_imports(1);
+    let mut model = Model::new();
+    model.evaluate(&doc);
+    let import = doc.features[0].id;
+    let issue = kernel::ImportIssue {
+        kind: kernel::IssueKind::StatedDiffers,
+        item: None,
+        part: String::new(),
+        paths: Vec::new(),
+        faces: 0,
+        times: 1,
+        detail: "part 'Plate': the file states another volume".into(),
+    };
+    let row = kernel::StatedCheck {
+        scope: kernel::StatedScope::Part,
+        path: vec!["Plate".into()],
+        quantity: kernel::StatedQuantity::Volume,
+        name: String::new(),
+        stated: Some(kernel::StatedValue::Number(1100.0)),
+        measured: Some(kernel::StatedValue::Number(1000.0)),
+        deviation: Some(100.0),
+        limit: Some(1.1),
+        status: kernel::StatedStatus::Differs,
+        reason: None,
+        count: 1,
+    };
+    let unread = kernel::StatedCheck {
+        quantity: kernel::StatedQuantity::Centre,
+        stated: None,
+        measured: None,
+        deviation: None,
+        limit: None,
+        status: kernel::StatedStatus::NotChecked,
+        reason: Some(kernel::StatedReason::UnitNotRead),
+        count: 3,
+        ..row.clone()
+    };
+    let stated = kernel::StatedChecks { rows: vec![row, unread], not_stated: 1, ..Default::default() };
+    let report = kernel::ImportReport { parts: 2, solids: 2, issues: vec![issue], stated: Some(stated), ..Default::default() };
+    model.results.iter_mut().find(|r| r.id == import).unwrap().import_report = Some(Arc::new(report.clone()));
+
+    let mut saved = model.saved_if_checked(&doc).expect("the import has no check left to run");
+    let opened = |saved: &SavedModel| Model::adopt(&doc, saved).expect("the saved model opens").result(import).unwrap().import_report.clone();
+    assert_eq!(opened(&saved).as_deref(), Some(&report));
+
+    // A report saved before the values were kept says that none were looked at.
+    let record = saved.records["features"][0]["import_report"].as_object_mut().unwrap();
+    assert!(record.remove("stated").is_some());
+    assert_eq!(opened(&saved).as_deref(), Some(&kernel::ImportReport { stated: None, ..report }));
+}
+
+/// A design with one import of `text`.
+fn importing(text: String) -> Document {
+    let mut doc = Document::new("check values");
+    let kind = FeatureKind::Import {
+        file: "part.step".into(),
+        step: text.into(),
+        components: Vec::new(),
+        skip: Vec::new(),
+        records: None,
+        body_index: None,
+    };
+    doc.add_feature(kind, None).unwrap();
+    doc
+}
+
+/// The STEP text of a 10 mm cube that states its part's volume, 1000 mm³.
+fn cube_stating_its_volume() -> String {
+    let cube = kernel::box_solid(Vec3::ZERO, Vec3::new(10.0, 10.0, 10.0)).unwrap();
+    let text = kernel::step_export(&[&cube], "test").unwrap();
+    let shape = text.lines().find(|l| l.contains("PRODUCT_DEFINITION_SHAPE(")).and_then(|l| l.split('=').next()).unwrap().trim();
+    let stated = format!(
+        "#90000=PROPERTY_DEFINITION('geometric validation property','',{shape});\n\
+         #90001=REPRESENTATION('',(#90002),#90007);\n\
+         #90002=MEASURE_REPRESENTATION_ITEM('volume measure',VOLUME_MEASURE(1000.),#90004);\n\
+         #90003=PROPERTY_DEFINITION_REPRESENTATION(#90000,#90001);\n\
+         #90004=DERIVED_UNIT((#90005));\n#90005=DERIVED_UNIT_ELEMENT(#90006,3.);\n\
+         #90006=(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.));\n#90007=REPRESENTATION_CONTEXT('','');\n"
+    );
+    let end = text.rfind("ENDSEC;").unwrap();
+    format!("{}{stated}{}", &text[..end], &text[end..])
+}
+
+/// Check values that all match are no issue, and the design keeps them all the same once SMLib's
+/// check of the parts has ended without a finding: in the model and in the model saved with the
+/// design, whether the save waits for the check or comes after it.
+#[test]
+fn check_values_that_all_match_are_kept_when_the_parts_check_finds_nothing() {
+    let doc = importing(cube_stating_its_volume());
+    let import = doc.features[0].id;
+    let mut model = Model::new();
+    model.evaluate(&doc);
+    let read = model.result(import).unwrap().import_report.clone().expect("the import's report");
+    assert!(read.issues.is_empty() && read.checks.wait().is_some_and(|found| found.is_empty()), "{read:?}");
+    let stated = read.stated.clone().expect("the file's values were looked at");
+    assert_eq!((stated.count(kernel::StatedStatus::Matches), stated.rows.len()), (1, 1), "{stated:?}");
+    let opened = |saved: &SavedModel| Model::adopt(&doc, saved).expect("the saved model opens").result(import).unwrap().import_report.clone();
+
+    // Saved while the model still holds the check, which the save waits for.
+    let waited = model.saved(&doc).unwrap();
+    assert_eq!(opened(&waited).and_then(|r| r.stated.clone()), Some(stated.clone()));
+
+    assert!(!model.settle_import_checks());
+    let r = model.result(import).unwrap();
+    assert_eq!(r.import_report.as_ref().and_then(|r| r.stated.clone()), Some(stated), "{:?}", r.import_report);
+    assert_eq!(r.warning, None);
+    assert_eq!(model.saved(&doc).unwrap().records, waited.records, "a save after the check keeps the same");
+}
+
+/// The values stay with the import as it was read when what the check of its parts found is not
+/// taken: the check was cancelled, or it healed a part after the preference was turned off.
+#[test]
+fn check_values_are_kept_when_the_parts_check_is_not_taken() {
+    let doc = importing(cube_stating_its_volume());
+    let import = doc.features[0].id;
+    let mut model = Model::new();
+    model.evaluate(&doc);
+    let kept = |model: &Model| model.result(import).unwrap().import_report.as_ref().and_then(|r| r.stated.as_ref()).map(|s| s.rows.len());
+
+    let end = model.running_import_check_for_tests(import);
+    assert!(model.cancel_import_check(import));
+    end(Vec::new());
+    model.settle_import_checks();
+    assert_eq!(kept(&model), Some(1), "cancelled");
+
+    let healed = kernel::box_solid(Vec3::ZERO, Vec3::new(3.0, 3.0, 3.0)).unwrap();
+    let n = healed.face_count();
+    let healed = kernel::HealedBody { index: 0, body: healed, face_origin: vec![0; n], face_source: (0..n).collect() };
+    let r = model.results.iter_mut().find(|r| r.id == import).unwrap();
+    let report = r.import_report.as_deref().cloned().unwrap();
+    r.import_report = Some(Arc::new(kernel::ImportReport { checks: kernel::ImportChecks::ended_for_tests(Vec::new(), vec![healed]), ..report }));
+    assert!(model.settle_import_checks_under(false), "the import is read again");
+    assert_eq!(kept(&model), Some(1), "healed with the preference off");
+}
+
+/// A part of triangles is not one SMLib checks. Its report says all the same that the file's values
+/// were looked at, and that it states none.
+#[test]
+fn an_import_without_a_parts_check_says_that_its_file_states_no_values() {
+    let cube = kernel::box_solid(Vec3::ZERO, Vec3::new(10.0, 10.0, 10.0)).unwrap();
+    let text = kernel::step_export(&[&cube], "test").unwrap();
+    let solid = text.lines().find(|l| l.contains("MANIFOLD_SOLID_BREP(")).unwrap();
+    // A corner of the cube, its four faces outwards.
+    let triangles = format!(
+        "{}=TESSELLATED_SOLID('',(#90001),$);\n\
+         #90001=TRIANGULATED_FACE('',#90002,4,(),$,(),((1,3,2),(1,2,4),(1,4,3),(2,3,4)));\n\
+         #90002=COORDINATES_LIST('',4,((0.,0.,0.),(10.,0.,0.),(0.,10.,0.),(0.,0.,10.)));",
+        solid.split('=').next().unwrap()
+    );
+    let doc = importing(text.replace(solid, &triangles).replace("ADVANCED_BREP_SHAPE_REPRESENTATION", "TESSELLATED_SHAPE_REPRESENTATION"));
+    let import = doc.features[0].id;
+    let mut model = Model::new();
+    model.evaluate(&doc);
+    let r = model.result(import).unwrap();
+    assert_eq!((r.error.clone(), r.warning.clone(), r.state.bodies.len()), (None, None, 1));
+    let report = r.import_report.as_ref().expect("the import's report");
+    assert!(report.checks.is_empty() && report.issues.is_empty(), "{report:?}");
+    assert_eq!(report.stated.as_ref().map(|s| (s.rows.len(), s.not_stated)), Some((0, 1)));
 }
 
 /// An import whose background check healed a part keeps its model cache across save and open:
@@ -8083,7 +8160,7 @@ fn a_healed_import_keeps_its_model_cache_across_save_and_open() {
         vec![kernel::HealedBody { index: 0, body: healed, face_origin: vec![0; n], face_source: (0..n).collect() }],
     );
     let r = model.results.iter_mut().find(|r| r.id == import).unwrap();
-    r.import_report = Some(Arc::new(kernel::ImportReport { parts: 2, solids: 2, issues: Vec::new(), single_root: false, split_edges: 0, checks }));
+    r.import_report = Some(Arc::new(kernel::ImportReport { parts: 2, solids: 2, single_root: false, checks, ..Default::default() }));
 
     // Before settling the new heal, saving reports why it skips the cache.
     assert!(model.cache_skip_reason(&doc).is_some_and(|r| r.contains("healed after evaluation")), "{:?}", model.cache_skip_reason(&doc));
@@ -12153,7 +12230,6 @@ fn capture_position_flushes_joints_for_foreign_revolve_axis_in_adopt() {
                 faced: true,
                 stays_surface: true,
                 whole_curves: false,
-                omit_construction: false,
             },
             Some("SurfRevRoot"),
         )
@@ -13700,7 +13776,6 @@ fn planar_surface_sweep_rail_in_moved_component_recomputes_and_matches_fresh() {
                 spline_as_samples: false,
                 stays_surface: true,
                 whole_curves: false,
-                omit_construction: false,
                 edge_path_stays: false,
             },
             None,
@@ -13753,10 +13828,8 @@ fn planar_surface_loft_rail_in_moved_component_recomputes_and_matches_fresh() {
                 leave: [None, None],
                 sampled_ends: false,
                 sampled_sections: false,
-                keep_between: None,
                 rails_leaning: false,
                 measured_spacing: true,
-                omit_construction: false,
                 measured_ends: true,
             },
             None,
@@ -13802,15 +13875,7 @@ fn planar_surface_network_in_moved_component_recomputes_and_matches_fresh() {
         strength: None,
     };
     let net = doc
-        .add_feature(
-            FeatureKind::SurfaceNetwork {
-                u: vec![nc("u0"), nc("u1")],
-                v: vec![nc("v0"), nc("v1")],
-                operation: Operation::NewBody,
-                omit_construction: false,
-            },
-            None,
-        )
+        .add_feature(FeatureKind::SurfaceNetwork { u: vec![nc("u0"), nc("u1")], v: vec![nc("v0"), nc("v1")], operation: Operation::NewBody }, None)
         .unwrap();
     doc.feature_mut(net).unwrap().component = c1;
     doc.feature_mut(net).unwrap().body_names = vec!["NetPatch".into()];
@@ -14502,86 +14567,6 @@ fn an_edge_flange_on_a_sheet_with_a_cut_across_a_bend_is_salted_and_one_before_t
     assert!(Model::adopt(&doc, &saved).is_ok(), "a result saved with the salt is kept");
     saved.records["features"].as_array_mut().unwrap().last_mut().unwrap()["fingerprint"] = serde_json::json!(format!("{old:016x}"));
     assert!(Model::adopt(&doc, &saved).is_err(), "an edge flange saved under the old fingerprint is evaluated again");
-}
-
-/// The rectangle removes a corner of the base and crosses its bend. Only its bottom
-/// and left sides (l1 and l4) meet sheet material; the other two lie beyond the sheet.
-fn refolded_notch_curve_names(zero_taper: bool, other_component: bool) {
-    let mut doc = Document::new("notch wall names");
-    doc.set_param("zero_taper", "5 deg - 5 deg", None, None).unwrap();
-    flat_sheet(&mut doc, Vec2::ZERO, 200.0, 100.0);
-    doc.add_feature(edge_flange(Vec3::new(100.0, 100.0, 2.5), "30 mm"), None).unwrap();
-    doc.add_feature(FeatureKind::SheetUnfold { body: None, refold: false, fixed: None }, None).unwrap();
-    let owner = if other_component {
-        let component = doc.add_component(Some("Cut sketch owner"), 0).unwrap();
-        place(&mut doc, component, rigid(Vec3::new(20.0, 0.0, 0.0), Vec3::ZERO, Vec3::Z, 0.0));
-        component
-    } else {
-        0
-    };
-    let offset = if other_component { 20.0 } else { 0.0 };
-    let mut sketch_id = None;
-    let mut cut_id = None;
-    for left in [150.0, 140.0, 150.0] {
-        let mut sketch = Sketch::new();
-        let points =
-            [Vec2::new(left - offset, 80.0), Vec2::new(201.0 - offset, 80.0), Vec2::new(201.0 - offset, 160.0), Vec2::new(left - offset, 160.0)]
-                .map(|p| sketch.add_point(p, None).unwrap());
-        for i in 0..4 {
-            sketch.add_line_pts(points[i], points[(i + 1) % 4], None).unwrap();
-        }
-        let kind = FeatureKind::Sketch { plane: PlaneRef::Origin { name: "XY".into() }, sketch };
-        if let Some(id) = sketch_id {
-            doc.feature_mut(id).unwrap().kind = kind;
-        } else {
-            let id = doc.add_feature(kind, None).unwrap();
-            doc.feature_mut(id).unwrap().component = owner;
-            sketch_id = Some(id);
-            cut_id = Some(
-                doc.add_feature(
-                    FeatureKind::Extrude {
-                        sketch: SketchId(id),
-                        profiles: ProfileSel::All,
-                        thin: None,
-                        extent: serde_json::from_value(serde_json::json!({
-                            "distance": "5 mm", "distance2": "5 mm",
-                            "taper": if zero_taper { Some("zero_taper") } else { None },
-                            "taper2": if zero_taper { Some("0 deg") } else { None }
-                        }))
-                        .unwrap(),
-                        operation: Operation::Cut,
-                        targets: Vec::new(),
-                        target_features: Vec::new(),
-                    },
-                    None,
-                )
-                .unwrap(),
-            );
-            doc.add_feature(FeatureKind::SheetUnfold { body: None, refold: true, fixed: None }, None).unwrap();
-        }
-        let model = built(&doc);
-        let sheet = &model.state().surface_sheets[0];
-        assert!(!sheet.unfolded);
-        assert!(!sheet.sheet.cuts.is_empty(), "the notch crosses the bend");
-        let curves: std::collections::BTreeSet<_> = sheet
-            .holes
-            .iter()
-            .filter(|h| Some(h.feature) == cut_id)
-            .flat_map(|h| h.segs.iter().map(|(_, curve, _)| curve.as_str()))
-            .filter(|curve| !curve.is_empty())
-            .collect();
-        assert_eq!(curves, std::collections::BTreeSet::from(["l1", "l4"]));
-    }
-}
-
-#[test]
-fn a_zero_taper_notch_keeps_curve_names_across_width_changes() {
-    refolded_notch_curve_names(true, false);
-}
-
-#[test]
-fn a_notch_sketched_in_another_component_keeps_curve_names() {
-    refolded_notch_curve_names(false, true);
 }
 
 /// #35449: a Refold on a sheet with flat cuts is salted so a saved design rebuilds once and keeps
@@ -16989,7 +16974,6 @@ fn cached_feature_replay_clones_carried_bodies_once() {
         kept_separate: None,
         split_off: None,
         slow_cut: None,
-        past_hole: None,
         grown: None,
         tab_slot: None,
         living_hinge: None,
@@ -22593,6 +22577,59 @@ fn exact_face_lookup_salt_rejects_saved_hole_results_once() {
     let rebuilt = built(&doc);
     assert_eq!(rebuilt.result(id).unwrap().fingerprint, now);
     assert!(Model::adopt(&doc, &rebuilt.saved(&doc).unwrap()).is_ok());
+}
+
+/// #34820: a tapped hole's wall probe now finds a wall that is only part of a cylinder, so a saved
+/// tapped Hole and a saved Pattern of it (whose copies 0.69.0 could leave unthreaded, with a
+/// "not threaded" warning) carry a new salt. A design saved under the old fingerprints is
+/// evaluated again once and comes back without the warning; an untapped hole keeps its key.
+#[test]
+fn a_saved_tapped_hole_and_its_pattern_rebuild_once_for_the_wall_probe() {
+    let mut doc = tapped_plate();
+    let hole = doc.add_feature(m8_hole(tapped_spots()[0], true), None).unwrap();
+    let pattern = doc.add_feature(pattern_along_x(hole), None).unwrap();
+    let model = built(&doc);
+    let hole_before = model.results.len() - 2;
+    let hole_old = {
+        let vals = super::evaluation_values(&doc).0;
+        let before = &model.results[hole_before - 1];
+        super::chain_fingerprint_unsalted(
+            &doc,
+            &vals,
+            doc.feature(hole).unwrap(),
+            before.fingerprint,
+            false,
+            &ImportDigests::default(),
+            Some(&before.state),
+            &super::construction_indices(&doc),
+            &super::FeatureComponents::new(&doc),
+        )
+    };
+    let hole_now = model.result(hole).unwrap().fingerprint;
+    assert_eq!(hole_now, hole_old ^ super::exact_face_lookup_salt() ^ super::tapped_wall_probe_salt());
+    // A pattern that replays a hole carries the salt of #6307 already.
+    let pattern_old = mirror_fingerprint_before_salt(&doc, pattern, &model) ^ super::copy_hole_salt();
+    let pattern_now = model.result(pattern).unwrap().fingerprint;
+    assert_eq!(pattern_now, pattern_old ^ super::tapped_wall_probe_salt());
+
+    let mut saved = model.saved(&doc).unwrap();
+    assert!(Model::adopt(&doc, &saved).is_ok(), "a result saved with the salt is kept");
+    let features = saved.records["features"].as_array_mut().unwrap();
+    let n = features.len();
+    features[n - 2]["fingerprint"] = serde_json::json!(format!("{:016x}", hole_old ^ super::exact_face_lookup_salt()));
+    features[n - 1]["fingerprint"] = serde_json::json!(format!("{pattern_old:016x}"));
+    assert!(Model::adopt(&doc, &saved).is_err(), "a tapped hole and its pattern saved under the old fingerprints are evaluated again");
+    let rebuilt = built(&doc);
+    assert_eq!(rebuilt.result(pattern).unwrap().fingerprint, pattern_now);
+    assert!(rebuilt.results.iter().all(|r| r.warning.is_none()), "{:?}", rebuilt.results.iter().map(|r| &r.warning).collect::<Vec<_>>());
+    assert!(Model::adopt(&doc, &rebuilt.saved(&doc).unwrap()).is_ok());
+
+    // An untapped hole and its pattern carry no new salt, only that of #6307.
+    let mut plain = tapped_plate();
+    let hole = plain.add_feature(m8_hole(tapped_spots()[0], false), None).unwrap();
+    let pattern = plain.add_feature(pattern_along_x(hole), None).unwrap();
+    let model = built(&plain);
+    assert_eq!(model.result(pattern).unwrap().fingerprint, mirror_fingerprint_before_salt(&plain, pattern, &model) ^ super::copy_hole_salt());
 }
 
 /// Both sides of an extrude, its From Object start and an object-limited revolve carry the salt. Distance-only,

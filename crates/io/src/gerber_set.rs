@@ -62,9 +62,6 @@ pub struct SetFile {
     /// Its name in the set: the file name in a folder, the path inside a zip.
     pub name: String,
     pub role: SetRole,
-    /// Plating declared by the job file (`.gbrjob`) for a drill layer, as fallback when the file
-    /// omits its own attribute.
-    pub plated: Option<bool>,
     pub text: String,
 }
 
@@ -163,7 +160,7 @@ fn is_board_name(name: &str) -> bool {
 pub fn classify_set(source: String, files: Vec<(String, Vec<u8>)>) -> GerberSet {
     let mut set = GerberSet { source, ..GerberSet::default() };
     // The job file first: it names the other files' layers.
-    let mut job_roles: Vec<(String, SetRole, Option<bool>)> = Vec::new();
+    let mut job_roles: Vec<(String, SetRole)> = Vec::new();
     for (name, bytes) in &files {
         if ext_of(name) == "gbrjob"
             && let Ok(v) = serde_json::from_slice::<Value>(bytes)
@@ -182,18 +179,12 @@ pub fn classify_set(source: String, files: Vec<(String, Vec<u8>)>) -> GerberSet 
         let text = String::from_utf8_lossy(&bytes).into_owned();
         let Some(kind) = content_kind(&text) else { continue };
         let base = base_name(&name);
-        let job_match = job_roles.iter().find(|(p, _, _)| base_name(p) == base).map(|(_, r, plated)| (*r, *plated));
-        let (role, plated) = match kind {
-            Content::Excellon => (SetRole::Drill, job_match.and_then(|(r, p)| (r == SetRole::Drill).then_some(p)).flatten()),
-            Content::Gerber(Some(role)) => {
-                (role, job_match.and_then(|(r, p)| (r == SetRole::Drill && role == SetRole::Drill).then_some(p)).flatten())
-            }
-            Content::Gerber(None) => match job_match {
-                Some((r, p)) => (r, (r == SetRole::Drill).then_some(p).flatten()),
-                None => (name_role(&base), None),
-            },
+        let role = match kind {
+            Content::Excellon => SetRole::Drill,
+            Content::Gerber(Some(role)) => role,
+            Content::Gerber(None) => job_roles.iter().find(|(p, _)| base_name(p) == base).map(|(_, r)| *r).unwrap_or_else(|| name_role(&base)),
         };
-        set.files.push(SetFile { name, role, plated, text });
+        set.files.push(SetFile { name, role, text });
     }
     // One file per layer: an outline drawn on a layer of its own wins over a mechanical layer.
     for role in
@@ -226,20 +217,10 @@ enum Content {
     Gerber(Option<SetRole>),
 }
 
-/// Whether `head` begins an Excellon drill file (`M48`, allowing a leading UTF-8 BOM, lowercase,
-/// or a trailing `;` comment).
-fn has_excellon_header(head: &str) -> bool {
-    let head = head.strip_prefix('\u{feff}').unwrap_or(head);
-    head.lines().any(|l| {
-        let code = l.split(';').next().unwrap_or(l).trim();
-        code.eq_ignore_ascii_case("M48")
-    })
-}
-
 fn content_kind(text: &str) -> Option<Content> {
     let head: String = text.chars().take(8192).collect();
     // First: an Excellon header carries X2 attributes as comments too (`; #@! TF.FileFunction,Plated,1,2,PTH`).
-    if has_excellon_header(&head) {
+    if head.lines().any(|l| l.trim() == "M48") {
         return Some(Content::Excellon);
     }
     if let Some(f) = head.lines().find_map(|l| l.split_once("TF.FileFunction,").map(|(_, r)| r)) {
@@ -252,19 +233,12 @@ fn content_kind(text: &str) -> Option<Content> {
     None
 }
 
-/// Read a board drill file, whether Excellon (NC drill) or Gerber X2 (`Plated` / `NonPlated`).
-pub fn read_drill_file(text: &str) -> crate::Result<crate::Drills> {
-    if matches!(content_kind(text), Some(Content::Gerber(_))) { crate::read_gerber_drills(text) } else { crate::read_excellon(text) }
-}
-
-/// The role a Gerber X2 file function gives (`Copper,L1,Top`, `SolderMask,Bot`, `Profile,NP`,
-/// `Plated,1,2,PTH,Drill`).
+/// The role a Gerber X2 file function gives (`Copper,L1,Top`, `SolderMask,Bot`, `Profile,NP`).
 fn function_role(f: &str) -> SetRole {
     let parts: Vec<&str> = f.split(',').map(str::trim).collect();
     let side = |i: usize| parts.get(i).copied();
     match parts.first().copied() {
         Some("Profile") => SetRole::Outline,
-        Some("Plated" | "NonPlated") => SetRole::Drill,
         Some("Copper") => match side(2) {
             Some("Top") => SetRole::TopCopper,
             Some("Bot") => SetRole::BottomCopper,
@@ -284,17 +258,8 @@ fn function_role(f: &str) -> SetRole {
     }
 }
 
-/// The plating a Gerber X2 drill file function declares (`Plated` or `NonPlated`).
-fn function_plating(f: &str) -> Option<bool> {
-    match f.split(',').next().map(str::trim) {
-        Some("Plated") => Some(true),
-        Some("NonPlated") => Some(false),
-        _ => None,
-    }
-}
-
 /// The board's thickness and finish, and the layers the job file names, by file.
-fn read_job(v: &Value) -> (BoardJob, Vec<(String, SetRole, Option<bool>)>) {
+fn read_job(v: &Value) -> (BoardJob, Vec<(String, SetRole)>) {
     let specs = v.get("GeneralSpecs");
     let thickness = specs.and_then(|s| s.get("BoardThickness")).and_then(Value::as_f64).filter(|t| t.is_finite() && *t > 0.0 && *t <= 20.0);
     let finish = specs.and_then(|s| s.get("Finish")).and_then(Value::as_str).map(|f| f.chars().take(64).collect());
@@ -305,10 +270,7 @@ fn read_job(v: &Value) -> (BoardJob, Vec<(String, SetRole, Option<bool>)>) {
             files
                 .iter()
                 .take(MAX_SET_FILES)
-                .filter_map(|f| {
-                    let func = f.get("FileFunction")?.as_str()?;
-                    Some((f.get("Path")?.as_str()?.to_string(), function_role(func), function_plating(func)))
-                })
+                .filter_map(|f| Some((f.get("Path")?.as_str()?.to_string(), function_role(f.get("FileFunction")?.as_str()?))))
                 .collect()
         })
         .unwrap_or_default();

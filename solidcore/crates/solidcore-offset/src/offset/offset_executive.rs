@@ -11,7 +11,6 @@
 
 pub(in crate::offset) mod attributes;
 mod breakthrough;
-mod brick;
 pub mod by_shell;
 mod cancel;
 mod cavity;
@@ -29,7 +28,6 @@ mod face;
 mod isolated;
 mod meeting_index;
 mod merge;
-mod normal_sweep;
 mod open_lens;
 mod open_splits;
 mod open_step;
@@ -38,8 +36,6 @@ pub mod p1;
 pub mod p2;
 pub mod past_axis;
 mod past_opening;
-mod patch_solid;
-mod patch_walls;
 mod periodic_boundary;
 pub mod reach;
 mod round_end;

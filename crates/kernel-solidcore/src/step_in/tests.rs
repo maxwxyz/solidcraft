@@ -2,6 +2,7 @@ use crate::services::tess::EvaluateMesh as _;
 use cad_geom::det::DetMath;
 use solidcore_record::{Loop2, Plane, Region2, Vec2, Vec3};
 use solidcraft_geom::prelude::*;
+use solidcraft_kernel_api::import::{StatedCheck, StatedChecks, StatedParts, StatedQuantity, StatedReason, StatedScope, StatedStatus, StatedValue};
 
 use super::*;
 use crate::{BoolOp, boolean, box_solid, cylinder, extrude, fillet, measure, revolve, sphere, step_export, torus};
@@ -27,7 +28,6 @@ fn recent_step_lookups_survive_more_than_four_live_imports() {
             file_name: String::new(),
             time_stamp: String::new(),
             authorization: String::new(),
-            attributes: FileAttributes::default(),
         })
     };
     let mut cache = Vec::new();
@@ -2126,38 +2126,6 @@ fn a_ball_written_as_a_turned_half_circle_with_two_cuts_at_a_right_angle_imports
     }
 }
 
-/// #38757: a ball of radius 10 with a hole of radius 2.5 whose edge runs 0.00003 to 0.001 mm past its
-/// sphere's pole, so the pole is just inside the hole: straight down, past both poles, and at a slant,
-/// past one. The edge's angle about the axis turns by nearly half a turn within that distance, and the
-/// ball came back from its file open, or closed with a part of its volume. The hole takes 2√(R² − ρ²)
-/// at each distance ρ from the parallel through the ball's centre: the volumes are the ball's less
-/// that, integrated over the hole's disc.
-#[test]
-fn a_ball_with_a_hole_edge_just_past_its_pole_reads_back_whole() {
-    let ball = sphere(Vec3::ZERO, 10.0).unwrap();
-    for (tilt, past, volume) in [
-        (0.0, 0.00003, 3815.196994),
-        (0.0, 0.0001, 3815.196258),
-        (0.0, 0.001, 3815.186796),
-        (0.3, 0.00003, 3833.022445),
-        (0.3, 0.0001, 3833.021669),
-        (0.3, 0.001, 3833.011691),
-    ] {
-        let along = Vec3::new(tilt, 0.0, 1.0).normalized().unwrap();
-        let axis_at = Vec3::new(0.0, 2.5 - past, 10.0);
-        let hole = cylinder(axis_at - along * 40.0, along, 2.5, 60.0).unwrap();
-        let body = boolean(&ball, &hole, BoolOp::Cut).unwrap().unwrap();
-        let text = step_export(&[&body], "test").unwrap();
-        assert!(!text.contains("VERTEX_LOOP("), "{tilt} {past}: the face is bounded by its seam and the hole's edges");
-        let imp = step_import(&text).unwrap();
-        assert_eq!(imp.bodies.len(), 1, "{tilt} {past}: {:?}", imp.warnings);
-        assert!(imp.bodies[0].closed && !imp.warnings.iter().any(|w| w.contains("repair")), "{tilt} {past}: {:?}", imp.warnings);
-        let m = measure(&imp.bodies[0].body).unwrap();
-        assert!(rel(m.volume, volume) < 1e-6, "{tilt} {past}: {} vs {volume}", m.volume);
-        assert_eq!(m.faces, 2, "{tilt} {past}");
-    }
-}
-
 /// #37949: a ball cut flat and with a hole right through it, its sphere's own axes turned away from
 /// the hole. A seam joins the hole's two rims into one loop, and which side of it the face is on
 /// was not found: the solid came in closed as the rest of the ball, 24,086 of 41,364 mm³ where the
@@ -2212,45 +2180,6 @@ fn a_ball_with_one_hole_touching_its_seam_and_one_across_it_imports_whole() {
     assert!(imp.bodies[0].closed && imp.warnings.is_empty(), "{:?}", imp.warnings);
     let m = measure(&imp.bodies[0].body).unwrap();
     assert!(rel(m.volume, 3739.897664) < 1e-6, "{}", m.volume);
-    assert_eq!(m.faces, 3);
-}
-
-/// #39482: the same ball with its sphere's axis written 40 ways all round it. The axis says nothing
-/// about the ball, whose seam still runs between the two points where it was.
-#[test]
-fn a_ball_whose_own_seam_is_not_along_its_axis_imports_whole() {
-    let text = include_str!("../../../../tests/step-regressions/ball_two_holes_one_touching_the_seam.step");
-    let (axis, x_axis) = ("#449=DIRECTION('',(0.0,-0.0,1.0));", "#448=DIRECTION('',(1.0,6.129543372433333E-16,0.0));");
-    assert!(text.contains(axis) && text.contains(x_axis));
-    let mut wrong = Vec::new();
-    for k in 0..40 {
-        // Axes all round the ball, each with an x axis square to it.
-        let (s, c) = (0.13 + 0.07 * f64::from(k)).det_sin_cos();
-        let (t, u) = (2.4 * f64::from(k)).det_sin_cos();
-        let turned = text
-            .replace(axis, &format!("#449=DIRECTION('',({:?},{:?},{c:?}));", s * u, s * t))
-            .replace(x_axis, &format!("#448=DIRECTION('',({:?},{:?},{:?}));", c * u, c * t, -s));
-        let imp = step_import(&turned).unwrap();
-        let [body] = imp.bodies.as_slice() else { panic!("axes {k}: {:?}", imp.warnings) };
-        let m = measure(&body.body).unwrap();
-        if !(body.closed && imp.warnings.is_empty() && m.faces == 3 && rel(m.volume, 3_739.897_664) < 1e-6) {
-            wrong.push((k, body.closed, m.volume, m.faces, imp.warnings));
-        }
-    }
-    assert!(wrong.is_empty(), "{} of 40: {wrong:?}", wrong.len());
-}
-
-/// The same for a ball of radius 27.054 with two holes at a right angle, its sphere's axis passing
-/// 0.27 mm inside the edge of the smaller one: it came in as the walls of its holes. Each hole takes
-/// 2√(R² − ρ²) at each distance ρ from the parallel through the ball's centre, integrated over its
-/// disc; the two do not meet.
-#[test]
-fn a_ball_whose_axis_passes_just_inside_a_hole_beside_its_own_seam_imports_whole() {
-    let imp = step_import(include_str!("../../tests/fixtures/ball_two_holes_axis_inside_a_rim.step")).unwrap();
-    assert_eq!(imp.bodies.len(), 1, "{:?}", imp.warnings);
-    assert!(imp.bodies[0].closed && imp.warnings.is_empty(), "{:?}", imp.warnings);
-    let m = measure(&imp.bodies[0].body).unwrap();
-    assert!(rel(m.volume, 76_969.100_380) < 1e-6, "{}", m.volume);
     assert_eq!(m.faces, 3);
 }
 
@@ -3058,8 +2987,14 @@ fn a_planar_face_with_a_slit_for_an_inner_bound_keeps_the_solid_closed() {
 
 /// A hand-written unit cube brep (`#100`…) in a representation with the given unit and items.
 fn cube_entities() -> String {
+    block_entities((1, 1, 1))
+}
+
+/// As [`cube_entities`], a block of `size` file units from the origin.
+fn block_entities(size: (i32, i32, i32)) -> String {
     let mut s = String::new();
-    let pts = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1)];
+    let at = |(x, y, z): (i32, i32, i32)| (x * size.0, y * size.1, z * size.2);
+    let pts = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0), (0, 0, 1), (1, 0, 1), (1, 1, 1), (0, 1, 1)].map(at);
     for (i, (x, y, z)) in pts.iter().enumerate() {
         s += &format!("#{}=CARTESIAN_POINT('',({x}.,{y}.,{z}.));\n#{}=VERTEX_POINT('',#{});\n", 200 + i, 210 + i, 200 + i);
     }
@@ -3092,7 +3027,7 @@ fn cube_entities() -> String {
     ];
     let mut face_ids = Vec::new();
     for (f, (lp, o, n)) in faces.iter().enumerate() {
-        let base = 400 + f * 20;
+        let (base, o) = (400 + f * 20, at(*o));
         let oes: Vec<String> = lp
             .iter()
             .enumerate()
@@ -5217,388 +5152,6 @@ fn assembly_cycles_are_bounded() {
     // Every product is somebody's component: the solid is still imported (outside the tree).
     let imp = r.unwrap();
     assert_eq!(imp.bodies.len(), 1);
-}
-
-/// The low corner of a body's box (mm).
-fn low_corner(b: &ImportedBody) -> Vec3 {
-    measure(&b.body).unwrap().bbox.min
-}
-
-/// The lines that place part `child` (its definition, representation and origin) in `parent`
-/// (its definition and representation) `at` (mm): the usage `#id` and the records that give it
-/// its place.
-fn placed_usage(id: u64, name: &str, parent: (u64, u64), child: (u64, u64, u64), at: [f64; 3]) -> String {
-    format!("#{id}=NEXT_ASSEMBLY_USAGE_OCCURRENCE('{name}','{name}','',#{},#{},$);\n", parent.0, child.0) + &usage_place(id, parent, child, at)
-}
-
-/// The place [`placed_usage`] gives the usage `#id`.
-fn usage_place(id: u64, parent: (u64, u64), child: (u64, u64, u64), at: [f64; 3]) -> String {
-    let [x, y, z] = at;
-    format!(
-        "#{}=PRODUCT_DEFINITION_SHAPE('','',#{id});\n#{}=CARTESIAN_POINT('',({x:?},{y:?},{z:?}));\n#{}=AXIS2_PLACEMENT_3D('',#{},$,$);\n\
-         #{}=ITEM_DEFINED_TRANSFORMATION('','',#{},#{});\n\
-         #{}=(REPRESENTATION_RELATIONSHIP('','',#{},#{})REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION(#{})SHAPE_REPRESENTATION_RELATIONSHIP());\n\
-         #{}=CONTEXT_DEPENDENT_SHAPE_REPRESENTATION(#{},#{});\n",
-        id + 1,
-        id + 2,
-        id + 3,
-        id + 2,
-        id + 4,
-        child.2,
-        id + 3,
-        id + 5,
-        child.1,
-        parent.1,
-        id + 4,
-        id + 6,
-        id + 5,
-        id + 1
-    )
-}
-
-/// The wheel (a cube of 1 mm), the axle and the car of [`car`]: definition, representation and
-/// origin.
-const WHEEL: (u64, u64, u64) = (50, 60, 65);
-const AXLE: (u64, u64, u64) = (70, 80, 85);
-const CAR: (u64, u64) = (90, 96);
-
-/// A car of two equal axles at x = 0 and 100 mm with two wheels each, at y = 0 and 30 mm, and
-/// `more` records.
-fn car(more: &str) -> String {
-    let mut t = String::from(HEAD);
-    t += "#8=PRODUCT_DEFINITION_CONTEXT('part definition',#9,'design');\n#9=APPLICATION_CONTEXT('');\n";
-    t += &cube_entities();
-    t += &context(20, "(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.))");
-    t += &product(WHEEL.0, "Wheel");
-    t += &product(AXLE.0, "Axle");
-    t += &product(CAR.0, "Car");
-    t += "#60=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#101,#65),#20);\n#61=SHAPE_DEFINITION_REPRESENTATION(#54,#60);\n";
-    t += "#80=SHAPE_REPRESENTATION('',(#85),#20);\n#81=SHAPE_DEFINITION_REPRESENTATION(#74,#80);\n";
-    t += "#96=SHAPE_REPRESENTATION('',(#98),#20);\n#97=SHAPE_DEFINITION_REPRESENTATION(#94,#96);\n";
-    t += "#66=CARTESIAN_POINT('',(0.,0.,0.));\n";
-    for origin in [65, 85, 98] {
-        t += &format!("#{origin}=AXIS2_PLACEMENT_3D('',#66,$,$);\n");
-    }
-    t += &placed_usage(600, "Front", CAR, AXLE, [0.0, 0.0, 0.0]);
-    t += &placed_usage(610, "Rear", CAR, AXLE, [100.0, 0.0, 0.0]);
-    t += &placed_usage(620, "Left", (AXLE.0, AXLE.1), WHEEL, [0.0, 0.0, 0.0]);
-    t += &placed_usage(630, "Right", (AXLE.0, AXLE.1), WHEEL, [0.0, 30.0, 0.0]);
-    t + more + TAIL
-}
-
-/// Each wheel of [`car`] named from the car: `#700` the front left one, to `#703` the rear right.
-fn wheels_named_from_the_car() -> String {
-    let names = [(600, 620), (600, 630), (610, 620), (610, 630)];
-    let named = names
-        .iter()
-        .enumerate()
-        .map(|(k, (axle, wheel))| format!("#{}=SPECIFIED_HIGHER_USAGE_OCCURRENCE('W{k}','Wheel {k}','',#90,#50,$,#{axle},#{wheel});\n", 700 + k));
-    named.collect()
-}
-
-/// A record that names a placement deeper in the assembly is no placement of its own: the file
-/// has one plate, 100 mm up with its sub-assembly and 50 mm to the side in it, and the record
-/// naming it from the top put a second one at the origin.
-#[test]
-fn a_usage_that_names_a_deeper_placement_adds_no_part() {
-    let imp = step_import(include_str!("../../../../tests/step-regressions/assembly_deeper_placement_name.step")).unwrap();
-    assert!(imp.warnings.is_empty(), "{:?}", imp.warnings);
-    assert_eq!(imp.bodies.len(), 1);
-    assert_eq!(imp.bodies[0].path, ["Top", "Sub", "Plate"]);
-    assert_eq!(imp.bodies[0].instance.as_deref(), Some("Plate:1"));
-    assert!(low_corner(&imp.bodies[0]).dist(Vec3::new(50.0, 0.0, 100.0)) < 1e-6, "{:?}", low_corner(&imp.bodies[0]));
-    assert!(rel(measure(&imp.bodies[0].body).unwrap().volume, 1000.0) < 1e-9);
-    assert_eq!(imp.tree[0].children.len(), 1, "the top holds its sub-assembly only");
-}
-
-/// Two equal axles of two wheels are four wheels, whether or not the car names each of them, as
-/// simple or as complex records.
-#[test]
-fn a_car_that_names_its_four_wheels_has_four_wheels() {
-    let plain = step_import(&car("")).unwrap();
-    assert!(plain.warnings.is_empty(), "{:?}", plain.warnings);
-    let corners: Vec<Vec3> = plain.bodies.iter().map(low_corner).collect();
-    let expected = [[0.0, 0.0], [0.0, 30.0], [100.0, 0.0], [100.0, 30.0]].map(|[x, y]| Vec3::new(x, y, 0.0));
-    assert_eq!(corners.len(), 4);
-    assert!(corners.iter().zip(&expected).all(|(a, b)| a.dist(*b) < 1e-6), "{corners:?}");
-    let named = wheels_named_from_the_car();
-    assert_same_import(&plain, &step_import(&car(&named)).unwrap());
-    let complex = named
-        .replace("=SPECIFIED_HIGHER_USAGE_OCCURRENCE(", "=(ASSEMBLY_COMPONENT_USAGE($)PRODUCT_DEFINITION_RELATIONSHIP(")
-        .replace(",$,#", ")PRODUCT_DEFINITION_USAGE()SPECIFIED_HIGHER_USAGE_OCCURRENCE(#")
-        .replace(");\n", "));\n");
-    assert!(complex.contains("#90,#50)PRODUCT_DEFINITION_USAGE()SPECIFIED_HIGHER_USAGE_OCCURRENCE(#600,#620));"), "{complex}");
-    assert_same_import(&plain, &step_import(&car(&complex)).unwrap());
-}
-
-/// A deeper placement's record can carry a place or a colour for that one wheel. The import
-/// can't hold either (both axles are one component), so the wheel stays where its axle has it,
-/// and the message says so.
-#[test]
-fn a_place_or_a_colour_for_one_deeper_placement_is_said_not_to_be_kept() {
-    let plain = step_import(&car("")).unwrap();
-    let named = wheels_named_from_the_car();
-    let moved = named.clone() + &usage_place(710, CAR, WHEEL, [0.0, 0.0, 7.0]).replace("('','',#710)", "('','',#703)");
-    let imp = step_import(&car(&moved)).unwrap();
-    assert_eq!(imp.tree, plain.tree);
-    assert!(imp.bodies.iter().zip(&plain.bodies).all(|(a, b)| low_corner(a).dist(low_corner(b)) < 1e-9));
-    assert_eq!(
-        imp.warnings,
-        [
-            "1 component(s) deeper in the assembly have a position given for one placement only (first \"Wheel\", #703): this is not supported, so that placement is like the part's others"
-        ]
-    );
-    let coloured = named
-        + "#720=PRODUCT_DEFINITION_SHAPE('','',#701);\n#721=SHAPE_REPRESENTATION('',(),#20);\n#722=SHAPE_DEFINITION_REPRESENTATION(#720,#721);\n\
-           #723=PRESENTATION_STYLE_BY_CONTEXT((#724),#721);\n#724=NULL_STYLE(.NULL.);\n";
-    let imp = step_import(&car(&coloured)).unwrap();
-    assert_eq!(imp.tree, plain.tree);
-    assert_eq!(imp.warnings.len(), 1, "{:?}", imp.warnings);
-    assert!(
-        imp.warnings[0]
-            .starts_with("1 component(s) deeper in the assembly have a colour or visibility given for one placement only (first \"Wheel\", #701)")
-    );
-}
-
-/// `text` without its records `ids`.
-fn without_records(text: &str, ids: &[u64]) -> String {
-    let left_out: Vec<String> = ids.iter().map(|id| format!("#{id}=")).collect();
-    assert!(left_out.iter().all(|id| text.lines().any(|line| line.starts_with(id.as_str()))), "{ids:?}");
-    text.lines().filter(|line| !left_out.iter().any(|id| line.starts_with(id.as_str()))).map(|line| format!("{line}\n")).collect()
-}
-
-/// A file can give a wheel its place only in the record that names it from the car: neither the
-/// axle's usage nor the wheel's own has one. The wheel is there. An axle used twice can't hold a
-/// wheel in one of its two places, which is said.
-#[test]
-fn a_place_given_only_from_further_up_places_the_part() {
-    let named = "#700=SPECIFIED_HIGHER_USAGE_OCCURRENCE('W0','Wheel 0','',#90,#50,$,#600,#620);\n".to_string()
-        + &usage_place(710, CAR, WHEEL, [5.0, 6.0, 7.0]).replace("('','',#710)", "('','',#700)");
-    // The places of the front axle and of its left wheel, and the rear axle.
-    let one_axle = without_records(&car(&named), &[606, 626, 610, 616]);
-    let imp = step_import(&one_axle).unwrap();
-    assert!(imp.warnings.is_empty(), "{:?}", imp.warnings);
-    assert_eq!(imp.bodies.iter().map(|b| b.path.join("/")).collect::<Vec<_>>(), ["Car/Axle/Wheel", "Car/Axle/Wheel"]);
-    let corners: Vec<Vec3> = imp.bodies.iter().map(low_corner).collect();
-    assert!(corners[0].dist(Vec3::new(5.0, 6.0, 7.0)) < 1e-6 && corners[1].dist(Vec3::new(0.0, 30.0, 0.0)) < 1e-6, "{corners:?}");
-
-    let two_axles = step_import(&without_records(&car(&named), &[606, 626])).unwrap();
-    assert_eq!(two_axles.bodies.len(), 4);
-    assert!(low_corner(&two_axles.bodies[0]).dist(Vec3::new(0.0, 0.0, 0.0)) < 1e-6);
-    assert!(two_axles.warnings.len() == 1 && two_axles.warnings[0].contains("have a position given for one placement only (first \"Wheel\", #700)"));
-}
-
-/// Which record comes first in the file changes nothing of where a part is. The train names the
-/// axle in its car and the car names the wheel in its axle, each with the only place the file
-/// gives it: the axle is where the train has it, and its wheel's place, which is from the car, is
-/// said not to be kept. It moved the wheel by both places when the wheel's record had the lower
-/// number. Two records that place one wheel do when they agree, and else neither does.
-#[test]
-fn places_given_from_further_up_do_not_depend_on_the_records_numbers() {
-    const TRAIN: (u64, u64) = (290, 296);
-    let place =
-        |id: u64, of: u64, parent, child, at| usage_place(id, parent, child, at).replace(&format!("('','',#{id})"), &format!("('','',#{of})"));
-    let corners = |text: &str| {
-        let imp = step_import(text).unwrap();
-        (imp.bodies.iter().map(low_corner).map(|c| [c.x, c.y, c.z]).collect::<Vec<_>>(), imp.warnings.clone())
-    };
-    let close = |a: &[[f64; 3]], b: &[[f64; 3]]| a.len() == b.len() && a.iter().flatten().zip(b.iter().flatten()).all(|(a, b)| (a - b).abs() < 1e-6);
-    // The car in a train, with one axle; neither the car, the axle nor its left wheel has a place.
-    let train = product(TRAIN.0, "Train")
-        + "#296=SHAPE_REPRESENTATION('',(#298),#20);\n#297=SHAPE_DEFINITION_REPRESENTATION(#294,#296);\n#298=AXIS2_PLACEMENT_3D('',#66,$,$);\n\
-           #800=NEXT_ASSEMBLY_USAGE_OCCURRENCE('Car','Car','',#290,#90,$);\n";
-    for (axle, wheel) in [(700, 750), (750, 700)] {
-        let more = format!(
-            "#{axle}=SPECIFIED_HIGHER_USAGE_OCCURRENCE('A0','Axle 0','',#290,#70,$,#800,#600);\n#{wheel}=SPECIFIED_HIGHER_USAGE_OCCURRENCE('W0','Wheel 0','',#90,#50,$,#600,#620);\n"
-        ) + &place(710, axle, TRAIN, AXLE, [0.0, 0.0, 7.0])
-            + &place(760, wheel, CAR, WHEEL, [5.0, 0.0, 0.0]);
-        let (at, warnings) = corners(&without_records(&car(&(train.clone() + &more)), &[606, 626, 610, 616]));
-        assert!(close(&at, &[[0.0, 0.0, 7.0], [0.0, 30.0, 7.0]]), "axle #{axle}, wheel #{wheel}: {at:?}");
-        assert!(
-            warnings.len() == 1
-                && warnings[0].starts_with("1 component(s) deeper in the assembly have a position given for one placement only (first \"Wheel\""),
-            "{warnings:?}"
-        );
-    }
-    // Two records of one path.
-    let twice = |first: [f64; 3], second: [f64; 3]| {
-        let named: String =
-            [700, 701].map(|id| format!("#{id}=SPECIFIED_HIGHER_USAGE_OCCURRENCE('W0','Wheel 0','',#90,#50,$,#600,#620);\n")).concat();
-        let more = named + &place(710, 700, CAR, WHEEL, first) + &place(760, 701, CAR, WHEEL, second);
-        corners(&without_records(&car(&more), &[606, 626, 610, 616]))
-    };
-    let (at, warnings) = twice([5.0, 6.0, 7.0], [5.0, 6.0, 7.0]);
-    assert!(close(&at, &[[5.0, 6.0, 7.0], [0.0, 30.0, 0.0]]) && warnings.is_empty(), "{at:?}, {warnings:?}");
-    for (first, second) in [([5.0, 6.0, 7.0], [8.0, 6.0, 7.0]), ([8.0, 6.0, 7.0], [5.0, 6.0, 7.0])] {
-        let (at, warnings) = twice(first, second);
-        assert!(close(&at, &[[0.0, 0.0, 0.0], [0.0, 30.0, 0.0]]), "{first:?}, {second:?}: {at:?}");
-        assert!(warnings.len() == 1 && warnings[0].starts_with("2 component(s) deeper in the assembly have a position"), "{warnings:?}");
-    }
-}
-
-/// A wheel whose axle is not in the file, which nothing else uses, still comes in, and the message
-/// names it: the record that names it from the car says no path to it.
-#[test]
-fn a_part_named_from_further_up_with_its_assembly_missing_still_comes_in() {
-    let named = "#700=SPECIFIED_HIGHER_USAGE_OCCURRENCE('W0','Wheel 0','',#90,#50,$,#600,#620);\n";
-    let imp = step_import(&without_records(&car(named), &[70, 600, 610])).unwrap();
-    assert_eq!(imp.bodies.len(), 1);
-    assert!(rel(measure(&imp.bodies[0].body).unwrap().volume, 1.0) < 1e-9);
-    assert!(
-        imp.warnings.len() == 1 && imp.warnings[0].contains("not reachable from any top-level product (first #50, \"Wheel\")"),
-        "{:?}",
-        imp.warnings
-    );
-}
-
-/// A deeper placement can be hidden with no style at all: an `INVISIBILITY` of the representation
-/// that stands for it, of an item styled there, of a layer with one of these, or one given for it
-/// as its context. Each is said too, and nothing else is hidden.
-#[test]
-fn a_deeper_placement_that_is_only_hidden_is_said_not_to_be_kept() {
-    let plain = step_import(&car("")).unwrap();
-    let anchor = wheels_named_from_the_car()
-        + "#720=PRODUCT_DEFINITION_SHAPE('','',#701);\n#721=SHAPE_REPRESENTATION('',(),#20);\n#722=SHAPE_DEFINITION_REPRESENTATION(#720,#721);\n";
-    assert!(step_import(&car(&anchor)).unwrap().warnings.is_empty(), "a representation alone says nothing");
-    for hidden in [
-        "#723=INVISIBILITY((#721));\n",
-        "#723=INVISIBILITY((#724));\n#724=STYLED_ITEM('',(),#721);\n",
-        "#723=INVISIBILITY((#725));\n#724=STYLED_ITEM('',(),#721);\n#725=PRESENTATION_LAYER_ASSIGNMENT('Hidden','',(#724));\n",
-        "#723=CONTEXT_DEPENDENT_INVISIBILITY((#724),#721);\n#724=STYLED_ITEM('',(),#101);\n",
-    ] {
-        let imp = step_import(&car(&(anchor.clone() + hidden))).unwrap();
-        assert_eq!(imp.tree, plain.tree);
-        assert!(imp.bodies.iter().all(|b| !b.hidden), "{hidden}");
-        assert_eq!(
-            imp.warnings,
-            [
-                "1 component(s) deeper in the assembly have a colour or visibility given for one placement only (first \"Wheel\", #701): this is not supported, so that placement is like the part's others"
-            ],
-            "{hidden}"
-        );
-    }
-    // A hidden representation of nothing deeper is as it was.
-    let other = anchor + "#725=SHAPE_REPRESENTATION('',(),#20);\n#723=INVISIBILITY((#725));\n";
-    assert!(step_import(&car(&other)).unwrap().warnings.is_empty());
-}
-
-/// 10,000 usages of one part whose name has a megabyte: only the few the message names have the
-/// name copied, where a copy for each was 10 GB.
-#[test]
-fn many_quantities_of_a_part_with_a_long_name_are_said_in_a_short_time() {
-    let name = "W".repeat(1 << 20);
-    let mut more = String::from("#30000=MEASURE_WITH_UNIT(COUNT_MEASURE(4.),#30001);\n#30001=CONTEXT_DEPENDENT_UNIT(#30002,'each');\n");
-    for id in 40_000..50_000 {
-        // Usages of an assembly nothing places: counted, and never walked.
-        more += &format!("#{id}=QUANTIFIED_ASSEMBLY_COMPONENT_USAGE('','','',#50,#50,$,#30000);\n");
-    }
-    let text = car(&more).replace("'Wheel'", &format!("'{name}'"));
-    let imp = step_import(&text).unwrap();
-    let said = imp.warnings.iter().find(|w| w.starts_with("10000 component(s) state a quantity")).expect("the quantities are said");
-    assert!(said.ends_with(", and 9995 more"), "{}", &said[said.len() - 40..]);
-    assert_eq!(said.matches(&name).count(), 5);
-}
-
-/// A usage with a quantity is written as one record of several types. It is a placement like any
-/// other: the screw is in its assembly, 50 mm to the side, and the message says that the file
-/// states four of them. Written without the quantity, the same file gives the same import.
-#[test]
-fn a_usage_with_a_quantity_places_its_part_and_the_quantity_is_said() {
-    let text = include_str!("../../../../tests/step-regressions/assembly_usage_with_quantity.step");
-    let imp = step_import(text).unwrap();
-    assert_eq!(imp.bodies.len(), 1);
-    assert_eq!(imp.bodies[0].path, ["Assembly", "Screw"]);
-    assert_eq!(imp.bodies[0].instance.as_deref(), Some("Screw:1"));
-    assert!(low_corner(&imp.bodies[0]).dist(Vec3::new(50.0, 0.0, 0.0)) < 1e-6, "{:?}", low_corner(&imp.bodies[0]));
-    assert_eq!(imp.warnings, ["1 component(s) state a quantity, and each is placed once: the file gives 4 pieces of \"Screw\" (#189)"]);
-
-    let complex = "(ASSEMBLY_COMPONENT_USAGE($)NEXT_ASSEMBLY_USAGE_OCCURRENCE()PRODUCT_DEFINITION_RELATIONSHIP('Screw:1','Screw:1','',#12,#23)PRODUCT_DEFINITION_USAGE()QUANTIFIED_ASSEMBLY_COMPONENT_USAGE(#184))";
-    let as_usage = |usage: &str| {
-        let t = text.replace(complex, usage);
-        assert_ne!(t, text);
-        step_import(&t).unwrap()
-    };
-    let simple = as_usage("NEXT_ASSEMBLY_USAGE_OCCURRENCE('Screw:1','Screw:1','',#12,#23,$)");
-    assert!(simple.warnings.is_empty(), "{:?}", simple.warnings);
-    assert_eq!(simple.tree, imp.tree);
-    // The usage with a quantity as a simple record, its own type only.
-    let own = as_usage("QUANTIFIED_ASSEMBLY_COMPONENT_USAGE('Screw:1','Screw:1','',#12,#23,$,#184)");
-    assert_eq!((&own.tree, &own.warnings), (&imp.tree, &imp.warnings));
-
-    // One piece is what a usage without a quantity means; an amount has its unit's name.
-    let measured = |measure: &str| {
-        let t = text.replace("MEASURE_WITH_UNIT(COUNT_MEASURE(4.),#183)", measure);
-        assert_ne!(t, text);
-        let imp = step_import(&t).unwrap();
-        assert_eq!(imp.tree, simple.tree, "{measure}");
-        imp.warnings
-    };
-    assert!(measured("MEASURE_WITH_UNIT(COUNT_MEASURE(1),#183)").is_empty());
-    assert!(measured("MEASURE_WITH_UNIT($,$)").is_empty(), "a quantity that can't be read says nothing");
-    let wire = measured("LENGTH_MEASURE_WITH_UNIT(LENGTH_MEASURE(2.5),#1)");
-    assert!(wire.len() == 1 && wire[0].contains("the file gives 2.5 millimetre of \"Screw\""), "{wire:?}");
-
-    // A dozen is one unit of twelve pieces, however its amount is written, not one piece. An amount
-    // whose unit can't be read is given as that, not as pieces.
-    let of_pieces = |id: u32, name: &str, factor: &str| {
-        format!(
-            "#{id}=(CONVERSION_BASED_UNIT('{name}',#{})NAMED_UNIT(#182));\n#{}=MEASURE_WITH_UNIT(COUNT_MEASURE({factor}),#183);\n",
-            id + 1,
-            id + 1
-        )
-    };
-    let units = of_pieces(900, "dozen", "12.") + &of_pieces(910, "", "12.") + &of_pieces(920, "piece", "1.");
-    for (measure, said) in [
-        ("COUNT_MEASURE(1.),#900", "1 dozen of \"Screw\""),
-        ("RATIO_MEASURE(1.),#900", "1 dozen of \"Screw\""),
-        ("COUNT_MEASURE(1.),#910", "1 of \"Screw\" in a unit that can't be read"),
-        ("MASS_MEASURE(2.5),#999", "2.5 of \"Screw\" in a unit that can't be read"),
-        ("MASS_MEASURE(2.5),$", "2.5 of \"Screw\" in a unit that can't be read"),
-        ("COUNT_MEASURE(4.),#920", "4 pieces of \"Screw\""),
-        ("COUNT_MEASURE(4.),$", "4 pieces of \"Screw\""),
-    ] {
-        let t = text.replace("#184=MEASURE_WITH_UNIT(COUNT_MEASURE(4.),#183)", &format!("{units}#184=MEASURE_WITH_UNIT({measure})"));
-        assert_ne!(t, text);
-        let imp = step_import(&t).unwrap();
-        assert_eq!(imp.tree, simple.tree, "{measure}");
-        assert_eq!(imp.warnings, [format!("1 component(s) state a quantity, and each is placed once: the file gives {said} (#189)")], "{measure}");
-    }
-}
-
-/// The definition of a top part that lists its documents is a top part like any other: the
-/// assembly keeps its structure and its two plates, at 0 and 50 mm, as it does without the
-/// documents.
-#[test]
-fn a_top_part_with_documents_is_a_top_part() {
-    let text = include_str!("../../../../tests/step-regressions/assembly_top_part_with_documents.step");
-    let imp = step_import(text).unwrap();
-    assert!(imp.warnings.is_empty(), "{:?}", imp.warnings);
-    assert_eq!(imp.tree.iter().map(|n| n.name.as_str()).collect::<Vec<_>>(), ["Assembly"]);
-    let corners: Vec<Vec3> = imp.bodies.iter().map(low_corner).collect();
-    assert_eq!(corners.len(), 2);
-    assert!(corners[0].dist(Vec3::ZERO) < 1e-6 && corners[1].dist(Vec3::new(50.0, 0.0, 0.0)) < 1e-6, "{corners:?}");
-    assert!(imp.bodies.iter().all(|b| b.path == ["Assembly", "Plate"]));
-
-    let documents = "PRODUCT_DEFINITION_WITH_ASSOCIATED_DOCUMENTS('design','',#13,#9,(#11))";
-    let plain = text.replace(documents, "PRODUCT_DEFINITION('design','',#13,#9)");
-    assert_ne!(plain, text);
-    assert_same_import(&imp, &step_import(&plain).unwrap());
-    // Its properties are the product's.
-    let property = "#900=PROPERTY_DEFINITION('Finish','',#14);\n#901=REPRESENTATION('',(#902),#5);\n#902=DESCRIPTIVE_REPRESENTATION_ITEM('','zinc');\n#903=PROPERTY_DEFINITION_REPRESENTATION(#900,#901);\n";
-    let imp = step_import(&text.replace(TAIL, &format!("{property}{TAIL}"))).unwrap();
-    assert!(imp.warnings.is_empty(), "{:?}", imp.warnings);
-    assert_ne!(imp.tree[0].metadata, StepMetadata::default());
-}
-
-/// A document kept as a product of its own lists its files with the same kind of definition. It
-/// has no shape and no components: no part of the design, and nothing to warn about.
-#[test]
-fn a_documents_own_definition_is_no_top_part() {
-    let usual = two_instance_assembly();
-    let document = "#900=PRODUCT('D1','Drawing','',(#72));\n#901=PRODUCT_DEFINITION_FORMATION('','',#900);\n\
-                    #902=PRODUCT_DEFINITION_WITH_ASSOCIATED_DOCUMENTS('','',#901,#8,(#903));\n#903=DOCUMENT_FILE('drawing.pdf','','',#904,'',$);\n#904=DOCUMENT_TYPE('');\n";
-    let imp = step_import(&usual.replace(TAIL, &format!("{document}{TAIL}"))).unwrap();
-    assert_same_import(&step_import(&usual).unwrap(), &imp);
 }
 
 /// Three products and the usages given: a file whose products no top-level product may reach.
@@ -8156,48 +7709,6 @@ fn edges_written_off_their_spline_face_carry_their_gap_as_their_tolerance() {
     assert!(refused, "{far:?}");
 }
 
-/// #38418, `box_top_face_above_its_edges.step`: a 20 x 20 x 10 mm box whose top plane stands
-/// 0.0055 mm above the four edges round it, in a file stating 0.00002 mm. A 5 x 5 x 20 box in its
-/// corner is joined to it.
-///
-/// The kernel's body tolerance is half the file's, 1e-5, and its check takes an edge under 1000
-/// times that, 0.01. The reader gives an edge three times its gap, 1.5 times as the kernel holds
-/// it: 0.00825 at 0.0055, which the check takes, and 0.01005 at 0.0067, which it does not. The
-/// check's own trim raised the first to twice the gap, 0.011, and the part was refused with no
-/// advice. Now the reader gives that part the tolerance its edges need, 1.02 x 0.011 / 1000 =
-/// 1.122e-5, and it is joined; the part 0.0067 off is refused and says what to do.
-///
-/// By hand: `20 x 20 x 10 + 5 x 5 x (20 - 10) = 4250`. The top plane moves the volume by at most
-/// its area times the gap, `400 x gap`.
-#[test]
-fn a_box_with_its_top_face_above_its_edges_joins_or_says_that_it_cannot() {
-    let text = include_str!("../../../../tests/step-regressions/box_top_face_above_its_edges.step");
-    assert_eq!(text.matches("10.0055000000").count(), 1, "the top plane's height");
-    let post = box_solid(Vec3::new(0.0, 0.0, 0.0), Vec3::new(5.0, 5.0, 20.0)).unwrap();
-    for (height, gap, sound) in [("10.0000000000", 0.0, true), ("10.0055000000", 0.0055, true), ("10.0067000000", 0.0067, false)] {
-        let imp = step_import(&text.replace("10.0055000000", height)).unwrap();
-        assert_eq!(imp.bodies.len(), 1, "{height}: {:?}", imp.warnings);
-        let part = &imp.bodies[0].body;
-        let says = |words: &str| imp.warnings.iter().any(|w| w.contains(words));
-        assert_eq!(says("edges lie off their faces' surfaces"), gap > 0.0, "{height}: {:?}", imp.warnings);
-        assert_eq!(says("rebuild the faces there so that they meet"), !sound, "{height}: {:?}", imp.warnings);
-        assert_eq!(says("needs repair"), !sound, "{height}: {:?}", imp.warnings);
-        assert_eq!(crate::validation::check_kept(part).is_ok(), sound, "{height}: the part's own check");
-        let joined = boolean(part, &post, BoolOp::Union).and_then(|made| {
-            let made = made.expect("two solids that overlap");
-            crate::validation::check_kept(&made).map(|()| made)
-        });
-        if !sound {
-            let why = joined.err().map(|e| e.to_string()).unwrap_or_default();
-            assert!(why.contains("SMLib's check refuses the result"), "{height}: {why}");
-            continue;
-        }
-        let made = joined.unwrap_or_else(|e| panic!("{height}: {e}"));
-        let volume = measure(&made).unwrap().volume;
-        assert!((volume - 4250.0).abs() <= 400.0 * gap + 1e-6, "{height}: {volume}");
-    }
-}
-
 #[test]
 fn spline_edges_off_their_plane_by_less_than_the_file_states_get_their_closed_form() {
     // 0.8e-6 mm off, inside the file's 1e-6 mm but past the half of it a closed-form pcurve is
@@ -8622,27 +8133,6 @@ fn elliptic_rings_whose_splines_ends_are_a_rounding_apart_are_whole_solids() {
     for (text, faces, want) in [
         (include_str!("../../../../tests/step-regressions/elliptic_ring_ends_a_rounding_apart.step"), 3, 132.398945298),
         (include_str!("../../../../tests/step-regressions/elliptic_ring_stretched_ends_a_rounding_apart.step"), 2, 44.484154720),
-    ] {
-        let imp = step_import(text).unwrap();
-        assert_eq!(imp.bodies.len(), 1, "{:?}", imp.warnings);
-        assert!(imp.bodies[0].closed, "{:?}", imp.warnings);
-        assert!(!imp.warnings.iter().any(|w| w.contains("needs repair")), "{:?}", imp.warnings);
-        let m = measure(&imp.bodies[0].body).unwrap();
-        assert_eq!(m.faces, faces);
-        assert!(rel(m.volume, want) < 1e-6, "volume {} vs {want}: {:?}", m.volume, imp.warnings);
-    }
-}
-
-/// Rings on one closed rational spline surface whose ends lie up to 2e-8 mm apart along both
-/// parameters, as a file written with few digits has them (#38635): farther than a rounding, far
-/// within the file's 1e-5 mm. The one in four faces came in closed with 3.2590 mm³, the stretched
-/// and tilted one in two faces with 63.0660 mm³. The volume is Pappus' 2π · M · π · a · b, times the
-/// stretch, for the ring each was written from.
-#[test]
-fn rings_whose_splines_ends_are_within_the_files_uncertainty_keep_their_volume() {
-    for (text, faces, want) in [
-        (include_str!("../../../../tests/step-regressions/ring_spline_ends_apart.step"), 4, 75.5943),
-        (include_str!("../../../../tests/step-regressions/ring_spline_ends_apart_two_faces.step"), 2, 69.751140239),
     ] {
         let imp = step_import(text).unwrap();
         assert_eq!(imp.bodies.len(), 1, "{:?}", imp.warnings);
@@ -10635,194 +10125,6 @@ fn the_checks_heal_a_shared_import_once_they_end() {
     assert_eq!(issues.iter().filter(|i| i.kind == IssueKind::Repaired).count(), 1);
     let (_, again) = heal_run(&hair, &[IDENTITY, translation([20.0, 0.0, 0.0])], 1);
     assert_eq!(again.map(|h| h.digest()), Some(heals.digest()), "the same heal every time");
-}
-
-/// This thread's import checks wait for it while the guard lives
-/// ([`ImportChecks::defer_on_this_thread`]), as the browser's page's do.
-struct DeferredHere(bool);
-
-impl DeferredHere {
-    fn on() -> DeferredHere {
-        DeferredHere(ImportChecks::defer_on_this_thread(true))
-    }
-}
-
-impl Drop for DeferredHere {
-    fn drop(&mut self) {
-        ImportChecks::defer_on_this_thread(self.0);
-    }
-}
-
-/// The browser's page has no thread for an import's checks: they wait for it
-/// ([`ImportChecks::defer_on_this_thread`]) and its frames run them, a part at a time
-/// ([`ImportChecks::run_deferred`]), from the frame after the import shows. They find and heal
-/// exactly what a run on threads does: the same notes and warnings in the same order, the same
-/// bodies healed and the same digest.
-#[test]
-fn checks_that_wait_for_their_thread_run_between_frames_and_heal_the_same() {
-    let hair = hair_step_body(3e-4, 1e-3);
-    let stretch: M4 = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 2.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
-    let at = [translation([5.0, 0.0, 0.0]), stretch, IDENTITY, translation([0.0, 7.0, 0.0])];
-    let found = |issues: Vec<ImportIssue>, heals: Option<Arc<ImportHeals>>| {
-        let heals = heals.expect("healed");
-        let bodies: Vec<_> = heals.bodies().iter().map(|b| (b.index, b.body.record().clone(), b.face_origin.clone())).collect();
-        (issues, heals.digest(), bodies)
-    };
-    let (issues, heals) = heal_run(&hair, &at, 2);
-    let on_threads = found(issues, heals);
-
-    let _defer = DeferredHere::on();
-    let (jobs, heals) = part_jobs(&hair, &at);
-    let parts = jobs.len();
-    let checks = ImportChecks::start(jobs, heals, 2, None);
-    let stage = |checks: &ImportChecks| checks.progress().map(|p| (p.stage, p.done, p.total));
-    assert_eq!(stage(&checks), Some((ImportCheckStage::Checking, 0, parts)), "the operations panel shows it waiting");
-    assert!(ImportChecks::run_deferred(|| true), "the frame the import shows in runs none of it");
-    assert!(ImportChecks::hold_deferred() && ImportChecks::hold_deferred(), "frames that open a file first run none of it");
-    assert!(ImportChecks::run_deferred(|| true), "nor the frame after them, which draws what they opened");
-    assert_eq!(stage(&checks), Some((ImportCheckStage::Checking, 0, parts)));
-    assert!(ImportChecks::run_deferred(|| false), "a frame out of time still runs one part");
-    assert_eq!(stage(&checks), Some((ImportCheckStage::Checking, 1, parts)));
-    let mut frames = 1;
-    while ImportChecks::run_deferred(|| false) {
-        frames += 1;
-        assert!(frames <= 2 * parts, "the checks end");
-    }
-    // One frame for each part's check and one for the heal of the part they fail; the frame that
-    // takes them together ends the run.
-    assert_eq!(frames, parts + 1);
-    assert!(!checks.is_running());
-    assert!(found((*checks.issues().expect("ended")).clone(), checks.heals()) == on_threads, "the same as on threads");
-}
-
-/// Deferred checks have no thread to wait for: a waiter runs what is left of them there and then,
-/// with the same result, and a waiter that stops leaves the rest for the frames. A Cancel ends
-/// them stopped, keeping nothing, and checks nobody holds any more are dropped without running.
-#[test]
-fn a_waiter_runs_deferred_checks_and_a_cancel_or_a_drop_ends_them() {
-    let hair = hair_step_body(3e-4, 1e-3);
-    let at = [IDENTITY, translation([20.0, 0.0, 0.0])];
-    let (want, want_heals) = heal_run(&hair, &at, 2);
-    let want_digest = want_heals.expect("healed").digest();
-
-    let _defer = DeferredHere::on();
-    let start = || {
-        let (jobs, heals) = part_jobs(&hair, &at);
-        ImportChecks::start(jobs, heals, 2, None)
-    };
-    let checks = start();
-    assert_eq!(checks.wait_until(|| true), ImportCheckWait::Stopped, "a waiter stopped already runs nothing");
-    assert_eq!(checks.progress().map(|p| p.done), Some(0));
-    let mut asked = 0;
-    let one_part = || {
-        asked += 1;
-        asked > 1
-    };
-    assert_eq!(checks.wait_until(one_part), ImportCheckWait::Stopped, "one part, then the waiter stops");
-    assert_eq!(checks.progress().map(|p| p.done), Some(1), "the rest is left for the frames");
-    assert_eq!(checks.wait().as_deref(), Some(&want), "a waiter runs the rest");
-    assert_eq!(checks.heals().map(|h| h.digest()), Some(want_digest));
-    assert!(!ImportChecks::run_deferred(|| true) && !ImportChecks::run_deferred(|| true), "nothing is left for the frames");
-
-    let cancelled = start();
-    cancelled.cancel();
-    assert_eq!(cancelled.wait(), None, "a cancelled run keeps nothing it found");
-    assert!(cancelled.stopped() && cancelled.heals().is_none());
-
-    drop(start());
-    assert!(!ImportChecks::run_deferred(|| true) && !ImportChecks::run_deferred(|| true), "checks nobody holds are not run");
-}
-
-/// A waiter whose own stop token stops while it runs deferred checks stops after that part, as
-/// it would while waiting for a thread: it returns Stopped, the rest is left for the frames, and
-/// the run goes on. The deferred checks run under the run's own tokens, not the waiter's.
-#[test]
-fn a_waiter_stopped_by_its_own_token_leaves_the_deferred_checks() {
-    let hair = hair_step_body(3e-4, 1e-3);
-    let at = [IDENTITY, translation([20.0, 0.0, 0.0])];
-    let (want, _) = heal_run(&hair, &at, 2);
-
-    let _defer = DeferredHere::on();
-    let (jobs, heals) = part_jobs(&hair, &at);
-    let checks = ImportChecks::start(jobs, heals, 2, None);
-    let token = solidcraft_smlib::stop::Stop::new();
-    let stopper = token.clone();
-    let mut asked = 0;
-    // The waiter's closure never says stop: its token stops when the first part is done.
-    let waited = token.within(|| {
-        checks.wait_until(|| {
-            asked += 1;
-            if asked > 1 {
-                stopper.stop();
-            }
-            false
-        })
-    });
-    assert_eq!(waited, ImportCheckWait::Stopped, "the waiter's own token stops it");
-    assert_eq!(checks.progress().map(|p| p.done), Some(1), "the rest is left for the frames");
-    assert!(!checks.cancelling(), "the run goes on");
-    assert_eq!(checks.wait().as_deref(), Some(&want), "a waiter runs the rest");
-}
-
-/// The model that shows an import may let its bodies' kernel forms go before their deferred
-/// checks run (#19629). The checks and the heal run on the forms the read left, as they would
-/// have in the read, not on forms made again from the record, which are not always the same
-/// (a part keeps the form SMLib made of the file).
-#[test]
-fn deferred_checks_run_on_the_forms_the_read_left() {
-    let hair = hair_step_body(3e-4, 1e-3);
-    assert!(crate::validation::failing_check(&hair).unwrap().failure().is_some(), "the check makes the part's SMLib form");
-    let form = hair.smlib.get().expect("the part's SMLib form");
-
-    let _defer = DeferredHere::on();
-    let (jobs, heals) = part_jobs(&hair, &[IDENTITY, translation([20.0, 0.0, 0.0])]);
-    let checks = ImportChecks::start(jobs, heals, 1, None);
-    hair.release_kernel_form();
-    assert!(hair.smlib.get().is_none(), "the model let the form go");
-    let mut frames = 0;
-    while ImportChecks::run_deferred(|| true) {
-        frames += 1;
-        assert!(frames < 10, "the checks end");
-    }
-    assert!(hair.smlib.get().is_some_and(|kept| Arc::ptr_eq(&kept, &form)), "the read's form, not one made again");
-    assert!(checks.heals().is_some(), "healed as before");
-}
-
-/// A read on a thread whose checks wait (the browser's page) gives its parts as read without
-/// checking them in its steps, with their check still to run; run between frames after, the
-/// check finds what a read with no threads finds checking them in its steps.
-#[test]
-fn a_read_whose_checks_wait_gives_its_parts_before_their_check() {
-    let text = lifted_bezier_block(2e-3);
-    let read = |text: &str| {
-        let mut reading = StepReading::with_workers(text, 1).unwrap();
-        let mut steps = 0;
-        while reading.step() {
-            steps += 1;
-        }
-        let jobs = reading.rd.check_jobs.len();
-        (steps, jobs, reading.finish_checking(None).unwrap())
-    };
-    let (inline_steps, jobs, inline) = read(&text);
-    assert!(jobs > 0 && !inline.report.checks.is_running());
-    let inline = settled(inline).unwrap();
-    assert!(inline.report.issues.iter().any(|i| i.kind == IssueKind::NeedsRepair), "{:?}", inline.warnings);
-
-    let _defer = DeferredHere::on();
-    let (steps, _, imp) = read(&text);
-    assert_eq!(steps + jobs, inline_steps, "no step checks a part");
-    assert!(imp.report.checks.is_running(), "the check is still to run");
-    let mut frames = 0;
-    while ImportChecks::run_deferred(|| true) {
-        frames += 1;
-        assert!(frames < 10, "the check ends");
-    }
-    assert!(!imp.report.checks.is_running());
-    let imp = settled(imp).unwrap();
-    assert_eq!(imp.warnings, inline.warnings);
-    assert_eq!(imp.report.issues, inline.report.issues);
-    assert_eq!(imp.bodies.len(), inline.bodies.len());
-    assert!(imp.bodies.iter().zip(&inline.bodies).all(|(a, b)| a.body.record() == b.body.record()));
 }
 
 /// #17708 review: the heal is the part every instance shares, so a placement whose check passed
@@ -12819,8 +12121,9 @@ fn volume_and_centre(target: u64, volume: f64, centre: [f64; 3]) -> String {
 /// warnings (sorted by their words).
 fn stated_issues(text: &str) -> Vec<String> {
     let imp = step_import(text).unwrap();
-    let about = |w: &str| w.contains("the file states") || w.contains("was not checked");
-    let issues: Vec<String> = imp.report.issues.iter().filter(|i| i.kind == IssueKind::File && about(&i.detail)).map(|i| i.detail.clone()).collect();
+    let about = |w: &str| w.contains("the file states");
+    let kinds = [IssueKind::StatedDiffers, IssueKind::StatedNotChecked];
+    let issues: Vec<String> = imp.report.issues.iter().filter(|i| kinds.contains(&i.kind)).map(|i| i.detail.clone()).collect();
     let warned: Vec<&String> = imp.warnings.iter().filter(|w| about(w)).collect();
     assert_eq!(warned, issues.iter().collect::<Vec<_>>(), "the import's warnings say each once");
     issues
@@ -12844,6 +12147,20 @@ fn a_part_that_measures_other_than_its_file_says_is_named() {
         centre.len() == 1 && centre[0].contains("part 'washer'") && centre[0].contains("centre") && centre[0].contains("5.0000 mm away"),
         "{centre:?}"
     );
+    // The words, with the figures of the report's rows; a figure of 0 is no percentage off, and a
+    // part without a name is "a part".
+    let none = volume_and_centre(13, 0.0, [5.0, 0.0, 1.5]);
+    let (rows, _) = stated_rows(&stating(WASHER, &none));
+    let [Some(StatedValue::Number(m)), Some(StatedValue::Point([x, y, z]))] = [rows[0].measured, rows[1].measured] else { panic!("{rows:?}") };
+    let (stated, off) = (1.1 * v, "9.091% off");
+    assert_eq!(volume, [format!("part 'washer': the file states its volume as {stated:.6} mm³; it imported as {m:.6} mm³ ({off})")]);
+    assert_eq!(
+        stated_issues(&stating(&WASHER.replace("PRODUCT('washer','washer'", "PRODUCT('',''"), &none)),
+        [
+            format!("a part: the file states its centre at (5.0000, 0.0000, 1.5000) mm; it imported at ({x:.4}, {y:.4}, {z:.4}) mm, 5.0000 mm away"),
+            format!("a part: the file states its volume as 0.000000 mm³; it imported as {m:.6} mm³")
+        ]
+    );
     // The surface area, stated in square centimetres: 900π mm² is 9π cm².
     let area = |cm2: f64| {
         format!(
@@ -12862,7 +12179,8 @@ fn a_part_that_measures_other_than_its_file_says_is_named() {
 
 /// In an assembly the file states a part's centre in the part's own coordinates: a part placed
 /// turned and moved is checked there, not where the assembly puts it. A figure on the assembly
-/// itself is a total over its placed parts, and is not compared with the assembly's own bodies.
+/// itself is a total over its placed parts: it is not compared with the assembly's own bodies, and
+/// the import says so.
 #[test]
 fn a_placed_parts_centre_is_checked_in_its_own_coordinates() {
     let text = include_str!("../../../../tests/step-conformance/cylinder_placed.step");
@@ -12886,7 +12204,10 @@ fn a_placed_parts_centre_is_checked_in_its_own_coordinates() {
          #302=MEASURE_REPRESENTATION_ITEM('volume measure',VOLUME_MEASURE(1.),#304);\n\
          #304=DERIVED_UNIT((#305));\n#305=DERIVED_UNIT_ELEMENT(#1,3.);\n\
          #306=PROPERTY_DEFINITION_REPRESENTATION(#300,#301);\n";
-    assert_eq!(stated_issues(&stating(text, total)), Vec::<String>::new());
+    assert_eq!(
+        stated_issues(&stating(text, total)),
+        ["1 value the file states was not checked, as this is not supported yet: volume of an assembly"]
+    );
 }
 
 /// A part with a solid the reader could not read is not compared with the figures its file
@@ -12956,8 +12277,8 @@ fn a_part_placed_scaled_is_measured_in_its_own_coordinates() {
 }
 
 /// A body the file hides is not counted in its part's figures (here the washer, the part's only
-/// body: nothing is compared), and a read of one body occurrence, which brings in a piece of the
-/// file, checks nothing.
+/// body: its figures are said not checked), and a read of one body occurrence, which brings in a
+/// piece of the file, checks nothing.
 #[test]
 fn hidden_bodies_and_reads_of_one_body_are_not_checked() {
     let off = stating(WASHER, &volume_and_centre(13, 1237.5 * std::f64::consts::PI, [0.0, 0.0, 1.5]));
@@ -12965,10 +12286,345 @@ fn hidden_bodies_and_reads_of_one_body_are_not_checked() {
     let hidden = stating(&off, "#330=INVISIBILITY((#99));\n");
     let imp = step_import(&hidden).unwrap();
     assert!(imp.bodies.iter().all(|b| b.hidden), "the file hides the washer");
-    assert_eq!(stated_issues(&hidden), Vec::<String>::new());
+    assert_eq!(
+        stated_issues(&hidden),
+        [
+            "part 'washer': its centre the file states was not checked: no visible solid of it came in",
+            "part 'washer': its volume the file states was not checked: no visible solid of it came in"
+        ]
+    );
     let one = step_import_selection_shared(&off, Some(0)).unwrap();
     assert_eq!(one.bodies.len(), 1);
     assert!(!one.warnings.iter().any(|w| w.contains("the file states")), "{:?}", one.warnings);
+    assert_eq!(one.report.stated, None);
+}
+
+/// The rows of the report for `text`, and how many of its products it states nothing for.
+fn stated_rows(text: &str) -> (Vec<StatedCheck>, usize) {
+    let stated = step_import(text).unwrap().report.stated.expect("a whole file read by our reader");
+    (stated.rows, stated.not_stated)
+}
+
+/// A property (`#{id}`…) named `property` on `target` whose representation, in the context
+/// `context`, holds `items`.
+fn stated_property(id: u64, property: &str, target: u64, context: u64, items: &str) -> String {
+    format!(
+        "#{id}=PROPERTY_DEFINITION('{property}','',#{target});\n#{}=REPRESENTATION('',({items}),#{context});\n\
+         #{}=PROPERTY_DEFINITION_REPRESENTATION(#{id},#{});\n",
+        id + 1,
+        id + 2,
+        id + 1
+    )
+}
+
+/// The paths of a report's rows have a limit in memory, and one past it is left out before it is put
+/// together: a part whose name is 8 MiB long, with twenty thousand values, would copy 160 GB. Every
+/// value keeps its row, and a warning names the part by the start of its name.
+#[test]
+fn a_long_path_is_not_put_together_for_every_value() {
+    let name = "N".repeat(8 << 20);
+    let mut text = format!("{HEAD}#8=PRODUCT_DEFINITION_CONTEXT('part definition',#9,'design');\n#9=APPLICATION_CONTEXT('');\n");
+    text += &(block_entities((10, 20, 30)) + &context(20, MILLIMETRES) + &product(50, &name));
+    text += "#60=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#101),#20);\n#61=SHAPE_DEFINITION_REPRESENTATION(#54,#60);\n";
+    let centres: Vec<String> = (0..20_000).map(|k| format!("#{}", 200_000 + k)).collect();
+    text += &stated_property(900, "geometric validation property", 54, 20, &centres.join(","));
+    for (k, id) in centres.iter().enumerate() {
+        text += &format!("{id}=CARTESIAN_POINT('centre point',(5.,10.,{}.));\n", 1000 + k);
+    }
+    text += TAIL;
+    let imp = step_import(&text).unwrap();
+    let stated = imp.report.stated.unwrap();
+    assert_eq!((stated.count(StatedStatus::Differs), stated.rows.len(), stated.not_stated), (20_000, 20_000, 0));
+    // Three paths of 8 MiB fit in 32 MiB with what holds them, a fourth does not.
+    let with_path: Vec<usize> = stated.rows.iter().enumerate().filter(|(_, r)| !r.path.is_empty()).map(|(k, _)| k).collect();
+    assert_eq!(with_path, [0, 1, 2]);
+    assert!(stated.rows[..3].iter().all(|r| r.path == [name.as_str()]));
+    let warned = imp.warnings.iter().filter(|w| w.starts_with(&format!("part '{}': the file states its centre at", "N".repeat(200))));
+    assert_eq!(warned.count(), 20_000);
+}
+
+/// The acceptance test of #36633: a block of 10 × 20 × 30 has a volume of 6000, an area of
+/// 2 (200 + 300 + 600) = 2200 and its centre at (5, 10, 15) from its lower corner. The same numbers
+/// in a file in cm or inches are 10 and 25.4 times as large in mm, as is the block, so all three
+/// match, each with what the file states in mm.
+#[test]
+fn a_blocks_figures_match_in_millimetres_centimetres_and_inches() {
+    for (unit, mm) in [(MILLIMETRES, 1.0), ("(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.CENTI.,.METRE.))", 10.0), (INCHES, 25.4)] {
+        let mut text = format!("{HEAD}#8=PRODUCT_DEFINITION_CONTEXT('part definition',#9,'design');\n#9=APPLICATION_CONTEXT('');\n");
+        text += &(block_entities((10, 20, 30)) + &context(20, unit) + &product(50, "Block"));
+        text += "#60=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#101),#20);\n#61=SHAPE_DEFINITION_REPRESENTATION(#54,#60);\n";
+        text += &stated_property(900, "geometric validation property", 54, 20, "#910,#911,#912");
+        text += "#910=MEASURE_REPRESENTATION_ITEM('volume measure',VOLUME_MEASURE(6000.),#920);\n\
+                 #911=MEASURE_REPRESENTATION_ITEM('surface area measure',AREA_MEASURE(2200.),#922);\n\
+                 #912=CARTESIAN_POINT('centre point',(5.,10.,15.));\n\
+                 #920=DERIVED_UNIT((#921));\n#921=DERIVED_UNIT_ELEMENT(#22,3.);\n\
+                 #922=DERIVED_UNIT((#923));\n#923=DERIVED_UNIT_ELEMENT(#22,2.);\n";
+        text += TAIL;
+        let imp = step_import(&text).unwrap();
+        assert!(imp.warnings.is_empty(), "{:?}", imp.warnings);
+        let (rows, not_stated) = stated_rows(&text);
+        assert_eq!(not_stated, 0);
+        let expected = [
+            (StatedQuantity::Volume, vec![6000.0 * mm * mm * mm]),
+            (StatedQuantity::SurfaceArea, vec![2200.0 * mm * mm]),
+            (StatedQuantity::Centre, vec![5.0 * mm, 10.0 * mm, 15.0 * mm]),
+        ];
+        assert_eq!(rows.len(), expected.len(), "{rows:?}");
+        for (row, (quantity, figures)) in rows.iter().zip(expected) {
+            assert_eq!((row.scope, row.status, row.quantity, row.reason, row.count), (StatedScope::Part, StatedStatus::Matches, quantity, None, 1));
+            assert_eq!(row.path, ["Block"]);
+            let numbers = |v: Option<StatedValue>| match v {
+                Some(StatedValue::Number(x)) => vec![x],
+                Some(StatedValue::Point(p)) => p.to_vec(),
+                None => Vec::new(),
+            };
+            for (what, found) in [("stated", numbers(row.stated)), ("measured", numbers(row.measured))] {
+                assert!(found.len() == figures.len() && found.iter().zip(&figures).all(|(a, b)| rel(*a, *b) < 1e-9), "{what}: {row:?}");
+            }
+            assert!(row.deviation.is_some_and(|d| d >= 0.0 && row.limit.is_some_and(|l| d < 1e-6 * l)), "{row:?}");
+        }
+    }
+}
+
+/// The table of #36633's concept: a plate of 40 × 30 × 12 mm with two 6 mm bores has a volume of
+/// 14400 − 2·π·3²·12 = 13721.4159 mm³. Stated so, it matches; stated 2 % larger, it is 0.02/1.02 =
+/// 1.961 % off; stated without a unit, it is not checked, and the import says so.
+#[test]
+fn a_stated_volume_matches_differs_or_is_not_checked() {
+    let bore = |x: f64| cylinder(Vec3::new(x, 15.0, -1.0), Vec3::new(0.0, 0.0, 1.0), 3.0, 14.0).unwrap();
+    let plate = box_solid(Vec3::ZERO, Vec3::new(40.0, 30.0, 12.0)).unwrap();
+    let plate = [10.0, 30.0].iter().fold(plate, |plate, x| boolean(&plate, &bore(*x), BoolOp::Cut).unwrap().unwrap());
+    let volume = 14400.0 - 216.0 * std::f64::consts::PI;
+    let text = step_export(&[&plate], "Plate").unwrap();
+    let id = |entity: &str| -> u64 {
+        let line = text.lines().find(|l| l.contains(entity)).unwrap_or_else(|| panic!("no {entity}"));
+        line[1..line.find('=').unwrap()].trim().parse().unwrap()
+    };
+    let (shape, context) = (id("PRODUCT_DEFINITION_SHAPE("), id("GLOBAL_UNIT_ASSIGNED_CONTEXT"));
+    let stated = |volume: f64, unit: &str| {
+        let item = format!("#90010=MEASURE_REPRESENTATION_ITEM('volume measure',VOLUME_MEASURE({volume:?}),{unit});\n");
+        let units = "#90020=DERIVED_UNIT((#90021));\n#90021=DERIVED_UNIT_ELEMENT(#90022,3.);\n\
+                     #90022=(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.));\n";
+        stating(&text, &(stated_property(90000, "geometric validation property", shape, context, "#90010") + &item + units))
+    };
+    let row = |text: &str| {
+        let (rows, _) = stated_rows(text);
+        assert_eq!(rows.len(), 1, "{rows:?}");
+        assert_eq!((rows[0].quantity, rows[0].scope), (StatedQuantity::Volume, StatedScope::Part));
+        rows[0].clone()
+    };
+    let number = |v: Option<StatedValue>| if let Some(StatedValue::Number(x)) = v { x } else { f64::NAN };
+
+    let right = stated(volume, "#90020");
+    let matched = row(&right);
+    assert_eq!((matched.status, matched.reason), (StatedStatus::Matches, None));
+    assert!(rel(number(matched.stated), 13721.4159) < 1e-8 && rel(number(matched.measured), 13721.4159) < 1e-6, "{matched:?}");
+    assert!(rel(matched.limit.unwrap(), 13.7214159) < 1e-6, "a thousandth: {matched:?}");
+    assert_eq!(stated_issues(&right), Vec::<String>::new());
+
+    let large = stated(1.02 * volume, "#90020");
+    let off = row(&large);
+    assert_eq!((off.status, off.reason), (StatedStatus::Differs, None));
+    // 0.02 × 13721.4159 = 274.4283 mm³ off.
+    assert!((off.deviation.unwrap() - 274.4283).abs() < 1e-2 && off.deviation > off.limit, "{off:?}");
+    let warned = stated_issues(&large);
+    assert!(warned.len() == 1 && warned[0].contains("the file states its volume as 13995.84") && warned[0].contains("(1.961% off)"), "{warned:?}");
+
+    // No unit at all, and one the file does not hold: the right figure is no match without one.
+    for unit in ["$", "#99999"] {
+        let bare = stated(volume, unit);
+        let unread = row(&bare);
+        assert_eq!((unread.status, unread.reason), (StatedStatus::NotChecked, Some(StatedReason::UnitNotRead)));
+        assert_eq!((unread.stated, unread.measured, unread.deviation, unread.limit), (None, None, None, None));
+        let warned = stated_issues(&bare);
+        assert!(warned.len() == 1 && warned[0].ends_with("its volume the file states was not checked: its unit could not be read"), "{warned:?}");
+    }
+}
+
+/// What a file states for an assembly, for one placement and for one of a part's faces is a row
+/// that says where and that it was not checked, whether it is right or not. The products the file
+/// states nothing for are counted, not passed.
+#[test]
+fn values_of_assemblies_placements_and_faces_are_not_checked() {
+    let of_assembly = |children: u32| {
+        stating(
+            &two_instance_assembly(),
+            &(stated_property(900, "assembly validation property", 74, 30, "#910")
+                + &format!("#910=VALUE_REPRESENTATION_ITEM('number of children',COUNT_MEASURE({children}.));\n")),
+        )
+    };
+    // The assembly has two children, whichever number the file states.
+    for children in [2, 3] {
+        let (rows, not_stated) = stated_rows(&of_assembly(children));
+        assert_eq!(rows.len(), 1, "{rows:?}");
+        let row = &rows[0];
+        assert_eq!((row.scope, row.quantity, row.status), (StatedScope::Assembly, StatedQuantity::ChildCount, StatedStatus::NotChecked));
+        assert_eq!((row.reason, row.path.as_slice()), (Some(StatedReason::KindNotSupported), &["Assembly".to_string()][..]));
+        assert_eq!(not_stated, 1, "the block");
+        assert_eq!(
+            stated_issues(&of_assembly(children)),
+            ["1 value the file states was not checked, as this is not supported yet: number of children"]
+        );
+    }
+
+    let mut text = stated_property(900, "geometric validation property", 611, 30, "#910");
+    text += &stated_property(903, "geometric validation property", 907, 20, "#910,#911");
+    text += "#907=SHAPE_ASPECT('','',#54,.T.);\n#910=CARTESIAN_POINT('centre point',(1.,2.,3.));\n\
+             #911=CARTESIAN_POINT('bounding box corner point',(0.,0.,0.));\n";
+    let text = stating(&two_instance_assembly(), &text);
+    let (rows, not_stated) = stated_rows(&text);
+    let found: Vec<_> = rows.iter().map(|r| (r.scope, r.path.join("/"), r.quantity, r.name.as_str(), r.stated, r.reason)).collect();
+    let block = || "Assembly/Block".to_string();
+    // The placement states its centre in the assembly's mm, the face in the part's cm.
+    let (at, on) = (Some(StatedValue::Point([1.0, 2.0, 3.0])), Some(StatedValue::Point([10.0, 20.0, 30.0])));
+    assert_eq!(
+        found,
+        [
+            (StatedScope::Placement, block(), StatedQuantity::Centre, "", at, Some(StatedReason::ScopeNotSupported)),
+            (StatedScope::Geometry, block(), StatedQuantity::Centre, "", on, Some(StatedReason::ScopeNotSupported)),
+            (StatedScope::Geometry, block(), StatedQuantity::Other, "bounding box corner point", None, Some(StatedReason::KindNotSupported)),
+        ]
+    );
+    assert!(rows.iter().all(|r| r.status == StatedStatus::NotChecked && r.measured.is_none()));
+    assert_eq!(not_stated, 1, "the assembly: the block has a value for one of its faces");
+    assert_eq!(
+        stated_issues(&text),
+        [
+            "3 values the file states were not checked, as this is not supported yet: `bounding box corner point`, centre of a placement, centre of a single solid or face"
+        ]
+    );
+    // A file that states nothing has no rows and no warning, and says how much that is.
+    assert_eq!(stated_rows(&two_instance_assembly()), (Vec::new(), 2));
+}
+
+/// The report counts the parts a file has and those it states each value for (#40826): a part placed
+/// twice is one part, two volumes for it are one part's, a value of the assembly is none of its
+/// parts', a part of surfaces can't have a volume, and a solid outside every product is no part.
+#[test]
+fn the_report_counts_the_parts_a_file_states_each_value_for() {
+    let parts = |text: &str| step_import(text).unwrap().report.stated.expect("a whole file read by our reader").parts;
+    let one_solid = StatedParts { all: 1, with_solids: 1, ..StatedParts::default() };
+    let assembly = two_instance_assembly();
+    assert_eq!(parts(&assembly), one_solid, "the assembly has no bodies of its own");
+
+    let items = "#920=MEASURE_REPRESENTATION_ITEM('volume measure',VOLUME_MEASURE(1.),$);\n\
+                 #921=MEASURE_REPRESENTATION_ITEM('independent surface area measure',AREA_MEASURE(1.),$);\n\
+                 #922=CARTESIAN_POINT('centre point',(1.,2.,3.));\n";
+    let of = |target: u64| stating(&assembly, &(stated_property(900, "geometric validation property", target, 20, "#920,#920,#921,#922") + items));
+    assert_eq!(parts(&of(54)), StatedParts { volume: 1, area: 1, centre: 1, ..one_solid }, "of the block, read or not");
+    assert_eq!(parts(&of(74)), one_solid, "of the assembly");
+
+    let sheets = of(54).replace("MANIFOLD_SOLID_BREP('Cube',#100)", "SHELL_BASED_SURFACE_MODEL('Cube',(#100))").replace("CLOSED_SHELL", "OPEN_SHELL");
+    assert!(sheets.contains("SHELL_BASED_SURFACE_MODEL('Cube'"));
+    assert_eq!(parts(&sheets), StatedParts { all: 1, area: 1, centre: 1, ..StatedParts::default() });
+
+    let bare =
+        format!("{HEAD}{}{}#60=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#101),#20);\n{TAIL}", block_entities((1, 2, 3)), context(20, MILLIMETRES));
+    assert_eq!(parts(&bare), StatedParts { loose_bodies: 1, ..StatedParts::default() });
+
+    // An annotation listed with the block is no body, so its part is whole without it; a solid that
+    // can't be read is missing at both places of the part.
+    let listed = |item: &str, entity: &str| stating(&of(54).replace("(#101,#65)", &format!("(#101,#65,{item})")), entity);
+    let annotated = listed("#930", "#930=TESSELLATED_ANNOTATION_OCCURRENCE('',(),#931);\n");
+    let whole = StatedParts { volume: 1, area: 1, centre: 1, ..one_solid };
+    assert!(step_import(&annotated).unwrap().warnings.iter().any(|w| w.contains("TESSELLATED_ANNOTATION_OCCURRENCE")));
+    assert_eq!(parts(&annotated), whole);
+    assert_eq!(parts(&listed("#940", "#940=MANIFOLD_SOLID_BREP('',#941);\n")), StatedParts { missing_bodies: 2, ..whole });
+}
+
+/// What a part's shape lists and the file does not hold, or holds as a solid of a kind that is not
+/// read, may be a body: a warning says so, and it counts as missing at both places of the part
+/// (#40826). An entry that is left out, and what is linked to a shape without being one, is none.
+#[test]
+fn what_a_shape_lists_and_gives_no_body_is_missing() {
+    let read = |list: &str, entities: &str| {
+        let text = stating(&two_instance_assembly().replace("(#101,#65)", &format!("(#101,#65{list})")), entities);
+        let import = step_import(&text).unwrap();
+        assert_eq!(import.bodies.len(), 2, "the block at its two places");
+        let lost = import.report.issues.iter().filter(|i| i.kind == IssueKind::NotImported).map(|i| i.detail.clone()).collect::<Vec<_>>();
+        (import.report.stated.unwrap().parts, lost)
+    };
+    let whole = StatedParts { all: 1, with_solids: 1, ..StatedParts::default() };
+    let link = |to: u64| format!("#950=SHAPE_REPRESENTATION_RELATIONSHIP('','',#60,#{to});\n");
+    for (list, entities) in [("", ""), (",$,*", ""), ("", &*(link(951) + "#951=DRAUGHTING_MODEL('',(),#20);\n"))] {
+        assert_eq!(read(list, entities), (whole, Vec::new()), "{list} {entities}");
+    }
+    let listed = |n: usize| {
+        format!("product 'Block', shape #60: not imported: {n} item(s) it lists are missing or can't be read, so a body may be missing (×2)")
+    };
+    let shape = "product 'Block', shape #951: not imported: it is missing or can't be read, so a body may be missing (×2)";
+    let rod = |more: &str| format!("solid 'Rod': not imported: a body given as CSG_SOLID can't be read yet{more} (×2)");
+    let csg = |id: u64, name: &str| format!("#{id}=CSG_SOLID('{name}',#999);\n");
+    for (list, entities, missing, warning) in [
+        (",#940", "", 2, listed(1)),
+        (",#940,5.,(#101)", "", 6, listed(3)),
+        (",#940", "#940=MAPPED_ITEM('',#941,#65);\n", 2, listed(1)),
+        ("", &*link(951), 2, shape.to_owned()),
+        ("", &*(link(951) + "#951=ADVANCED_BREP_SHAPE_REPRESENTATION('',$,#20);\n"), 2, shape.to_owned()),
+        (",#940", &*csg(940, "Rod"), 2, rod("")),
+        (",#940,#941,#942", &*(csg(940, "Rod") + &csg(941, "Bar") + &csg(942, "Pin")), 6, rod(" (and 2 more of shape #60)")),
+        (",#940", "#940=(GEOMETRIC_REPRESENTATION_ITEM()REPRESENTATION_ITEM('Rod')SOLID_MODEL()SOLID_REPLICA(#101,$));\n", 2, String::new()),
+    ] {
+        let (parts, lost) = read(list, entities);
+        assert_eq!(parts, StatedParts { missing_bodies: missing, ..whole }, "{list} {entities}");
+        assert!(lost.len() == 1 && (warning.is_empty() || lost[0] == warning), "{lost:?}");
+    }
+}
+
+/// An import kept for the next time has its rows, and a report saved before there were any reads as
+/// one that has none.
+#[test]
+fn a_kept_import_keeps_what_came_of_the_stated_values() {
+    let v = 1125.0 * std::f64::consts::PI;
+    for text in [stating(WASHER, &volume_and_centre(13, 1.1 * v, [0.0, 0.0, 1.5])), WASHER.to_string()] {
+        let read = step_import(&text).unwrap();
+        let stated = read.report.stated.clone().unwrap();
+        assert_eq!((stated.rows.len(), stated.not_stated), if text == WASHER { (0, 1) } else { (2, 0) });
+        let kept = super::store::decode(&super::store::encode(&read).unwrap()).unwrap();
+        // The limit and the counts of parts are of a fresh read alone: nothing asks a kept one for them.
+        assert!(stated.limit == 1e-3 && stated.parts.all == 1, "{stated:?}");
+        assert_eq!(kept.report.stated, Some(StatedChecks { limit: 0.0, parts: StatedParts::default(), ..stated }));
+        let mut old = serde_json::to_value(&read.report).unwrap();
+        assert!(old.as_object_mut().unwrap().remove("stated").is_some());
+        assert_eq!(serde_json::from_value::<ImportReport>(old).unwrap().stated, None);
+    }
+}
+
+/// A part that comes in as a mesh is not checked, though the box of triangles measures the 6 mm³
+/// the file states: a mesh is not the shape its figures were measured on.
+#[test]
+fn a_part_that_came_in_as_a_mesh_is_not_checked() {
+    let mut volume = stated_property(900, "geometric validation property", 54, 20, "#910");
+    volume += "#910=MEASURE_REPRESENTATION_ITEM('volume measure',VOLUME_MEASURE(6.),#920);\n\
+               #920=DERIVED_UNIT((#921));\n#921=DERIVED_UNIT_ELEMENT(#22,3.);\n";
+    let text = stating(&tessellated_plate(MILLIMETRES, BOX_SOLID), &volume);
+    let (rows, _) = stated_rows(&text);
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!((rows[0].status, rows[0].reason, rows[0].measured), (StatedStatus::NotChecked, Some(StatedReason::MeshBody), None));
+    assert_eq!(rows[0].stated, Some(StatedValue::Number(6.0)));
+    assert_eq!(stated_issues(&text), ["part 'Plate': its volume the file states was not checked: some of its bodies are meshes"]);
+}
+
+/// A file can state values for any number of parts it gives no shape for, or that cannot be read:
+/// each has its row, and the warnings name the first hundred and count the rest.
+#[test]
+fn thousands_of_unread_values_do_not_become_thousands_of_warnings() {
+    let many: String = (0..150)
+        .map(|k| {
+            let id = 10_000 + 20 * k;
+            let item = format!("#{}=MEASURE_REPRESENTATION_ITEM('volume measure',VOLUME_MEASURE(1.),$);\n", id + 10);
+            product(id, &format!("Part {k:03}"))
+                + &stated_property(id + 5, "geometric validation property", id + 4, 5, &format!("#{}", id + 10))
+                + &item
+        })
+        .collect();
+    let text = stating(WASHER, &many);
+    let (rows, _) = stated_rows(&text);
+    assert_eq!(rows.len(), 150);
+    assert!(rows.iter().all(|r| r.status == StatedStatus::NotChecked && r.reason == Some(StatedReason::UnitNotRead)));
+    let warned = stated_issues(&text);
+    assert_eq!(warned.len(), 101, "{warned:?}");
+    assert!(warned.contains(&"50 more values the file states were not checked".to_string()), "{warned:?}");
 }
 
 /// #25511: a solid whose curved wall is a surface of revolution written as two 180-degree
@@ -14464,7 +14120,7 @@ fn a_kept_import_reuses_exact_mass_properties_bounds_and_step_reading_across_val
     {
         let mut entries = store.entries.lock().unwrap();
         for bytes in entries.values_mut() {
-            *bytes = b"SCSTEPI5corrupt".to_vec();
+            *bytes = b"SCSTEPI4corrupt".to_vec();
         }
     }
     let recovered = super::with_import_store(store.clone(), || step_import_shared(&text)).unwrap();
@@ -14579,245 +14235,6 @@ fn step_import_skips_an_oversized_identifier_for_a_valid_fallback() {
     let imp = step_import(&text).unwrap();
     let root = imp.tree.first().expect("a root product");
     assert_eq!(root.metadata.part_number, "R-77", "the drawing number is the fallback when the product id exceeds the metadata limit");
-}
-
-/// A property of `of` as `#base` to `#base + 3`, with the value `item` (#base + 3).
-fn property(base: u64, name: &str, of: &str, item: &str) -> String {
-    format!(
-        "#{base}=PROPERTY_DEFINITION('{name}',$,{of});\n#{}=PROPERTY_DEFINITION_REPRESENTATION(#{base},#{});\n#{1}=REPRESENTATION('',(#{}),#20);\n#{2}={item};\n",
-        base + 1,
-        base + 2,
-        base + 3
-    )
-}
-
-/// What the import says it made of each attribute, by name.
-fn fates(attributes: &FileAttributes) -> Vec<(&str, AttributeFate)> {
-    attributes.listed.iter().map(|a| (a.name.as_str(), a.fate)).collect()
-}
-
-/// Every attribute, part number and material value of a file is listed with what became of it
-/// (#36637): a text of the part is in its metadata, its material in its body, and each other one
-/// has its reason. What is given twice is counted once as kept.
-#[test]
-fn every_attribute_a_file_states_says_what_became_of_it() {
-    use AttributeFate::{Material, Metadata, Property, Unused};
-    let text = |value: &str| format!("DESCRIPTIVE_REPRESENTATION_ITEM('','{value}')");
-    let long = "x".repeat(5000);
-    let more = property(800, "coating", "#50", &text("ZnNi"))
-        + &property(810, "coating", "#50", &text("Zn"))
-        + &property(820, "coat thickness", "#50", "MEASURE_REPRESENTATION_ITEM('',LENGTH_MEASURE(0.02),#855)")
-        + &property(830, "license", "#50", &text("MIT"))
-        + &property(840, &"n".repeat(200), "#50", &text("x"))
-        + &property(850, "note", "#50", &text(&long))
-        + "#855=(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.));\n"
-        + &property(860, "coating", "#865", &text("none"))
-        + "#865=SHAPE_ASPECT('','',#54,.T.);\n"
-        + &material_property(700, "#50", "Steel", "7850.")
-        + &property(870, "material property", "#50", "MEASURE_REPRESENTATION_ITEM('expansion',RATIO_MEASURE(1.2E-05),#875)")
-            .replace("$", "'thermal expansion'")
-        + "#875=DERIVED_UNIT((#876));\n#876=DERIVED_UNIT_ELEMENT(#877,-1.);\n#877=(NAMED_UNIT(*)SI_UNIT($,.KELVIN.)THERMODYNAMIC_TEMPERATURE_UNIT());\n"
-        + "#880=MATERIAL_DESIGNATION('1.4301',(#50));\n"
-        + &MATERIAL_UNITS.lines().skip(2).map(|line| format!("{line}\n")).collect::<String>();
-    let file = product_with_metadata().replace(TAIL, &(more + TAIL));
-    let imp = step_import(&file).unwrap();
-    let meta = &imp.tree[0].metadata;
-    assert_eq!(meta.properties.get("coating").map(String::as_str), Some("ZnNi"));
-    assert_eq!(imp.bodies[0].material, file_material("Steel", 7.85));
-
-    let listed = &imp.attributes.listed;
-    let fate = |name: &str| listed.iter().filter(|a| a.name == name).map(|a| a.fate).collect::<Vec<_>>();
-    // `material` is also what the designation is called: the part's text, then the designation.
-    for (name, expected) in [
-        ("drawing_number", vec![Property(0)]),
-        ("material", vec![Metadata(0), Unused(AttributeUnused::MaterialForm)]),
-        ("material name", vec![Material(0)]),
-        ("density", vec![Material(0)]),
-        ("thermal expansion", vec![Unused(AttributeUnused::MaterialValue)]),
-        ("coating", vec![Property(0), Unused(AttributeUnused::OtherValueKept), Unused(AttributeUnused::OtherValueKept)]),
-        ("coat thickness", vec![Unused(AttributeUnused::NotText)]),
-        ("license", vec![Unused(AttributeUnused::ReservedName)]),
-        ("note", vec![Unused(AttributeUnused::ValueNotUsable)]),
-        ("part_number", vec![Metadata(0)]),
-        ("revision", vec![Metadata(0)]),
-        // The part's own, the product's and the formation's.
-        ("description", vec![Metadata(0), Unused(AttributeUnused::OtherValueKept), Unused(AttributeUnused::OtherValueKept)]),
-    ] {
-        assert_eq!(fate(name), expected, "{name}");
-    }
-    assert_eq!(fate(&"n".repeat(200)), [Unused(AttributeUnused::NameNotUsable)]);
-    let total: usize = imp.attributes.counts.iter().map(|(_, n)| n).sum();
-    assert_eq!((listed.len(), total), (18, 18), "{listed:#?}");
-
-    let row = |name: &str| listed.iter().find(|a| a.name == name).unwrap();
-    let thickness = row("coat thickness");
-    assert_eq!((thickness.value.clone(), thickness.unit.as_deref()), (Some(AttributeValue::Measure(0.02)), Some("millimetre")));
-    assert_eq!((thickness.part.as_str(), thickness.on, thickness.class), ("Bracket", AttributeOn::Part, AttributeClass::User));
-    let expansion = row("thermal expansion");
-    assert_eq!((expansion.value.clone(), expansion.unit.as_deref()), (Some(AttributeValue::Measure(1.2e-5)), Some("kelvin^-1")));
-    let Some(AttributeValue::Text(note)) = &row("note").value else { panic!("the note is a text") };
-    assert!(note.len() < 1100 && note.ends_with("x…"), "a long text is cut: {} bytes", note.len());
-
-    // Kept with the import, as the list a read of the kept import answers with.
-    let kept = super::store::decode(&super::store::encode(&imp).unwrap()).unwrap();
-    assert_eq!(kept.attributes, imp.attributes);
-    // A file that states nothing has none.
-    let plain = step_export(&[&box_solid(Vec3::ZERO, Vec3::new(1.0, 1.0, 1.0)).unwrap()], "plain").unwrap();
-    assert_eq!(step_import(&plain).unwrap().attributes, FileAttributes::default());
-}
-
-/// Each part's attributes go by its own component and body: a material two parts share by name is
-/// each one's own, an attribute of a placement is on no part, and one of a part the file does not
-/// place has no component. A read of one body lists those of its part alone.
-#[test]
-fn attributes_are_told_by_part_and_for_one_body() {
-    use AttributeFate::{Material, Property, Unused};
-    let text = |value: &str| format!("DESCRIPTIVE_REPRESENTATION_ITEM('','{value}')");
-    let mut t = String::from(HEAD) + &cube_entities() + &context(20, "(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.))") + MATERIAL_UNITS;
-    t += &(product(50, "Steel part") + &product(70, "Light part") + &product(90, "Unplaced"));
-    t += "#60=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#101),#20);\n#61=SHAPE_DEFINITION_REPRESENTATION(#54,#60);\n\
-          #81=SHAPE_DEFINITION_REPRESENTATION(#74,#60);\n";
-    t += &(material_property(700, "#50", "Alloy", "7000.") + &material_property(720, "#70", "Alloy", "2000."));
-    t += &(property(800, "colour code", "#50", &text("RAL 7035")) + &property(810, "colour code", "#70", &text("RAL 9005")));
-    t += &(property(820, "colour code", "#90", &text("none")) + &property(830, "count", "#70", "INTEGER_REPRESENTATION_ITEM('',2)"));
-    t += TAIL;
-    let imp = step_import(&t).unwrap();
-    let by_part = |part: &str| imp.attributes.listed.iter().filter(|a| a.part == part).map(|a| (a.name.as_str(), a.fate)).collect::<Vec<_>>();
-    let steel = [("material name", Material(0)), ("density", Material(0)), ("colour code", Property(0))];
-    assert_eq!(by_part("Steel part"), steel);
-    let light = [("material name", Material(1)), ("density", Material(1)), ("colour code", Property(1)), ("count", Unused(AttributeUnused::NotText))];
-    assert_eq!(by_part("Light part"), light);
-    assert_eq!(by_part("Unplaced"), [("colour code", Unused(AttributeUnused::NoComponent))]);
-
-    let one = step_import_selection_shared(&t, Some(1)).unwrap();
-    assert_eq!(fates(&one.attributes).iter().map(|(name, _)| *name).collect::<Vec<_>>(), ["material name", "density", "colour code", "count"]);
-    assert!(one.attributes.listed.iter().all(|a| a.part == "Light part"));
-    assert_eq!(one.attributes.listed[0].fate, Material(0), "the one body it brings in");
-}
-
-/// Thousands of properties that are left out for one reason share one warning, are all counted
-/// and only the first of them listed, long names and values cut: the list a hostile file gives
-/// stays short (#36637).
-#[test]
-fn thousands_of_attributes_are_counted_and_the_first_listed() {
-    let name = "é".repeat(2000);
-    let mut more = format!(
-        "#900=(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.));\n#901=DESCRIPTIVE_REPRESENTATION_ITEM('','{}');\n#902=REPRESENTATION('',(#901),#20);\n",
-        "ü".repeat(20_000)
-    );
-    const EACH: usize = 3000;
-    for k in 0..EACH as u64 {
-        more += &property(10_000 + 10 * k, &format!("{k} {name}"), "#50", "MEASURE_REPRESENTATION_ITEM('',LENGTH_MEASURE(0.02),#900)");
-        let note = 100_000 + 10 * k;
-        more += &format!("#{note}=PROPERTY_DEFINITION('note {k}',$,#50);\n#{}=PROPERTY_DEFINITION_REPRESENTATION(#{note},#902);\n", note + 1);
-    }
-    let imp = step_import(&product_with_metadata().replace(TAIL, &(more + TAIL))).unwrap();
-    let count = |why| imp.attributes.counts.iter().find(|(fate, _)| *fate == AttributeFate::Unused(why)).map(|(_, n)| *n);
-    assert_eq!(count(AttributeUnused::NotText), Some(EACH));
-    // The first of the measures, and then the first of the texts, which are left out for another reason.
-    let listed = |why| imp.attributes.listed.iter().filter(|a| a.fate == AttributeFate::Unused(why)).count();
-    assert_eq!(listed(AttributeUnused::NotText), FileAttributes::LISTED);
-    assert_eq!(listed(AttributeUnused::ValueNotUsable), FileAttributes::LISTED_EACH);
-    assert!(imp.attributes.listed.iter().all(|a| a.name.len() <= 260));
-    let grouped: Vec<&String> = imp.warnings.iter().filter(|w| w.contains("no text value")).collect();
-    let [one] = grouped[..] else { panic!("one warning for all of them: {}", grouped.len()) };
-    assert!(one.starts_with("3000 properties have no text value; skipped: `0 é") && one.ends_with(" …") && one.len() < 1000, "{one}");
-}
-
-/// A shape aspect's material is on the body that has it, whichever of the aspect's solids that is
-/// (#36637 review): the first one here has another aspect's material, and a surface model comes in as
-/// its shells, a closed one beside an open one, each a body of its own.
-#[test]
-fn a_shape_aspects_material_is_found_on_any_of_its_bodies() {
-    use AttributeFate::{Material, Unused};
-    let aspect = |id: u64, items: &str| {
-        format!(
-            "#{id}=SHAPE_ASPECT('','',#54,.F.);\n#{}=PROPERTY_DEFINITION('','',#{id});\n#{}=SHAPE_REPRESENTATION('',({items}),#20);\n\
-             #{}=SHAPE_DEFINITION_REPRESENTATION(#{0},#{1});\n",
-            id + 1,
-            id + 2,
-            id + 3
-        )
-    };
-    let read = |entities: &str| {
-        let head = String::from(HEAD) + &cube_entities() + &context(20, "(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.))");
-        let imp = step_import(&(head + MATERIAL_UNITS + &product(50, "Plate") + entities + TAIL)).unwrap();
-        let bodies: Vec<_> = imp.bodies.iter().map(|b| (b.source_item, b.material.clone())).collect();
-        let fates: Vec<_> = imp.attributes.listed.iter().map(|a| a.fate).collect();
-        (bodies, fates)
-    };
-    let two = "#102=MANIFOLD_SOLID_BREP('',#100);\n#60=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#101,#102),#20);\n\
-               #61=SHAPE_DEFINITION_REPRESENTATION(#54,#60);\n"
-        .to_string()
-        + &aspect(40, "#101")
-        + &aspect(45, "#101,#102")
-        + &material_property(700, "#40", "Brass", "8500.")
-        + &material_property(720, "#45", "Steel", "7850.")
-        + &material_property(740, "#45", "Lead", "11340.");
-    let (bodies, fates) = read(&two);
-    assert_eq!(bodies, [(101, file_material("Brass", 8.5)), (102, file_material("Steel", 7.85))]);
-    let other = Unused(AttributeUnused::MaterialValue);
-    assert_eq!(fates, [Material(0), Material(0), Material(1), Material(1), other, other]);
-
-    let cube = cube_entities();
-    let face = cube.lines().find(|l| l.contains("=ADVANCED_FACE(")).and_then(|l| l.split('=').next()).unwrap();
-    let model = format!(
-        "#130=OPEN_SHELL('',({face}));\n#110=SHELL_BASED_SURFACE_MODEL('Plate',(#100,#130));\n\
-         #60=MANIFOLD_SURFACE_SHAPE_REPRESENTATION('',(#110),#20);\n#61=SHAPE_DEFINITION_REPRESENTATION(#54,#60);\n"
-    ) + &aspect(40, "#110")
-        + &material_property(700, "#40", "Brass", "8500.");
-    let (bodies, fates) = read(&model);
-    assert_eq!(bodies, [(100, file_material("Brass", 8.5)), (110, file_material("Brass", 8.5))]);
-    assert_eq!(fates, [Material(0), Material(0)]);
-
-    // An aspect of nothing that came in as a body has its material on none.
-    let none = "#60=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#101),#20);\n#61=SHAPE_DEFINITION_REPRESENTATION(#54,#60);\n".to_string()
-        + &aspect(40, face)
-        + &material_property(700, "#40", "Brass", "8500.");
-    assert_eq!(read(&none).1, [Unused(AttributeUnused::NoBody); 2]);
-}
-
-/// Every body's and every product's values are listed, however many there are before them, so what
-/// the design loses of a late part can be named (#36637 review).
-#[test]
-fn the_values_of_a_part_after_many_others_are_listed() {
-    const PARTS: usize = 130;
-    let mut t = String::from(HEAD) + &cube_entities() + &context(20, "(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.))") + MATERIAL_UNITS;
-    t += "#60=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#101),#20);\n";
-    for k in 0..PARTS as u64 {
-        let pd = 10_000 + 100 * k;
-        t += &product(pd, &format!("Part {k}"));
-        t += &format!("#{}=SHAPE_DEFINITION_REPRESENTATION(#{},#60);\n", pd + 10, pd + 4);
-        t += &material_property(pd + 20, &format!("#{pd}"), "Steel", "7850.");
-        t += &property(pd + 30, "colour code", &format!("#{pd}"), "DESCRIPTIVE_REPRESENTATION_ITEM('','RAL 7035')");
-    }
-    let imp = step_import(&(t + TAIL)).unwrap();
-    assert_eq!((imp.bodies.len(), imp.tree.len()), (PARTS, PARTS));
-    let listed: std::collections::BTreeSet<AttributeFate> = imp.attributes.listed.iter().map(|a| a.fate).collect();
-    for k in 0..PARTS {
-        assert!(listed.contains(&AttributeFate::Material(k)) && listed.contains(&AttributeFate::Property(k)), "part {k}");
-    }
-}
-
-/// The values of a representation that are not looked at one by one are still counted, and the text
-/// the part's metadata has is told as kept wherever it is among them (#36637 review).
-#[test]
-fn values_that_are_not_listed_are_counted() {
-    const EACH: usize = 1000;
-    let mut more = String::from("#900=DESCRIPTIVE_REPRESENTATION_ITEM('','x');\n#901=BOOLEAN_REPRESENTATION_ITEM('',.T.);\n");
-    more += &format!("#902=REPRESENTATION('',({},#900),#20);\n", vec!["#901"; EACH - 1].join(","));
-    for k in 0..EACH as u64 {
-        let id = 10_000 + 2 * k;
-        more += &format!("#{id}=PROPERTY_DEFINITION('note {k}',$,#50);\n#{}=PROPERTY_DEFINITION_REPRESENTATION(#{id},#902);\n", id + 1);
-    }
-    let plain = step_import(&product_with_metadata()).unwrap();
-    let imp = step_import(&product_with_metadata().replace(TAIL, &(more + TAIL))).unwrap();
-    let total = |imp: &crate::StepImport| imp.attributes.counts.iter().map(|(_, n)| n).sum::<usize>();
-    assert_eq!(total(&imp) - total(&plain), EACH * EACH);
-    let of = |imp: &crate::StepImport| imp.attributes.counts.iter().find(|(fate, _)| *fate == AttributeFate::Property(0)).map_or(0, |(_, n)| *n);
-    let kept = imp.tree[0].metadata.properties.len();
-    assert!(kept > 100, "{kept}");
-    assert_eq!(of(&imp), kept, "as many as the metadata has");
 }
 
 /// A tapered tube, radius 4 at z = 0 and 1 at z = 14, its wall one closed cubic B-spline surface

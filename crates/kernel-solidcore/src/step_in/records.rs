@@ -294,7 +294,6 @@ pub(crate) fn records_import_with_workers(records: &ImportRecords, workers: usiz
         file_name: String::new(),
         time_stamp: String::new(),
         authorization: String::new(),
-        attributes: super::FileAttributes::default(),
     })
 }
 
@@ -487,7 +486,6 @@ pub fn records_from_bodies(root_name: &str, bodies: &[NativeRecordBody<'_>]) -> 
         file_name: String::new(),
         time_stamp: String::new(),
         authorization: String::new(),
-        attributes: super::FileAttributes::default(),
     });
     super::remember(key, false, &imp, digest.bytes <= super::KEEP_SMALL_BYTES);
     Ok((records, imp))
@@ -609,6 +607,8 @@ fn issue_kind_tag(kind: IssueKind) -> &'static str {
         IssueKind::Repaired => "repaired",
         IssueKind::UnitAssumed => "unit_assumed",
         IssueKind::PositionUnitAssumed => "position_unit_assumed",
+        IssueKind::StatedDiffers => "stated_differs",
+        IssueKind::StatedNotChecked => "stated_not_checked",
         IssueKind::File => "file",
     }
 }
@@ -625,6 +625,8 @@ fn parse_issue_kind_tag(tag: &str) -> Option<IssueKind> {
         "repaired" => Some(IssueKind::Repaired),
         "unit_assumed" => Some(IssueKind::UnitAssumed),
         "position_unit_assumed" => Some(IssueKind::PositionUnitAssumed),
+        "stated_differs" => Some(IssueKind::StatedDiffers),
+        "stated_not_checked" => Some(IssueKind::StatedNotChecked),
         "file" => Some(IssueKind::File),
         _ => None,
     }

@@ -39,11 +39,12 @@ pub(crate) struct Written {
     pub system: String,
     /// SHA-256 of the STEP file's exact bytes (`file.insert_step`'s `content_sha256`).
     pub content_sha256: String,
-    /// What the file states of its parts and materials, and which of it the files keep (`attributes`).
-    pub attributes: Option<Value>,
     /// The imported bodies that fell back to open surfaces, as `file.insert_step` replies list them
     /// (`surface_bodies`); empty when none did.
     pub surface_bodies: Vec<Value>,
+    /// What came of the values the file states for its parts, as `file.insert_step` replies give it
+    /// (`checks`); null when they were not checked.
+    pub checks: Value,
     /// False when the STEP was a single leaf (one part file). Insert of that root must not pass
     /// `structure: true`: the part file has one Import component, and keeping it would nest it.
     pub assembly: bool,
@@ -83,9 +84,9 @@ pub(super) fn write(path: &str, options: &StepOptions, folder: &Path, overwrite:
     let top = imported["component"].as_u64().ok_or_else(|| EngineError::Other(format!("{path}: the import has no component")))?;
     let system = imported["system"].as_str().unwrap_or("").to_string();
     let content_sha256 = imported["content_sha256"].as_str().unwrap_or("").to_string();
-    let attributes = imported.get("attributes").cloned();
     let step_import = imported.get("step_import").cloned();
     let surface_bodies: Vec<Value> = imported["surface_bodies"].as_array().cloned().unwrap_or_default();
+    let checks = imported.get("checks").cloned().unwrap_or_default();
     let step_meta = |warnings: Vec<String>| Written {
         step_path: path.to_string(),
         root: PathBuf::new(),
@@ -94,8 +95,8 @@ pub(super) fn write(path: &str, options: &StepOptions, folder: &Path, overwrite:
         warnings,
         system: system.clone(),
         content_sha256: content_sha256.clone(),
-        attributes: attributes.clone(),
         surface_bodies: surface_bodies.clone(),
+        checks: checks.clone(),
         assembly: false,
     };
 
@@ -592,15 +593,6 @@ fn product_metadata(source: &Session, component: u64) -> (Metadata, BTreeMap<Str
     source.doc.components.iter().find(|c| c.id == component).map(|c| (c.metadata.clone(), c.properties.clone())).unwrap_or_default()
 }
 
-/// Whether the file `component` is split into keeps its free properties: on the component of a part
-/// file, else only in the design's metadata, which has none when they are too large for it.
-pub(super) fn keeps_properties(source: &Session, component: u64) -> bool {
-    let Some(c) = source.doc.components.iter().find(|c| c.id == component) else { return false };
-    c.properties.is_empty()
-        || c.metadata.get("step.properties").is_some()
-        || (children_of(&source.doc, component).is_empty() && !owned_body_names(source, component).is_empty())
-}
-
 /// Put the product's metadata on a split file's design and its own component, and the STEP
 /// header on the top-level file.
 fn apply_metadata(
@@ -613,14 +605,7 @@ fn apply_metadata(
 ) {
     doc.metadata = metadata.clone();
     if !properties.is_empty() && metadata.get("step.properties").is_none() {
-        warnings.push(if component.is_some() {
-            "the free properties are too large to mirror in the design metadata; they are kept on the component".into()
-        } else {
-            format!(
-                "the free properties of `{}` are too large for the design metadata, and its file has no component for them; they were not kept",
-                doc.name
-            )
-        });
+        warnings.push("the free properties are too large to mirror in the design metadata; they are kept on the component".into());
     }
     if let Some(component) = component
         && let Some(c) = doc.components.iter_mut().find(|c| c.id == component)
@@ -830,11 +815,11 @@ fn matrix_param(m: &Mat) -> Value {
 pub(super) fn annotate(reply: &mut Value, written: &Written) {
     reply["split_root"] = json!(written.root.to_string_lossy());
     reply["split_files"] = json!(written.files.iter().map(|p| p.to_string_lossy()).collect::<Vec<_>>());
-    if let Some(attributes) = &written.attributes {
-        reply["attributes"] = attributes.clone();
-    }
     if !written.surface_bodies.is_empty() {
         reply["surface_bodies"] = json!(written.surface_bodies);
+    }
+    if !written.checks.is_null() {
+        reply["checks"] = written.checks.clone();
     }
     if !written.warnings.is_empty() {
         match reply.get_mut("warnings").and_then(Value::as_array_mut) {

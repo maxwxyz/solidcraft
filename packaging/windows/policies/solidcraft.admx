@@ -451,11 +451,6 @@
               <string>qidi</string>
             </value>
           </item>
-          <item displayName="$(string.Slicer_snapmaker)">
-            <value>
-              <string>snapmaker</string>
-            </value>
-          </item>
           <item displayName="$(string.Slicer_chitubox)">
             <value>
               <string>chitubox</string>
@@ -913,11 +908,6 @@
           <item displayName="$(string.Slicer_qidi)">
             <value>
               <string>qidi</string>
-            </value>
-          </item>
-          <item displayName="$(string.Slicer_snapmaker)">
-            <value>
-              <string>snapmaker</string>
             </value>
           </item>
           <item displayName="$(string.Slicer_chitubox)">
