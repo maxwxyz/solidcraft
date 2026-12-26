@@ -2122,6 +2122,52 @@ fn a_later_body_of_a_dropped_parts_name_is_still_removed() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Which place of a solid a design's body goes on with (#40820): the first one where the design
+/// has it, else the first left, the built bodies choosing first. A solid placed 100,000 times, no
+/// place of which is where the design has it, took minutes: each was compared with all the others.
+#[test]
+fn a_solid_placed_many_times_is_paired_the_same_and_in_a_short_time() {
+    use crate::cmd::{pairs_by_solid, placed_bodies};
+    let tree = |places: &[[f64; 3]]| -> Vec<solidcraft_kernel::StepNode> {
+        let node = |(k, [x, y, z]): (usize, &[f64; 3])| -> solidcraft_kernel::StepNode {
+            let transform = [[1., 0., 0., 0.], [0., 1., 0., 0.], [0., 0., 1., 0.], [*x, *y, *z, 1.]];
+            serde_json::from_value(json!({"name": "Pin", "transform": transform, "bodies": [k], "items": [7]})).unwrap()
+        };
+        places.iter().enumerate().map(node).collect()
+    };
+    // Few enough to look for each among all: places apart and shared.
+    let place = |k: usize, step: usize| [((k * step) % 7) as f64, ((k * step) % 5) as f64 * 1.5, 0.0];
+    let (was, now): (Vec<_>, Vec<_>) = ((0..150).map(|k| place(k, 3)).collect(), (0..120).map(|k| place(k, 11)).collect());
+    let built = |k: usize| k % 4 != 1;
+    let mut expected = std::collections::BTreeMap::new();
+    let mut left: Vec<usize> = (0..now.len()).collect();
+    for (shows, in_place) in [(true, true), (true, false), (false, true), (false, false)] {
+        for (k, was) in was.iter().enumerate().filter(|(k, _)| built(*k) == shows) {
+            let near = |new: &usize| was.iter().zip(&now[*new]).all(|(a, b)| (a - b).abs() < 1e-6);
+            if !expected.contains_key(&k)
+                && let Some(at) = left.iter().position(|new| !in_place || near(new))
+            {
+                expected.insert(k, left.remove(at));
+            }
+        }
+    }
+    let pairs = pairs_by_solid(&placed_bodies(&tree(&was)).unwrap(), placed_bodies(&tree(&now)).unwrap(), built);
+    assert_eq!(pairs, expected);
+    // A difference of rounding is none, whichever way it goes.
+    let (was, now) = ([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]], [[4.0 - 5e-7, 5.0 + 5e-7, 6.0], [1.0 + 5e-7, 2.0, 3.0 - 5e-7]]);
+    let pairs = pairs_by_solid(&placed_bodies(&tree(&was)).unwrap(), placed_bodies(&tree(&now)).unwrap(), |_| true);
+    assert_eq!(pairs.into_iter().collect::<Vec<_>>(), [(0, 1), (1, 0)]);
+
+    let many = 100_000;
+    let was = placed_bodies(&tree(&vec![[0.0, 0.0, -1.0]; many])).unwrap();
+    let now = placed_bodies(&tree(&(0..many).map(|k| [(k % 300) as f64, (k / 300) as f64, 0.0]).collect::<Vec<_>>())).unwrap();
+    let started = std::time::Instant::now();
+    let pairs = pairs_by_solid(&was, now, |_| true);
+    assert!(pairs.iter().all(|(old, new)| old == new) && pairs.len() == many);
+    let took = started.elapsed();
+    assert!(took < std::time::Duration::from_secs(5), "{took:?}");
+}
+
 /// What keeps an older reader's part in place is its own import's (#40820): a part of the same
 /// name from a later file, which this reader places as the older one did, is not moved with it,
 /// nor is the file's own part when it is inserted again after the first was deleted.

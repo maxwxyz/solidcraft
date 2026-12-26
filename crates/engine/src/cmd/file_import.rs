@@ -412,14 +412,14 @@ fn matched_bodies(stored: &[StepNode], imp: &StepImport, stored_names: &[String]
 }
 
 /// One body of a file's tree: its index and where the file places it.
-struct PlacedBody {
+pub(crate) struct PlacedBody {
     index: usize,
     world: Mat,
 }
 
 /// The bodies of `tree` by their STEP items, each item's in index order. `None` when a node
 /// doesn't say its bodies' items (a tree saved before items were kept).
-fn placed_bodies(tree: &[StepNode]) -> Option<HashMap<u64, Vec<PlacedBody>>> {
+pub(crate) fn placed_bodies(tree: &[StepNode]) -> Option<HashMap<u64, Vec<PlacedBody>>> {
     let mut out: HashMap<u64, Vec<PlacedBody>> = HashMap::new();
     for (index, item, world) in solidcraft_doc::import_tree_bodies(tree)? {
         out.entry(item).or_default().push(PlacedBody { index, world });
@@ -428,6 +428,104 @@ fn placed_bodies(tree: &[StepNode]) -> Option<HashMap<u64, Vec<PlacedBody>>> {
         bodies.sort_by_key(|b| b.index);
     }
     Some(out)
+}
+
+/// The index now of each body `was` has, of the bodies `free` the file has of the same solid: the
+/// first one placed where it is, else the first one left. The bodies the design builds (`is_built`)
+/// choose first: one that shows must not lose its solid to one that doesn't.
+pub(crate) fn pairs_by_solid(
+    was: &HashMap<u64, Vec<PlacedBody>>,
+    free: HashMap<u64, Vec<PlacedBody>>,
+    is_built: impl Fn(usize) -> bool,
+) -> BTreeMap<usize, usize> {
+    let mut free: HashMap<u64, FreePlaces> = free.into_iter().map(|(item, bodies)| (item, FreePlaces::new(bodies))).collect();
+    let mut pairs: BTreeMap<usize, usize> = BTreeMap::new();
+    for (built, in_place) in [(true, true), (true, false), (false, true), (false, false)] {
+        for (item, bodies) in was {
+            let Some(left) = free.get_mut(item) else { continue };
+            for b in bodies.iter().filter(|b| is_built(b.index) == built) {
+                if pairs.contains_key(&b.index) {
+                    continue;
+                }
+                let Some(new) = (if in_place { left.take_at(&b.world) } else { left.take_first() }) else { continue };
+                pairs.insert(b.index, new);
+            }
+        }
+    }
+    pairs
+}
+
+/// The bodies a file has of one solid, taken one at a time. An assembly can place a solid tens of
+/// thousands of times, so neither a place nor the next one left is looked for among all of them.
+struct FreePlaces {
+    /// Each body with the number of its place ([`Self::number`]), by that number, then by index.
+    bodies: Vec<(f64, PlacedBody)>,
+    /// For each of `bodies`, itself while it is left, else one after it to go on from; one more at
+    /// the end.
+    next: Vec<usize>,
+    /// Where in `bodies` each one is, by index, from the first that can be left.
+    by_index: std::vec::IntoIter<usize>,
+}
+
+impl FreePlaces {
+    fn new(bodies: Vec<PlacedBody>) -> FreePlaces {
+        let mut bodies: Vec<(f64, PlacedBody)> = bodies.into_iter().map(|b| (Self::number(&b.world), b)).collect();
+        bodies.sort_by(|(a, x), (b, y)| a.total_cmp(b).then(x.index.cmp(&y.index)));
+        let mut by_index: Vec<usize> = (0..bodies.len()).collect();
+        by_index.sort_by_key(|k| bodies.get(*k).map(|(_, b)| b.index));
+        FreePlaces { next: (0..=bodies.len()).collect(), bodies, by_index: by_index.into_iter() }
+    }
+
+    /// One number for a placement, which other placements hardly share: the same for equal ones,
+    /// and within [`Self::REACH`] for two that [`same_placement`] takes for one.
+    fn number(world: &Mat) -> f64 {
+        world.iter().flatten().fold(0.0, |sum, v| sum * 0.739_085_133_215_160_6 + v)
+    }
+
+    /// More than sixteen numbers a millionth apart add up to in [`Self::number`].
+    const REACH: f64 = 5e-6;
+
+    /// The first body left from `k` on.
+    fn left_from(&mut self, mut k: usize) -> usize {
+        while let Some(after) = self.next.get(k).copied().filter(|after| *after != k) {
+            let further = self.next.get(after).copied().unwrap_or(after);
+            if let Some(slot) = self.next.get_mut(k) {
+                *slot = further;
+            }
+            k = further;
+        }
+        k
+    }
+
+    fn take(&mut self, k: usize) -> Option<usize> {
+        *self.next.get_mut(k)? = k + 1;
+        self.bodies.get(k).map(|(_, b)| b.index)
+    }
+
+    /// The index of the first body placed at `world`.
+    fn take_at(&mut self, world: &Mat) -> Option<usize> {
+        let at = Self::number(world);
+        let mut k = self.left_from(self.bodies.partition_point(|(n, _)| n.total_cmp(&(at - Self::REACH)).is_lt()));
+        while let Some((n, b)) = self.bodies.get(k)
+            && *n <= at + Self::REACH
+        {
+            if same_placement(&b.world, world) {
+                return self.take(k);
+            }
+            k = self.left_from(k + 1);
+        }
+        None
+    }
+
+    /// The first index left.
+    fn take_first(&mut self) -> Option<usize> {
+        loop {
+            let k = self.by_index.next()?;
+            if self.next.get(k) == Some(&k) {
+                return self.take(k);
+            }
+        }
+    }
 }
 
 /// An Import feature whose stored tree has other products than `imp`, the same file read now
@@ -443,24 +541,10 @@ fn realign_by_solid(doc: &mut Document, idx: usize, imp: &StepImport, model: &mu
     use std::collections::HashSet;
     let Some(f) = doc.features.get(idx) else { return false };
     let FeatureKind::Import { components, skip, body_index, .. } = &f.kind else { return false };
-    let (Some(was), Some(mut free)) = (placed_bodies(components), placed_bodies(&imp.tree)) else { return false };
+    let (Some(was), Some(free)) = (placed_bodies(components), placed_bodies(&imp.tree)) else { return false };
     let skipped: HashSet<u64> = skip.iter().copied().collect();
     let is_built = |old: usize| !skipped.contains(&(old as u64));
-    // The index now by the design's body index. The bodies the design builds choose first: one that
-    // shows must not lose its solid to one that doesn't.
-    let mut pairs: BTreeMap<usize, usize> = BTreeMap::new();
-    for (built, in_place) in [(true, true), (true, false), (false, true), (false, false)] {
-        for (item, bodies) in &was {
-            let Some(left) = free.get_mut(item) else { continue };
-            for b in bodies.iter().filter(|b| is_built(b.index) == built) {
-                if pairs.contains_key(&b.index) {
-                    continue;
-                }
-                let Some(at) = left.iter().position(|n| !in_place || same_placement(&n.world, &b.world)) else { continue };
-                pairs.insert(b.index, left.remove(at).index);
-            }
-        }
-    }
+    let pairs = pairs_by_solid(&was, free, is_built);
     let mut old_index: Vec<Option<usize>> = vec![None; imp.bodies.len()];
     for (old, new) in &pairs {
         match old_index.get_mut(*new) {
