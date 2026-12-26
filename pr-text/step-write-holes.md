@@ -81,7 +81,7 @@ A file's records and a command reply, no window. The records of the first hole a
 
 Built on #40815 and has it at a23a536bd5; that one lands first. `main` at d5e61c2e0b is merged in, without conflicts in that last step. Earlier merges met #31156 (chosen bodies keep their components): that export takes the holes as well now, with a test of its own.
 
-- **#40761** (export with PMI) changes the same export functions. It conflicts in seven files: `crates/engine/src/cmd/file.rs`, `crates/io/src/lib.rs`, the `lib.rs` of `crates/kernel` and of `crates/kernel-solidcore`, `step_out.rs`, `stub/export.rs` and the STEP writer's `product.rs`. Whichever lands second passes both the PMI and the holes on.
+- **#40761** (export with PMI) changes the same export functions. At 70bb6f8835 it conflicts in eight files: `crates/engine/src/cmd/file.rs`, `lib.rs` and `step_pmi.rs` of `crates/io`, the `lib.rs` of `crates/kernel` and of `crates/kernel-solidcore`, `step_out.rs`, `stub/export.rs` and the STEP writer's `product.rs`. Whichever lands second passes both the PMI and the holes on.
 - **#40949** (checks every written record): if it lands first, `crates/engine/src/cmd/step_written_records.txt` needs these lines and its test a design with a counterbore, a countersink and a blind hole, exported with `holes: true` in Edition 4:
 
 ```
