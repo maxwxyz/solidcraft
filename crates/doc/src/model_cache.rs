@@ -594,14 +594,13 @@ impl Writer {
             return *i;
         }
         let names = crate::naming::names(b);
-        // A face's former names follow (only then, so other records read as before).
+        // A Split Face piece's former name follows (only then, so other records read as before).
         let info: Vec<Json> = names
             .info
             .iter()
-            .map(|i| match (&i.former, &i.edge_former) {
-                (former, Some(edge_former)) => json!([i.aliases, i.bounds, i.verified, i.synonyms, former, edge_former]),
-                (Some(former), None) => json!([i.aliases, i.bounds, i.verified, i.synonyms, former]),
-                (None, None) => json!([i.aliases, i.bounds, i.verified, i.synonyms]),
+            .map(|i| match &i.former {
+                Some(former) => json!([i.aliases, i.bounds, i.verified, i.synonyms, former]),
+                None => json!([i.aliases, i.bounds, i.verified, i.synonyms]),
             })
             .collect();
         self.names.push(json!({"faces": *names.faces, "info": info}));
@@ -850,9 +849,6 @@ impl Writer {
             "tapered": serde_json::to_value(&st.tapered).ok()?,
             "pattern_left_out": serde_json::to_value(&st.pattern_left_out).ok()?,
         });
-        if let Some((feature, positions)) = &st.surface_fillet_positions {
-            r["surface_fillet_positions"] = json!([feature, positions.as_ref()]);
-        }
         // Only record `feature_bodies` entries that are not already implied by `b.feature == fid`
         // (i.e. modifying features like Combine/Shell/Fillet/Move, or features whose bodies were
         // later consumed), keeping pure body-creating states compact.
@@ -1042,9 +1038,6 @@ impl Model {
             let mut features = Vec::with_capacity(self.results.len());
             let mut pending = Vec::new();
             for (k, (feature, r)) in doc.features.iter().zip(&self.results).enumerate() {
-                // An import is saved as it was read: opening finds the repaired parts again.
-                let r = self.repaired_imports.as_read(r);
-                let r: &FeatureResult = &r;
                 if let Some(error) = &r.error {
                     let mut f = json!({
                         "id": r.id,
@@ -1208,14 +1201,7 @@ impl PendingChecks {
 /// A face's [`FaceInfo`] as the model cache keeps it: its aliases, bounds, whether exact, its
 /// synonyms and, for a Split Face piece, the name it had before (absent in records without one).
 #[derive(serde::Deserialize)]
-struct SavedFaceInfo(
-    Vec<String>,
-    std::collections::BTreeSet<String>,
-    bool,
-    Vec<String>,
-    #[serde(default)] Option<String>,
-    #[serde(default)] Option<String>,
-);
+struct SavedFaceInfo(Vec<String>, std::collections::BTreeSet<String>, bool, Vec<String>, #[serde(default)] Option<String>);
 
 /// `T` read from a saved record where it is: `serde_json::from_value` would take a copy of the
 /// record's whole JSON first.
@@ -1275,14 +1261,7 @@ impl SavedModel {
             }
             let info = info
                 .into_iter()
-                .map(|SavedFaceInfo(aliases, bounds, verified, synonyms, former, edge_former)| FaceInfo {
-                    aliases,
-                    synonyms,
-                    bounds,
-                    verified,
-                    former,
-                    edge_former,
-                })
+                .map(|SavedFaceInfo(aliases, bounds, verified, synonyms, former)| FaceInfo { aliases, synonyms, bounds, verified, former })
                 .collect();
             names.push(Arc::new(Names::new(faces, info)));
         }
@@ -1631,19 +1610,6 @@ impl SavedModel {
                 },
                 fitted: decode(field("fitted")?).map_err(invalid)?,
                 tapered: decode(field("tapered")?).map_err(invalid)?,
-                surface_fillet_positions: match s.get("surface_fillet_positions") {
-                    None => None,
-                    Some(v) => {
-                        if v.get(1).and_then(Json::as_array).is_none_or(|p| p.len() > 32) {
-                            return Err(bad("saved model: surface fillet positions"));
-                        }
-                        let (feature, positions): (u64, Vec<f64>) = decode(v).map_err(invalid)?;
-                        if positions.iter().any(|&t| !(t > 0.0 && t < 1.0)) {
-                            return Err(bad("saved model: surface fillet position outside the seam"));
-                        }
-                        Some((feature, positions.into()))
-                    }
-                },
                 // Older saved models have none. A design whose feature copies read them is not
                 // adopted without the `move_records` mark; any other reads none, and a copier
                 // added later changes its Moves' fingerprints, so they are evaluated again.
@@ -2634,7 +2600,7 @@ impl Model {
                             eval_doc,
                             &vals,
                             f,
-                            &model.repaired_imports.as_read(r),
+                            r,
                             ctx,
                             shared,
                             &before,
@@ -2659,7 +2625,6 @@ impl Model {
             model.cache = Arc::new(std::sync::Mutex::new(cache));
             model.component_keys = pass1_component_keys;
         }
-        model.leave_out_repaired_imports(doc);
         Ok(model)
     }
 }
@@ -3127,7 +3092,6 @@ mod tests {
         .unwrap();
         doc.add_feature(
             FeatureKind::Fillet {
-                continuity: None,
                 faces: Vec::new(),
                 edges: vec![crate::Position(Vec3::new(10.0, 0.0, 20.0))],
                 radius: "2".into(),
@@ -3196,7 +3160,6 @@ mod tests {
         .unwrap();
         doc.add_feature(
             FeatureKind::Fillet {
-                continuity: None,
                 faces: Vec::new(),
                 edges: vec![crate::Position(Vec3::new(10.0, 0.0, 20.0))],
                 radius: "2".into(),
@@ -3254,7 +3217,6 @@ mod tests {
         .unwrap();
         doc.add_feature(
             FeatureKind::Fillet {
-                continuity: None,
                 faces: Vec::new(),
                 edges: vec![crate::Position(Vec3::new(10.0, 0.0, 20.0))],
                 radius: "2".into(),
@@ -3319,7 +3281,6 @@ mod tests {
         .unwrap();
         doc.add_feature(
             FeatureKind::Fillet {
-                continuity: None,
                 faces: Vec::new(),
                 edges: vec![crate::Position(Vec3::new(10.0, 0.0, 20.0))],
                 radius: "2".into(),
@@ -3607,7 +3568,6 @@ mod tests {
                 extent: serde_json::from_value(json!({"distance": "10"})).unwrap(),
                 to_next: false,
                 whole_curves: false,
-                omit_construction: false,
             },
             None,
         )
@@ -3906,7 +3866,6 @@ mod tests {
             .unwrap();
             doc.add_feature(
                 FeatureKind::Fillet {
-                    continuity: None,
                     faces: Vec::new(),
                     edges: vec![crate::Position(Vec3::new(30.0, 20.0, 20.0))],
                     radius: "2".into(),
@@ -3967,7 +3926,6 @@ mod tests {
         let add_fillet = |doc: &mut Document, at: Vec3, radius: &str| {
             doc.add_feature(
                 FeatureKind::Fillet {
-                    continuity: None,
                     faces: Vec::new(),
                     edges: vec![crate::Position(at)],
                     radius: radius.into(),

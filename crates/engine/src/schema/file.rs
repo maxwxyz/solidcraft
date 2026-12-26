@@ -104,22 +104,6 @@ pub(crate) fn usd_purpose(value: Option<&Value>, format: Format) -> Result<Optio
     Ok(Some(purpose))
 }
 
-/// How an OpenUSD physics export writes motion links ([`ExportParams::couplings`]).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum UsdCouplings {
-    Mimic,
-    Joints,
-}
-
-/// How an OpenUSD export names placements ([`ExportParams::link_names`]).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum UsdLinkNames {
-    Occurrence,
-    Component,
-}
-
 /// `writer` as `file.export` reads it for `format`: `None` when left out (SolidCraft's own writer);
 /// refused for a format other than STEP and IGES, and for any other word.
 pub(crate) fn export_writer(value: Option<&Value>, format: Format) -> Result<Option<ExportWriter>, String> {
@@ -161,8 +145,13 @@ pub struct ExportStepParams {
     /// Default: false. A face cannot have two different names.
     #[serde(default)]
     pub named_selections: Option<bool>,
-    /// The file to write.
-    pub path: String,
+    /// The file to write. Required, but with `dry_run`, which writes none.
+    #[serde(default)]
+    pub path: Option<String>,
+    /// True, with `pmi: true`, answers what the export would say of the PMI, what it leaves out
+    /// and why, without writing a file. Default: false.
+    #[serde(default)]
+    pub dry_run: Option<bool>,
     /// Name every exported face that `face_names` leaves out by its persistent name, the one
     /// `model.faces` lists. Default: false.
     #[serde(default)]
@@ -761,30 +750,6 @@ pub struct ExportParams {
     /// `purpose` (true for interchange, false for distribution).
     #[serde(default)]
     pub exact_brep: Option<bool>,
-    /// OpenUSD physics only: leave each grounded placement free rather than fixed to the world, so
-    /// a robot floats; its articulation stays rooted there. Default: false.
-    #[serde(default)]
-    pub floating_base: Option<bool>,
-    /// OpenUSD physics only: write a `PhysicsScene` (gravity) into the file. An asset loaded into
-    /// a simulator's own scene leaves it out (false). Default: true.
-    #[serde(default)]
-    pub physics_scene: Option<bool>,
-    /// OpenUSD physics only: how motion links are written. `joints`: PhysX gear and
-    /// rack-and-pinion joints beside the articulation, which Newton does not read; `mimic`: a mimic
-    /// constraint on the follower joint (`PhysxMimicJointAPI`), inside the articulation, read by
-    /// Newton and PhysX (a link whose driver has no limits, or whose joints are in different
-    /// articulations, stays a joint, with a warning). Default: joints.
-    #[serde(default)]
-    pub couplings: Option<UsdCouplings>,
-    /// OpenUSD physics only: how far past its leader's range a follower without limits of its own
-    /// may move (degrees for a revolute follower, mm for a slider), so that the leader's limit
-    /// stops the pair first. Default: 0.
-    #[serde(default)]
-    pub follower_margin: Option<f64>,
-    /// OpenUSD only: `occurrence` names each placement as the design does (`Arm_1`); `component`
-    /// names a component placed once after the component (`Arm`). Default: occurrence.
-    #[serde(default)]
-    pub link_names: Option<UsdLinkNames>,
     /// OpenUSD only: the saved render setup whose image textures a `.usdz` package holds.
     /// Default: none, each body written with its look.
     #[serde(default)]
@@ -795,8 +760,7 @@ pub struct ExportParams {
     /// it leaves out. Refused for the other formats.
     #[serde(default)]
     pub writer: Option<ExportWriter>,
-    /// SDF and OpenUSD only: the model's name (OpenUSD: the root prim's). Default: the folder's
-    /// name (SDF); the design's name (OpenUSD).
+    /// SDF only: the model's name. Default: the folder's name.
     #[serde(default)]
     pub name: Option<String>,
     /// SDF only: true for scenery Gazebo never moves, false gives the link its mass. Default: true.
@@ -1046,11 +1010,6 @@ impl<'de> Deserialize<'de> for ExportParams {
             render_setup: None,
             purpose: None,
             exact_brep: None,
-            floating_base: None,
-            physics_scene: None,
-            couplings: None,
-            follower_margin: None,
-            link_names: None,
             writer: None,
             name: None,
             is_static: None,
@@ -1136,30 +1095,6 @@ impl<'de> Deserialize<'de> for ExportParams {
             Some(Value::Bool(_)) => return Err(refuse("`exact_brep` is for OpenUSD: other formats written here choose their own")),
             Some(_) => return Err(refuse("`exact_brep` must be true or false")),
         };
-        // OpenUSD's simulation keys, which the handler checks against `physics` and the format.
-        let usd_key = |key: &str| {
-            m.get(key)
-                .filter(|v| !v.is_null())
-                .map(|v| format.takes(key).then_some(v).ok_or_else(|| refuse::<D::Error>(format!("`{key}` is for OpenUSD"))))
-                .transpose()
-        };
-        let usd_flag = |key: &str| -> Result<Option<bool>, D::Error> {
-            usd_key(key)?.map(|v| v.as_bool().ok_or_else(|| refuse(format!("`{key}` must be true or false")))).transpose()
-        };
-        out.floating_base = usd_flag("floating_base")?;
-        out.physics_scene = usd_flag("physics_scene")?;
-        out.couplings =
-            usd_key("couplings")?.map(|v| UsdCouplings::deserialize(v).map_err(|_| refuse("`couplings` must be mimic or joints"))).transpose()?;
-        out.follower_margin = usd_key("follower_margin")?
-            .map(|v| {
-                v.as_f64()
-                    .filter(|m| m.is_finite() && (0.0..=360.0).contains(m))
-                    .ok_or_else(|| refuse("`follower_margin` must be a number from 0 to 360"))
-            })
-            .transpose()?;
-        out.link_names = usd_key("link_names")?
-            .map(|v| UsdLinkNames::deserialize(v).map_err(|_| refuse("`link_names` must be occurrence or component")))
-            .transpose()?;
         out.writer = export_writer(m.get("writer"), format).map_err(refuse::<D::Error>)?;
         out.stamp = step_stamp(m.get("stamp"), format, out.writer).map_err(refuse::<D::Error>)?;
         // Read before MJCF, URDF and SDF return, so none of them takes `chord` silently, as the
@@ -1242,10 +1177,6 @@ impl<'de> Deserialize<'de> for ExportParams {
                 _ => return Err(refuse(format!("`objects` must be body or component, not {v}"))),
             },
         };
-        if format.takes("name") {
-            // The root prim's name.
-            out.name = text::<D::Error>(&m, "name")?;
-        }
         if format.takes("images") {
             out.images = match m.get("images") {
                 None | Some(Value::Null) => None,
@@ -1324,6 +1255,40 @@ pub struct ExportResult {
     /// record its body).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub modelled_threads: Option<usize>,
+    /// In the warn parameter-check mode: what the call's parameters got wrong.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub param_warnings: Vec<String>,
+}
+
+/// What `file.export_step` returns.
+#[derive(Debug, Serialize, JsonSchema)]
+#[serde(untagged)]
+pub enum StepExportResult {
+    // Boxed: the reply for a file is far larger than a dry run's (clippy::large_enum_variant).
+    /// The file written.
+    Written(Box<ExportResult>),
+    /// With `dry_run`: what the file would hold.
+    DryRun(StepDryRun),
+}
+
+/// What `file.export_step` with `dry_run: true` returns: the export's reply without a file.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct StepDryRun {
+    /// Always true: no file was written.
+    pub dry_run: bool,
+    /// Always Step.
+    pub format: String,
+    /// The semantic PMI the file would hold and what it would leave out, as the export's reply says it.
+    pub pmi: PmiWritten,
+    /// Bodies the file would leave out: mesh bodies.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub skipped: Vec<String>,
+    /// A line for each body left out, with why. What the export finds while it writes is not here.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub warnings: Vec<String>,
+    /// With `ap242_edition`: the edition the file would declare.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ap242_edition: Option<u8>,
     /// In the warn parameter-check mode: what the call's parameters got wrong.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub param_warnings: Vec<String>,

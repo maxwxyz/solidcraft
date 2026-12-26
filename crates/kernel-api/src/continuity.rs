@@ -130,7 +130,8 @@ pub enum Construction {
     Match,
     /// A sketch blend curve (`sketch.blend_curve`): one Bézier through G1 … G4.
     BlendCurve,
-    /// How a solid or surface fillet's section meets both supports, independent of sizing.
+    /// A constant radius fillet's section (`solid.fillet`): the circular round meets its faces
+    /// tangent (G1), the curvature continuous one (`type: curvature`) at G2.
     Fillet,
     /// A fillet's corners where three or more rounded edges meet (`solid.fillet` `corner`): a
     /// rolling ball (G1) or a smooth patch set back along each edge (`corner: g2`).

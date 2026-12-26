@@ -68,8 +68,6 @@ pub(crate) struct Counts {
     /// Faces measured one by one for a point near them (`faces_near`).
     pub faces_measured: usize,
     pub flats: usize,
-    /// The planar booleans a sheet's flat ran ([`crate::sheet_surface::planar_boolean`]).
-    pub flat_booleans: usize,
     pub joined_apart: usize,
     pub kept_checks: usize,
     pub detached_checks: usize,
@@ -130,8 +128,6 @@ pub(crate) struct Counts {
     /// Edges whose sampled points a blend's edge picks were measured against to find their
     /// edges on the body (`resolve_edges`).
     pub pick_edge_measures: usize,
-    /// Faces measured from a point in a kernel call of their own ([`crate::hole_reference::exact_face_distances`]).
-    pub faces_alone: usize,
 }
 
 thread_local! {
@@ -162,7 +158,6 @@ thread_local! {
             surfaces: 0,
             faces_measured: 0,
             flats: 0,
-            flat_booleans: 0,
             joined_apart: 0,
             kept_checks: 0,
             detached_checks: 0,
@@ -195,7 +190,6 @@ thread_local! {
             pick_samplings: 0,
             surface_compares: 0,
             pick_edge_measures: 0,
-            faces_alone: 0,
         })
     };
 }
@@ -318,11 +312,6 @@ pub(crate) fn count_flat() {
     count(|c| c.flats += 1);
 }
 
-/// A planar boolean run on this thread for a sheet's flat.
-pub(crate) fn count_flat_boolean() {
-    count(|c| c.flat_booleans += 1);
-}
-
 /// The searches `f` makes on this thread through all features or all bodies.
 fn searched(f: impl FnOnce()) -> usize {
     let n = counted(f);
@@ -398,7 +387,6 @@ pub(crate) fn add(delta: Counts) {
         surfaces,
         faces_measured,
         flats,
-        flat_booleans,
         joined_apart,
         kept_checks,
         detached_checks,
@@ -431,7 +419,6 @@ pub(crate) fn add(delta: Counts) {
         pick_samplings,
         surface_compares,
         pick_edge_measures,
-        faces_alone,
     } = delta;
     count(|c| {
         c.moved += moved;
@@ -459,7 +446,6 @@ pub(crate) fn add(delta: Counts) {
         c.surfaces += surfaces;
         c.faces_measured += faces_measured;
         c.flats += flats;
-        c.flat_booleans += flat_booleans;
         c.joined_apart += joined_apart;
         c.kept_checks += kept_checks;
         c.detached_checks += detached_checks;
@@ -492,7 +478,6 @@ pub(crate) fn add(delta: Counts) {
         c.pick_samplings += pick_samplings;
         c.surface_compares += surface_compares;
         c.pick_edge_measures += pick_edge_measures;
-        c.faces_alone += faces_alone;
     });
 }
 
@@ -1564,17 +1549,7 @@ fn a_boundary_surface_keeps_its_result_when_another_sketch_changes() {
     let loop_sketch = doc.add_feature(FeatureKind::Sketch { plane: PlaneRef::Origin { name: "XY".into() }, sketch: square }, None).unwrap();
     let other = doc.add_feature(line_sketch(PlaneRef::Origin { name: "XZ".into() }, Vec2::new(10.0, 1.0)), None).unwrap();
     let patch = doc
-        .add_feature(
-            FeatureKind::SurfaceBoundary {
-                sketch: loop_sketch.into(),
-                curves,
-                orders: Vec::new(),
-                crown: 0.0,
-                samples: 25,
-                omit_construction: false,
-            },
-            None,
-        )
+        .add_feature(FeatureKind::SurfaceBoundary { sketch: loop_sketch.into(), curves, orders: Vec::new(), crown: 0.0, samples: 25 }, None)
         .unwrap();
     let mut model = Model::new();
     model.evaluate(&doc);
@@ -2154,7 +2129,7 @@ fn deleting_an_early_import_keeps_later_independent_imports() {
     let (_comp_d, feat_d) = add_imported_part(&mut doc, "PartD", "BlockD", 60.0, 10.0);
     let (_comp_e, _feat_e) = add_imported_part(&mut doc, "PartE", "BlockE", 80.0, 10.0);
 
-    doc.feature_mut(feat_c).unwrap().link_faces = vec![vec!["F1:top".into(), "F1:bottom".into()]].into();
+    doc.feature_mut(feat_c).unwrap().link_faces = vec![vec!["F1:top".into(), "F1:bottom".into()]];
     doc.feature_mut(feat_d).unwrap().link_threads = vec![vec![ThreadInfo {
         feature: 0,
         body: String::new(),
@@ -3782,7 +3757,6 @@ fn a_mirror_of_a_round_with_nothing_placed_measures_no_box() {
     block(&mut doc, "A", Vec3::new(-10.0, -5.0, 0.0), [20.0, 10.0, 10.0]);
     block(&mut doc, "B", Vec3::new(-10.0, 20.0, 0.0), [20.0, 10.0, 10.0]);
     let kind = FeatureKind::Fillet {
-        continuity: None,
         faces: Vec::new(),
         edges: vec![Position(Vec3::new(10.0, 5.0, 5.0))],
         radius: "1".into(),
@@ -3818,7 +3792,6 @@ fn the_first_edit_after_opening_keeps_the_features_of_other_bodies() {
     block(&mut doc, "A", Vec3::new(-10.0, -5.0, 0.0), [20.0, 10.0, 10.0]);
     block(&mut doc, "B", Vec3::new(-10.0, 20.0, 0.0), [20.0, 10.0, 10.0]);
     let kind = FeatureKind::Fillet {
-        continuity: None,
         faces: Vec::new(),
         edges: vec![Position(Vec3::new(10.0, 25.0, 10.0))],
         radius: "2".into(),
@@ -8274,7 +8247,6 @@ fn every_edge(body: &kernel::Body) -> Vec<Vec3> {
 fn round_of_every_edge(doc: &mut Document, body: &kernel::Body, radius: &str) -> u64 {
     let edges = every_edge(body);
     let kind = FeatureKind::Fillet {
-        continuity: None,
         faces: Vec::new(),
         edges: edges.into_iter().map(Position).collect(),
         radius: radius.into(),
@@ -8312,7 +8284,6 @@ fn a_round_too_large_is_refused_once_with_certify_geometry_off() {
         assert!(model.results.iter().all(|r| r.error.is_none()), "{:?}", model.results.iter().map(|r| &r.error).collect::<Vec<_>>());
         let top = [Vec3::new(30.0, -10.0, 25.0), Vec3::new(-30.0, 10.0, 25.0), Vec3::new(-15.0, -20.0, 25.0), Vec3::new(15.0, 20.0, 25.0)];
         let kind = FeatureKind::Fillet {
-            continuity: None,
             faces: Vec::new(),
             edges: top.into_iter().map(Position).collect(),
             radius: "5".into(),
@@ -8379,7 +8350,6 @@ fn a_refused_round_that_names_no_radius_to_try_does_not_search_for_one() {
     assert!(model.results.iter().all(|r| r.error.is_none()), "{:?}", model.results.iter().map(|r| &r.error).collect::<Vec<_>>());
     let top = [Vec3::new(30.0, -10.0, 25.0), Vec3::new(-30.0, 10.0, 25.0), Vec3::new(-15.0, -20.0, 25.0), Vec3::new(15.0, 20.0, 25.0)];
     let kind = FeatureKind::Fillet {
-        continuity: None,
         faces: Vec::new(),
         edges: top.into_iter().map(Position).collect(),
         radius: "5".into(),
@@ -8492,7 +8462,6 @@ fn a_round_refused_into_a_hollow_searches_for_the_largest_radius_that_fits() {
     model.evaluate(&doc);
     assert!(model.results.iter().all(|r| r.error.is_none()), "{:?}", model.results.iter().map(|r| &r.error).collect::<Vec<_>>());
     let kind = FeatureKind::Fillet {
-        continuity: None,
         faces: Vec::new(),
         edges: vec![Position(Vec3::new(0.0, 32.0, 42.0))],
         radius: "7".into(),
@@ -8559,7 +8528,6 @@ fn a_refused_fillet_keeping_its_edges_is_built_again_only_where_it_kept_edges() 
         let mut model = Model::new();
         model.evaluate(&doc);
         let kind = FeatureKind::Fillet {
-            continuity: None,
             faces: Vec::new(),
             edges: vec![Position(Vec3::new(0.0, 32.0, 42.0))],
             radius: "7".into(),
@@ -9575,7 +9543,6 @@ fn unrelated_earlier_edits_keep_downstream_shell_scale_mirror_and_extrude_patter
     let fillet_c = doc
         .add_feature(
             FeatureKind::Fillet {
-                continuity: None,
                 faces: Vec::new(),
                 edges: vec![Position(Vec3::new(100.0, 10.0, 8.0))],
                 radius: "1".into(),
@@ -10983,7 +10950,6 @@ fn parallel_pattern_mirror_fillet_scale_move_and_cut_are_deterministic() {
     }
     doc.add_feature(
         FeatureKind::Fillet {
-            continuity: None,
             faces: Vec::new(),
             edges: vec![Position(Vec3::new(5.0, 0.0, 10.0)), Position(Vec3::new(35.0, 0.0, 10.0)), Position(Vec3::new(65.0, 0.0, 10.0))],
             radius: "1".into(),
@@ -12167,7 +12133,6 @@ fn capture_position_flushes_joints_for_foreign_revolve_axis_in_adopt() {
                 faced: true,
                 stays_surface: true,
                 whole_curves: false,
-                omit_construction: false,
             },
             Some("SurfRevRoot"),
         )
@@ -12608,7 +12573,6 @@ fn shared_evaluation_reuses_component_local_parametric_features_across_joint_dri
     let base_fillet = doc
         .add_feature(
             FeatureKind::Fillet {
-                continuity: None,
                 faces: Vec::new(),
                 edges: vec![Position(Vec3::new(20.0, 0.0, 12.0))],
                 radius: "1.5".into(),
@@ -12739,7 +12703,6 @@ fn shared_evaluation_reuses_component_local_parametric_features_across_joint_dri
     let arm_fillet = doc
         .add_feature(
             FeatureKind::Fillet {
-                continuity: None,
                 faces: Vec::new(),
                 edges: vec![Position(Vec3::new(15.0, 0.0, 10.0))],
                 radius: "1.5".into(),
@@ -13059,7 +13022,6 @@ fn shared_evaluation_falls_back_on_cross_component_parametric_dependencies() {
         let fillet_id = doc
             .add_feature(
                 FeatureKind::Fillet {
-                    continuity: None,
                     faces: Vec::new(),
                     edges: vec![Position(Vec3::new(10.0, 0.0, 10.0))],
                     radius: "1.5".into(),
@@ -13371,7 +13333,6 @@ fn bench_placement_reuse_parametric() {
         let fil = doc
             .add_feature(
                 FeatureKind::Fillet {
-                    continuity: None,
                     faces: Vec::new(),
                     edges: vec![Position(Vec3::new(15.0, 0.0, 12.0))],
                     radius: "1.5".into(),
@@ -13718,7 +13679,6 @@ fn planar_surface_sweep_rail_in_moved_component_recomputes_and_matches_fresh() {
                 spline_as_samples: false,
                 stays_surface: true,
                 whole_curves: false,
-                omit_construction: false,
                 edge_path_stays: false,
             },
             None,
@@ -13774,7 +13734,6 @@ fn planar_surface_loft_rail_in_moved_component_recomputes_and_matches_fresh() {
                 keep_between: None,
                 rails_leaning: false,
                 measured_spacing: true,
-                omit_construction: false,
                 measured_ends: true,
             },
             None,
@@ -13820,15 +13779,7 @@ fn planar_surface_network_in_moved_component_recomputes_and_matches_fresh() {
         strength: None,
     };
     let net = doc
-        .add_feature(
-            FeatureKind::SurfaceNetwork {
-                u: vec![nc("u0"), nc("u1")],
-                v: vec![nc("v0"), nc("v1")],
-                operation: Operation::NewBody,
-                omit_construction: false,
-            },
-            None,
-        )
+        .add_feature(FeatureKind::SurfaceNetwork { u: vec![nc("u0"), nc("u1")], v: vec![nc("v0"), nc("v1")], operation: Operation::NewBody }, None)
         .unwrap();
     doc.feature_mut(net).unwrap().component = c1;
     doc.feature_mut(net).unwrap().body_names = vec!["NetPatch".into()];
@@ -14520,86 +14471,6 @@ fn an_edge_flange_on_a_sheet_with_a_cut_across_a_bend_is_salted_and_one_before_t
     assert!(Model::adopt(&doc, &saved).is_ok(), "a result saved with the salt is kept");
     saved.records["features"].as_array_mut().unwrap().last_mut().unwrap()["fingerprint"] = serde_json::json!(format!("{old:016x}"));
     assert!(Model::adopt(&doc, &saved).is_err(), "an edge flange saved under the old fingerprint is evaluated again");
-}
-
-/// The rectangle removes a corner of the base and crosses its bend. Only its bottom
-/// and left sides (l1 and l4) meet sheet material; the other two lie beyond the sheet.
-fn refolded_notch_curve_names(zero_taper: bool, other_component: bool) {
-    let mut doc = Document::new("notch wall names");
-    doc.set_param("zero_taper", "5 deg - 5 deg", None, None).unwrap();
-    flat_sheet(&mut doc, Vec2::ZERO, 200.0, 100.0);
-    doc.add_feature(edge_flange(Vec3::new(100.0, 100.0, 2.5), "30 mm"), None).unwrap();
-    doc.add_feature(FeatureKind::SheetUnfold { body: None, refold: false, fixed: None }, None).unwrap();
-    let owner = if other_component {
-        let component = doc.add_component(Some("Cut sketch owner"), 0).unwrap();
-        place(&mut doc, component, rigid(Vec3::new(20.0, 0.0, 0.0), Vec3::ZERO, Vec3::Z, 0.0));
-        component
-    } else {
-        0
-    };
-    let offset = if other_component { 20.0 } else { 0.0 };
-    let mut sketch_id = None;
-    let mut cut_id = None;
-    for left in [150.0, 140.0, 150.0] {
-        let mut sketch = Sketch::new();
-        let points =
-            [Vec2::new(left - offset, 80.0), Vec2::new(201.0 - offset, 80.0), Vec2::new(201.0 - offset, 160.0), Vec2::new(left - offset, 160.0)]
-                .map(|p| sketch.add_point(p, None).unwrap());
-        for i in 0..4 {
-            sketch.add_line_pts(points[i], points[(i + 1) % 4], None).unwrap();
-        }
-        let kind = FeatureKind::Sketch { plane: PlaneRef::Origin { name: "XY".into() }, sketch };
-        if let Some(id) = sketch_id {
-            doc.feature_mut(id).unwrap().kind = kind;
-        } else {
-            let id = doc.add_feature(kind, None).unwrap();
-            doc.feature_mut(id).unwrap().component = owner;
-            sketch_id = Some(id);
-            cut_id = Some(
-                doc.add_feature(
-                    FeatureKind::Extrude {
-                        sketch: SketchId(id),
-                        profiles: ProfileSel::All,
-                        thin: None,
-                        extent: serde_json::from_value(serde_json::json!({
-                            "distance": "5 mm", "distance2": "5 mm",
-                            "taper": if zero_taper { Some("zero_taper") } else { None },
-                            "taper2": if zero_taper { Some("0 deg") } else { None }
-                        }))
-                        .unwrap(),
-                        operation: Operation::Cut,
-                        targets: Vec::new(),
-                        target_features: Vec::new(),
-                    },
-                    None,
-                )
-                .unwrap(),
-            );
-            doc.add_feature(FeatureKind::SheetUnfold { body: None, refold: true, fixed: None }, None).unwrap();
-        }
-        let model = built(&doc);
-        let sheet = &model.state().surface_sheets[0];
-        assert!(!sheet.unfolded);
-        assert!(!sheet.sheet.cuts.is_empty(), "the notch crosses the bend");
-        let curves: std::collections::BTreeSet<_> = sheet
-            .holes
-            .iter()
-            .filter(|h| Some(h.feature) == cut_id)
-            .flat_map(|h| h.segs.iter().map(|(_, curve, _)| curve.as_str()))
-            .filter(|curve| !curve.is_empty())
-            .collect();
-        assert_eq!(curves, std::collections::BTreeSet::from(["l1", "l4"]));
-    }
-}
-
-#[test]
-fn a_zero_taper_notch_keeps_curve_names_across_width_changes() {
-    refolded_notch_curve_names(true, false);
-}
-
-#[test]
-fn a_notch_sketched_in_another_component_keeps_curve_names() {
-    refolded_notch_curve_names(false, true);
 }
 
 /// #35449: a Refold on a sheet with flat cuts is salted so a saved design rebuilds once and keeps
@@ -15399,7 +15270,6 @@ fn shared_evaluation_reuses_body_transfers_and_falls_back_when_crossed() {
         let fillet = doc
             .add_feature(
                 FeatureKind::Fillet {
-                    continuity: None,
                     faces: Vec::new(),
                     edges: vec![Position(Vec3::new(100.0, -105.0, 55.0))],
                     radius: "1.5".into(),
@@ -16938,7 +16808,6 @@ fn eval_cut_join_and_certified_retry_stay_identical_without_quadratic_body_scans
             let top = [Vec3::new(30.0, -10.0, 25.0), Vec3::new(-30.0, 10.0, 25.0), Vec3::new(-15.0, -20.0, 25.0), Vec3::new(15.0, 20.0, 25.0)];
             d.add_feature(
                 FeatureKind::Fillet {
-                    continuity: None,
                     faces: Vec::new(),
                     edges: top.into_iter().map(Position).collect(),
                     radius: "5".into(),
@@ -17476,7 +17345,6 @@ fn filleted_plate_with_lugs(lug_centers: &[[f64; 2]]) -> Document {
     let mut doc = Document::new("cbore-lugs-2974");
     block(&mut doc, "Plate", Vec3::ZERO, [80.0, 60.0, 8.0]);
     let fillet = FeatureKind::Fillet {
-        continuity: None,
         faces: Vec::new(),
         edges: vec![
             Position(Vec3::new(0.0, 0.0, 4.0)),
@@ -18459,7 +18327,6 @@ fn plate_of_rounded_holes(count: usize) -> Document {
     .unwrap();
     let hole = doc.add_feature(hole, Some("Hole")).unwrap();
     let round = FeatureKind::Fillet {
-        continuity: None,
         faces: Vec::new(),
         edges: vec![Position(Vec3::new(13.0, 10.0, 3.0))],
         radius: "2".into(),
@@ -19324,7 +19191,6 @@ mod placement_component_table {
         let kind = match kind {
             // A round, a chamfer and a shell of no named body: the bodies they changed are the proof's.
             0 => Some(FeatureKind::Fillet {
-                continuity: None,
                 faces: Vec::new(),
                 edges: vec![Position(Vec3::new(x + 10.0, y + 5.0, 4.0))],
                 radius: "1".into(),

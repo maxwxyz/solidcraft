@@ -23,8 +23,7 @@ pub fn solidcore_levels(by: Construction) -> ContinuityLevels {
         Construction::Network | Construction::TsplineAttach => (Continuity::G0, Continuity::G2),
         Construction::Match => (Continuity::G1, Continuity::G3),
         Construction::BlendCurve => (Continuity::G1, Continuity::G4),
-        Construction::Fillet => (Continuity::G1, Continuity::G4),
-        Construction::FilletCorner | Construction::Extend => (Continuity::G1, Continuity::G2),
+        Construction::Fillet | Construction::FilletCorner | Construction::Extend => (Continuity::G1, Continuity::G2),
     };
     ContinuityLevels::new(lowest, highest)
 }
@@ -75,8 +74,9 @@ mod tests {
         assert_eq!(solidcore_levels(Construction::Patch).offered(), Continuity::ALL.to_vec());
         assert_eq!(solidcore_levels(Construction::Network).offered(), vec![Continuity::G0, Continuity::G1, Continuity::G2]);
         assert_eq!(solidcore_levels(Construction::BlendCurve).offered().first(), Some(&Continuity::G1));
-        assert_eq!(solidcore_levels(Construction::Fillet).offered(), [Continuity::G1, Continuity::G2, Continuity::G3, Continuity::G4]);
-        for by in [Construction::FilletCorner, Construction::Extend] {
+        // A fillet's round and its corners, and a surface extension: tangent or curvature, the
+        // levels their dialogs offered before they asked the kernel.
+        for by in [Construction::Fillet, Construction::FilletCorner, Construction::Extend] {
             assert_eq!(solidcore_levels(by).offered(), [Continuity::G1, Continuity::G2], "{by:?}");
         }
         // A loft's ends: free to curvature change, square to the section, what Loft and Surface

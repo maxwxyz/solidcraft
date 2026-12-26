@@ -340,60 +340,6 @@ fn section_is_exact(
     Ok(exact_section([a, b], at, span, tol))
 }
 
-/// The section across an edge whose faces are each exactly a circle or a line in it, the same all
-/// along the edge ([`edge_section`]).
-#[derive(Clone, Copy)]
-pub(in crate::blend) struct EdgeSection {
-    /// The edge's middle.
-    pub(in crate::blend) at: Point3,
-    /// The unit directions square to the edge into the first face and into the second.
-    pub(in crate::blend) into: [Vec3; 2],
-    /// The angle between them.
-    pub(in crate::blend) wedge: f64,
-    /// How far each face bends towards the other ([`section_bends`]).
-    pub(in crate::blend) bends: [f64; 2],
-}
-
-/// The section across `id`, `first` its first face; `None` where it is not exact
-/// ([`section_is_exact`]) or `first` is no face of the edge.
-pub(in crate::blend) fn edge_section(
-    k: &Kernel,
-    b: &mut crate::Brep,
-    id: EdgeId,
-    first: crate::topology::FaceId,
-) -> Result<Option<EdgeSection>> {
-    let Some(u) = edge::blend_edgeuse(k, b, id)? else {
-        return Ok(None);
-    };
-    let Some(v) = eu1::radial(b, u)? else {
-        return Ok(None);
-    };
-    let uses = if eu1::face(b, u)? == Some(first) {
-        [u, v]
-    } else if eu1::face(b, v)? == Some(first) {
-        [v, u]
-    } else {
-        return Ok(None);
-    };
-    let [u0, u1] = uses;
-    if u0 == u1 || !section_is_exact(k, b, id, u0, u1)? {
-        return Ok(None);
-    }
-    let middle = b.edge(id)?.interval.evaluate(0.5);
-    let Some(bends) = section_bends(k, b, u0, u1, middle)? else {
-        return Ok(None);
-    };
-    let o = BinormalOptions::default();
-    let own = evaluate_binormal(k, b, u0, middle, false, &o)?;
-    let other = evaluate_binormal(k, b, u1, middle, false, &o)?;
-    Ok(Some(EdgeSection {
-        at: own.point,
-        into: [own.binormal.unitize()?, other.binormal.unitize()?],
-        wedge: wedge_at(k, b, u0, u1, middle)?,
-        bends,
-    }))
-}
-
 /// The offsets, in the order of the edge uses `u0`, `u1`, of the chamfer of distances `distances`
 /// (in that order too) on edge `id` between a flat and a cone, on the cone's own section square to
 /// the edge at its middle ([`chamfer_section::beside_a_cone`]). That section changes along the
@@ -1184,115 +1130,6 @@ fn station_supports(b: &crate::Brep, id: EdgeId) -> Result<bool> {
     Ok(true)
 }
 
-/// The unit direction of the lines a straight-ruled face of edge use `u` consists of: a
-/// cylinder's axis, an extrusion's direction. `None` for a face of another kind.
-fn ruling(b: &crate::Brep, u: EdgeuseId) -> Result<Option<Vec3>> {
-    if let Some(Symmetry::Axis {
-        axis,
-        cylinder: true,
-        ..
-    }) = symmetry(b, u)?
-    {
-        return Ok(Some(axis));
-    }
-    let Some(face) = eu1::face(b, u)? else {
-        return Ok(None);
-    };
-    match crate::topology::face::p2::surface(b, face)?.map(crate::surface::surface::Surface::kind) {
-        Some(SurfaceKind::SurfOfExtrusion(e)) => Ok(e.extrusion_vector().unitize().ok()),
-        _ => Ok(None),
-    }
-}
-
-/// The stations [`held_strip_folds`] compares along an edge.
-const FOLD_STATIONS: u32 = 64;
-
-/// Whether a chamfer of `distance` and `angle` held along edge `id`, between a plane and a
-/// straight-ruled face, folds over itself: over some stretch longer than `tol` one of its edges
-/// runs back along the chamfered edge while the other runs on, as
-/// [`crate::blend::fillet_standard_solver::touch_circle::rails_fold`] finds it on the traced
-/// rails. Between those faces both edges are known without a trace: a ruled face has one normal
-/// along a line of it, so the section whose foot is on that line holds the direction of the
-/// chamfered edge where the line meets it as its normal. `uses` are the edge uses of the face the
-/// distance is along and of the other. False for faces of other kinds, and where a station cannot
-/// be read.
-///
-/// # Errors
-///
-/// Those of the topology reads; a cancellation.
-fn held_strip_folds(
-    k: &Kernel,
-    b: &mut crate::Brep,
-    id: EdgeId,
-    uses: [EdgeuseId; 2],
-    (distance, angle): (f64, f64),
-    tol: f64,
-) -> Result<bool> {
-    let [own, other] = uses;
-    let (wall, flat, on_wall) = if on_plane(b, own)? {
-        (other, own, false)
-    } else if on_plane(b, other)? {
-        (own, other, true)
-    } else {
-        return Ok(false);
-    };
-    let Some(line) = ruling(b, wall)? else {
-        return Ok(false);
-    };
-    let interval = b.edge(id)?.interval;
-    let o = BinormalOptions::default();
-    // the chamfered edge's point and the strip's two edges at a station
-    let mut last: Option<[Point3; 3]> = None;
-    let mut back = 0.0_f64;
-    for i in 0..=FOLD_STATIONS {
-        k.check_cancelled(OP_ALONG)?;
-        let t = interval.evaluate(f64::from(i) / f64::from(FOLD_STATIONS));
-        let (at_flat, at_wall) = match (
-            evaluate_binormal(k, b, flat, t, false, &o),
-            evaluate_binormal(k, b, wall, t, false, &o),
-        ) {
-            (Ok(f), Ok(w)) => (f, w),
-            (Err(e), _) | (_, Err(e)) if e.is_cancelled() => return Err(e),
-            _ => return Ok(false),
-        };
-        let (into_flat, into_wall) = (at_flat.binormal.unitize()?, at_wall.binormal.unitize()?);
-        // clamp: constant bounds, the lower below the upper (cannot panic)
-        let wedge = det::acos(into_flat.dot(into_wall).clamp(-1.0, 1.0));
-        let far = distance * det::sin(angle) / det::sin(wedge + angle);
-        let up = line.dot(into_wall);
-        if !(angle + wedge < crate::math::PI && far.is_finite() && up.abs() > 1e-6) {
-            return Ok(false);
-        }
-        let (on_flat, along_wall) = if on_wall {
-            (far, distance)
-        } else {
-            (distance, far)
-        };
-        let point = at_flat.point;
-        let wall_foot = point + line * (along_wall / up);
-        let flat_foot = wall_foot - into_wall * along_wall + into_flat * on_flat;
-        let here = [point, flat_foot, wall_foot];
-        if let Some([p, f, w]) = last {
-            let step = point - p;
-            let length = step.length();
-            if length > 0.0 {
-                let run = |to: Point3, from: Point3| (to - from).dot(step) / length;
-                let (u, v) = (run(flat_foot, f), run(wall_foot, w));
-                if u * v < 0.0 {
-                    back += u.abs().min(v.abs());
-                    if back > tol {
-                        return Ok(true);
-                    }
-                } else {
-                    back = 0.0;
-                }
-            }
-        }
-        last = Some(here);
-    }
-    Ok(false)
-}
-
 /// The wedge between the faces of edge uses `u0`, `u1` at parameter `t` of their edge.
 pub(super) fn wedge_at(
     k: &Kernel,
@@ -1462,12 +1299,8 @@ impl FilletSession<'_> {
                 None => self.add_surface_generator(value(OP, generators, index)?)?,
             };
             self.set_solver_generator(solver, generator)?;
-            let section = value(OP, generators, index)?;
-            if matches!(
-                section,
-                FilletSurfaceGenerator::Conic | FilletSurfaceGenerator::GnSection(_)
-            ) {
-                self.check_conic_room(k, id, solver, r1.abs(), section)?;
+            if value(OP, generators, index)? == FilletSurfaceGenerator::Conic {
+                self.check_conic_room(k, id, solver, r1.abs())?;
             }
             // (T-7073) a chamfer held at every station is checked before its trace: its band
             // holds its setback right up to a face's boundary, where a trace with one offset
@@ -1563,7 +1396,6 @@ impl FilletSession<'_> {
         edge: EdgeId,
         solver: crate::blend::fillet_geom::p1::FilletSolverId,
         offset: f64,
-        section: FilletSurfaceGenerator,
     ) -> Result<()> {
         use crate::blend::fillet_executive::{FitKind, NoRoomReason};
         use crate::error::blend::BlendFailure;
@@ -1585,29 +1417,11 @@ impl FilletSession<'_> {
             FitKind::Chord => return Ok(()),
         };
         if fit.size < asked {
-            let at = fit.face.map_or(EntityRef::Edge(edge), EntityRef::Face);
-            let reason = NoRoomReason::RailLeavesFace;
-            // Keep the conic's existing RailLeavesFace refusal. For a smooth section
-            // report the open bound less the margin, in the solver's sizing units.
-            if matches!(section, FilletSurfaceGenerator::GnSection(_)) {
-                self.executive.note_open_fit(
-                    &self.objects,
-                    true,
-                    fit.size,
-                    fit.kind,
-                    FilletObject::Solver(solver),
-                )?;
-                if let Some(fit) = self.fit_size() {
-                    return Err(SolidError::FilletRefused {
-                        operation: OP,
-                        code: crate::error::SM_ERR,
-                        entity: Some(at),
-                        reason: Some(reason),
-                        fit,
-                    });
-                }
-            }
-            return Err(SolidError::blend_at(OP, BlendFailure::NoRoom(reason), at));
+            return Err(SolidError::blend_at(
+                OP,
+                BlendFailure::NoRoom(NoRoomReason::RailLeavesFace),
+                fit.face.map_or(EntityRef::Edge(edge), EntityRef::Face),
+            ));
         }
         Ok(())
     }
@@ -2006,31 +1820,6 @@ impl FilletSession<'_> {
             .map(|_| ())
     }
 
-    /// Use a blend curve between the two independent setback rails.
-    ///
-    /// # Errors
-    /// The same as [`Self::prepare_conics_along`], or an invalid section order.
-    pub fn prepare_smooth_offsets(
-        &mut self,
-        k: &Kernel,
-        edges: &[EdgeId],
-        sizes: &[ChamferSize],
-        along: &[crate::topology::FaceId],
-        order: usize,
-    ) -> Result<()> {
-        use crate::blend::fillet_section::section::{GnSectionFsg, GN_DEFAULT_THUMBWEIGHT};
-        if !GnSectionFsg::is_valid(order, GN_DEFAULT_THUMBWEIGHT) {
-            return Err(SolidError::invalid_input(
-                OP_ALONG,
-                "invalid fillet section order",
-            ));
-        }
-        let section =
-            FilletSurfaceGenerator::GnSection(GnSectionFsg::new(order, GN_DEFAULT_THUMBWEIGHT));
-        self.prepare_sized_offsets(k, edges, sizes, along, section)
-            .map(|_| ())
-    }
-
     fn prepare_sized_offsets(
         &mut self,
         k: &Kernel,
@@ -2039,10 +1828,7 @@ impl FilletSession<'_> {
         along: &[crate::topology::FaceId],
         generator: FilletSurfaceGenerator,
     ) -> Result<Vec<[f64; 2]>> {
-        let conic = matches!(
-            generator,
-            FilletSurfaceGenerator::Conic | FilletSurfaceGenerator::GnSection(_)
-        );
+        let conic = generator == FilletSurfaceGenerator::Conic;
         check_lists(OP_ALONG, edges.len(), &[(sizes.len(), false)])?;
         if !(along.is_empty() || along.len() == edges.len()) {
             return Err(SolidError::blend(
@@ -2446,38 +2232,6 @@ impl FilletSession<'_> {
             if stationwise && matches!(size, ChamferSize::DistanceAngle { .. }) {
                 // refused, it is built as before
                 super::note_open_chain_stationwise();
-                // the angle fits the edge at its middle, but its wedge can be wider elsewhere on
-                // a round: past the other face at any station, no chamfer of the angle exists,
-                // which the trace takes a minute and more to find
-                let id = edges
-                    .get(index)
-                    .copied()
-                    .ok_or_else(|| defect(OP_ALONG, ONE_PER_EDGE))?;
-                if let Some(w) = widest_wedge(k, target, id, size)? {
-                    if ChamferDefinition::new(size, w).is_err() {
-                        return Err(refused_size(id, size, w));
-                    }
-                    // an angle a hair under that room has a section longer than the body is
-                    // across, whose two feet cannot both lie on it
-                    if let ChamferSize::DistanceAngle { distance, angle } = size {
-                        let options = crate::query::brep::BoundingBoxOptions::default();
-                        let across =
-                            crate::query::brep::calculate_bounding_box(k, &mut *target, options)?
-                                .size()
-                                .length();
-                        let chord = distance * det::sin(w) / det::sin(w + angle);
-                        if across > distance && chord > across {
-                            return Err(BlendRefusal::ChamferAngleTooLarge {
-                                edge: id,
-                                angle,
-                                largest: crate::math::PI
-                                    - w
-                                    - det::asin(distance * det::sin(w) / across),
-                            }
-                            .error(OP_ALONG, crate::error::SM_ERR_INVALID_INPUT));
-                        }
-                    }
-                }
             }
             measured.push((wedge, stationwise));
         }
@@ -2558,23 +2312,6 @@ impl FilletSession<'_> {
             let [a, b] = asked.setbacks();
             if !(a.is_finite() && a > 0.0 && b.is_finite() && b > 0.0) {
                 return Err(size_invalid(id));
-            }
-            // (#37076) a held angle's strip that folds is refused once traced
-            // (`LinearCrossSectionFsg::definition_surface`); the trace of one can take minutes
-            if let (true, ChamferSize::DistanceAngle { distance, angle }) = (stationwise, size) {
-                let target: &mut crate::Brep = &mut *self.objects.target;
-                // twice the tolerance the rails are traced and compared to
-                let tol = 8.0 * edge::tolerance(target, id)? * self.executive.tolerance_factor;
-                let uses = if on_second { [u1, u0] } else { [u0, u1] };
-                if held_strip_folds(k, target, id, uses, (distance, angle), tol)? {
-                    return Err(SolidError::blend_at(
-                        OP_ALONG,
-                        crate::error::blend::BlendFailure::NoRoom(
-                            crate::blend::fillet_executive::NoRoomReason::OffsetFolds,
-                        ),
-                        EntityRef::Edge(id),
-                    ));
-                }
             }
             // a setback is how far a rail lies from the edge along its face, whether it was
             // given as a distance or computed from an angle or a chord: one below the

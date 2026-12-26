@@ -949,11 +949,6 @@ pub struct SurfaceSweepParams {
     /// span, as surface sweeps saved before it keep.
     #[serde(default)]
     pub whole_curves: Option<bool>,
-    /// Default true: a construction curve is not swept as a profile. The path and the rails are
-    /// followed either way. False sweeps a construction profile curve, as surface sweeps saved
-    /// before it keep.
-    #[serde(default)]
-    pub omit_construction: Option<bool>,
     #[serde(flatten, deserialize_with = "feature_common")]
     pub common: FeatureCommon,
 }
@@ -1460,34 +1455,17 @@ fn fillet_selection(schema: &mut Schema) {
     );
 }
 
-/// Where a variable fillet reaches an intermediate radius.
-#[derive(Debug, Deserialize, JsonSchema)]
-#[serde(untagged, deny_unknown_fields)]
-pub enum FilletPositionParam {
-    /// Fraction from the start end, strictly between 0 and 1.
-    Fraction(f64),
-    /// Length along the edge from the start end.
-    Distance { distance: LengthExpr },
-    /// A construction point by name or id string.
-    Point { construct_point: String },
-}
-
 /// Round edges of a body: a constant radius by default, or a chord, a curvature-continuous
 /// section, two face setbacks or a radius varying along each edge (`type`).
 #[derive(Debug, Deserialize, JsonSchema)]
 #[schemars(deny_unknown_fields, transform = fillet_selection)]
 pub struct FilletParams {
-    /// How the section meets both faces. Omit for a full round, which is always tangent.
-    #[serde(default)]
-    pub continuity: Option<super::types::FilletContinuityParam>,
     /// With `type: full_round`, pick three flat faces of one prism in order. Pick a side,
     /// the end to round and the parallel side. Other types round each face's eligible boundary
     /// edges, found again on replay.
     #[serde(default)]
     pub faces: Option<FaceRefs>,
-    /// Round only the edges shared by two faces on one solid, saving those edges. If a
-    /// single straight Chamfer separates two planar faces, replace its bevel with a
-    /// constant, exact round instead. This saves both faces and the bevel.
+    /// Round only the edges shared by two adjacent faces on one solid. Saves the edges.
     /// Omit `faces`, `edges` and `edge_radii`. Tangent propagation must be off.
     #[serde(default)]
     pub between_faces: Option<[FaceRef; 2]>,
@@ -1512,7 +1490,7 @@ pub struct FilletParams {
     #[serde(default)]
     pub body: Option<String>,
     /// Round each picked edge's tangent chain with it. Defaults to true except with `between_faces`,
-    /// which requires tangent propagation off.
+    /// which rounds exactly the shared edges.
     #[serde(default)]
     pub tangent_chain: Option<bool>,
     /// Each picked edge's own radius, one per edge in the order of `edges`, all rounded in one
@@ -1529,13 +1507,10 @@ pub struct FilletParams {
     /// `type: variable` or `spline`: a point near the end the radius starts from.
     #[serde(default)]
     pub start: Option<Point3>,
-    /// `type: variable` takes up to 98 distinct intermediate `[position, radius]` pairs (32 when smooth).
-    /// Use a fraction from the start, `{distance: length}` or `{construct_point: name}`.
-    /// On an open tangent chain, distances follow the whole chain from the chosen
-    /// start and construction points project to the nearest place on any member.
+    /// `type: variable`: radii between the ends, each `[position, radius]`, the position between 0
+    /// and 1 from the start end. At most 100 are read.
     #[serde(default)]
-    #[schemars(length(max = 98))]
-    pub mid: Option<Vec<(FilletPositionParam, LengthExpr)>>,
+    pub mid: Option<Vec<(f64, LengthExpr)>>,
     /// `type: variable`: smooth instead of straight between the radii. Default: false.
     #[serde(default)]
     pub smooth: Option<bool>,
@@ -1565,7 +1540,6 @@ pub struct FilletParams {
 
 /// A full round takes only its three faces and the usual body and feature settings.
 pub(crate) const FULL_ROUND_FORBIDDEN: &[&str] = &[
-    "continuity",
     "edges",
     "between_faces",
     "radius",

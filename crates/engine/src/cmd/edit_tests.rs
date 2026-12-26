@@ -1,8 +1,6 @@
 //! Edit Feature must replace the selections as well as the numerical definition; the selection
 //! commands (`select.set`, `selection.get`).
 
-use std::sync::Arc;
-
 use cad_geom::det::DetMath;
 use cad_values::Vec3;
 use serde_json::Value;
@@ -981,27 +979,6 @@ fn inserting_variable_fillet_control_preserves_parameters_at_existing_positions(
     run(&mut s, "edit.redo", json!({}));
     assert_eq!(s.doc.find_feature("Round").unwrap().param_names, edited_names);
     assert!((volume(&mut s) - edited_volume).abs() < 1e-6);
-}
-
-#[test]
-fn reordering_variable_fillet_positions_keeps_distance_and_radius_names() {
-    let mut s = Session::default();
-    run(&mut s, "solid.box", json!({"length": 10, "width": 20, "height": 30}));
-    run(&mut s, "construct.point.vertex", json!({"point": {"point": [10, 15, 30]}, "name": "Mark"}));
-    let mark = s.doc.find_feature("Mark").unwrap().id.to_string();
-    let mut params = json!({
-        "edges": [[10, 10, 30]], "radius": 2, "radius2": 2, "type": "variable", "start": [10, 0, 30],
-        "mid": [[{"distance": "5 mm"}, 3], [{"construct_point": "Mark"}, 4]], "name": "Round"
-    });
-    run(&mut s, "solid.fillet", params.clone());
-    let names = s.doc.find_feature("Round").unwrap().param_names.clone();
-    assert_eq!(names.len(), 5);
-    params["mid"] = json!([[{"construct_point": mark}, 4], [0.1, 2.5], [{"distance": "5 mm"}, 3]]);
-    run(&mut s, "timeline.redefine", json!({"feature": "Round", "command": "solid.fillet", "params": params}));
-    let edited = &s.doc.find_feature("Round").unwrap().param_names;
-    assert_eq!(edited[2], names[4]);
-    assert!(!names.contains(&edited[3]));
-    assert_eq!(edited[4..], names[2..4]);
 }
 
 #[test]
@@ -7297,31 +7274,6 @@ fn inspecting_a_linked_designs_feature_leaves_out_its_face_names_and_threads() {
     // timeline.edit's unknown-field message does not offer them as fields to set.
     let e = s.execute("timeline.edit", &json!({"feature": id, "set": {"bogus": 1}})).unwrap_err().to_string();
     assert!(e.contains("unknown field `bogus`") && !e.contains("link_faces") && !e.contains("link_threads"), "{e}");
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-/// Every edit copies the design for its undo step and compares the two. A linked design's face
-/// names are shared by those copies, not copied and compared name by name: a sketch line in a
-/// design of large linked parts took its time from their face count (#37069).
-#[test]
-fn a_sketch_edit_shares_a_linked_designs_face_names() {
-    let dir = std::env::temp_dir().join(format!("solidcraft-share-link-faces-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    let path = dir.join("Plate.sc");
-    let mut part = Session::default();
-    run(&mut part, "solid.box", json!({"length": 20, "width": 20, "height": 10, "body_name": "Plate"}));
-    run(&mut part, "file.save", json!({"path": path.to_string_lossy()}));
-
-    let mut s = Session::default();
-    run(&mut s, "component.insert_design", json!({"path": path.to_string_lossy(), "name": "Plate"}));
-    run(&mut s, "sketch.create", json!({"plane": "XY"}));
-    let before = s.doc.clone();
-    run(&mut s, "sketch.line", json!({"points": [[30, 0], [40, 0]]}));
-    assert!(!Arc::ptr_eq(&before, &s.doc), "the line is a new design");
-    let names = |doc: &solidcraft_doc::Document| doc.find_feature("Plate").unwrap().link_faces.clone();
-    assert_eq!(names(&s.doc).iter().map(Vec::len).sum::<usize>(), 6, "one name for each face of the box");
-    assert!(Arc::ptr_eq(&names(&before), &names(&s.doc)), "both designs hold the same names");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

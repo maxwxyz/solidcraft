@@ -344,7 +344,6 @@ fn has_edge_picks(kind: &FeatureKind) -> bool {
         | FeatureKind::Dogbone { edges, .. }
         | FeatureKind::SheetHem { edges, .. } => !edges.is_empty(),
         FeatureKind::SheetFlange { edges, .. } => !edges.is_empty(),
-        FeatureKind::SheetPath { .. } => true,
         kind if kind.edge_path().is_some() => true,
         FeatureKind::Hole { references, .. } | FeatureKind::Cylinder { references, .. } | FeatureKind::Cone { references, .. } => {
             !references.is_empty()
@@ -406,12 +405,6 @@ fn capture_pick_names(s: &mut Session, step_raw: &Map<String, Value>, f: &mut Fe
                     f.edge_names = names;
                 }
             }
-            FeatureKind::SheetPath { edge, body, .. } if need_edge_names => {
-                let names = solidcraft_doc::sheet::sheet_edge_names_for(&s.doc, &st, body, f.component, std::slice::from_ref(&edge.0));
-                if names.iter().any(|n| !n.is_empty()) {
-                    f.edge_names = names;
-                }
-            }
             FeatureKind::Hole { position, references, .. } if need_edge_names => {
                 let edges: Vec<_> = references.iter().map(|r| r.edge.0).collect();
                 let names = solidcraft_doc::hole_reference::reference_edge_names(&st, position.0, &edges);
@@ -466,7 +459,6 @@ fn capture_pick_names(s: &mut Session, step_raw: &Map<String, Value>, f: &mut Fe
         if let Some(names) = names
             && names.iter().any(|n| !n.is_empty())
         {
-            f.piece_face_names = solidcraft_doc::offset_face_names_one_piece(&st, &f.kind, &names);
             f.sheet_walls = solidcraft_doc::sheet_walls(&s.doc, &st, &f.kind, &names, f.component);
             f.face_names = names;
         }
@@ -605,9 +597,6 @@ fn not_supported(what: &str) -> EngineError {
 /// whether the design has a body of that name now, for the columns of the configuration table,
 /// and `own` is the design's own file, for the paths of linked designs.
 pub(crate) fn script_steps(doc: &Document, has_body: &dyn Fn(&str) -> bool, own: Option<&str>) -> Result<(Vec<Value>, Vec<String>)> {
-    if doc.newer_file.as_ref().is_some_and(|file| file.has_unread_fields_in("features", doc.features.iter().map(|f| f.id))) {
-        return Err(EngineError::Other("this version could not read all feature fields. Update SolidCraft before exporting a command script".into()));
-    }
     if doc.components.iter().any(|c| c.parent != 0) {
         return Err(not_supported("nested components"));
     }

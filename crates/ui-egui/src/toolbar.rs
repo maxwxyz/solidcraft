@@ -1344,6 +1344,50 @@ fn step_pmi_default(app: &SolveApp) -> bool {
 /// The AP242 editions STEP options offers, in its order: the first is what every other export writes.
 const STEP_EDITIONS: [u8; 3] = [1, 3, 4];
 
+/// What STEP options asks of an export.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct StepOptions {
+    named_selections: bool,
+    pmi: bool,
+    /// An index into [`STEP_EDITIONS`].
+    edition: usize,
+    /// File › Export › Visible bodies only (#26619).
+    visible_only: bool,
+    instance_suffix: bool,
+}
+
+impl StepOptions {
+    /// The dialog's choices with the preferences every STEP export follows.
+    pub(crate) fn of(app: &SolveApp, named_selections: bool, pmi: bool, edition: usize) -> Self {
+        let (visible_only, instance_suffix) = (app.preferences.export_visible_only, app.preferences.step_export_instance_suffix);
+        Self { named_selections, pmi, edition, visible_only, instance_suffix }
+    }
+
+    /// `file.export_step`'s parameters for the design of `session`, without the path.
+    pub(crate) fn params(self, session: &solidcraft_engine::Session) -> Value {
+        let mut params = json!({"instance_suffix": self.instance_suffix});
+        if let Some(edition) = STEP_EDITIONS.get(self.edition).filter(|_| self.edition > 0) {
+            params["ap242_edition"] = json!(edition);
+        }
+        if self.named_selections {
+            params["named_selections"] = json!(true);
+        }
+        if self.pmi {
+            params["pmi"] = json!(true);
+            // A flat file of a design with components names the placed bodies it holds.
+            if !self.named_selections && !self.visible_only && !session.doc.occurrences.is_empty() {
+                let world = crate::open_meshing::session_world(session);
+                params["bodies"] = json!(world.bodies.iter().map(|b| b.name.as_str()).collect::<Vec<_>>());
+            }
+        }
+        // Named faces on hidden bodies are left out with their bodies.
+        if self.visible_only {
+            params["visible_only"] = json!(true);
+        }
+        params
+    }
+}
+
 /// Only SolidCraft's STEP writer supports named faces and GD&T, both in a flat file, and a later
 /// AP242 `edition` (an index into [`STEP_EDITIONS`]). Leave the user's usual writer and assembly
 /// structure alone when the options are as they start.
@@ -1354,26 +1398,7 @@ pub(crate) fn export_step(app: &mut SolveApp, named_selections: bool, pmi: bool,
     let name = export_filename(app, "step");
     app.pick_save(&name, &["step"], move |app, path| {
         if let Some(path) = path {
-            let mut params = json!({"instance_suffix": app.preferences.step_export_instance_suffix});
-            if let Some(edition) = STEP_EDITIONS.get(edition).filter(|_| edition > 0) {
-                params["ap242_edition"] = json!(edition);
-            }
-            if named_selections {
-                params["named_selections"] = json!(true);
-            }
-            if pmi {
-                params["pmi"] = json!(true);
-                // A flat file of a design with components names the placed bodies it holds.
-                if !named_selections && !app.preferences.export_visible_only && !app.session.doc.occurrences.is_empty() {
-                    let world = crate::open_meshing::session_world(&app.session);
-                    params["bodies"] = json!(world.bodies.iter().map(|b| b.name.as_str()).collect::<Vec<_>>());
-                }
-            }
-            // File › Export › Visible bodies only (#26619): named faces on hidden bodies are left
-            // out with their bodies.
-            if app.preferences.export_visible_only {
-                params["visible_only"] = json!(true);
-            }
+            let params = StepOptions::of(app, named_selections, pmi, edition).params(&app.session);
             crate::file_load::export_command(app, &path, "file.export_step", params, true);
         }
     });
@@ -6269,123 +6294,6 @@ mod header_report_tests {
         export_on_the_window(&mut h, &refused.to_string_lossy());
         assert_eq!(told(&h), ours);
         assert!(!refused.exists());
-    }
-
-    /// Quitting while File › Export is still being written waits for the file, and for one queued
-    /// behind it: the app ending would leave neither. Cancelling lets the app close at once.
-    #[test]
-    fn quitting_waits_for_an_export_still_being_written() {
-        let mut h = crate::scenario::Harness::new();
-        h.app.run("solid.box", json!({"length": 2, "width": 3, "height": 4})).unwrap();
-        h.app.run("file.save_as", json!({"path": h.dir.join("part.sc").to_string_lossy()})).unwrap();
-        let (first, second, third) = (h.dir.join("first.step"), h.dir.join("second.step"), h.dir.join("third.step"));
-        answers(&mut h, &[first.as_path(), second.as_path(), third.as_path()]);
-        let (started_tx, started) = std::sync::mpsc::channel();
-        let (release, release_rx) = std::sync::mpsc::channel();
-        h.app.file_load.worker_gate = Some((started_tx, release_rx));
-        export(&mut h.app, "step");
-        held_export(&mut h, &started);
-        export(&mut h.app, "step");
-        for _ in 0..20 {
-            if !h.app.file_load.queued_requests().is_empty() {
-                break;
-            }
-            h.frame();
-        }
-        assert_eq!(h.app.file_load.queued_requests().len(), 1, "the second waits for the first");
-        crate::documents::request_quit(&mut h.app);
-        h.frames(3);
-        crate::view_memory::wait_for_pending().unwrap();
-        assert!(h.app.quit_requested, "a saved design has nothing to ask about");
-        assert!(!h.app.ready_to_quit(), "the export is still to be written");
-        release.send(()).unwrap();
-        quits_in_time(&mut h);
-        assert!(first.exists() && second.exists(), "both are on disk before the app may close");
-
-        let (started_tx, started) = std::sync::mpsc::channel();
-        let (release, release_rx) = std::sync::mpsc::channel();
-        h.app.file_load.worker_gate = Some((started_tx, release_rx));
-        export(&mut h.app, "step");
-        held_export(&mut h, &started);
-        assert!(!h.app.ready_to_quit(), "the export is still to be written");
-        h.app.file_load.cancel();
-        quits_in_time(&mut h);
-        drop(release);
-    }
-
-    /// The window stays up while quitting waits for an export. It takes no edit then, also with
-    /// "Wait for files to open" off: the app closes without asking again, so the edit would be lost.
-    #[test]
-    fn a_window_waiting_to_quit_for_an_export_takes_no_edit() {
-        let mut h = crate::scenario::Harness::new();
-        h.app.preferences.file_operations_wait = false;
-        h.app.run("solid.box", json!({"length": 2, "width": 3, "height": 4})).unwrap();
-        h.app.run("file.save_as", json!({"path": h.dir.join("part.sc").to_string_lossy()})).unwrap();
-        let out = h.dir.join("out.step");
-        answers(&mut h, &[out.as_path()]);
-        let (started_tx, started) = std::sync::mpsc::channel();
-        let (release, release_rx) = std::sync::mpsc::channel();
-        h.app.file_load.worker_gate = Some((started_tx, release_rx));
-        export(&mut h.app, "step");
-        held_export(&mut h, &started);
-        crate::documents::request_quit(&mut h.app);
-        h.frames(3);
-        crate::view_memory::wait_for_pending().unwrap();
-        assert!(h.app.run("solid.box", json!({"length": 1, "width": 1, "height": 1})).is_err(), "the edit would be lost");
-        assert!(!h.app.session.is_dirty(), "nothing changed");
-        release.send(()).unwrap();
-        quits_in_time(&mut h);
-        assert!(out.exists());
-    }
-
-    /// A held File › Export of a saved design: the app, the file it is to write and the worker's
-    /// release.
-    fn held_step_export() -> (crate::scenario::Harness, std::path::PathBuf, std::sync::mpsc::Sender<()>) {
-        let mut h = crate::scenario::Harness::new();
-        h.app.run("solid.box", json!({"length": 2, "width": 3, "height": 4})).unwrap();
-        h.app.run("file.save_as", json!({"path": h.dir.join("part.sc").to_string_lossy()})).unwrap();
-        let out = h.dir.join("out.step");
-        answers(&mut h, &[out.as_path()]);
-        let (started_tx, started) = std::sync::mpsc::channel();
-        let (release, release_rx) = std::sync::mpsc::channel();
-        h.app.file_load.worker_gate = Some((started_tx, release_rx));
-        export(&mut h.app, "step");
-        held_export(&mut h, &started);
-        (h, out, release)
-    }
-
-    /// A close the host forces, such as a system shutdown or a lost graphics device, does not wait
-    /// for an export: unsaved changes are kept on the way out, while there is still time.
-    #[test]
-    fn a_close_nobody_chose_does_not_wait_for_an_export() {
-        let (mut h, _out, release) = held_step_export();
-        h.app.quit_requested = true;
-        crate::view_memory::wait_for_pending().unwrap();
-        assert!(h.app.ready_to_quit(), "a forced close goes at once");
-        drop(release);
-    }
-
-    /// The same when it comes while a quit the person chose is waiting.
-    #[test]
-    fn a_forced_close_ends_a_quit_that_waits_for_an_export() {
-        let (mut h, _out, release) = held_step_export();
-        crate::documents::request_quit(&mut h.app);
-        h.frames(3);
-        crate::view_memory::wait_for_pending().unwrap();
-        assert!(!h.app.ready_to_quit(), "the chosen quit waits");
-        h.app.force_close();
-        assert!(h.app.ready_to_quit(), "the forced close does not");
-        drop(release);
-    }
-
-    /// Frames until the app may close.
-    fn quits_in_time(h: &mut crate::scenario::Harness) {
-        let began = std::time::Instant::now();
-        while !h.app.ready_to_quit() {
-            assert!(began.elapsed() < std::time::Duration::from_secs(60), "the app never became ready to quit");
-            h.frame();
-            std::thread::sleep(std::time::Duration::from_millis(2));
-        }
     }
 
     /// The bench of #29139 (`--include-ignored`, `profiling` build): how long File › Export STEP of

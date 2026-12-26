@@ -51,36 +51,6 @@ fn held_body(
     held_checked(body, op, check, |k, h| ask(k, h).map(|r| r.map(|made| (made, ())))).map(|r| r.map(|(b, ())| b))
 }
 
-/// Smooth sections with per-edge radii or chord widths.
-///
-/// # Errors
-/// The kernel's refusal if the requested section cannot be built.
-pub fn fillet_smooth(body: &Body, edges: &[Vec3], sizes: &[f64], chord: bool, g: crate::Continuity) -> Result<Body> {
-    match which(OpKind::Fillet) {
-        Which::Solidcore => adapter::fillet_smooth(body, edges, sizes, chord, g),
-    }
-}
-
-/// Smooth sections with two face setbacks.
-///
-/// # Errors
-/// The kernel's refusal if the requested section cannot be built.
-pub fn fillet_smooth_distances(body: &Body, edges: &[Vec3], distances: [f64; 2], flip: bool, g: crate::Continuity) -> Result<Body> {
-    match which(OpKind::Fillet) {
-        Which::Solidcore => adapter::fillet_smooth_distances(body, edges, distances, flip, g),
-    }
-}
-
-/// Smooth sections with a radius law on one edge or an open chain.
-///
-/// # Errors
-/// The kernel's refusal if the requested section cannot be built.
-pub fn fillet_smooth_law(body: &Body, edges: &[Vec3], start: Vec3, spline: &RadiusSpline, g: crate::Continuity) -> Result<Body> {
-    match which(OpKind::Fillet) {
-        Which::Solidcore => adapter::fillet_smooth_law(body, edges, start, spline, g),
-    }
-}
-
 /// Curvature-continuous (G2) fillets of the edges nearest `edges`: each section a G2 blend curve
 /// between the round's contact lines, not a circle ([`adapter::fillet_g2`]).
 ///
@@ -223,24 +193,6 @@ pub fn fillet_variable_spline_chain(body: &Body, edges: &[Vec3], start: Vec3, sp
     }
     match which(op) {
         Which::Solidcore => crate::held_kernel::reran(op.name(), || adapter::fillet_variable_spline_chain(body, edges, start, spline)),
-    }
-}
-
-/// Round the seam at `edges` (a chain of edges between the same two faces) of a body sewn from two
-/// with the rolling ball whose contact with one of the faces follows the hold line `hold`, a
-/// polyline on or near that face from one end of the seam to the other: the face sewn from body
-/// `first` of the two (where the stitch's history does not say which, the face nearest `at`). The
-/// radius varies along the seam so that the round meets that face along the line
-/// ([`adapter::fillet_hold_line`]). Always solidcore's: a registered kernel is not asked, as its
-/// interface has no round along a line.
-///
-/// # Errors
-/// A hold line no round follows (it touches the other face, turns back along the seam, stops
-/// short of an end or bends too often), refused with why; those of
-/// [`fillet_variable_spline_chain`].
-pub fn fillet_hold_line(body: &Body, edges: &[Vec3], hold: &[Vec3], first: usize, at: Vec3) -> Result<Body> {
-    match which(OpKind::Fillet) {
-        Which::Solidcore => adapter::fillet_hold_line(body, edges, hold, first, at),
     }
 }
 

@@ -466,9 +466,9 @@ pub(crate) fn recheck_wrong_void_region(
         };
         let Some(Some(eu_id)) = ignore_failure(edge::find_radial_sector_at_edge(
             k,
-            (&mut *brep).into(),
+            brep,
             mate,
-            Some((&mut *other).into()),
+            Some(&mut *other),
             other_eu,
             OrientType::Same,
         ))?
@@ -775,9 +775,9 @@ fn find_brep_region_of_other_face_inner(
             };
             let Some(Some(eu_id)) = ignore_failure(edge::find_radial_sector_at_edge(
                 k,
-                (&mut *brep).into(),
+                brep,
                 mate,
-                Some((&mut *other).into()),
+                Some(&mut *other),
                 other_eu,
                 OrientType::Same,
             ))?

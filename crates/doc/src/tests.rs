@@ -1078,7 +1078,7 @@ fn a_saved_pick_split_at_a_touch_keeps_the_disc_and_plate() {
 
     // Earlier designs (#9964, #9596) recorded the walk before removing zero-area lobes.
     let whole = ["c1", "c1", "c1", "c1", "l1", "c1", "l1", "l2", "l3", "l4", "c1", "l1", "c1"];
-    let pick = ProfileSel::Curves { loops: vec![whole.map(String::from).to_vec()], sides: Vec::new(), holes: Vec::new() };
+    let pick = ProfileSel::Curves { loops: vec![whole.map(String::from).to_vec()], sides: Vec::new() };
     let ss = &state.sketches[0];
     let (pieces, notes) = profile_selection_indices_lenient(ss, &pick).unwrap();
     assert!(notes.is_empty());
@@ -3117,7 +3117,6 @@ fn a_fillet_that_cannot_keep_its_edges_rolls_past_and_says_so() {
         let id = doc
             .add_feature(
                 FeatureKind::Fillet {
-                    continuity: None,
                     faces: Vec::new(),
                     edges: vec![Position(Vec3::new(0.0, 0.0, 10.0))],
                     radius: "3".into(),
@@ -3245,7 +3244,6 @@ fn box_fillet_cut_timeline() {
     let (mut doc, _) = plate_doc();
     doc.add_feature(
         FeatureKind::Fillet {
-            continuity: None,
             faces: Vec::new(),
             edges: vec![Position(Vec3::new(0.0, 0.0, 10.0))],
             radius: "3".into(),
@@ -3350,7 +3348,6 @@ fn errors_are_reported_not_fatal() {
     .unwrap();
     doc.add_feature(
         FeatureKind::Fillet {
-            continuity: None,
             faces: Vec::new(),
             edges: vec![Position(Vec3::new(500.0, 0.0, 0.0))],
             radius: "1".into(),
@@ -3490,7 +3487,6 @@ fn parameters_named_after_units_are_renamed_as_an_older_build_read_them() {
         tolerance: 0.01,
         variable_unit: Default::default(),
         radians_trig: false,
-        units: None,
     });
     let curve = doc.add_feature(FeatureKind::Sketch { plane: PlaneRef::Origin { name: "XY".into() }, sketch }, None).unwrap();
     let names = ["mm".to_string(), "deg".into(), "mm".into(), "width".into()];
@@ -5380,7 +5376,6 @@ fn fillet_setbacks_default_to_none_and_round_trip() {
     assert!(setbacks.is_empty());
     assert!(serde_json::to_value(&kind).unwrap().get("setbacks").is_none());
     let set = FeatureKind::Fillet {
-        continuity: None,
         faces: Vec::new(),
         edges: vec![Position(Vec3::new(30.0, 40.0, 20.0))],
         radius: "5".into(),
@@ -5423,37 +5418,6 @@ fn frame_member_pairs_default_to_none_and_round_trip() {
     assert_eq!(pairs[1].b, construct::GeoRef::Origin);
     assert_eq!(*next_pair, 4);
     assert_eq!(serde_json::to_value(&kind).unwrap(), with_pairs);
-}
-
-#[test]
-fn fillet_continuity_round_trips_and_is_absent_on_older_fillets() {
-    use serde_json::json;
-    for mut saved in [
-        json!({"type":"fillet","edges":[[5,0,10]],"radius":"1"}),
-        json!({"type":"surface_fillet","a":{"body":"A","point":[0,5,0]},"b":{"body":"B","point":[0,0,5]},"radius":"1"}),
-    ] {
-        let kind: FeatureKind = serde_json::from_value(saved.clone()).unwrap();
-        assert!(serde_json::to_value(kind).unwrap().get("continuity").is_none());
-        for order in ["g3", "g4"] {
-            saved["continuity"] = json!(order);
-            let kind: FeatureKind = serde_json::from_value(saved.clone()).unwrap();
-            assert_eq!(serde_json::to_value(kind).unwrap()["continuity"], order);
-        }
-        saved["id"] = json!(1);
-        saved["name"] = json!("Round");
-        saved["continuity"] = json!("g1");
-        let tangent: crate::Feature = serde_json::from_value(saved.clone()).unwrap();
-        assert!(serde_json::to_value(tangent).unwrap().get("continuity").is_none());
-        if saved["type"] == "fillet" {
-            saved["style"] = json!({"type":"curvature"});
-        } else {
-            saved["section"] = json!("curvature");
-        }
-        let error = serde_json::from_value::<crate::Feature>(saved.clone()).unwrap_err();
-        assert!(error.to_string().contains("at least G2"), "{error}");
-        saved["continuity"] = json!("g5");
-        assert!(serde_json::from_value::<FeatureKind>(saved).is_err());
-    }
 }
 
 /// A fillet saved before turns reads as mitred and writes no `turn`; a swept one saves
@@ -5511,7 +5475,6 @@ fn fillet_edge_radii_default_to_none_round_trip_and_are_checked() {
     assert!(edge_radii.is_empty());
     assert!(serde_json::to_value(&kind).unwrap().get("edge_radii").is_none());
     let fillet = |radii: &[&str], tangent_chain: bool, fit: crate::FilletFit| FeatureKind::Fillet {
-        continuity: None,
         faces: Vec::new(),
         edges: vec![Position(Vec3::new(20.0, 0.0, 10.0)), Position(Vec3::new(20.0, 30.0, 10.0))],
         radius: "1".into(),
@@ -6440,38 +6403,6 @@ fn thread_target_body_identities_follow_face_slots_and_reference_remapping() {
     assert_eq!(saved["target_bodies"], serde_json::json!(["Renamed", "B", "Renamed"]));
     let reopened: FeatureKind = serde_json::from_value(saved).unwrap();
     assert_eq!(reopened, kind);
-}
-
-/// The tool face of Surface Trim, Split Face and Surface Extend is a face pick on the tool (#38548):
-/// it is moved with the other picks, after the faces a Split Face divides, and names its own body.
-#[test]
-fn a_surface_tool_face_is_a_pick_on_its_own_body() {
-    let plane = serde_json::json!({"type": "origin", "name": "XY"});
-    let at = serde_json::json!({"body": "T", "point": [4, 5, 6]});
-    let (tool, face) = (Vec3::new(4.0, 5.0, 6.0), Vec3::new(1.0, 2.0, 3.0));
-    for (kind, points, bodies) in [
-        (serde_json::json!({"type": "surface_trim", "body": "B", "plane": plane, "keep": [0, 0, 0], "tool": at}), vec![tool], [Some("T"), None]),
-        (
-            serde_json::json!({"type": "surface_extend", "body": "B", "edges": [[0, 0, 0]], "distance": "0 mm", "up_to": {"face": at}}),
-            vec![tool],
-            [Some("T"), None],
-        ),
-        (
-            serde_json::json!({"type": "split_face", "body": "B", "faces": [[1, 2, 3]], "plane": plane, "tool": at}),
-            vec![face, tool],
-            [None, Some("T")],
-        ),
-        (
-            serde_json::json!({"type": "split_face", "face_bodies": ["B"], "faces": [[1, 2, 3]], "plane": plane, "tool": at}),
-            vec![face, tool],
-            [Some("B"), Some("T")],
-        ),
-    ] {
-        let mut kind: FeatureKind = serde_json::from_value(kind).unwrap();
-        assert_eq!(kind.face_points(), points, "{kind:?}");
-        assert_eq!(kind.face_points_mut().into_iter().map(|p| *p).collect::<Vec<_>>(), points, "{kind:?}");
-        assert_eq!([kind.face_slot_body(0), kind.face_slot_body(1)], bodies, "{kind:?}");
-    }
 }
 
 /// Surface Fillet and Chamfer name and find each pick on its own body (#769): `a` on `a.body`,
@@ -10246,7 +10177,6 @@ fn normal_rib_to_next_face_stops_at_shelled_rounded_cavity() {
         ];
         doc.add_feature(
             FeatureKind::Fillet {
-                continuity: None,
                 faces: Vec::new(),
                 edges: fillet_edges,
                 radius: "15 mm".into(),
