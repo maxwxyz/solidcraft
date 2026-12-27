@@ -7,7 +7,7 @@ Sitzung: `claude/trusting-keller-y506ht`. Alle vier Köpfe stimmten am 2026-12-2
 | 40162 | 9c88ca5effb3f98f354c2be014ccb842ca56c4c0 | Fertig. Merge grün, ein Fehler im PR gefunden und behoben. Für den PR-Zweig: c4d7040079e284a41289691bb5ea2992e5d4151b |
 | 36393 | 289fa1f054210eeaf8077925c8902736f305b974 | Grün, kein Fehler. Die Shader-Tests laufen noch einmal mit Software-Vulkan nach |
 | 40166 | 7c449df08d83fba926a43f196ceca22d60328b1e | Kein Fehler im PR. Zwei OpenGL-Tests rot, weil der Container keinen OpenGL-Adapter hatte, Nachlauf folgt |
-| 36402 | 9270444c282781fffec9d901faaff05bc53f838a | Merge gelesen, in Ordnung. Bau steht aus |
+| 36402 | 9270444c282781fffec9d901faaff05bc53f838a | Fertig, grün, keine Korrektur nötig |
 
 ## 40162
 
@@ -42,3 +42,8 @@ Clippy `--all-targets -D warnings` für alle acht Crates sauber.
 Rot: `opengl_a_black_multisampled_resolve_falls_back_to_1x` und `opengl_startup_msaa_check_decides_from_what_it_draws`,
 beide mit "no OpenGL adapter qualifies under software". Mesa-OpenGL ist jetzt installiert, viewport-gpu läuft am Ende
 für 40166 und 36393 noch einmal.
+
+## 36402
+
+Läufe auf 9270444c28 mit Software-GPU und den Variablen der CI, je bestanden / Fehler / ignoriert: doc 226/0/1,
+engine 968/0/0, ui-egui 1622/0/11. Clippy `--all-targets -D warnings` für alle drei Crates sauber.
