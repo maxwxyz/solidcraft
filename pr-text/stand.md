@@ -49,5 +49,5 @@ Abgeschlossen: 10 von 10 Köpfen. Die Kette ist fertig geprüft und kann auf die
 Merge in `newer.rs` gelesen: Die Reihenfolge stimmt (Nummer, Text-Id oder Name, dann Kurve, sonst Platz). Eine Lücke im Ersatzweg:
 Fällt die Text-Id beim Lesen weg, ging es vom Namen direkt zum Platz, ohne die Kurve. Korrigiert.
 
-Gelaufen auf #40358: Format und `solidcraft-format` mit Filter `newer`: 17 Tests bestanden (Stand #40357, dieselbe Datei). Clippy ohne Meldung: format und doc mit `--all-targets`, engine mit `--lib --test "*"` (die Bibliotheks-Testfassung der Engine passt nicht in 16 GB). `solidcraft-doc` mit Filter `tolerance`: 74 Tests bestanden. Es fehlen die Tests `tolerance` in der Engine.
+Gelaufen auf #40358: fertig. Format und `solidcraft-format` mit Filter `newer`: 17 Tests bestanden (Stand #40357, dieselbe Datei; ohne die Korrektur schlägt der neue Test fehl). Clippy ohne Meldung: format und doc mit `--all-targets`, engine mit `--lib --test "*"`. `solidcraft-doc` mit Filter `tolerance`: 74 Tests bestanden. `solidcraft-engine --test integration` mit Filter `tolerance`: 77 Tests bestanden, 62 davon in den Dateien der Toleranzbefehle. Nicht gelaufen: die Bibliotheks-Testfassung der Engine (Clippy und Tests), sie passt nicht in 16 GB; keiner ihrer Tests gehört zu den Toleranzstudien.
 
