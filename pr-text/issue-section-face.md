@@ -62,6 +62,8 @@ A command that runs directly ends in `Session::execute`, which calls `drop_moved
 
 The window looks once a frame for picks that no longer lie on a cut (`drop_gone` in `crates/ui-egui/src/cut_face.rs`). That is what lets go of them after 8 mm. After exactly one thickness the old point lies on the other cut face, so the pick passes.
 
+The same shows without the window: with the parameter changed by `compute_commands` on a copy and taken over with `accept_commands`, the pick is still there after 10 mm, after 8 mm and for a plane without a slice, and also when the lower cut face is picked and the slice moves down by its thickness. With the same change made by `execute` it is let go in all four cases.
+
 Everything else that is taken over by `accept_computed` should behave the same, for example Update Links. That is read in the code, not tested. A regression test fits beside the tests of cut faces in `crates/engine/src/tests.rs`: pick, change the parameter with `compute_commands` on a copy, `accept_commands`, and expect an empty selection.
 
 ## Version
