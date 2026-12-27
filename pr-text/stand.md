@@ -4,7 +4,7 @@ Sitzung: `claude/trusting-keller-y506ht`. Alle vier Köpfe stimmten am 2026-12-2
 
 | PR | Kopf | Stand |
 |---|---|---|
-| 40162 | 9c88ca5effb3f98f354c2be014ccb842ca56c4c0 | Bau läuft. Beim Lesen einen Fehler gefunden, Korrektur c4d7040079e284a41289691bb5ea2992e5d4151b, noch nicht getestet |
+| 40162 | 9c88ca5effb3f98f354c2be014ccb842ca56c4c0 | Fertig. Merge grün, ein Fehler im PR gefunden und behoben. Für den PR-Zweig: c4d7040079e284a41289691bb5ea2992e5d4151b |
 | 36393 | 289fa1f054210eeaf8077925c8902736f305b974 | Merge gelesen, in Ordnung. Bau steht aus |
 | 40166 | 7c449df08d83fba926a43f196ceca22d60328b1e | Merge gelesen, in Ordnung. Bau steht aus |
 | 36402 | 9270444c282781fffec9d901faaff05bc53f838a | Merge gelesen, in Ordnung. Bau steht aus |
@@ -14,3 +14,12 @@ Sitzung: `claude/trusting-keller-y506ht`. Alle vier Köpfe stimmten am 2026-12-2
 Mit „Follow part“ dreht sich das Dreibein beim Zug am Ring mit. Der Ring maß seinen Winkel in diesen mitgedrehten
 Achsen, deshalb ging ein Teil der Drehung im nächsten Bild wieder verloren. Die Korrektur misst in den Achsen vom Drücken.
 Commits: 69ebebd41ed22192c8cf1a725a43316c6aa13038 (nur Tests), c4d7040079e284a41289691bb5ea2992e5d4151b (Korrektur).
+
+Läufe auf dem Merge 9c88ca5eff: engine 144 bestanden, 0 Fehler. ui-egui 654 bestanden, 0 Fehler, 1 ignoriert.
+Clippy `--all-targets -D warnings` für engine und ui-egui sauber.
+
+Test ohne Korrektur (69ebebd41e): der Ring drehte bei 23 Grad Zug nur um 11,5 Grad, der neue Test schlug fehl. Der Test
+für die Schritte entlang eines gedrehten Pfeils bestand schon ohne Korrektur.
+
+Mit Korrektur (c4d7040079): ui-egui 675 bestanden, 0 Fehler, 1 ignoriert (mit weiteren Filtern für Dreibeine).
+Clippy für ui-egui sauber.
