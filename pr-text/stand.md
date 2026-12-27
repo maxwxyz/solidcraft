@@ -1,1 +1,1 @@
-PR 40933: Alle acht CodeRabbit-Hinweise sind umgesetzt (`24446989b9`, dazu `2669aaa997` nur mit einem angepassten Test); auf 24446989b9 bestanden 2528 Engine-Tests, Clippy und die Regelprüfungen, von 1581 Oberflächentests fiel nur `a_blank_sheets_working_tools_open_from_the_ribbon` durch, den 2669aaa997 anpasst. Es fehlen die Wiederholung der Oberflächentests, neue App-Bilder und der angepasste PR-Text.
+PR 40933: Es fehlt nichts mehr. Kopf `2669aaa997` (Fast-Forward auf 24446989b9), alle acht CodeRabbit-Hinweise sind umgesetzt und geprüft, PR-Text und App-Bilder sind neu.
