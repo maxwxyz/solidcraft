@@ -5,7 +5,7 @@ Sitzung: `claude/trusting-keller-y506ht`. Alle vier Köpfe stimmten am 2026-12-2
 | PR | Kopf | Stand |
 |---|---|---|
 | 40162 | 9c88ca5effb3f98f354c2be014ccb842ca56c4c0 | Fertig. Merge grün, ein Fehler im PR gefunden und behoben. Für den PR-Zweig: c4d7040079e284a41289691bb5ea2992e5d4151b |
-| 36393 | 289fa1f054210eeaf8077925c8902736f305b974 | Merge gelesen, in Ordnung. Bau steht aus |
+| 36393 | 289fa1f054210eeaf8077925c8902736f305b974 | Grün, kein Fehler. Die Shader-Tests laufen noch einmal mit Software-Vulkan nach |
 | 40166 | 7c449df08d83fba926a43f196ceca22d60328b1e | Merge gelesen, in Ordnung. Bau steht aus |
 | 36402 | 9270444c282781fffec9d901faaff05bc53f838a | Merge gelesen, in Ordnung. Bau steht aus |
 
@@ -23,3 +23,12 @@ für die Schritte entlang eines gedrehten Pfeils bestand schon ohne Korrektur.
 
 Mit Korrektur (c4d7040079): ui-egui 675 bestanden, 0 Fehler, 1 ignoriert (mit weiteren Filtern für Dreibeine).
 Clippy für ui-egui sauber.
+
+## 36393
+
+Läufe auf 289fa1f054, je bestanden / Fehler / ignoriert: doc 259/0/0, engine 344/0/0, io 261/0/4, viewport 25/0/0,
+viewport-gpu 154/0/4, ui-egui 1438/0/8. Clippy `--all-targets -D warnings` für alle sechs Crates sauber.
+
+Einschränkung: In diesem Lauf gab es keinen GPU-Adapter. Tests, die einen brauchen, haben sich selbst übersprungen und
+zählen trotzdem als bestanden. Lavapipe ist jetzt installiert, der Lauf mit den Variablen der CI folgt am Ende,
+zusammen mit dem Szenario s20.
