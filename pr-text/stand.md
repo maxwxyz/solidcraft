@@ -1,6 +1,6 @@
 # 37694 (Draft 44056): Wandwinkel der Stufenbohrung
 
-In Arbeit, noch nicht gebaut. Der Baum dieses Zweigs ist jetzt der von 37694, frisch von `main` (`5bd6eb14b8`). Der Stand von #41533 liegt unverändert unter `a8596a58148a496f8a9167bef404a992adb8a63c`.
+Code fertig, letzte Prüfungen laufen. Der Baum dieses Zweigs ist jetzt der von 37694, frisch von `main` (`5bd6eb14b8`). Der Stand von #41533 liegt unverändert unter `a8596a58148a496f8a9167bef404a992adb8a63c`.
 
 # Stand der Korrekturen zu den Hinweisen
 
