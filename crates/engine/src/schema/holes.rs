@@ -90,6 +90,13 @@ pub struct Hole {
     /// length are not counted. Absent without a thread.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thread_depth: Option<f64>,
+    /// The bolt a clearance hole's feature was made for (#36051), its standard as the hole keeps it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clearance: Option<HoleBolt>,
+    /// The print allowance the hole's feature drills it with, in mm (#36051): `diameter` has it
+    /// already, and so has a counterbore or countersink sized to the screw's head.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub allowance: Option<f64>,
     /// The counterbore at the entry.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub counterbore: Option<Counterbore>,
@@ -131,13 +138,29 @@ pub struct HoleThread {
     pub modeled: bool,
 }
 
+/// The bolt a clearance hole was made for (#36051), as its feature records it, while the hole is
+/// ISO 273's for it.
+#[derive(Clone, Debug, Serialize, JsonSchema)]
+pub struct HoleBolt {
+    /// The bolt size (`M4`); one given as a text parameter, the size it comes to now.
+    pub size: String,
+    /// The ISO 273 fit: `close`, `normal` or `loose`.
+    pub fit: String,
+}
+
 /// A counterbore.
 #[derive(Clone, Debug, Serialize, JsonSchema)]
 pub struct Counterbore {
-    /// Its diameter, in mm.
+    /// Its diameter, in mm: at its floor, where its wall leans out.
     pub diameter: f64,
     /// Its depth from the entry, in mm.
     pub depth: f64,
+    /// How far its wall leans out from the hole's axis, in degrees. Absent for a straight wall.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub angle_deg: Option<f64>,
+    /// The diameter a wall that leans out opens to at the entry, in mm. Absent for a straight wall.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mouth_diameter: Option<f64>,
 }
 
 /// A countersink or chamfer.

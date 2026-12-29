@@ -1,3 +1,7 @@
+# 37694 (Draft 44056): Wandwinkel der Stufenbohrung
+
+In Arbeit, noch nicht gebaut. Der Baum dieses Zweigs ist jetzt der von 37694, frisch von `main` (`5bd6eb14b8`). Der Stand von #41533 liegt unverändert unter `a8596a58148a496f8a9167bef404a992adb8a63c`.
+
 # Stand der Korrekturen zu den Hinweisen
 
 - #41203 (Hinweise 1 bis 3): Kopf `6f520b5f561fe1795fe000e5928808a0db1f7c03`, drei Commits auf `5f40407086`. **Es fehlt nichts.** Bestanden: `primitive` 128, `undo_` 192, `escape` 134, `typing` 32, `canvas::tests` 152, `dialog_drag` 1, `size_arrows` 1.
