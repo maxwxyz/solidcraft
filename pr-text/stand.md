@@ -1,6 +1,16 @@
 # 37694 (Draft 44056): Wandwinkel der Stufenbohrung
 
-Code fertig, letzte Prüfungen laufen. Der Baum dieses Zweigs ist jetzt der von 37694, frisch von `main` (`5bd6eb14b8`). Der Stand von #41533 liegt unverändert unter `a8596a58148a496f8a9167bef404a992adb8a63c`.
+**Fertig.** Kopf `b4afcb40b79012100b9d594d8c89058d89879265`, fünf Commits, Fast-Forward von `9f32132bbb` (Zweig `claude/counterbore-draft`), Grundlage `main` `5bd6eb14b8`. Der Baum dieses Sitzungszweigs ist dieser Kopf plus `pr-text/`. PR-Text: `37694.md`, Bilder: `bilder/37694-*.png`.
+
+Offen oder zu entscheiden:
+
+- Teil platzieren (`parts.insert`): Ein Klick auf die schräge Wand selbst findet keine Bohrung, ein Klick auf die kleine Bohrung schon. Steht als bekannte Grenze im PR-Text.
+- Mit #41533 zusammen: Der Pfeil für den Senkdurchmesser steht dann am Durchmesser des Absatzes, nicht am weiteren Rand. Der gezogene Wert stimmt.
+- `control_job::tests::break_link_runs_off_thread_with_relative_link_and_matches_window_run` ist rot und steht nicht in `tests/KNOWN_FAILING_TESTS`. Im Testteil ist keine Bohrung. Der Test zählt links die zwei Merkmale vom Öffnen mit (4), rechts nicht (2). Ob er auf `main` rot ist, ist nicht gemessen.
+- Der eine Kommentar am Issue war von hier nicht lesbar.
+- `sheet.convert` schneidet eine Stufenbohrung wie bisher in voller Breite durch, auch eine gerade. Nicht geändert.
+
+Der Stand von #41533 liegt unverändert unter `a8596a58148a496f8a9167bef404a992adb8a63c`.
 
 # Stand der Korrekturen zu den Hinweisen
 
