@@ -1,0 +1,42 @@
+{
+  "en": {
+    "ui.viewport_status_swapped": "Hidden items shown",
+    "ui.viewport_status_swapped_tip": "Shown and hidden items are swapped: what was hidden shows, and the rest is hidden. Close to swap back."
+  },
+  "ar": {
+    "ui.viewport_status_swapped": "العناصر المخفية معروضة",
+    "ui.viewport_status_swapped_tip": "تم تبديل المعروض والمخفي: يظهر ما كان مخفيًا ويُخفى الباقي. أغلقه للتبديل مرة أخرى."
+  },
+  "de": {
+    "ui.viewport_status_swapped": "Ausgeblendetes sichtbar",
+    "ui.viewport_status_swapped_tip": "Ein- und Ausgeblendetes sind vertauscht: Zu sehen ist, was ausgeblendet war, der Rest ist ausgeblendet. Schließen tauscht zurück."
+  },
+  "es": {
+    "ui.viewport_status_swapped": "Elementos ocultos visibles",
+    "ui.viewport_status_swapped_tip": "Lo visible y lo oculto están intercambiados: se ve lo que estaba oculto y el resto está oculto. Al cerrar se vuelve a intercambiar."
+  },
+  "fr": {
+    "ui.viewport_status_swapped": "Éléments masqués affichés",
+    "ui.viewport_status_swapped_tip": "L’affiché et le masqué sont inversés : ce qui était masqué est affiché et le reste est masqué. Fermer inverse à nouveau."
+  },
+  "he": {
+    "ui.viewport_status_swapped": "פריטים מוסתרים מוצגים",
+    "ui.viewport_status_swapped_tip": "המוצג והמוסתר הוחלפו: מה שהיה מוסתר מוצג, והשאר מוסתר. סגירה מחליפה בחזרה."
+  },
+  "ja": {
+    "ui.viewport_status_swapped": "非表示の項目を表示中",
+    "ui.viewport_status_swapped_tip": "表示と非表示が入れ替わっています。非表示だったものが表示され、残りは非表示です。閉じると元どおりに入れ替えます。"
+  },
+  "ko": {
+    "ui.viewport_status_swapped": "숨긴 항목 표시 중",
+    "ui.viewport_status_swapped_tip": "표시된 항목과 숨긴 항목이 서로 바뀌었습니다. 숨겨져 있던 항목이 표시되고 나머지는 숨겨집니다. 닫으면 다시 바뀝니다."
+  },
+  "vi": {
+    "ui.viewport_status_swapped": "Đang hiện các mục bị ẩn",
+    "ui.viewport_status_swapped_tip": "Mục hiện và mục ẩn đã được hoán đổi: mục trước đây bị ẩn nay hiện ra, còn lại bị ẩn. Đóng để hoán đổi lại."
+  },
+  "zh": {
+    "ui.viewport_status_swapped": "正在显示隐藏项",
+    "ui.viewport_status_swapped_tip": "显示与隐藏的项目已交换：原来隐藏的项目现在显示，其余项目被隐藏。关闭即可换回。"
+  }
+}

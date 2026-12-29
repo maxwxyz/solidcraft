@@ -895,7 +895,7 @@ MCP `execute`), which waits its turn behind design changes like any command.
 `engine.execute` with `view.status_items` and `{}` reads the persistent viewport effects without
 evaluating the model or changing the design, undo history or view revision. It returns
 `{items: [...]}` in oldest activation order. Each item contains a stable slot `id`
-(`surface_analysis`, `section`, or the legacy independent `continuity`), `kind`, source `command`, structured `setting`, `has_key`
+(`surface_analysis`, `section`, `isolate`, `swap_visibility`, `control_net`, or the legacy independent `continuity`), `kind`, source `command`, structured `setting`, `has_key`
 and a `clear: {command, params}` request that can be executed unchanged. Settings retain numbers:
 lengths use millimetres, Draft's `angle_deg` uses degrees, directions are normalised, and
 Continuity's `edge_count` counts the seams currently kept for shading. Section's slot is there
@@ -903,6 +903,11 @@ while a section plane is on show: its `setting` is the first plane on show (`ori
 `normal`) and the section's `hatch`; with every plane hidden, the Analysis folder hidden, or the
 section undone away it gives up the slot, and its `clear` takes every plane out. Labels and units are
 formatted by clients. `engine.describe {command: "view.status_items"}` exposes both schemas.
+
+`swap_visibility` is there from Swap Shown and Hidden until it is swapped back or everything is
+shown; its `clear` swaps back and is refused when nothing is swapped. A swap ends an Isolate, so
+`isolate` is there with it only for an Isolate in the swapped view. Clearing `isolate` then goes back
+to the swapped view; clearing `swap_visibility` swaps what shows at that moment and ends both.
 
 By default, surface analyses, including Continuity, share one slot; successful replacement keeps that
 slot's position and ends the previous analysis. Section stacks independently. Clearing and

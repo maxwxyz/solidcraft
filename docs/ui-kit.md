@@ -135,7 +135,8 @@ Authored source cases and scenarios do not establish visual or automated
 verification; root owns builds, screenshots, visual acceptance and checks.
 `viewport_status_item` and `viewport_status_row` draw persistent viewport pills on
 `Surface::ViewportStatus`. Callers supply translated names, formatted settings,
-kind, stable identity and key availability, and dispatch returned clear/edit actions.
+kind, stable identity and key availability, and dispatch returned clear/edit actions. A pill whose
+name needs explaining gives a `tip`, shown on hovering its icon and name.
 The row keeps supplied order and anchors to the top centre of the free viewport.
 Its presentation state remembers only open cards, focus, scroll and the selected diagnostic
 record, scoped to the current document. The `ui.status_fixture`

@@ -258,10 +258,11 @@ pub static COMMANDS: &[CommandSpec] = &[
         .output(output_schema_for::<BrowserVisibilityResult>)
         .params(
         "origin_shown?: bool (whether the design's Origin folder shows while the design keeps no choice of its own: the app's Origin \
-         preference; default true). Everything Show All would show (bodies, placements, sketches and their copies on other placements, \
-         construction geometry, origin items, joints) is hidden if it shows now and shown if it is hidden, in one undo step; what \
-         shows is judged with its folders and placements. Ends any Isolate. Run again with nothing changed in between, it puts \
-         back the view exactly as it was",
+         preference; default true), clear?: bool. Everything Show All would show (bodies, placements, sketches and their copies on other \
+         placements, construction geometry, origin items, joints) is hidden if it shows now and shown if it is hidden, in one undo step; \
+         what shows is judged with its folders and placements. Ends any Isolate. Run again with nothing changed in between, it puts \
+         back the view exactly as it was. clear:true does the same but only to swap back (the viewport status pill's close): with \
+         nothing swapped it is an error",
     ),
     CommandSpec::new("browser.toggle_planes", "Show/Hide Planes", crate::checked!("browser.toggle_planes", toggle_planes))
         .icon("eye")
@@ -1137,6 +1138,9 @@ fn swap_visibility(s: &mut Session, p: &Value) -> Result<Value> {
         Some(Value::Bool(shown)) => *shown,
         Some(_) => return Err(bad(cmd, "`origin_shown` must be true or false")),
     };
+    if bool_(p, "clear").unwrap_or(false) && !s.visibility.swapped {
+        return Err(bad(cmd, "shown and hidden items are not swapped"));
+    }
     if let Some(memory) = s.swap_memory.take()
         && memory.after == s.visibility
         && memory.open == [s.active_sketch, s.feature_edit_sketch]
@@ -9818,6 +9822,45 @@ mod tests {
         assert!(s.visibility.swapped);
         run(&mut s, "edit.redo", json!({}));
         assert!(!s.visibility.swapped);
+    }
+
+    /// #36879: the swap is a viewport status whose clear swaps back, and never swaps in. With an
+    /// Isolate in the swapped view both are on: clearing the Isolate goes back to the swapped view;
+    /// clearing the swap swaps what shows then, which ends the Isolate too.
+    #[test]
+    fn swap_visibility_is_a_status_whose_clear_swaps_back() {
+        use crate::status_items::StatusId;
+        let mut s = Session::default();
+        two_boxes(&mut s);
+        run(&mut s, "solid.box", json!({"length": 5, "width": 5, "height": 5, "corner": [20, 0, 0], "body_name": "C"}));
+        run(&mut s, "browser.visibility", json!({"items": ["B", "C"], "visible": false}));
+        let ids = |s: &Session| s.status_items().into_iter().map(|item| item.id).collect::<Vec<_>>();
+        let clear = |s: &mut Session, id: StatusId| {
+            let item = s.status_items().into_iter().find(|item| item.id == id).expect("in effect");
+            run(s, &item.clear.command, serde_json::to_value(&item.clear.params).unwrap())
+        };
+        let undo = s.undo.len();
+        assert!(s.execute("browser.swap_visibility", &json!({"clear": true})).is_err(), "nothing to swap back");
+        assert_eq!((shown_bodies(&s), s.undo.len()), (vec!["A".to_owned()], undo));
+        run(&mut s, "browser.swap_visibility", json!({}));
+        assert_eq!((ids(&s), shown_bodies(&s)), (vec![StatusId::SwapVisibility], vec!["B".to_owned(), "C".to_owned()]));
+        clear(&mut s, StatusId::SwapVisibility);
+        assert_eq!((ids(&s), shown_bodies(&s), s.undo.len()), (vec![], vec!["A".to_owned()], undo + 2));
+
+        run(&mut s, "browser.swap_visibility", json!({}));
+        // The analysis policy records the slots' order; the Isolate still comes first.
+        s.set_single_surface_analysis(!s.single_surface_analysis());
+        run(&mut s, "browser.visibility", json!({"items": ["B"], "visible": true, "isolate": true}));
+        assert_eq!((ids(&s), shown_bodies(&s)), (vec![StatusId::Isolate, StatusId::SwapVisibility], vec!["B".to_owned()]));
+        clear(&mut s, StatusId::Isolate);
+        assert_eq!((ids(&s), shown_bodies(&s)), (vec![StatusId::SwapVisibility], vec!["B".to_owned(), "C".to_owned()]));
+        run(&mut s, "edit.undo", json!({}));
+        clear(&mut s, StatusId::SwapVisibility);
+        assert_eq!((ids(&s), shown_bodies(&s)), (vec![], vec!["A".to_owned(), "C".to_owned()]));
+        // The other way round only the swap is left: it ends the Isolate.
+        run(&mut s, "browser.visibility", json!({"items": ["A"], "visible": true, "isolate": true}));
+        run(&mut s, "browser.swap_visibility", json!({}));
+        assert_eq!(ids(&s), [StatusId::SwapVisibility]);
     }
 
     /// Swap Shown and Hidden: what shows is hidden and what is hidden shows, bodies, sketches and

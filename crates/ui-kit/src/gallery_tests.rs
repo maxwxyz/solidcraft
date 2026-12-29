@@ -225,6 +225,7 @@ pub const ELEMENTS: &[Element] = &[
             has_key: true,
             editable: false,
             clear_key: None,
+            tip: None,
         };
         viewport_status_item(ui, &item, &mut StatusPresentation::default());
     }),

@@ -1096,7 +1096,7 @@ pub struct BrowserIsolateParams {
 }
 
 /// `browser.swap_visibility`: the app's Origin preference, for a design that keeps no Origin
-/// choice of its own.
+/// choice of its own. `clear: true` only swaps back, as the viewport's status pill does (#36879).
 #[derive(Debug, Deserialize, JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct BrowserSwapParams {
@@ -1104,6 +1104,9 @@ pub struct BrowserSwapParams {
     /// (the app's Origin preference); default true.
     #[serde(default)]
     pub origin_shown: Option<bool>,
+    /// Swap back; refused while shown and hidden items are not swapped.
+    #[serde(default)]
+    pub clear: Option<bool>,
 }
 
 /// `browser.toggle_planes`, `browser.toggle_reference` and `browser.unisolate` take no

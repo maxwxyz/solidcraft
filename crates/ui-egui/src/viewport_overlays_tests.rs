@@ -692,6 +692,7 @@ fn viewport_status_kinds_keep_shape_outline_and_typography_across_themes() {
                     has_key: true,
                     editable: false,
                     clear_key: None,
+                    tip: None,
                 };
                 let output = crate::test_support::frame(&ctx, egui::RawInput::default(), |ui| {
                     viewport_status_item(ui, &item, &mut StatusPresentation::default());
@@ -738,8 +739,16 @@ fn viewport_status_every_part_is_centred_within_its_pill_in_every_theme() {
                     ("Draft", "Z · 1°", true, true),
                 ] {
                     let ctx = crate::fonts::test_context();
-                    let item =
-                        StatusItem { id: "centred".into(), kind, name: name.into(), setting: setting.into(), has_key, editable, clear_key: None };
+                    let item = StatusItem {
+                        id: "centred".into(),
+                        kind,
+                        name: name.into(),
+                        setting: setting.into(),
+                        has_key,
+                        editable,
+                        clear_key: None,
+                        tip: None,
+                    };
                     let output = crate::test_support::frame(&ctx, egui::RawInput::default(), |ui| {
                         viewport_status_item(ui, &item, &mut StatusPresentation::default());
                     });
@@ -827,6 +836,7 @@ fn viewport_status_close_hover_has_a_theme_fill_and_native_space_action_in_every
                 has_key: false,
                 editable: false,
                 clear_key: None,
+                tip: None,
             };
             let mut state = StatusPresentation::default();
             let (rest, action) = paint(&ctx, &item, &mut state, vec![]);
@@ -852,27 +862,6 @@ fn draw(ctx: &egui::Context, paint: impl FnMut(&mut egui::Ui)) -> egui::FullOutp
     let mut output = ctx.run_ui(egui::RawInput::default(), paint);
     output.textures_delta.clear();
     output
-}
-
-#[test]
-fn swap_visibility_hatches_only_the_edges_of_each_view() {
-    let ctx = egui::Context::default();
-    let rect = egui::Rect::from_min_max(egui::pos2(32.0, 40.0), egui::pos2(512.0, 360.0));
-    let inside = rect.shrink(solidcraft_theme::Tokens::view().space_6 + 1.0);
-    let output = draw(&ctx, |ui| crate::ui_kit::present::viewport_overlay::swapped_visibility(ui.painter(), rect));
-    let mut edges = [false; 4];
-    for clipped in &output.shapes {
-        if let Shape::LineSegment { points: [a, b], .. } = &clipped.shape {
-            assert!(rect.contains(*a) && rect.contains(*b));
-            let bounds = egui::Rect::from_two_pos(*a, *b);
-            assert!(!inside.intersects(bounds));
-            edges[0] |= bounds.right() < inside.left();
-            edges[1] |= bounds.left() > inside.right();
-            edges[2] |= bounds.bottom() < inside.top();
-            edges[3] |= bounds.top() > inside.bottom();
-        }
-    }
-    assert_eq!(edges, [true; 4]);
 }
 
 fn sketch_stroke(shape: &Shape, color: Color32) -> bool {
@@ -3088,6 +3077,7 @@ fn summary_component_uses_supplied_newest_and_aggregate_attention_at_three_and_f
                         has_key: false,
                         editable: false,
                         clear_key: None,
+                        tip: None,
                     })
                     .collect();
                 for width in [320.0, 1600.0] {
@@ -3473,6 +3463,7 @@ fn status_item_actions_are_round_and_their_card_is_opaque() {
             has_key: true,
             editable: false,
             clear_key: None,
+            tip: None,
         };
         let mut state = StatusPresentation::default();
         let mut draw = |input: egui::RawInput| {
@@ -3754,6 +3745,122 @@ fn the_isolation_pill_shows_off_the_bar_and_its_close_exits_isolation() {
     h.step(&json!({"click": {"handle": close}})).unwrap();
     assert!(h.app.session.visibility.before_isolate.is_none() && h.app.session.visibility.hidden_bodies.is_empty(), "isolation exited");
     assert!(isolate(&h).is_none());
+}
+
+fn shown_bodies(h: &Harness) -> Vec<String> {
+    h.app.session.model.state().bodies.iter().map(|body| body.name.clone()).filter(|name| h.app.session.body_visible(name)).collect()
+}
+
+/// The pills drawn, by the names on them.
+fn pills(h: &Harness) -> Vec<String> {
+    let items = h.app.session.status_items().into_iter().filter_map(|effect| crate::viewport_status::presentation(&h.app, &effect));
+    items.filter(|item| solidcraft_ui_registry::handle_at(&format!("viewport_status:{}:close", item.id)).is_some()).map(|item| item.name).collect()
+}
+
+fn click_close(h: &mut Harness, name: &str) {
+    let items = h.app.session.status_items().into_iter().filter_map(|effect| crate::viewport_status::presentation(&h.app, &effect));
+    let id = items.into_iter().find(|item| item.name == name).expect("its pill").id;
+    h.step(&json!({"click": {"handle": format!("viewport_status:{id}:close")}})).unwrap();
+    h.settle();
+}
+
+/// #36879: while shown and hidden items are swapped a status pill says so, whatever the analysis
+/// and section statuses are set to; its close swaps back as one undo step, and Escape never does.
+/// It follows Undo, Redo, Show All and the open design.
+#[test]
+fn the_swap_pill_shows_while_swapped_and_its_close_swaps_back() {
+    const PILL: &str = "Hidden items shown";
+    let mut h = Harness::new();
+    for (corner, name) in [([0, 0, 0], "A"), ([20, 0, 0], "B")] {
+        h.app.run("solid.box", json!({"length": 5, "width": 5, "height": 5, "corner": corner, "body_name": name})).unwrap();
+    }
+    h.app.run("browser.visibility", json!({"items": ["B"], "visible": false})).unwrap();
+    h.settle();
+    assert!(pills(&h).is_empty());
+    h.app.start("browser.swap_visibility");
+    h.settle();
+    assert_eq!((pills(&h), shown_bodies(&h)), (vec![PILL.to_owned()], vec!["B".to_owned()]));
+    let effect = h.app.session.status_items().remove(0);
+    let item = crate::viewport_status::presentation(&h.app, &effect).unwrap();
+    assert!(item.setting.is_empty() && !item.has_key && !item.editable, "a name and a close, no details");
+    assert_eq!(item.clear_key.as_deref(), Some(crate::ui_kit::chord_label("Ctrl+Shift+B").as_str()), "its close names the swap's key, not Escape");
+    let tip = item.tip.expect("an explanation");
+    let name = crate::scenario::rect_of(&format!("viewport_status:{}:name", item.id)).unwrap().center();
+    h.step(&json!({"move": [name.x, name.y]})).unwrap();
+    h.frames(90);
+    fn says(shape: &Shape, text: &str) -> bool {
+        match shape {
+            Shape::Text(shape) => shape.galley.text() == text,
+            Shape::Vec(shapes) => shapes.iter().any(|shape| says(shape, text)),
+            _ => false,
+        }
+    }
+    assert!(h.shapes.iter().any(|shape| says(&shape.shape, &tip)), "hovering the pill explains it");
+
+    h.app.preferences.escape_closes_analyses = true;
+    h.step(&json!({"key": "Escape"})).unwrap();
+    assert!(h.app.session.visibility.swapped, "Escape never swaps back");
+    h.app.preferences.viewport_analysis_status = false;
+    h.app.preferences.viewport_section_status = false;
+    h.settle();
+    assert_eq!(pills(&h), [PILL], "drawn with the analysis and section statuses off");
+
+    let undo = h.app.session.undo.len();
+    click_close(&mut h, PILL);
+    assert_eq!((pills(&h), shown_bodies(&h), h.app.session.undo.len()), (vec![], vec!["A".to_owned()], undo + 1));
+    for (command, pill, shown) in [
+        ("edit.undo", true, vec!["B"]),
+        ("edit.redo", false, vec!["A"]),
+        ("edit.undo", true, vec!["B"]),
+        ("browser.show_all", false, vec!["A", "B"]),
+        ("edit.undo", true, vec!["B"]),
+    ] {
+        h.app.run(command, json!({})).unwrap();
+        h.settle();
+        assert_eq!((pills(&h).len(), shown_bodies(&h)), (usize::from(pill), shown.into_iter().map(str::to_owned).collect()), "{command}");
+    }
+    crate::documents::new_tab(&mut h.app);
+    h.settle();
+    assert!(pills(&h).is_empty() && !h.app.session.visibility.swapped, "another design is not swapped");
+    crate::documents::switch(&mut h.app, 0);
+    h.settle();
+    assert_eq!((pills(&h), shown_bodies(&h)), (vec![PILL.to_owned()], vec!["B".to_owned()]), "back in the swapped design");
+}
+
+/// #36879: a swap ends an Isolate, so both pills show only for an Isolate in a swapped view. Closing
+/// Isolation goes back to the swapped view. Closing the swap swaps what shows then, as its command
+/// does, so it ends the Isolate too. Clear all goes back to the view from before both.
+#[test]
+fn isolating_in_a_swapped_view_shows_both_pills_and_each_close_does_its_own() {
+    let mut h = Harness::new();
+    for (corner, name) in [([0, 0, 0], "A"), ([20, 0, 0], "B"), ([40, 0, 0], "C")] {
+        h.app.run("solid.box", json!({"length": 5, "width": 5, "height": 5, "corner": corner, "body_name": name})).unwrap();
+    }
+    h.app.run("browser.visibility", json!({"items": ["B", "C"], "visible": false})).unwrap();
+    h.app.start("browser.swap_visibility");
+    h.app.run("browser.visibility", json!({"items": ["B"], "visible": true, "isolate": true})).unwrap();
+    h.settle();
+    let both = ["Isolation", "Hidden items shown"];
+    assert_eq!(pills(&h), both);
+    assert_eq!(shown_bodies(&h), ["B"]);
+    click_close(&mut h, "Isolation");
+    assert_eq!(pills(&h), ["Hidden items shown"]);
+    assert_eq!(shown_bodies(&h), ["B", "C"], "the swapped view");
+    h.app.run("edit.undo", json!({})).unwrap();
+    h.settle();
+    assert_eq!(pills(&h), both);
+    let undo = h.app.session.undo.len();
+    click_close(&mut h, "Hidden items shown");
+    assert!(pills(&h).is_empty());
+    assert_eq!((shown_bodies(&h), h.app.session.undo.len()), (vec!["A".to_owned(), "C".to_owned()], undo + 1), "all but the isolated body");
+    h.app.run("edit.undo", json!({})).unwrap();
+    h.app.run("inspect.zebra", json!({"stripes": 12})).unwrap();
+    h.settle();
+    assert_eq!(h.app.session.status_items().len(), 3);
+    crate::viewport_status::dispatch(&mut h.app, vec![crate::ui_kit::StatusAction::ClearAll]);
+    h.settle();
+    assert!(h.app.session.status_items().is_empty());
+    assert_eq!(shown_bodies(&h), ["A"], "the view from before both");
 }
 
 /// #8120: with the view showing what an Isolate hid see-through or as edges, the bodies Isolate

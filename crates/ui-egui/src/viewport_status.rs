@@ -14,10 +14,19 @@ pub(crate) fn isolate_pill(app: &SolveApp) -> bool {
     app.session.visibility.before_isolate.is_some() && !on_bar
 }
 
+/// An Isolate or a swap of shown and hidden items needs its pill, whatever the analysis and
+/// section statuses are set to: nothing else in the view says so (#36879).
+fn visibility_pill(app: &SolveApp) -> bool {
+    isolate_pill(app) || app.session.visibility.swapped
+}
+
 fn allowed(app: &SolveApp) -> Vec<StatusId> {
     let mut ids = Vec::new();
     if isolate_pill(app) {
         ids.push(StatusId::Isolate);
+    }
+    if app.session.visibility.swapped {
+        ids.push(StatusId::SwapVisibility);
     }
     if app.preferences.viewport_analysis_status {
         ids.extend([StatusId::SurfaceAnalysis, StatusId::Continuity, StatusId::ControlNet]);
@@ -28,12 +37,12 @@ fn allowed(app: &SolveApp) -> Vec<StatusId> {
     ids
 }
 
-/// The effects Escape may end: an Isolate never ends by Escape.
+/// The effects Escape may end: an Isolate and a swap of shown and hidden items never end by Escape.
 fn eligible(app: &SolveApp) -> Vec<StatusId> {
     app.session
         .status_items()
         .iter()
-        .filter(|effect| effect.id != StatusId::Isolate && presentation(app, effect).is_some())
+        .filter(|effect| !matches!(effect.id, StatusId::Isolate | StatusId::SwapVisibility) && presentation(app, effect).is_some())
         .map(|effect| effect.id)
         .collect()
 }
@@ -152,7 +161,7 @@ fn description(app: &SolveApp, effect: &Effect) -> Option<(Node, StatusControls)
         StatusSetting::Draft { pull, angle_deg } | StatusSetting::Overhang { direction: pull, angle_deg, .. } => {
             Text::User(format!("{} · {angle_deg}°", direction(pull)))
         }
-        StatusSetting::Environment => Text::User(String::new()),
+        StatusSetting::Environment | StatusSetting::SwapVisibility => Text::User(String::new()),
         StatusSetting::Accessibility { direction: from } => formatted("ui.viewport_status_from", "direction", direction(from)),
         StatusSetting::Curvature { radius_mm } => Text::User(format!("R {}", crate::prefs::show_mm(app, radius_mm, 1))),
         StatusSetting::Thickness { min_mm, max_mm, .. } => Text::User(match max_mm {
@@ -165,10 +174,10 @@ fn description(app: &SolveApp, effect: &Effect) -> Option<(Node, StatusControls)
         StatusSetting::ControlNet { face_count } => formatted("ui.viewport_status_faces", "count", face_count.to_string()),
     };
     let id = identity(effect);
-    let name = if effect.id == StatusId::Isolate {
-        Text::Msg { id: MessageId("ui.isolation".into()), args: Default::default() }
-    } else {
-        Text::User(crate::toolbar::persistent_button_name(app, command))
+    let name = match effect.id {
+        StatusId::Isolate => Text::Msg { id: MessageId("ui.isolation".into()), args: Default::default() },
+        StatusId::SwapVisibility => Text::Msg { id: MessageId("ui.viewport_status_swapped".into()), args: Default::default() },
+        _ => Text::User(crate::toolbar::persistent_button_name(app, command)),
     };
     let node = crate::modules::viewport_overlay::status_node(&id, name, setting, false, false)?;
     Some((
@@ -178,8 +187,13 @@ fn description(app: &SolveApp, effect: &Effect) -> Option<(Node, StatusControls)
             kind: StatusKind::Mode,
             has_key: if app.preferences.viewport_status_details { effect.has_details() } else { effect.has_key },
             editable: if app.preferences.viewport_status_details { effect.has_details() } else { effect.id == StatusId::Section },
-            // Escape never ends an isolation; its own key does (#8120).
-            clear_key: (effect.id == StatusId::Isolate).then(|| crate::keymap::display_for(app, "browser.unisolate")).flatten(),
+            // Escape ends neither an isolation (#8120) nor a swap; their own keys do.
+            clear_key: match effect.id {
+                StatusId::Isolate => Some(crate::keymap::display_for(app, "browser.unisolate").unwrap_or_default()),
+                StatusId::SwapVisibility => Some(crate::keymap::display_for(app, "browser.swap_visibility").unwrap_or_default()),
+                _ => None,
+            },
+            tip: (effect.id == StatusId::SwapVisibility).then(|| tr!("ui.viewport_status_swapped_tip").to_owned()),
         },
     ))
 }
@@ -187,10 +201,13 @@ fn description(app: &SolveApp, effect: &Effect) -> Option<(Node, StatusControls)
 fn clear(app: &mut SolveApp, effect: &Effect) {
     // Closing the section hides its planes (the Analysis folder's eye), keeping them in the
     // browser to show or edit again; the folder's menu turns the section off for good.
-    let (command, params) = if effect.id == StatusId::Section {
-        ("inspect.section", serde_json::json!({"folder": false}))
-    } else {
-        (&*effect.clear.command, serde_json::json!({"clear": effect.clear.params.clear}))
+    let (command, params) = match effect.id {
+        StatusId::Section => ("inspect.section", serde_json::json!({"folder": false})),
+        // As the menu's Swap Shown and Hidden (`SolveApp::start`): judged by whether the view shows the Origin.
+        StatusId::SwapVisibility => {
+            (&*effect.clear.command, serde_json::json!({"clear": effect.clear.params.clear, "origin_shown": app.origin_shown()}))
+        }
+        _ => (&*effect.clear.command, serde_json::json!({"clear": effect.clear.params.clear})),
     };
     if let Err(error) = app.run(command, params) {
         app.set_status(error, true);
@@ -294,7 +311,14 @@ pub(crate) fn describe_item(item: &StatusItem, fixture: bool) -> Option<(crate::
     )?;
     Some((
         node,
-        StatusControls { id: item.id.clone(), kind: item.kind, has_key: item.has_key, editable: item.editable, clear_key: item.clear_key.clone() },
+        StatusControls {
+            id: item.id.clone(),
+            kind: item.kind,
+            has_key: item.has_key,
+            editable: item.editable,
+            clear_key: item.clear_key.clone(),
+            tip: item.tip.clone(),
+        },
     ))
 }
 
@@ -304,13 +328,13 @@ pub(crate) fn described(app: &SolveApp) -> Vec<crate::ui_intent::Node> {
 
 pub(crate) fn show(app: &mut SolveApp, ctx: &egui::Context, viewport: egui::Rect) {
     reconcile(app, ctx);
-    // The Isolate pill shows with the analysis and section statuses off too; only it then.
-    if !enabled(app) && !isolate_pill(app) {
+    // The Isolate and swap pills show with the analysis and section statuses off too; only they then.
+    if !enabled(app) && !visibility_pill(app) {
         app.viewport_status.open_key = None;
         return;
     }
     let effects = app.session.status_items();
-    // With the analysis and section statuses off only the Isolation pill shows: its card may stay open.
+    // With those statuses off, the Isolation pill's card may stay open; the swap's pill has none.
     if !app.preferences.viewport_analysis_status && !app.preferences.viewport_section_status && !isolate_pill(app) {
         app.viewport_status.open_key = None;
     }

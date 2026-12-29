@@ -32,14 +32,17 @@ pub struct StatusItem {
     pub setting: String,
     pub has_key: bool,
     pub editable: bool,
-    /// The key that turns this effect off, for the close button's hint; `None` keeps the hint's
-    /// Escape.
+    /// The key that turns this effect off, for the close button's hint, empty when no key does;
+    /// `None` keeps the hint's Escape.
     pub clear_key: Option<String>,
+    /// What the effect is, on hovering its name.
+    pub tip: Option<String>,
 }
 
 /// The close button's hint: its own key when the effect names one, else Escape's.
 fn clear_hint(item: &StatusItem) -> String {
     match &item.clear_key {
+        Some(key) if key.is_empty() => solidcraft_ui_text::format("ui.viewport_status_clear", &[("name", &item.name)]),
         Some(key) => format!("{} · {key}", solidcraft_ui_text::format("ui.viewport_status_clear", &[("name", &item.name)])),
         None => solidcraft_ui_text::format("ui.viewport_status_clear_hint", &[("name", &item.name)]),
     }
@@ -232,12 +235,15 @@ pub fn viewport_status_item(ui: &mut Ui, item: &StatusItem, state: &mut StatusPr
                 ui.spacing_mut().item_spacing.x = t.space_6;
                 ui.spacing_mut().interact_size.y = height;
                 let disc_size = t.space_24 - t.space_4;
-                let (disc_rect, _) = ui.allocate_exact_size(vec2(disc_size, disc_size), egui::Sense::hover());
+                let (disc_rect, icon) = ui.allocate_exact_size(vec2(disc_size, disc_size), egui::Sense::hover());
                 ui.painter().circle_filled(disc_rect.center(), disc_rect.width() / 2.0, disc);
                 crate::icons::paint_icon(ui.painter(), disc_rect.shrink(t.space_3), item.kind.icon(), 1.0);
                 solidcraft_ui_registry::publish_target(&target(item, "icon"), disc_rect);
                 let name = ui.label(RichText::new(&item.name).size(t.font_label).semibold().color(t.text));
                 solidcraft_ui_registry::publish_target(&target(item, "name"), name.rect);
+                if let Some(tip) = &item.tip {
+                    name.union(icon).backing_on_hover_text(tip);
+                }
                 if !item.setting.is_empty() {
                     let text = RichText::new(&item.setting).monospace().size(t.font_small).color(t.text_dim);
                     let response = if item.editable { super::button(ui, text, Button::Ghost) } else { ui.label(text) };
@@ -460,6 +466,7 @@ pub fn viewport_status_summary(
                         let mut row = super::Item::submenu(&target(item, "item"), &item.name, item.kind.icon(), children);
                         row.secondary = Some(Box::new(clear));
                         row.shortcut = item.setting.clone();
+                        row.tip = item.tip.clone();
                         row.aliases.extend([target(item, "item"), target(item, "name"), target(item, "icon")]);
                         entries.push(row);
                     }
