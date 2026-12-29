@@ -2,12 +2,15 @@
 
 **Fertig.** Kopf `c677c25f4c93f4cbaf6657461856214202cf1a44`, ein Commit und Fast-Forward auf `add0f35f7ab00ee7ae4f9e5952830b9747f49663` (Kopf von `claude/counterbore-draft`), Grundlage `main` `5bd6eb14b8`. Der Baum dieses Sitzungszweigs ist dieser Kopf plus `pr-text/`. PR-Text: `37694.md`, Bilder: `bilder/37694-*.png`.
 
+Auf `claude/counterbore-draft` fehlt nur der letzte Commit. Er ist nötig: Ohne ihn scheitert Clippy mit `-D warnings` an `solidcraft-ui-egui`. Alle Läufe mit Zahlen stehen im PR-Text unter Validation. 37693 ist nicht begonnen und wartet auf Freigabe.
+
 Offen oder zu entscheiden:
 
 - Teil platzieren (`parts.insert`): Ein Klick auf die schräge Wand selbst findet keine Bohrung, ein Klick auf die kleine Bohrung schon. Steht als bekannte Grenze im PR-Text.
 - Mit #41533 zusammen: Der Pfeil für den Senkdurchmesser steht dann am Durchmesser des Absatzes, nicht am weiteren Rand. Der gezogene Wert stimmt.
 - `control_job::tests::break_link_runs_off_thread_with_relative_link_and_matches_window_run` ist rot und steht nicht in `tests/KNOWN_FAILING_TESTS`. Im Testteil ist keine Bohrung. Der Test zählt links die zwei Merkmale vom Öffnen mit (4), rechts nicht (2). Ob er auf `main` rot ist, ist nicht gemessen.
 - Der eine Kommentar am Issue war von hier nicht lesbar.
+- Die vier übernommenen Commits auf `claude/counterbore-draft` haben als Committer nicht die noreply-Adresse aus der Regel.
 - `sheet.convert` schneidet eine Stufenbohrung wie bisher in voller Breite durch, auch eine gerade. Nicht geändert.
 
 Der Stand von #41533 liegt unverändert unter `a8596a58148a496f8a9167bef404a992adb8a63c`.
