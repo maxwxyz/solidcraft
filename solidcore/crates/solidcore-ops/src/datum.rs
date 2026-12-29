@@ -16,11 +16,14 @@
 
 use solidcore::error::ErrorKind;
 use solidcore::geom::datum as kd;
+use solidcore::topology::edge as topology;
 use solidcore_record::brep::{Brep, Curve, Surface};
 
+use crate::body::Body;
 use crate::face_surface::{Exact, FaceSurface};
 use crate::label::edge_curve_interval;
-use crate::session::{run, Answer};
+use crate::order::{self, Order};
+use crate::session::{read_body, run, Answer};
 use crate::{Error, Result};
 
 /// A point: its three coordinates.
@@ -157,6 +160,7 @@ impl DatumRefusalExt for DatumRefusal {
             kd::DatumFailure::PastEnd { fraction } => Self::PastEnd { fraction },
             kd::DatumFailure::ReferenceAlongAxis => Self::ReferenceAlongAxis,
             kd::DatumFailure::BehindApex => Self::BehindApex,
+            kd::DatumFailure::InsideCylinder => Self::InsideCylinder,
             kd::DatumFailure::ArcLengthNotSolved => Self::ArcLengthNotSolved,
             kd::DatumFailure::LengthBelowFloor { asked, floor } => {
                 Self::LengthBelowFloor { asked, floor }
@@ -190,6 +194,7 @@ impl DatumRefusalExt for DatumRefusal {
             | Self::NotCoplanar
             | Self::ReferenceAlongAxis
             | Self::BehindApex
+            | Self::InsideCylinder
             | Self::ArcLengthNotSolved
             | Self::LengthBelowFloor { .. }
             | Self::NoDirection => ErrorKind::Degenerate,
@@ -209,6 +214,7 @@ impl Answer for Analytic {}
 impl Answer for Along {}
 impl Answer for (Point, f64) {}
 impl Answer for (Point, [f64; 3]) {}
+impl Answer for [(Point, [f64; 3]); 2] {}
 
 /// Refuses a number that is not finite: a datum is built from finite numbers only.
 fn finite(points: &[Point]) -> Result<()> {
@@ -730,6 +736,29 @@ pub fn facing_point(s: &Analytic, at: Point, towards: [f64; 3], angle: f64) -> R
     })
 }
 
+/// Where the two planes through `p` that touch the cylinder of radius `radius` about `axis` touch
+/// it, each with the unit normal there, away from the axis: first the one anticlockwise of `p`
+/// about the axis's direction, then the other. For a point on the cylinder both are the one plane
+/// that touches there.
+///
+/// # Errors
+/// [`DatumRefusal::InsideCylinder`] for a point nearer the axis than the radius.
+pub fn tangents_through_point(
+    axis: &Line,
+    radius: f64,
+    p: Point,
+) -> Result<[(Point, [f64; 3]); 2]> {
+    finite(&[axis.origin, axis.direction, p])?;
+    finite_scalar(radius)?;
+    run("datum::tangents_through_point", |k| {
+        let tol = kd::Tolerances::of_model(k);
+        Ok(
+            kd::surface::tangents_through_point(&kline(axis)?, radius, v(p), &tol)?
+                .map(|(touch, normal)| (arr(touch), arr(normal))),
+        )
+    })
+}
+
 /// The axis of a cylinder, cone or torus.
 ///
 /// # Errors
@@ -844,6 +873,83 @@ pub fn edge_line(record: &Brep, edge: usize) -> Result<Line> {
 pub fn edge_circle(record: &Brep, edge: usize) -> Result<Circle> {
     let e = record.edges.get(edge).ok_or(Error::Argument)?;
     curve_circle(&e.curve).map_err(|err| at_edge(err, edge))
+}
+
+/// How an edge runs beside a point ([`edge_beside`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct EdgeBeside {
+    /// The unit direction the edge runs in where it is nearest the point, either way along it.
+    pub direction: [f64; 3],
+    /// How far the point is from the edge's line or circle, continued past the edge's ends; from
+    /// the edge itself for any other curve.
+    pub across: f64,
+    /// How far past the edge's end the point lies along that line or circle: 0 beside the edge,
+    /// and for any other curve.
+    pub past: f64,
+    /// How far the point is from the farther end of the edge; `None` for a closed edge.
+    pub to_end: Option<f64>,
+}
+
+/// How record edge `edge` of `body` runs beside `p`: which way, how far off across it and how far
+/// past its end ([`kd::curve::beside`]). `record` is `body`'s, in `order`. `None` where the edge
+/// has no point nearest `p` or no direction there.
+///
+/// # Errors
+/// [`Error::Argument`] for an index past the edges or a number not finite; any other kernel error.
+pub fn edge_beside(
+    body: &Body,
+    order: &Order,
+    record: &Brep,
+    edge: usize,
+    p: Point,
+) -> Result<Option<EdgeBeside>> {
+    let to_end = farther_end(record, edge, p)?;
+    let Some(near) = body.edge_closest_point(order, edge, p)? else {
+        return Ok(None);
+    };
+    // A label that is no kernel curve (a traced one) is no line and no circle.
+    if let Ok(label) = edge_curve(record, edge) {
+        let whole = run("datum::edge_beside", |k| {
+            let tol = kd::Tolerances::of_model(k);
+            kd::curve::beside(&label, v(p), near.distance, &tol)
+        })?;
+        if let Some(b) = whole {
+            return Ok(Some(EdgeBeside {
+                direction: arr(b.tangent),
+                across: b.across,
+                past: b.past,
+                to_end,
+            }));
+        }
+    }
+    let e = order::edge(order, edge)?;
+    let direction = read_body("datum::edge_beside", body, |k, b| {
+        let curve = topology::curve(b, e)?
+            .ok_or_else(|| solidcore::SolidError::null_pointer("ops::edge_beside"))?;
+        // From inside the edge at either end.
+        let at_start = near.parameter <= topology::interval(b, e)?.min();
+        let jet = curve.evaluate(k, near.parameter, 1, at_start, true)?;
+        Ok(jet.get(1).and_then(|d| cad_geom::vector::unit(arr(*d))))
+    })?;
+    Ok(direction.map(|direction| EdgeBeside {
+        direction,
+        across: near.distance,
+        past: 0.0,
+        to_end,
+    }))
+}
+
+/// How far `p` is from the farther end of record edge `edge`; `None` for a closed edge.
+fn farther_end(record: &Brep, edge: usize, p: Point) -> Result<Option<f64>> {
+    let [start, end] = record.edges.get(edge).ok_or(Error::Argument)?.vertices;
+    if start == end {
+        return Ok(None);
+    }
+    let to = |i: u32| -> Result<f64> {
+        let vertex = record.vertices.get(i as usize).ok_or(Error::Argument)?;
+        Ok(crate::measure::point_distance(p, vertex.point)?.value)
+    };
+    Ok(Some(to(start)?.max(to(end)?)))
 }
 
 /// A face's analytic surface, or `None` when its surface is of another kind. A blend is analytic
