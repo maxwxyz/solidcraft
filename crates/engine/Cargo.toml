@@ -76,13 +76,11 @@ solidcraft-feature-contact = { workspace = true }
 solidcraft-feature-fabrication = { workspace = true }
 solidcraft-feature-frames = { workspace = true }
 solidcraft-feature-holes = { workspace = true }
-solidcraft-feature-shaft-spline = { workspace = true }
 solidcraft-feature-weld = { workspace = true }
 solidcraft-feature-mesh-fit = { workspace = true }
 solidcraft-feature-plastic = { workspace = true }
 solidcraft-feature-drawing = { workspace = true }
 solidcraft-feature-route = { workspace = true }
-solidcraft-feature-tolerance = { workspace = true }
 craft-plugin = { workspace = true }
 solidcraft-viewport = { workspace = true }
 # The printed look of an inserted circuit board (src/cmd/board_layers.rs): its layers drawn
@@ -134,6 +132,7 @@ web-time = { workspace = true }
 [build-dependencies]
 # Packs those texts (package_inputs.rs), as ui-egui's build script packs the message catalogs.
 flate2 = { workspace = true }
+sha2 = { workspace = true }
 
 [dev-dependencies]
 solidcraft-weld-curved = { workspace = true }

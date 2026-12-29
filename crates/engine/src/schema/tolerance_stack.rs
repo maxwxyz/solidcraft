@@ -112,7 +112,7 @@ pub struct StackContributorInput {
 }
 
 /// More than 0 and at most 12, as the command takes a sigma: `range` can only say "from 0".
-pub(super) fn sigma_schema(_: &mut SchemaGenerator) -> Schema {
+fn sigma_schema(_: &mut SchemaGenerator) -> Schema {
     json_schema!({"type": ["number", "null"], "exclusiveMinimum": 0, "maximum": 12})
 }
 
