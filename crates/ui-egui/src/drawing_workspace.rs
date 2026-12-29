@@ -19,7 +19,6 @@ pub(crate) mod centre_mark;
 pub(crate) mod detail;
 pub(crate) mod dimension;
 pub(crate) mod drawing_settings;
-pub(crate) mod edge_indication;
 pub(crate) mod edge_pick;
 pub(crate) mod export;
 mod first_sheet;
@@ -72,8 +71,6 @@ pub struct State {
     prefer_hidden_dimension: bool,
     balloon: Option<balloon::Draft>,
     balloon_edit: Option<balloon::Edit>,
-    /// The Edge Indication tool's edge and fields, or a placed one's card (#37705).
-    edge_indication: Option<edge_indication::Draft>,
     /// The picture Insert Image places next (#19031).
     image: Option<insert_image::Draft>,
     /// The Center Line tool's overshoot and the holes it has picked (#19942).
@@ -162,7 +159,6 @@ pub fn enter(app: &mut SolveApp, drawing: bool) -> Result<(), String> {
         app.drawing_workspace.centre_line = None;
         app.drawing_workspace.balloon = None;
         app.drawing_workspace.balloon_edit = None;
-        app.drawing_workspace.edge_indication = None;
         app.drawing_workspace.image = None;
         app.drawing_workspace.parts_list = None;
         app.drawing_workspace.shown_for = None;
@@ -455,10 +451,10 @@ pub(crate) fn placing_balloon(app: &SolveApp) -> bool {
     app.drawing_workspace.options == Some(Tool::Balloon(None))
 }
 
-/// Drops the picks of the tool in hand, Dimension's, Balloon's, Center Line's or Edge Indication's, and keeps the tool:
+/// Drops the picks of the tool in hand, Dimension's, Balloon's or Center Line's, and keeps the tool:
 /// the first Esc, as in a sketch. Whether there were any.
 pub(crate) fn clear_picks(app: &mut SolveApp) -> bool {
-    dimension::clear_picks(app) || balloon::clear_picks(app) || centre_line::clear_picks(app) || edge_indication::clear_picks(app)
+    dimension::clear_picks(app) || balloon::clear_picks(app) || centre_line::clear_picks(app)
 }
 
 /// Whether a command works on a drawing's sheet: the drawing's own commands, and the design
@@ -591,7 +587,6 @@ pub fn close_panel(app: &mut SolveApp) -> bool {
     app.drawing_workspace.centre_line = None;
     app.drawing_workspace.balloon = None;
     app.drawing_workspace.balloon_edit = None;
-    app.drawing_workspace.edge_indication = None;
     app.drawing_workspace.image = None;
     app.drawing_workspace.parts_list = None;
     app.drawing_workspace.shown_for = None;
@@ -628,7 +623,7 @@ pub(crate) fn escape_panel(app: &mut SolveApp) -> bool {
     close_panel(app) || app.drawing_workspace.apply_template.take().is_some() || app.drawing_workspace.drawing_settings.take().is_some()
 }
 
-/// The one view, dimension, note, balloon, revision tag or edge indication selected shows its options in the right panel, where a tool
+/// The one view, dimension, note, balloon or revision tag selected shows its options in the right panel, where a tool
 /// shows its own, and they go when it is no longer the selection. A tool in hand, the sheet's
 /// settings or a panel opened another way stays as it is; the panel closed by hand stays closed
 /// until the selection changes.
@@ -755,7 +750,6 @@ pub fn start_from(app: &mut SolveApp, id: &str, opener: Option<Rect>) -> bool {
         "drawing.datum" => "drawing.gdt.datum.add",
         "drawing.parts_list" => "drawing.table.add",
         "drawing.balloon" => "drawing.balloon.add",
-        "drawing.edge_indication" => "drawing.edge_indication.add",
         "drawing.centre_mark" => "drawing.center_mark.add",
         "drawing.centre_line" => "drawing.center_line.add",
         "drawing.image" => "drawing.image.add",
@@ -986,8 +980,6 @@ pub(crate) fn page_for(drawing: &solidcraft_engine::doc::drawing::Drawing, objec
         Some("feature_frame")
     } else if drawing.datum_feature(object).is_some() {
         Some("datum_feature")
-    } else if drawing.edge_indication(object).is_some() {
-        Some("edge_indication")
     } else {
         None
     }
@@ -1003,7 +995,6 @@ pub(super) fn edit_object(app: &mut SolveApp, kind: &str, object: u64) {
         "revision_tag" => ("drawing.revision.tag.edit", "tag"),
         "feature_frame" => ("drawing.gdt.frame.edit", "frame"),
         "datum_feature" => ("drawing.gdt.datum.edit", "datum"),
-        "edge_indication" => ("drawing.edge_indication.edit", "edge_indication"),
         _ => return,
     };
     let Ok(drawing) = app.session.drawing(command) else { return };
@@ -1028,7 +1019,6 @@ pub(super) fn edit_object(app: &mut SolveApp, kind: &str, object: u64) {
         "parts_list" => Tool::PartsList(Some(object)),
         "feature_frame" => Tool::Gdt(Some(object)),
         "datum_feature" => Tool::Datum(Some(object)),
-        "edge_indication" => Tool::EdgeIndication(Some(object)),
         // A revision table's editor is the table window, in place of whatever the right panel showed.
         "revision_table" => {
             close_panel(app);
@@ -1646,7 +1636,6 @@ pub(crate) fn tool_card(app: &mut SolveApp, ctx: &egui::Context) {
         Some(Tool::Balloon(None)) => balloon::card(app, ctx),
         Some(Tool::Balloon(Some(placed))) => balloon::editor(app, ctx, placed),
         Some(Tool::RevisionTag(selected)) => revision_tag::card(app, ctx, selected),
-        Some(Tool::EdgeIndication(selected)) => edge_indication::card(app, ctx, selected),
         Some(Tool::PartsList(selected)) => parts_list::card(app, ctx, selected),
         _ => {}
     }
@@ -3017,16 +3006,6 @@ mod tests {
             let spec = solidcraft_engine::find_command(id).unwrap();
             assert!(!crate::toolbar::coming_soon(&h.app, spec), "{id} is drawn as a working tool, not faded");
         }
-        // Edge Indication is a row of its group's menu, not a button (#37705).
-        close_panel(&mut h.app);
-        h.app.ui.tab = "DRAWING ANNOTATE".into();
-        h.frames(4);
-        for handle in ["panel:DRAWING ANNOTATE:SYMBOLS", "menu:drawing.edge_indication"] {
-            h.step(&serde_json::json!({"click":{"handle":handle}})).unwrap();
-            h.frames(4);
-        }
-        assert_eq!(h.app.drawing_workspace.options, Some(Tool::EdgeIndication(None)), "its row opens its panel");
-        assert!(!crate::toolbar::coming_soon(&h.app, solidcraft_engine::find_command("drawing.edge_indication").unwrap()));
         let auxiliary = solidcraft_engine::find_command("drawing.view.auxiliary.planned").unwrap();
         assert!(crate::toolbar::coming_soon(&h.app, auxiliary), "Auxiliary View opens nothing yet: faded, coming soon");
         assert_eq!(h.app.tr_by_id("ui.drawing_ribbon.planned"), "Coming soon");
@@ -4182,45 +4161,6 @@ mod tests {
         assert_eq!(edges(&h), Some(TangentEdges::Hide));
     }
 
-    /// The notes "From the parent view" and "Overridden" are plain text: their panels write no
-    /// character that only a face loaded on demand has (#40335).
-    #[test]
-    fn the_panels_notes_need_no_face_that_is_loaded_on_demand() {
-        use serde_json::json;
-        use solidcraft_engine::doc::ids;
-        let mut h = Harness::new();
-        h.call("ui.resize", json!({"width": 1280, "height": 1600}));
-        drawing_with_a_view(&mut h).unwrap();
-        let view = ids::encode(h.app.session.drawing("test").unwrap().views[0].id);
-        // Only a list the parent has of its own is said to be the parent's, not the drawing's default.
-        h.app.run("drawing.view.edit", json!({"view": view, "set": {"shows": "design", "hide_bodies": []}})).unwrap();
-        let made = h.app.run("drawing.view.projected", json!({"parent": view, "side": "above"})).unwrap();
-        let kind = json!({"length": {"edge": [20, 0, 3]}});
-        h.app.run("drawing.dimension.add", json!({"view": view, "kind": kind, "override_text": "SEE NOTE"})).unwrap();
-        let dimension = h.app.session.drawing("test").unwrap().dimensions[0].id;
-        h.settle();
-        edit_object(&mut h.app, "view", ids::decode(made["view"].as_str().unwrap()).unwrap());
-        h.frames(4);
-
-        let screen = egui::RawInput { screen_rect: Some(h.ctx.content_rect()), focused: true, ..Default::default() };
-        let written = |output: egui::FullOutput| -> Vec<String> {
-            let texts = crate::test_support::text_shapes(&output).map(|text| text.galley.text().to_owned()).collect();
-            let mut output = output;
-            output.textures_delta.clear();
-            texts
-        };
-        let edit_view = written(h.ctx.run_ui(screen.clone(), |ui| {
-            h.app.logic(ui.ctx());
-            h.app.ui(ui);
-        }));
-        let dimensions = written(h.ctx.run_ui(screen, |ui| panels::tool_body(&h.app, ui, Tool::Dimension(Some(dimension)))));
-        for (panel, note) in [(edit_view, "From the parent view"), (dimensions, "SEE NOTE · Overridden")] {
-            assert!(panel.iter().any(|text| text == note), "the panel says {note}: {panel:?}");
-            let missing = crate::fonts::missing_from_bundled_faces(&panel.concat());
-            assert!(missing.is_empty(), "beside {note}: {missing:?} in {panel:?}");
-        }
-    }
-
     /// A drawing in `units` with one length dimension of `tolerance`, its options panel open: its id.
     fn toleranced_dimension_open(h: &mut Harness, units: &str, tolerance: serde_json::Value) -> u64 {
         use serde_json::json;
@@ -5174,38 +5114,6 @@ mod tests {
         assert!(first.app.session.open_drawing.is_none());
         assert!(first.app.session.doc.drawings.is_empty(), "no Drawing or Sheet is created before confirmation");
         assert!(first.app.drawing_workspace.add_sheet.is_none());
-    }
-
-    /// The drawing panels' number fields take a decimal comma, as every other number field does
-    /// (#1347): a tolerance of `0,1` greyed out OK, though a sketch dimension reads it.
-    #[test]
-    fn the_panels_number_fields_take_a_decimal_comma() {
-        type Read = fn(&str) -> Option<f64>;
-        let fields: [(&str, Read); 5] = [
-            ("tolerance", |text| panels::tolerance_number(text, "mm")),
-            ("offset", panels::offset_mm),
-            ("margin", margins::millimetres),
-            ("parts list size", |text| parts_list::millimetres(text).ok()),
-            ("angle", placement::parse_angle_deg),
-        ];
-        for (name, read) in fields {
-            assert_eq!(read("12.5"), Some(12.5), "{name}");
-            assert_eq!(read("12,5"), Some(12.5), "{name}");
-            for bad in ["1.234,5", "1,2,3", ",", "abc", "", "NaN", "inf"] {
-                assert_eq!(read(bad), None, "{name}: {bad}");
-            }
-        }
-        for text in ["-0,05 mm", "\u{2212}0,05", "-0.05mm"] {
-            assert_eq!(panels::tolerance_number(text, "mm"), Some(-0.05), "{text}");
-        }
-        assert_eq!(panels::offset_mm("7,5 mm"), Some(7.5));
-        assert_eq!(placement::parse_angle_deg("22,5°"), Some(22.5));
-        // A custom sheet's sides.
-        use solidcraft_engine::geom::drawing_sheet::{Orientation, Sheet, SheetSize};
-        let mut choice =
-            panels::PaperChoice::new(Sheet { size: SheetSize::Custom { sides_mm: [200.0, 400.0] }, orientation: Orientation::Landscape });
-        (choice.short, choice.long) = ("210,5".into(), "297,25".into());
-        assert_eq!(choice.selected().unwrap().size, SheetSize::Custom { sides_mm: [210.5, 297.25] });
     }
 
     #[test]

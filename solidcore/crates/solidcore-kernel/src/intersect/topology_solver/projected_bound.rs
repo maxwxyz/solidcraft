@@ -639,10 +639,7 @@ pub(super) fn value_at(net: &Nurbs, uv: Vec2, point: Vec3, normal: Vec3) -> Resu
 }
 
 /// Check the stored boundary, without trusting the tolerance-based rectangular flag.
-///
-/// # Errors
-/// Propagates failures reading the face's loops and parameter curves.
-pub fn is_exact_rectangle(
+pub(super) fn is_exact_rectangle(
     k: &Kernel,
     b: &crate::topology::Brep,
     f: crate::topology::FaceId,

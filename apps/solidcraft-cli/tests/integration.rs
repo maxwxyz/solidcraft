@@ -9,8 +9,6 @@ mod bracket_example;
 mod check_drawing;
 #[path = "cli_ergonomics.rs"]
 mod cli_ergonomics;
-#[path = "support/cli.rs"]
-mod cli_support;
 #[path = "commands_output.rs"]
 mod commands_output;
 #[path = "design_corpus.rs"]

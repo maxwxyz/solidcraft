@@ -11,7 +11,6 @@ pub mod p2;
 mod projected_metric;
 
 mod projected_bound;
-pub use projected_bound::is_exact_rectangle;
 pub(super) mod projected_residual;
 
 #[cfg(test)]

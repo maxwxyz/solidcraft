@@ -90,7 +90,6 @@ use crate::math::det;
 use crate::math::{Point2, Point3, Vec2, Vec3, EFF_ZERO, EFF_ZERO_SQRT, PI};
 use crate::nurbs::b_spline_surface_n_lib::p2::OrientType;
 use crate::nurbs::knots::Side;
-use crate::query::brep::LazyBrep;
 use crate::surface::surface::p2::DropCurveFail;
 use crate::surface::surface::p7::drop_points_to_tangent_plane;
 use crate::surface::surface::Surface;
@@ -98,11 +97,9 @@ use crate::topology::edgeuse::p1::{
     brep_handle, drop_curve_fail, edge, edge_brep, edge_is_lamina, face, faceuse, mate,
     orientation, radial, set_uv_trim_curve, uv_trim_curve, FindStepOff, UvTrimCurveArg,
 };
-use crate::topology::edgeuse::p3::{
-    create_uv_trim_curve, evaluate_binormal, evaluate_binormal_in, BinormalOptions,
-};
+use crate::topology::edgeuse::p3::{create_uv_trim_curve, evaluate_binormal, BinormalOptions};
 use crate::topology::topology::{self as topo, TopologyRecords};
-use crate::topology::{Brep, BrepEdit, EdgeuseId, ObjectHandle};
+use crate::topology::{Brep, EdgeuseId, ObjectHandle};
 
 const OP: &str = "topology::edgeuse::p2";
 
@@ -344,16 +341,16 @@ pub fn evaluate_binormal_step_off(
 /// # Errors
 ///
 /// As [`evaluate_binormal_step_off`].
-pub fn evaluate_binormal_step_off_into<'a>(
+pub fn evaluate_binormal_step_off_into(
     k: &Kernel,
-    b: impl Into<BrepEdit<'a>>,
+    b: &mut Brep,
     eu: EdgeuseId,
     parameter: f64,
     step_off_distance: f64,
     options: &StepOffOptions,
     out: &mut BinormalEval,
 ) -> Result<()> {
-    match step_off_into(k, b.into(), eu, parameter, step_off_distance, options, out)? {
+    match step_off_into(k, b, eu, parameter, step_off_distance, options, out)? {
         Some(left_face) => Err(left_face),
         None => Ok(()),
     }
@@ -382,15 +379,7 @@ pub(crate) fn evaluate_binormal_step_off_or_left_face(
         uv: Point2::UNDEF,
     };
     Ok(
-        match step_off_into(
-            k,
-            b.into(),
-            eu,
-            parameter,
-            step_off_distance,
-            options,
-            &mut out,
-        )? {
+        match step_off_into(k, b, eu, parameter, step_off_distance, options, &mut out)? {
             Some(left_face) => Err(left_face),
             None => Ok(out),
         },
@@ -401,7 +390,7 @@ pub(crate) fn evaluate_binormal_step_off_or_left_face(
 // domain (the error the entry returns for it); `out` then holds the values at the edge.
 fn step_off_into(
     k: &Kernel,
-    mut b: BrepEdit<'_>,
+    b: &mut Brep,
     eu: EdgeuseId,
     parameter: f64,
     step_off_distance: f64,
@@ -409,15 +398,14 @@ fn step_off_into(
     out: &mut BinormalEval,
 ) -> Result<Option<SolidError>> {
     // evaluate binormal at the edge - set outputs for stepOffDistance = 0.0
-    let at_edge = evaluate_binormal_in(
+    let at_edge = evaluate_binormal(
         k,
-        &mut LazyBrep::Edit(b.reborrow()),
+        b,
         eu,
         parameter,
         !options.ok_to_make_uv_trim_curve,
-        BinormalOptions::default(),
-    )?
-    .eval;
+        &BinormalOptions::default(),
+    )?;
     *out = at_edge;
     let uv = at_edge.uv;
     let tangent = at_edge.tangent;
@@ -430,7 +418,7 @@ fn step_off_into(
     // edgeuse locals
     // an edge use of a wire has no face to step into: the caller's edge use
     let f =
-        face(&b, eu)?.ok_or_else(|| SolidError::topology(OP, TopologyFailure::EdgeUseNotOnFace))?;
+        face(b, eu)?.ok_or_else(|| SolidError::topology(OP, TopologyFailure::EdgeUseNotOnFace))?;
     let face_rec = b.face(f)?;
     let surface = face_rec
         .surface
@@ -533,7 +521,7 @@ fn step_off_into(
     let uv_found = Point2::new(solution_vector[0], solution_vector[1]);
 
     let mut normal = surface.evaluate_normal(k, uv_found, Side::Left, Side::Left)?;
-    let fu = faceuse(&b, eu)?.ok_or_else(|| null("EvaluateBinormalStepOff: no face use"))?;
+    let fu = faceuse(b, eu)?.ok_or_else(|| null("EvaluateBinormalStepOff: no face use"))?;
     if b.faceuse(fu)?.orientation == OrientType::Opposite {
         normal = -normal;
     }

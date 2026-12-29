@@ -213,11 +213,11 @@ pub struct StandardViewParams {
     pub camera: Option<CameraParam>,
 }
 
-/// Look along a straight model edge or normal to a planar edge, planar face, plane or
-/// finished sketch curve or profile. Uses the first supported selection. Targets the
-/// pick on model geometry, the centre for circular edges and arcs, the origin for
-/// planes and the centroid for profiles. Repeat to flip sides. Keeps the camera's
-/// distance, projection and up axis without editing the design or adding undo history.
+/// Look straight at the first selected planar face, plane or profile of a finished sketch, centred
+/// on the point it was picked at (a plane: its origin; a profile: its centroid); asked again while
+/// already facing it, look from the other side. Keeps the camera's distance, projection and up
+/// axis. Needs one of these in the selection. Display only: the design isn't changed and nothing
+/// is added to undo.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct NormalToParams {
@@ -1066,6 +1066,8 @@ pub enum VisualStyle {
     Shaded,
     Wireframe,
     ShadedWithHiddenEdges,
+    ShadedWithSharpEdges,
+    ShadedWithFaintTangents,
 }
 
 impl VisualStyle {
@@ -1076,13 +1078,15 @@ impl VisualStyle {
             VisualStyle::Shaded => 1,
             VisualStyle::Wireframe => 2,
             VisualStyle::ShadedWithHiddenEdges => 3,
+            VisualStyle::ShadedWithSharpEdges => 4,
+            VisualStyle::ShadedWithFaintTangents => 5,
         }
     }
 }
 
 reads!(
     visual_style_value -> VisualStyle,
-    "style must be shaded_with_edges, shaded, wireframe or shaded_with_hidden_edges"
+    "style must be shaded_with_edges, shaded, wireframe, shaded_with_hidden_edges, shaded_with_sharp_edges or shaded_with_faint_tangents"
 );
 
 /// `view.visual_style`: how the model is drawn in the viewport. A display setting the window
@@ -1092,7 +1096,8 @@ reads!(
 pub struct VisualStyleParams {
     // Optional in the type and required in the schema (`style_required`): left out, the handler
     // refuses it with its own message.
-    /// `shaded_with_edges`, `shaded`, `wireframe` or `shaded_with_hidden_edges`.
+    /// `shaded_with_edges`, `shaded`, `wireframe`, `shaded_with_hidden_edges`, `shaded_with_sharp_edges` or
+    /// `shaded_with_faint_tangents`. The last two styles hide or lighten tangent joins while keeping sharp edges and outlines.
     #[serde(default, deserialize_with = "visual_style_value", skip_serializing_if = "Option::is_none")]
     #[schemars(with = "VisualStyle")]
     pub style: Option<VisualStyle>,
@@ -1102,7 +1107,8 @@ pub struct VisualStyleParams {
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct VisualStyleResult {
     pub style: VisualStyle,
-    /// 0 for `shaded_with_edges`, 1 for `shaded`, 2 for `wireframe`, 3 for `shaded_with_hidden_edges`.
+    /// 0 for `shaded_with_edges`, 1 for `shaded`, 2 for `wireframe`, 3 for `shaded_with_hidden_edges`,
+    /// 4 for `shaded_with_sharp_edges`, 5 for `shaded_with_faint_tangents`.
     pub index: u8,
     /// In the warn parameter-check mode: what the call's parameters got wrong.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

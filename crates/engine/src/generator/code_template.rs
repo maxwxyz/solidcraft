@@ -774,9 +774,6 @@ impl Matcher<'_> {
                         continue;
                     }
                     let Ok(n) = text.parse::<f64>() else { continue };
-                    // `-0` is zero: a dash before the number can be a separator, and a negative zero
-                    // would print as `-0` and not read back as the code it came from.
-                    let n = if n == 0.0 { 0.0 } else { n };
                     if !n.is_finite() || n < *min || n > *max {
                         continue;
                     }
@@ -921,10 +918,8 @@ fn print_field(name: &str, kind: &FieldKind, v: &Json) -> Result<String, Templat
         FieldKind::Int { min, max, step } => {
             let n = match v.as_i64() {
                 Some(n) => n,
-                None => match v.as_f64().filter(|x| x.is_finite() && x.fract() == 0.0) {
-                    Some(x) if x.abs() <= 1e12 => x as i64,
-                    // A whole number past what any int field holds (a float, or above i64::MAX).
-                    Some(x) => return bad_field(name, format!("{x} is outside {min}..{max}")),
+                None => match v.as_f64().filter(|x| x.is_finite() && x.fract() == 0.0 && x.abs() <= 1e12) {
+                    Some(x) => x as i64,
                     None => return bad_field(name, "must be a whole number"),
                 },
             };
@@ -938,8 +933,6 @@ fn print_field(name: &str, kind: &FieldKind, v: &Json) -> Result<String, Templat
         }
         FieldKind::Decimal { min, max, step, digits } => {
             let Some(x) = v.as_f64().filter(|x| x.is_finite()) else { return bad_field(name, "must be a number") };
-            // Negative zero is zero: it would print as `-0`.
-            let x = if x == 0.0 { 0.0 } else { x };
             if x < *min || x > *max {
                 return bad_field(name, format!("{x} is outside {min}..{max}"));
             }

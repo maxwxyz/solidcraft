@@ -38,6 +38,7 @@ use solidcraft_engine::kernel::history::Change;
 
 use crate::SolveApp;
 use crate::gpu::{GpuScene, SceneSlot};
+use crate::viewport::ShadedEdges;
 use solidcraft_theme::Tokens;
 
 #[cfg(any(target_arch = "wasm32", test))]
@@ -82,8 +83,9 @@ pub struct Colors {
     /// (Ghost Frame Members: this Frame Member's own new members, #15705).
     pub glass_new: bool,
     /// The view's display style (`app.ui.visual_style`: 0 shaded with edges, 1 shaded, 2
-    /// wireframe, 3 shaded with hidden edges). In wireframe, what a Move moves is drawn by its
-    /// edges alone (`move_preview`), with no faces (where it has edges) and no ghost, so what is
+    /// wireframe, 3 shaded with hidden edges, 4 shaded with sharp edges, 5 shaded with faint tangents).
+    /// In wireframe, a Move draws the moving body by its edges alone (`move_preview`),
+    /// with no faces (where it has edges) and no ghost, so what is
     /// behind it stays in sight to align with. A part a joint poses is drawn in the style
     /// whatever it is ([`build_motion`]), as the view draws it before and after (#32861).
     pub style: u8,
@@ -128,6 +130,11 @@ impl Colors {
     /// The view style is wireframe: bodies are drawn by their edges alone.
     pub fn wireframe(&self) -> bool {
         self.style == 2
+    }
+
+    /// A preview keeps its outlines, but omits tangent joins when the view shows only sharp edges.
+    pub(crate) fn shaded_edges(&self) -> ShadedEdges {
+        ShadedEdges::from_style(self.style)
     }
 
     fn for_tool(t: &Tokens, tab: &str, active: bool) -> Colors {
@@ -176,9 +183,6 @@ pub struct Built {
     /// What the feature says about itself when it builds without failing (a warning of its
     /// reply): the sheet metal hardware dialog shows it.
     pub warning: Option<String>,
-    /// What a previewed blind hole says when it goes right through ([`solidcraft_engine::doc::FeatureResult::hole_past_body_note`]):
-    /// the Hole window shows it.
-    pub hole_past_body: Option<String>,
     /// Extent of what the preview shows (the view's depth range must cover it).
     pub bounds: Aabb3,
     /// The smallest and largest radius a fillet used when it reduced one too large for its edges
@@ -382,8 +386,6 @@ pub struct PreviewState {
     align_pose: Option<solidcraft_engine::doc::Mat>,
     pub interaction: Option<JointInteraction>,
     retain_joint_pose: bool,
-    frame_picks: Option<Box<crate::dialogs_align::frames::Picks>>,
-    shown_frame_picks: Option<Box<crate::dialogs_align::frames::Picks>>,
     /// Key of the commands whose result (or error) is shown.
     shown_key: Option<u64>,
     running: Option<(u64, Receiver<WorkerResult>)>,
@@ -450,8 +452,6 @@ pub struct PreviewState {
     pub refused: Option<Arc<solidcraft_engine::doc::RefusedFaces>>,
     /// What the previewed feature warns of while it builds (see [`Built::warning`]).
     pub warning: Option<String>,
-    /// What the previewed hole says of its depth (see [`Built::hole_past_body`]).
-    pub hole_past_body: Option<String>,
     /// A preview is being computed.
     pub busy: bool,
     /// Extent of the preview scene.
@@ -720,8 +720,6 @@ impl PreviewState {
         self.align_ease = None;
         self.align_pose = None;
         self.retain_joint_pose = false;
-        self.frame_picks = None;
-        self.shown_frame_picks = None;
         self.straight.clear();
         self.moving.clear();
         self.detach();
@@ -739,7 +737,6 @@ impl PreviewState {
         self.refused = None;
         self.plugin_view = None;
         self.warning = None;
-        self.hole_past_body = None;
         self.applied = None;
         self.stopped = None;
         self.placed = None;
@@ -827,12 +824,6 @@ impl PreviewState {
 
     fn apply(&mut self, key: u64, job: Job) {
         self.note_fit(self.stream_now, &job);
-        // An Align result is accepted only for its own command key. Its
-        // animation can still paint after the user picks a different frame.
-        // Those later paints must not associate the old pose with the new picks.
-        if job.is_ok() {
-            self.shown_frame_picks = self.frame_picks.clone();
-        }
         // An Align's result is eased to from where its bodies are shown (`step_align`).
         if let Ok(b) = &job
             && b.error.is_none()
@@ -858,11 +849,6 @@ impl PreviewState {
         (self.align_ease.is_some(), self.align_pose)
     }
 
-    fn keep_pose(&self) -> bool {
-        (self.retain_joint_pose && self.interaction.is_some())
-            || (self.active && self.frame_picks.is_some() && self.frame_picks == self.shown_frame_picks)
-    }
-
     fn show(&mut self, key: u64, job: Job) {
         self.shown_key = Some(key);
         self.dropped_refusal = None;
@@ -881,7 +867,6 @@ impl PreviewState {
                 self.error = b.error;
                 self.refused = b.refused;
                 self.warning = b.warning;
-                self.hole_past_body = b.hole_past_body;
                 self.applied = b.applied;
                 self.stopped = b.stopped;
                 self.placed = b.placed;
@@ -929,7 +914,7 @@ impl PreviewState {
             // them (a 1 mm extrusion still drawn at 0 mm), so nothing is drawn.
             Err(e) => {
                 self.evaluated = None;
-                if !self.keep_pose() {
+                if !self.retain_joint_pose || self.interaction.is_none() {
                     self.hide_scene();
                 }
                 self.plugin_view = None;
@@ -937,7 +922,6 @@ impl PreviewState {
                 self.error = Some(e);
                 self.refused = None;
                 self.warning = None;
-                self.hole_past_body = None;
                 self.applied = None;
                 self.stopped = None;
                 self.placed = None;
@@ -1006,7 +990,6 @@ impl PreviewState {
             }
             self.refused = None;
             self.warning = None;
-            self.hole_past_body = None;
             self.grown = None;
             // A constraint's reply says how free its part is with the inputs it was for: with other
             // picks it would describe the wrong rule, so the dialog falls back to the saved design.
@@ -1216,16 +1199,6 @@ fn stream_key(cmds: &[(String, Value)], revision: u64, colors: Colors) -> Option
             // A connector or an end arrow dragged (#16528): each loft shows while the next
             // computes.
             "solid.loft" | "surface.loft" => &["connectors", "leave"],
-            // A primitive's sizes dragged (a coil's pitch slider, #34540): each body shows while
-            // the next computes. Its placement, axis, section shape, ends and operation are its
-            // setup.
-            "solid.coil" => &["diameter", "revolutions", "turns", "height", "pitch", "section_size", "start_angle"],
-            "solid.box" => &["length", "width", "height"],
-            "solid.cylinder" => &["radius", "diameter", "height"],
-            "solid.cone" => &["radius", "diameter", "top_radius", "top_diameter", "height"],
-            "solid.sphere" => &["radius", "diameter"],
-            "solid.torus" => &["major", "minor"],
-            "solid.wedge" => &["length", "width", "height", "top_x_min", "top_x_max", "top_z_min", "top_z_max"],
             // Edit Feature adds a rename after the redefine when the name changed. The name is
             // part of the setup (another name is another setup), and the values still stream. A
             // rename on its own has nothing to stream.
@@ -1307,7 +1280,6 @@ pub fn update(app: &mut SolveApp, ctx: &egui::Context) {
         return;
     }
     crate::dialogs_assembly::update_alignment_order(app);
-    app.preview.frame_picks = crate::dialogs_align::frames::preview_picks(app);
     app.preview.retain_joint_pose = app.dialog.as_ref().is_some_and(|d| d.preview_enabled && crate::dialogs_assembly::alignment_dialog(d));
     // A Mirror's operation follows whether a copy meets the body it was made from: Join when one
     // overlaps or touches its body, New Body when none does. It is set once for each pick of
@@ -1342,7 +1314,7 @@ pub fn update(app: &mut SolveApp, ctx: &egui::Context) {
         // No dialog, or inputs still missing: nothing to preview, and a pick waiting for one is
         // not checked (`settle_pick` drops it).
         _ => {
-            if app.preview.keep_pose() {
+            if app.preview.retain_joint_pose && app.preview.interaction.is_some() {
                 app.preview.detach();
                 app.preview.running_stream_key = None;
                 app.preview.shown_key = None;
@@ -1751,16 +1723,6 @@ fn places_components(command: &str, params: &Value) -> bool {
         })
 }
 
-/// Whether `command` splits a body by planes into all its pieces, which Keep One Piece then picks
-/// from: an edit of a split reads like a new one.
-fn offers_trim_pieces(command: &str, params: &Value) -> bool {
-    let split = match command {
-        "timeline.redefine" => params.get("params").filter(|_| params.get("command").and_then(Value::as_str) == Some("solid.split_body")),
-        _ => (command == "solid.split_body").then_some(params),
-    };
-    split.is_some_and(|p| p.get("trim_planes").is_some() && p.get("trim_piece").is_none())
-}
-
 /// Evaluate the commands on the scratch session and build the preview scene.
 /// Features that add or remove a tool body (extrude, revolve, primitives with join, cut or
 /// intersect) show the tool itself: tinted for join, see-through red for cut. Other features
@@ -1777,7 +1739,6 @@ fn compute_outcome(s: &Session, cmds: &[(String, Value)], colors: Colors) -> Wor
             "sketch.redefine"
                 | "sketch.mirror"
                 | "sketch.move"
-                | "sketch.scale"
                 | "sketch.pattern.rectangular"
                 | "sketch.pattern.circular"
                 | "sketch.offset"
@@ -1811,11 +1772,7 @@ fn compute_outcome(s: &Session, cmds: &[(String, Value)], colors: Colors) -> Wor
     // design with components placed away from their frames is shown here too, and still says
     // whether a copy meets its body: without it the dialog never set its operation, and OK set
     // it unseen (#34433).
-    // The pieces to keep come from the evaluation, which only the whole preview below hands on;
-    // it draws them where the view shows them.
-    if !cmds.iter().any(|(command, params)| offers_trim_pieces(command, params))
-        && let Some(job) = crate::dialogs_assembly::world_preview(s, cmds, colors)
-    {
+    if let Some(job) = crate::dialogs_assembly::world_preview(s, cmds, colors) {
         let job = job.map(|mut b| {
             if let Some(p) = mirror_of(cmds) {
                 b.mirror_meets = s.mirror_meets(p).ok().flatten().map(|meets| (mirror_key(p), meets));
@@ -1920,9 +1877,6 @@ fn compute_whole_outcome(s: &Session, cmds: &[(String, Value)], colors: Colors, 
     // What the features warn of while they build: the sheet metal hardware dialog says so.
     let warnings: Vec<&str> = p.replies.iter().filter_map(|r| r.get("warning").and_then(Value::as_str)).filter(|w| !w.is_empty()).collect();
     b.warning = (!warnings.is_empty()).then(|| warnings.join(" "));
-    // Read from the result, as a timeline edit's reply carries no warning.
-    let past: Vec<&str> = features().filter_map(|id| p.model.result(id)?.hole_past_body_note()).collect();
-    b.hole_past_body = (!past.is_empty()).then(|| past.join(" "));
     b.tapered = features()
         .find_map(|id| Some((id, result(id)?.tapered(id)?)))
         .map(|(id, tapers)| {
@@ -1944,7 +1898,12 @@ fn compute_whole_outcome(s: &Session, cmds: &[(String, Value)], colors: Colors, 
             b.flange_corners = crate::dialogs_sheet::flange_corner_sources(&p.before, &p.after, editing);
             b.flange_faces = flange_faces(&p.after, &b.flange_corners);
         }
-        if offers_trim_pieces(command, params)
+        let split = if command == "timeline.redefine" && params["command"] == "solid.split_body" {
+            params.get("params")
+        } else {
+            (command == "solid.split_body").then_some(params)
+        };
+        if split.is_some_and(|p| p.get("trim_planes").is_some() && p.get("trim_piece").is_none())
             && let Some(evaluation) = evaluated.as_mut()
             && let Some(pieces) = editing.into_iter().chain(features()).find_map(|id| result(id)?.plane_trim_pieces.get(&id))
         {
@@ -2216,7 +2175,7 @@ fn build_copies(before: &ModelState, after: &ModelState, sources: &[String], c: 
     let was = by_name(before);
     for a in after.bodies.iter().filter(|a| !was.contains_key(a.name.as_str())) {
         let m = a.mesh();
-        ghost_mesh(&mut sc, &m, fill, edge, |corners| !kept.iter().any(|k| on_surface(k, corners)));
+        ghost_mesh(&mut sc, &m, fill, edge, c.shaded_edges(), |corners| !kept.iter().any(|k| on_surface(k, corners)));
     }
     Built {
         interaction: None,
@@ -2227,7 +2186,6 @@ fn build_copies(before: &ModelState, after: &ModelState, sources: &[String], c: 
         error: None,
         refused: None,
         warning: None,
-        hole_past_body: None,
         bounds: Aabb3::EMPTY,
         applied: None,
         tapered: Vec::new(),
@@ -2256,7 +2214,14 @@ fn build_copies(before: &ModelState, after: &ModelState, sources: &[String], c: 
 /// Draws `m` as a see-through ghost in `fill`, its triangles `keep` passes, with its edges in
 /// `edge`: depth-tested, as a body's own edges, since the renderer draws no on-top line of a
 /// preview.
-fn ghost_mesh(sc: &mut GpuScene, m: &Mesh, fill: crate::gpu::PaletteIndex, edge: crate::gpu::PaletteIndex, keep: impl Fn([Vec3; 3]) -> bool) {
+fn ghost_mesh(
+    sc: &mut GpuScene,
+    m: &Mesh,
+    fill: crate::gpu::PaletteIndex,
+    edge: crate::gpu::PaletteIndex,
+    edges: ShadedEdges,
+    keep: impl Fn([Vec3; 3]) -> bool,
+) {
     for t in &m.triangles {
         let Some(corners) = m.tri(t) else { continue };
         if !keep(corners) {
@@ -2270,9 +2235,9 @@ fn ghost_mesh(sc: &mut GpuScene, m: &Mesh, fill: crate::gpu::PaletteIndex, edge:
         }
     }
     for (ei, e) in m.edges.iter().enumerate() {
-        if m.shaded_edge_visible(ei) {
+        if let Some((ink, width)) = edges.preview_line(sc, m, ei, edge) {
             for w in e.windows(2) {
-                sc.line(w[0].to_f32(), w[1].to_f32(), edge, 1.3, false);
+                sc.line(w[0].to_f32(), w[1].to_f32(), ink, width, false);
             }
         }
     }
@@ -2315,9 +2280,9 @@ fn build_tool(before: &ModelState, after: &ModelState, c: Colors, op: &str) -> B
             }
         }
         for (ei, e) in m.edges.iter().enumerate() {
-            if m.shaded_edge_visible(ei) {
+            if let Some((ink, width)) = c.shaded_edges().preview_line(&mut sc, &m, ei, edge) {
                 for w in e.windows(2) {
-                    sc.line(w[0].to_f32(), w[1].to_f32(), edge, 1.3, op != "join");
+                    sc.line(w[0].to_f32(), w[1].to_f32(), ink, width, op != "join");
                 }
             }
         }
@@ -2331,7 +2296,6 @@ fn build_tool(before: &ModelState, after: &ModelState, c: Colors, op: &str) -> B
         error: None,
         refused: None,
         warning: None,
-        hole_past_body: None,
         bounds: Aabb3::EMPTY,
         applied: None,
         tapered: Vec::new(),
@@ -2500,7 +2464,7 @@ fn ghost_kept(b: &mut Built, before: &ModelState, after: &ModelState, name: &str
     let m = kept.mesh();
     let fill = b.scene.color([c.body[0], c.body[1], c.body[2], c.removed[3]]);
     let edge = b.scene.color(c.edge);
-    ghost_mesh(&mut b.scene, &m, fill, edge, |_| true);
+    ghost_mesh(&mut b.scene, &m, fill, edge, c.shaded_edges(), |_| true);
     // Hovered, the ghost is outlined by its own shape.
     b.outlines.push((name.to_string(), m.clone()));
     b.replaced.push(name.to_string());
@@ -2743,11 +2707,16 @@ fn build_scene(
         }
         let line = if style.faces { edge } else { wire_edge };
         for (ei, e) in am.edges.iter().enumerate() {
-            if !style.edges || !(if style.faces { am.shaded_edge_visible(ei) } else { am.edge_visible(ei) }) {
+            if !style.edges {
                 continue;
             }
+            let Some((ink, width)) =
+                (if style.faces { c.shaded_edges().preview_line(&mut sc, &am, ei, line) } else { am.edge_visible(ei).then_some((line, 1.3)) })
+            else {
+                continue;
+            };
             for w in e.windows(2) {
-                sc.line(w[0].to_f32(), w[1].to_f32(), line, 1.3, false);
+                sc.line(w[0].to_f32(), w[1].to_f32(), ink, width, false);
                 if style.hidden_edges {
                     sc.hidden_line(w[0].to_f32(), w[1].to_f32(), hidden_edge, 1.0);
                 }
@@ -2828,9 +2797,9 @@ fn build_scene(
                 // edges (the renderer draws no on-top line of a preview).
                 let edge = sc.color([colour[0], colour[1], colour[2], 255]);
                 for (ei, e) in m.edges.iter().enumerate() {
-                    if m.shaded_edge_visible(ei) {
+                    if let Some((ink, width)) = c.shaded_edges().preview_line(&mut sc, &m, ei, edge) {
                         for w in e.windows(2) {
-                            sc.line(w[0].to_f32(), w[1].to_f32(), edge, 1.3, false);
+                            sc.line(w[0].to_f32(), w[1].to_f32(), ink, width, false);
                         }
                     }
                 }
@@ -2852,7 +2821,6 @@ fn build_scene(
         error: None,
         refused: None,
         warning: None,
-        hole_past_body: None,
         bounds: Aabb3::EMPTY,
         applied: None,
         tapered: Vec::new(),
@@ -2899,11 +2867,7 @@ fn mark_grown(
             [y.x as f32, y.y as f32, y.z as f32]
         }
     };
-    crate::viewport::mesh_faces(
-        &body.mesh(),
-        |f| grown.faces.contains(&(f as usize)),
-        |_, p, n| sc.xray_tri(place(p, true), place(n, false), colour),
-    );
+    crate::viewport::mesh_faces(&body.mesh(), |f| grown.faces.contains(&(f as usize)), |p, n| sc.xray_tri(place(p, true), place(n, false), colour));
 }
 
 /// Combine `id`'s target and first tool, the body its placement moves.
@@ -3274,8 +3238,7 @@ mod tests {
         assert!(dialogs::apply_commands(app, &d).is_err());
         let commands = dialogs::preview_commands(app, &d).unwrap();
         assert!(commands[0].1.get("trim_piece").is_none());
-        // As the window computes it: the design has a copy placed 40 mm along Y.
-        let mut built = compute(&app.session, &commands, super::colors(app)).unwrap();
+        let mut built = compute_whole(&app.session, &commands, super::colors(app), &[]).unwrap();
         let evaluation = built.evaluated.as_mut().unwrap();
         evaluation.revision = app.session.revision;
         assert_eq!(evaluation.trim_pieces.len(), 3);
@@ -3294,13 +3257,6 @@ mod tests {
         let apply = dialogs::apply_commands(app, &d).unwrap();
         assert_eq!(apply, dialogs::preview_commands(app, &d).unwrap());
         assert_eq!(apply[0].1["trim_piece"]["sides"], json!([true, false]));
-        // With its piece picked, only that piece is left, x 2 to 7, in both places, 40 apart along Y.
-        let kept = compute(&app.session, &apply, super::colors(app)).unwrap();
-        assert!(kept.error.is_none() && kept.evaluated.is_none());
-        let (min, max) = (kept.bounds.min, kept.bounds.max);
-        for (got, want) in [(min.x, 2.0), (max.x, 7.0), (min.y, 0.0), (max.y, 44.0)] {
-            assert!((got - want).abs() < 1e-6, "{min:?} to {max:?}");
-        }
         let mut changed = d;
         changed.inputs[1].items.swap(0, 1);
         assert!(dialogs::apply_commands(app, &changed).is_err(), "changing plane order invalidates the pick");
@@ -3416,26 +3372,6 @@ mod tests {
             update(app, ui.ctx());
             assert!(!app.preview.active, "the completed value reaches the scheduler immediately; no dialog clears this preview");
         });
-    }
-
-    #[test]
-    fn align_frame_match_does_not_relabel_an_old_animation_when_picks_change() {
-        use crate::dialogs_align::frames::preview_picks;
-        let mut h = crate::scenario::Harness::new();
-        h.app.start("solid.align");
-        let d = h.app.dialog.as_mut().unwrap();
-        d.extra.insert("match_axes".into(), json!([true, true, true, true, true, true]));
-        d.awaiting_pick = false;
-        d.inputs[2].items = vec![solidcraft_engine::Sel::JointOrigin { name: "First".into() }];
-        let mut pv = PreviewState { frame_picks: preview_picks(&h.app), ..Default::default() };
-        pv.apply(1, Ok(pose()));
-        assert!(pv.keep_pose());
-        h.app.dialog.as_mut().unwrap().inputs[2].items = vec![solidcraft_engine::Sel::JointOrigin { name: "Second".into() }];
-        pv.frame_picks = preview_picks(&h.app);
-        pv.show(1, Ok(pose()));
-        assert!(!pv.keep_pose());
-        pv.apply(2, Err("invalid alignment".into()));
-        assert!(!pv.active);
     }
 
     #[test]
@@ -3599,7 +3535,6 @@ mod tests {
             error: None,
             refused: None,
             warning: None,
-            hole_past_body: None,
             bounds: Aabb3::EMPTY,
             applied: None,
             tapered: Vec::new(),
@@ -4785,13 +4720,18 @@ mod tests {
             )
         };
         // (faces, edges, wireframe edges, hidden edges) for each style.
-        for (style, expected) in
-            [(0, (true, true, false, false)), (1, (true, false, false, false)), (2, (false, false, true, false)), (3, (true, true, false, true))]
-        {
+        for (style, expected) in [
+            (0, (true, true, false, false)),
+            (1, (true, false, false, false)),
+            (2, (false, false, true, false)),
+            (3, (true, true, false, true)),
+            (4, (true, true, false, false)),
+            (5, (true, true, false, false)),
+        ] {
             let posed = build_motion(&before, &after, Colors { style, ..c });
             assert_eq!(drawn(&posed), expected, "style {style}");
         }
-        for style in 0..4 {
+        for style in 0..=5 {
             assert_eq!(drawn(&build(&before, &after, Colors { style, ..c })), (true, true, false, false), "a feature's preview in style {style}");
         }
     }
@@ -4890,6 +4830,21 @@ mod tests {
         assert!(b.scene.ghost.is_empty() && b.scene.xray.is_empty());
         assert_eq!(s.revision, rev);
         assert_eq!(s.undo.len(), undo);
+    }
+
+    #[test]
+    fn sharp_edges_hide_the_tangent_joins_in_a_fillet_preview() {
+        let s = plate();
+        let cmds = [("solid.fillet".to_string(), json!({"edges": [[0, 0, 10]], "radius": 3}))];
+        let p = s.preview(&cmds).unwrap();
+        let ordinary = build(&p.before, &p.after, colors()).scene;
+        let sharp = build(&p.before, &p.after, Colors { style: 4, ..colors() }).scene;
+        assert_eq!(sharp.tris, ordinary.tris, "the round is shaded as before");
+        assert!(!sharp.lines.is_empty(), "the plate's corners and the ends of the round remain");
+        assert!(sharp.lines.len() < ordinary.lines.len(), "the two tangent sides of the round disappear");
+        let faint = build(&p.before, &p.after, Colors { style: 5, ..colors() }).scene;
+        assert_eq!(faint.lines.len(), ordinary.lines.len());
+        assert_ne!(faint.lines, ordinary.lines, "the preview draws the tangent sides with the faint line");
     }
 
     /// Scale's preview hides the old body and draws no ghost of it, so a body scaled down is not

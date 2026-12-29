@@ -152,8 +152,7 @@ fn style_bytes(s: &CloudStyle) -> [u8; STYLE_SIZE as usize] {
 pub(super) struct CloudPipes {
     layout: wgpu::BindGroupLayout,
     pipes: [wgpu::RenderPipeline; 3],
-    /// `None` when the device refused it: the segments are then not drawn.
-    bead: Option<wgpu::Buffer>,
+    bead: wgpu::Buffer,
 }
 
 impl CloudPipes {
@@ -197,10 +196,10 @@ impl CloudPipes {
             })
         };
         let indices: Vec<u8> = bead_indices().iter().flat_map(|i| i.to_le_bytes()).collect();
-        // A refused buffer leaves the segment clouds undrawn rather than panicking (#11427).
-        let bead = crate::buffer_init(device, "sc_cloud_bead", &indices, wgpu::BufferUsages::INDEX)
-            .inspect_err(|e| log::warn!("point cloud line segments are not drawn: {e}"))
-            .ok();
+        let bead = wgpu::util::DeviceExt::create_buffer_init(
+            device,
+            &wgpu::util::BufferInitDescriptor { label: Some("sc_cloud_bead"), contents: &indices, usage: wgpu::BufferUsages::INDEX },
+        );
         CloudPipes {
             pipes: [pipe("vs_cloud_dot", None), pipe("vs_cloud_segment", Some(wgpu::Face::Back)), pipe("vs_cloud_triangle", None)],
             layout,
@@ -252,15 +251,11 @@ impl CloudDraws {
             pass.set_bind_group(1, &u.bind, &[]);
             for (pipe, (kind, vertices)) in pipes.pipes.iter().zip(DRAWS) {
                 let Some(Some(batch)) = u.kinds.get(kind) else { continue };
-                let bead = pipes.bead.as_ref();
-                if kind == 1 && bead.is_none() {
-                    continue;
-                }
                 pass.set_pipeline(pipe);
                 for (buffer, count) in &batch.parts {
                     pass.set_vertex_buffer(0, buffer.slice(..));
-                    if let (1, Some(bead)) = (kind, bead) {
-                        pass.set_index_buffer(bead.slice(..), wgpu::IndexFormat::Uint16);
+                    if kind == 1 {
+                        pass.set_index_buffer(pipes.bead.slice(..), wgpu::IndexFormat::Uint16);
                         pass.draw_indexed(0..vertices, 0, 0..*count);
                     } else {
                         pass.draw(0..vertices, 0..*count);

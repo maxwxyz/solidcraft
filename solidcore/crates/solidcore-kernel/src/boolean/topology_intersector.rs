@@ -14,7 +14,6 @@ mod coincident_strip;
 pub mod curved_strip;
 mod duplicate_edge_run;
 mod edge_along_face;
-mod edge_touch;
 pub mod p1;
 pub mod p2;
 pub mod p3;

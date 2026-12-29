@@ -6,7 +6,7 @@
     "cmd.surface_from_net": "سطح من شبكة"
   },
   "de": {
-    "cmd.surface_from_net": "Fläche aus Kontrollnetz"
+    "cmd.surface_from_net": "Fläche aus Netz"
   },
   "fr": {
     "cmd.surface_from_net": "Surface depuis un réseau"

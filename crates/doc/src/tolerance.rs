@@ -5,10 +5,6 @@ use serde::{Deserialize, Serialize};
 use crate::display_units::{MAX_DECIMALS, NumberFormat, Shown, format_number, format_value, grouped_digits};
 use crate::{DocError, Result, expr};
 
-/// Diameter prefixes shared by sketch dimensions, drawings and measurements (U+2300).
-pub const DIAMETER_SIGN: &str = "⌀";
-pub(crate) const SPHERICAL_DIAMETER: &str = "S⌀";
-
 /// The largest deviation a tolerance or a general tolerance may give, in internal units.
 const MAX_DEVIATION: f64 = 1e6;
 /// The most rows a general tolerance has, and the largest end a range may have (mm).
@@ -302,10 +298,10 @@ pub fn format_dimension(value: &DimensionValue, style: &DimensionStyle) -> Resul
         count,
         indicator: value.indicator.map(|i| {
             match i {
-                Indicator::Diameter => DIAMETER_SIGN,
+                Indicator::Diameter => "Ø",
                 Indicator::Radius => "R",
                 Indicator::Square => "□",
-                Indicator::SphericalDiameter => SPHERICAL_DIAMETER,
+                Indicator::SphericalDiameter => "SØ",
                 Indicator::SphericalRadius => "SR",
             }
             .into()

@@ -127,8 +127,6 @@ The design as a tree: document settings and units, named views, the
 origin, bodies, sketches, construction planes, canvases, joints and components. A component's
 radio button makes it the active component, and right-clicking any row gives that item's menu.
 Rows drag into groups and other components.
-**Move/Copy** in a body group's menu opens the command with every body in the group already picked,
-the groups inside it included.
 
 ### Showing and hiding
 
@@ -223,6 +221,16 @@ to the left of the cursor, so it stays in view.
 
 ### Edges on shaded views
 
+On the navigation bar, open **Visual style** and choose **Shaded with edges**.
+Open the menu again and use **Tangent edges** to choose how the lines where a
+fillet meets its neighbours appear. **Visible** draws them normally, **Faint**
+draws light continuous lines and **Hidden** leaves them out. Sharp edges, hole
+rims and outlines stay visible. You can still select a hidden tangent edge.
+
+**Show hidden edges** reveals edges behind faces and restores normal tangent
+lines. Choosing **Faint** or **Hidden** switches off hidden edges. The style
+carries over to the next session and leaves drawing views unchanged.
+
 Shaded views omit certified smooth joins between spline spans on extruded
 walls. Real creases, cap outlines and authored face splits remain visible.
 Wireframe retains its edge presentation, and hiding a join does not remove its CAD
@@ -283,15 +291,8 @@ to panning, even during the same gesture. Shift does not snap this gesture to st
 orbit gestures do nothing on flat 2D pages. Other presets keep their existing scroll behaviour.
 Shift+middle orbits freely in **Fusion (Middle pan, Shift orbit)** and **Inventor (Middle pan, Ctrl zoom)**.
 
-Select a straight model edge and press **Ctrl+8** (**Look At**) to look along it at the
-picked point. A circle or arc faces you with its centre in view, or with the arc alone
-where the centre is too far away for your zoom. Other planar edges face you at the pick.
-A finished sketch curve uses its sketch plane, even for an open line. In its right-click menu, **Normal to Selection** keeps your zoom and **Look At**
-frames the whole sketch. A spatial curve without a known plane has no single viewing direction.
-Repeat to flip sides while keeping scale and projection.
-
-With **SolidWorks (Middle orbit, Shift zoom)**, right-click a planar face, supported
-edge or finished sketch curve and choose **Normal to Selection** to use Look At.
+With **SolidWorks (Middle orbit, Shift zoom)**, right-click a planar face and choose
+**Normal to Selection** to use Look At (also Ctrl+8); repeat to flip the side, preserving scale and projection.
 Picking **SolidWorks (Middle orbit, Shift zoom)** turns **Right drag orbits** off and sets
 Middle double-click to Fit. Both can be changed back afterwards.
 
@@ -299,12 +300,6 @@ Picking **Onshape (Right-drag orbit)** turns **Right drag orbits** on, including
 preset turned it off.
 With this preset, right-drag orbits, middle-drag or Ctrl+right-drag (Cmd also works on macOS)
 pans, and the wheel zooms. **Free orbit** remains a separate preference.
-
-With the **CATIA** mouse preset, you can turn on **Roll at the edge of the view** in
-**Preferences → Navigation**. Start a two-button turn near the edge. Move around the
-center to roll the view like a dial. Moving inside the center circle switches to your
-usual orbit style for the rest of the turn, even if you move outside again. The circle
-spans 80% of the shorter side of the view. Start inside to orbit immediately.
 
 **CATIA (Middle pan, two-button orbit)** navigation holds the middle button for everything: on
 its own it pans; with the left or right button held too it turns the view; letting that button

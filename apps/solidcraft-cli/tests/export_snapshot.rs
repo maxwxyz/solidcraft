@@ -43,7 +43,7 @@ impl Drop for Scratch {
 }
 
 fn cli() -> Command {
-    crate::cli_support::command()
+    Command::new(env!("CARGO_BIN_EXE_solidcraft-cli"))
 }
 
 fn export(design: &Path, out: &Path, extra: &[&str]) -> std::process::Output {

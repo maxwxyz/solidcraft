@@ -194,7 +194,6 @@ pub(super) fn owns_drag(
         && !drawing_workspace::placing_note(app)
         && !drawing_workspace::placing_balloon(app)
         && !drawing_workspace::placing_revision_tag(app)
-        && !drawing_workspace::edge_indication::takes_clicks(app)
         && !drawing_workspace::placing_centre_mark(app)
         && !drawing_workspace::placing_centre_line(app)
         && !drawing_workspace::placing_image(app)
@@ -225,8 +224,7 @@ fn in_tool(app: &SolveApp, hit: &drawing_scene::Hit, point: Vec2, band: f64) -> 
 
 /// Whether `kind` is placed on a sheet by a place of its own, so a drag moves it by itself
 /// (`drawing.object.move`): a dimension's text, a note (hole and hardware callouts are notes), a
-/// balloon, a GD&T frame or datum feature, an edge indication, a table, a revision tag, an image and a
-/// view's label. A
+/// balloon, a GD&T frame or datum feature, a table, a revision tag, an image and a view's label. A
 /// view drags by its own drag, which snaps; a centre mark or line sits on what it marks; a sheet
 /// sketch moves by editing it; the sheet's borders and title block stay put.
 pub(super) fn placed(kind: ObjectKind) -> bool {
@@ -237,7 +235,6 @@ pub(super) fn placed(kind: ObjectKind) -> bool {
             | ObjectKind::Balloon
             | ObjectKind::FeatureFrame
             | ObjectKind::DatumFeature
-            | ObjectKind::EdgeIndication
             | ObjectKind::PartsList
             | ObjectKind::RevisionTable
             | ObjectKind::RevisionTag
@@ -499,20 +496,6 @@ pub(super) fn box_select(
     }
 }
 
-/// Where a drag on the sheet has its pointer: on the frame that ends it, where the button came up. The
-/// pointer may have moved on in that same frame, and what was dragged stays where it was let go (#39113).
-pub(super) fn drag_point(ui: &egui::Ui, response: &egui::Response) -> Option<egui::Pos2> {
-    let let_go = response.drag_stopped().then(|| {
-        ui.input(|input| {
-            input.events.iter().find_map(|event| match event {
-                egui::Event::PointerButton { pos, button: PointerButton::Primary, pressed: false, .. } => Some(*pos),
-                _ => None,
-            })
-        })
-    });
-    let_go.flatten().or_else(|| response.interact_pointer_pos())
-}
-
 pub(super) struct Canvas<'a> {
     pub interactive: bool,
     pub at: OnScreen,
@@ -687,7 +670,7 @@ impl Canvas<'_> {
                 self.paint_live(app, &mut state.live, Vec2::ZERO);
                 crate::dim_view::drag_cancel(app);
             } else {
-                if let Some(pointer) = drag_point(ui, self.response)
+                if let Some(pointer) = self.response.interact_pointer_pos()
                     && (self.response.dragged_by(PointerButton::Primary) || self.response.drag_stopped())
                 {
                     let paper = self.at.paper(pointer);
@@ -729,7 +712,7 @@ impl Canvas<'_> {
         } else if let Some(drag) = state.drag {
             if drag.revision != app.session.revision || !selected(app, self.drawing.id).contains(&drag.view) {
                 state.drag = None;
-            } else if let Some(pointer) = drag_point(ui, self.response) {
+            } else if let Some(pointer) = self.response.interact_pointer_pos() {
                 let alt = ui.input(|input| input.modifiers.alt);
                 let cursor = drag.from + (self.at.paper(pointer) - drag.pointer);
                 let target = if alt { cursor } else { self.snap(drag.view, cursor) };

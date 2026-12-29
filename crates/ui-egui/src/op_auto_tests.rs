@@ -706,18 +706,8 @@ fn an_emboss_with_no_target_face_from_its_window_leaves_hidden_bodies_alone() {
             }
         };
         let sent = cmds.first().map(|(_, p)| p["targets"].clone());
-        let mut refused = None;
         for (cmd, p) in cmds {
-            if let Err(e) = h.app.run(&cmd, p) {
-                refused = Some(e.to_string());
-            }
-        }
-        // The square over the hidden B meets no shown body: raised, it would stand apart from A,
-        // so the Emboss is refused (#34357) and adds no feature to edit.
-        if let Some(e) = refused {
-            assert!(!deboss && e.contains("the raised profile doesn't touch `A`"), "deboss={deboss}: {e}");
-            found.push((deboss, hide.len(), volume(&h, "B").unwrap_or_default(), sent, None));
-            continue;
+            h.app.run(&cmd, p).unwrap();
         }
         // Editing it keeps the shown boxes as its targets.
         let id = h.app.session.doc.features.last().map(|f| f.id);
@@ -725,14 +715,13 @@ fn an_emboss_with_no_target_face_from_its_window_leaves_hidden_bodies_alone() {
         let kept = edit.as_ref().and_then(|c| c.first()).map(|(_, p)| p["params"]["targets"].clone());
         found.push((deboss, hide.len(), volume(&h, "B").unwrap_or_default(), sent, kept));
     }
-    // The square over the hidden B meets no shown body. Cut, it changes nothing; raised, it is
-    // refused above. Either way B is untouched and the shown boxes are the targets.
+    // The square over the hidden B meets no shown body. Joined, it goes into A as a separate
+    // piece, as any Join tool that meets none of its targets does; that rule is not this test's.
     let refusal = json!(tr!("dialog.no_shown_body_show_one").to_string());
     for (deboss, hidden, b, sent, kept) in &found {
         let ok = if *hidden == 1 {
             let shown = Some(json!(["A", "C"]));
-            // A refused Emboss leaves no feature to edit.
-            (b - 8000.0).abs() < 1e-6 && *sent == shown && (*kept == shown || (!deboss && kept.is_none()))
+            (b - 8000.0).abs() < 1e-6 && *sent == shown && *kept == shown
         } else {
             (b - 8000.0).abs() < 1e-6 && *sent == Some(refusal.clone())
         };

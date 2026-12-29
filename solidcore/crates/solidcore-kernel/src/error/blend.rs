@@ -5374,7 +5374,6 @@ mod tests {
             (KeepStop::WallsNotUpright, ErrorKind::Unsupported),
             (KeepStop::WallsNotAllCopied, ErrorKind::Failed),
             (KeepStop::WallMeetsNoRound, ErrorKind::NotFound),
-            (KeepStop::FeatureLost, ErrorKind::NotFound),
             (KeepStop::RoundNotClosed, ErrorKind::NotFound),
             (KeepStop::RoundNotSewn, ErrorKind::Failed),
         ] {

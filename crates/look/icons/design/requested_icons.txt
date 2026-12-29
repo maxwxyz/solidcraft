@@ -129,7 +129,6 @@ drawing_dimension	false
 drawing_dimension_chain	false
 drawing_dimension_suggest	false
 drawing_dimension_tidy	false
-drawing_edge_indication	false
 drawing_edit_table	false
 drawing_gdt	false
 drawing_hatch	false
@@ -399,10 +398,13 @@ status_error	false
 status_pin	false
 status_recovery	false
 style	false
+style_faint_tangents	false
 style_hidden_edges	false
 style_shaded	false
 style_shaded_edges	false
+style_sharp_edges	false
 style_translucent	false
+style_visible_tangents	false
 style_wireframe	false
 suppress	false
 surface	false
@@ -450,13 +452,6 @@ undo	false
 unfold	false
 unisolate	false
 update	false
-view_back	false
-view_bottom	false
-view_front	false
-view_iso	false
-view_left	false
-view_right	false
-view_top	false
 warning	false
 web	false
 wedge	false

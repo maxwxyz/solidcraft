@@ -24,7 +24,6 @@ pub mod drawing_break;
 pub mod drawing_detail;
 pub mod drawing_sheet;
 pub mod drawing_view;
-pub mod edge_indication;
 pub mod env;
 /// The one-surface fill of a closed loop: `solidcore_nurbs::fill`, moved there from here, under its
 /// old path while callers move.
@@ -112,8 +111,6 @@ pub use solidcraft_math::bezier;
 pub use solidcraft_math::chord_step;
 pub use solidcraft_math::cubic_cleanup_chord;
 pub use solidcraft_math::cubic_cleanup_corners;
-pub use solidcraft_math::cubic_cleanup_corners_for_diagonal;
-pub use solidcraft_math::cubic_widest_placement;
 pub use solidcraft_math::regions_apart;
 
 /// The geometry traits of the record's plain data ([`cad_values::Vec3`],

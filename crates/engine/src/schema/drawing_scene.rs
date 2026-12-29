@@ -89,8 +89,7 @@ impl JsonSchema for SheetPathSegResult {
 }
 
 /// One view on the sheet: `drawn`, `placeholder` (nothing to measure, so no lines) or `failed`,
-/// with why. A drawn view can say why too, as a note does: its position names joints that are gone, or
-/// a flat pattern view leaves its perforations' holes out.
+/// with why. A drawn view can say why too, as a note does: its position names joints that are gone.
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct SheetSceneView {
     pub view: String,
@@ -126,7 +125,7 @@ impl From<ViewState> for SheetSceneView {
         SheetSceneView {
             view: ids::encode(v.view),
             status: v.status.name(),
-            reason: v.status.reason().or(v.why).or(v.left_out),
+            reason: v.status.reason().or(v.why),
             stats: v.stats.map(Into::into),
             label,
             hatches: v
@@ -517,8 +516,7 @@ pub struct SheetSceneResult {
     /// Each revision tag on the sheet, in the drawing's order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tags: Vec<SheetSceneTag>,
-    /// The views, dimensions, notes, balloons, edge indications and sketches a deferred drawing shows as
-    /// they last were.
+    /// The views, dimensions, notes, balloons and sketches a deferred drawing shows as they last were.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub out_of_date: Vec<String>,
     /// Each sheet sketch on the sheet, in id order.

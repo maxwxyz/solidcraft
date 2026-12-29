@@ -28,7 +28,6 @@ struct Notification {
 pub(crate) struct State {
     observed_uid: Option<u64>,
     observed: Option<DesignToken>,
-    observed_sketch: Option<u64>,
     observed_links: Arc<BTreeMap<u64, LinkChange>>,
     pending: Option<(Notification, f64)>,
     job: Option<Job>,
@@ -41,16 +40,6 @@ impl State {
             return;
         }
         self.invalidate(token, now);
-    }
-
-    /// Opening a sketch, or finishing one right after drawing in it, can leave the token as it was,
-    /// yet a listener reads another answer from the design.
-    fn observe_sketch(&mut self, sketch: Option<u64>, now: f64) {
-        if self.observed_sketch == sketch {
-            return;
-        }
-        self.observed_sketch = sketch;
-        self.invalidate(self.observed.clone(), now);
     }
 
     fn invalidate(&mut self, token: Option<DesignToken>, now: f64) {
@@ -111,11 +100,9 @@ pub(crate) fn observe(app: &mut SolveApp) {
         app.plugins.events.observed_uid = Some(app.session.uid);
         app.plugins.events.pending = None;
         app.plugins.events.observed_links = Default::default();
-        app.plugins.events.observed_sketch = app.session.active_sketch;
         app.plugins.events.invalidate(Some(token), app.now);
     } else {
         app.plugins.events.observe(Some(token), app.now);
-        app.plugins.events.observe_sketch(app.session.active_sketch, app.now);
     }
     app.plugins.events.observe_links(app.session.plugin_state.link_changes.clone(), app.now);
 }
@@ -297,12 +284,7 @@ fn tick_with_spawner(
     }
     if let Some(job) = app.plugins.events.job.take() {
         match job.done.try_recv() {
-            Ok(state) => {
-                completed(app, job, state);
-                // This frame's panels are drawn already, so the answer needs one more frame: at
-                // rest the next would come only with the next input.
-                ctx.request_repaint();
-            }
+            Ok(state) => completed(app, job, state),
             Err(mpsc::TryRecvError::Empty) => app.plugins.events.job = Some(job),
             Err(mpsc::TryRecvError::Disconnected) => {
                 log::error!("design-changed command worker disconnected");

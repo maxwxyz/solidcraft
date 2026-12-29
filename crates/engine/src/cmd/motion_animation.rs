@@ -9,7 +9,7 @@ use cad_values::Vec3;
 use serde_json::{Map, Value};
 use solidcraft_doc::Mat;
 
-use super::{Plan, drive_with_contact, explode_moves, exploded_at, motion_plan, sample_count, unmoved_joints, view_index};
+use super::{Plan, drive_with_contact, explode_moves, exploded_at, motion_plan, sample_count, view_index};
 use crate::capture::{self, Renderer, Sequence, SequenceRenderer, SlotMotion};
 use crate::params::{bad, str_};
 use crate::schema::motion_analysis::StudyStop;
@@ -17,7 +17,6 @@ use crate::schema::motion_animation::{
     AnimationBackground, AnimationExported, CAMERA_FIELDS, CameraEasing, DEFAULT_GIF_PIXELS, MAX_FRAMES, MAX_GIF_PIXELS, MAX_PNG_PIXELS, MAX_SIDE,
     OutputFormat, parse_background, parse_camera_keys, parse_output_path,
 };
-use crate::schema::motion_play::UnmovedJoint;
 use crate::view::TrackedOccurrence;
 use crate::{Result, Session};
 use solidcraft_viewport::Camera;
@@ -116,12 +115,11 @@ impl Session {
         let mut staging = self.scratch();
         staging.clear_pending_moves();
         let mut stop = None;
-        let mut unmoved = Vec::new();
         for index in 0..output.end {
             if cancelled() {
                 return Err(crate::EngineError::Cancelled(cmd.into()));
             }
-            advance_frame(&mut staging, &mut motion, index, frames, &mut stop, &mut unmoved)?;
+            advance_frame(&mut staging, &mut motion, index, frames, &mut stop)?;
             if index >= output.start {
                 visit(index, &staging)?;
             }
@@ -260,8 +258,6 @@ pub(super) fn export_with_budget(
     let (mut bytes, mut drawn_by) = (0, "");
     // The frame where the motion stopped short, and what stopped it: a loop, or a contact set.
     let mut stop: Option<MotionStop> = None;
-    // The driven joints that can move nothing, found at the first frame.
-    let mut unmoved = Vec::new();
     let frame_pixels = u64::from(width) * u64::from(height);
     let total_pixels = frame_pixels.saturating_mul(n as u64);
     let fps = match format {
@@ -276,7 +272,7 @@ pub(super) fn export_with_budget(
                     t1.clear_pending_moves();
                     let mut ignored_stop = None;
                     for (k, &sample) in mask.iter().enumerate().take(last_sampled + 1) {
-                        advance_frame(&mut t1, &mut motion, k, n, &mut ignored_stop, &mut unmoved)?;
+                        advance_frame(&mut t1, &mut motion, k, n, &mut ignored_stop)?;
                         if sample {
                             let frame_cam = camera_at(&cam, camera_keys.as_deref(), k, n);
                             let pic = ctx.render_frame(&t1, &frame_cam)?;
@@ -291,7 +287,7 @@ pub(super) fn export_with_budget(
                 let mut t2 = frame_session(s);
                 t2.clear_pending_moves();
                 for (k, &delay) in delays.iter().enumerate().take(n) {
-                    advance_frame(&mut t2, &mut motion, k, n, &mut stop, &mut unmoved)?;
+                    advance_frame(&mut t2, &mut motion, k, n, &mut stop)?;
                     let frame_cam = camera_at(&cam, camera_keys.as_deref(), k, n);
                     let pic = ctx.render_frame(&t2, &frame_cam)?;
                     drawn_by = pic.renderer;
@@ -303,7 +299,7 @@ pub(super) fn export_with_budget(
                 let mut t = frame_session(s);
                 t.clear_pending_moves();
                 for k in 0..n {
-                    advance_frame(&mut t, &mut motion, k, n, &mut stop, &mut unmoved)?;
+                    advance_frame(&mut t, &mut motion, k, n, &mut stop)?;
                     let frame_cam = camera_at(&cam, camera_keys.as_deref(), k, n);
                     let pic = ctx.render_frame(&t, &frame_cam)?;
                     drawn_by = pic.renderer;
@@ -324,7 +320,7 @@ pub(super) fn export_with_budget(
             let mut t = frame_session(s);
             t.clear_pending_moves();
             for (k, &delay) in delays.iter().enumerate().take(n) {
-                advance_frame(&mut t, &mut motion, k, n, &mut stop, &mut unmoved)?;
+                advance_frame(&mut t, &mut motion, k, n, &mut stop)?;
                 let frame_cam = camera_at(&cam, camera_keys.as_deref(), k, n);
                 let pic = ctx.render_frame(&t, &frame_cam)?;
                 drawn_by = pic.renderer;
@@ -340,7 +336,7 @@ pub(super) fn export_with_budget(
             let mut t = frame_session(s);
             t.clear_pending_moves();
             for k in 0..n {
-                advance_frame(&mut t, &mut motion, k, n, &mut stop, &mut unmoved)?;
+                advance_frame(&mut t, &mut motion, k, n, &mut stop)?;
                 let frame_cam = camera_at(&cam, camera_keys.as_deref(), k, n);
                 let pic = ctx.render_frame(&t, &frame_cam)?;
                 drawn_by = pic.renderer;
@@ -382,7 +378,6 @@ pub(super) fn export_with_budget(
             warning: capture::warning(drawn_by),
             stop: StudyStop { stopped_at, stopped_by_loop },
             stopped_by_contact,
-            unmoved,
             param_warnings: Vec::new(),
         },
     )
@@ -655,30 +650,14 @@ fn frame_session(s: &Session) -> Session {
     t
 }
 
-fn advance_frame(
-    t: &mut Session,
-    motion: &mut Motion,
-    k: usize,
-    n: usize,
-    stop: &mut Option<MotionStop>,
-    unmoved: &mut Vec<UnmovedJoint>,
-) -> Result<()> {
+fn advance_frame(t: &mut Session, motion: &mut Motion, k: usize, n: usize, stop: &mut Option<MotionStop>) -> Result<()> {
     // Moves only shown (an exploded view, the pose an open Motion Study dialog shows) start cleared
     // before k = 0 so joints solve from assembled placements.
     match motion {
         Motion::None => {}
         Motion::Drive(given, plan) => {
             let want = plan(t, k, n)?;
-            let (r, sol) = drive_with_contact(t, &want, given)?;
-            // As `motion.play` names them: their frames stand still, and the reply says why.
-            // A study's configurations can unsuppress one later: it is listed only while every
-            // frame so far has it standing still.
-            if k == 0 {
-                *unmoved = unmoved_joints(t, &sol, given);
-            } else if !unmoved.is_empty() {
-                let now = unmoved_joints(t, &sol, given);
-                unmoved.retain(|u| now.iter().any(|n| n.joint == u.joint));
-            }
+            let (r, _) = drive_with_contact(t, &want, given)?;
             // A Cable body is laid by where its anchors stand, which moving its mesh does not do
             // (#35588): each frame builds the model again, as the motion checks do.
             if t.doc.features.iter().any(|f| matches!(f.kind, solidcraft_doc::FeatureKind::CableBody { .. }) && !f.suppressed) {

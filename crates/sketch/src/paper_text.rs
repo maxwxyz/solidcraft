@@ -19,9 +19,8 @@
 //!
 //!   How a PDF may carry it ([`Embed`]) comes from its embedding permissions. A bitmap or colour-only
 //!   face, with no outlines to fill, is refused.
-//! - A missing diameter sign falls back directly to the bundled drawing symbols. Other missing
-//!   characters fall back to an installed font ([`fallback`]), then to bundled drawing symbols.
-//!   Each fallback uses the same em size as the text's own font, on its baseline and pitch. The
+//! - A character the font has no glyph for falls back, per character, to an installed font that
+//!   has it ([`fallback`]): the same em size as the text's own font, on its baseline and pitch. The
 //!   runs of a line split by direction, then by font. A space, a digit or punctuation stays with the
 //!   run it follows when that font has it; a mark stays with its letter. A font fallen back to is
 //!   shaped, with the drawing's language, and takes its nearest style: bold or italic isn't refused
@@ -74,7 +73,7 @@ const MAX_ADMITTED: usize = 16;
 type Admitted = HashMap<(Option<PathBuf>, u32), std::result::Result<Font, String>>;
 static ADMITTED: OnceLock<Mutex<Admitted>> = OnceLock::new();
 static DRAWING_SYMBOLS_ON_PAPER: OnceLock<std::result::Result<Font, String>> = OnceLock::new();
-const DRAWING_SYMBOLS: [char; 4] = ['↧', '⌀', '⌴', '⌵'];
+const DRAWING_SYMBOLS: [char; 3] = ['↧', '⌴', '⌵'];
 
 /// `text` on paper in the font `family` (None or empty: the built-in font), in the drawing's
 /// `language`, its first line's baseline starting at `at` (sheet mm) and turned `angle` radians about
@@ -754,12 +753,10 @@ fn fallback_faces(
         return Ok((others, found));
     }
     let han = Han::of(language, text);
-    // A diameter dimension can be set immediately, even before the system font search runs.
-    let search = lacking.iter().copied().filter(|ch| *ch != '⌀');
-    let queries: Vec<Query> = search.clone().map(|ch| Query::new(dirs, han, style.bold, style.italic, ch)).collect();
+    let queries: Vec<Query> = lacking.iter().map(|ch| Query::new(dirs, han, style.bold, style.italic, *ch)).collect();
     let answers = fallback::answers(&queries, wait).ok_or(SketchError::FontPending)?;
     let mut places: HashMap<(PathBuf, u32), usize> = HashMap::new();
-    for (ch, answer) in search.zip(answers) {
+    for (ch, answer) in lacking.iter().zip(answers) {
         let Some(key) = answer else { continue };
         let place = match places.get(&key) {
             Some(place) => *place,
@@ -771,9 +768,10 @@ fn fallback_faces(
                 others.len()
             }
         };
-        found.insert(ch, place);
+        found.insert(*ch, place);
     }
-    // Keep any font the drawing already uses for the other hole callout symbols.
+    // Keep a font the drawing already uses for a symbol. The embedded face covers the symbols
+    // only when neither the chosen font nor a system or web fallback can set them.
     if DRAWING_SYMBOLS.iter().any(|ch| lacking.contains(ch) && !found.contains_key(ch)) {
         let data = drawing_symbols();
         let font = DRAWING_SYMBOLS_ON_PAPER

@@ -58,7 +58,7 @@ const PI_2: (f64, f64) = (
 );
 
 /// `a + b` exactly, as the rounded sum and its error (Knuth's two-sum).
-pub(crate) fn two_sum(a: f64, b: f64) -> (f64, f64) {
+fn two_sum(a: f64, b: f64) -> (f64, f64) {
     let s = a + b;
     let bb = s - a;
     (s, (a - (s - bb)) + (b - bb))

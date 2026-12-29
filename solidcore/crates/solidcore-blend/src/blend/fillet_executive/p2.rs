@@ -75,7 +75,7 @@ use crate::blend::fillet_executive::p1::{SmoothSequenceAccess, SolverLoadingAcce
 use crate::blend::fillet_executive::p3::{
     ContextMark, ErrorInfo, ExecutionOptions, ExecutiveAccess, FilletExecutive,
 };
-use crate::blend::fillet_geom::p1::{EdgeMiddles, FilStatus, FilletEdgeType, FilletErrorType};
+use crate::blend::fillet_geom::p1::{FilStatus, FilletEdgeType, FilletErrorType};
 use crate::blend::fillet_section::section::{GnSectionFsg, OperationScope};
 use crate::blend::fillet_solver::p1::FilletSurfaceGenerator;
 use crate::blend::fillet_standard_solver::p1::{
@@ -138,8 +138,7 @@ pub trait EdgeMapAccess<O: ClassObject + SolutionObject + Ord> {
     /// # Errors
     /// Invalid or missing object.
     fn mapping_note(&self, edge: O) -> Result<(Option<&'static str>, FilletEdgeType, FilStatus)>;
-    /// Map the actual pseudo edge to the actual intermediate candidate edges, whose middles found
-    /// so far are `middles`.
+    /// Map the actual pseudo edge to the actual intermediate candidate edges.
     /// # Errors
     /// Native lookup/evaluation errors, retaining earlier mapped edges.
     fn mapping_find(
@@ -147,7 +146,6 @@ pub trait EdgeMapAccess<O: ClassObject + SolutionObject + Ord> {
         k: &mut Kernel,
         edge: O,
         candidates: &[O],
-        middles: &mut EdgeMiddles,
         multiple: bool,
     ) -> Result<()>;
     /// (Not upstream; #19502) Split rail `rail` of geometry `geom` (a main rail or one of
@@ -162,7 +160,6 @@ pub trait EdgeMapAccess<O: ClassObject + SolutionObject + Ord> {
         geom: O,
         rail: O,
         candidates: &[O],
-        middles: &mut EdgeMiddles,
     ) -> Result<()>;
 }
 impl<O, A> EdgeMapAccess<O> for A
@@ -205,21 +202,13 @@ where
         k: &mut Kernel,
         edge: O,
         candidates: &[O],
-        _: &mut EdgeMiddles,
         multiple: bool,
     ) -> Result<()> {
         ExecutiveAccess::find_fillet_brep_edge(self, k, edge, candidates, multiple)
     }
     /// The executive's access has no pseudo B-rep of its own to split: its rails map as
     /// upstream's do.
-    fn mapping_split_rail(
-        &mut self,
-        _: &mut Kernel,
-        _: O,
-        _: O,
-        _: &[O],
-        _: &mut EdgeMiddles,
-    ) -> Result<()> {
+    fn mapping_split_rail(&mut self, _: &mut Kernel, _: O, _: O, _: &[O]) -> Result<()> {
         Ok(())
     }
 }
@@ -591,7 +580,7 @@ impl<O: ClassObject + SolutionObject + Ord> FilletExecutive<O> {
             global_merge: false,
             trimming: true,
             classification: true,
-            keep_in_fills: super::session::features_kept_in_fills(),
+            keep_in_fills: false,
             run_on_past_gaps: false,
         };
         // the fork's (WR-631): no cliff overflow, no open ends yet
@@ -1169,8 +1158,6 @@ impl<O: ClassObject + SolutionObject + Ord> FilletExecutive<O> {
             )
         })?;
         let edges = access.mapping_edges(fillet)?;
-        // the fillet B-rep does not change here, so each of its edges' middles is found once
-        let mut middles = EdgeMiddles::default();
 
         // for every FilletEdgeSolver
         let mut index = 0;
@@ -1182,13 +1169,13 @@ impl<O: ClassObject + SolutionObject + Ord> FilletExecutive<O> {
                 // to its own edge; every rail, the main ones and the pieces of one split
                 // before (at a cliff, or where another blend's rail touches it, #23835)
                 for rail in access.mapping_geom_rails(geom)?.into_iter().flatten() {
-                    access.mapping_split_rail(k, geom, rail, &edges, &mut middles)?;
+                    access.mapping_split_rail(k, geom, rail, &edges)?;
                 }
 
                 // set every rail's fillet B-rep edge
                 for rail in access.mapping_geom_rails(geom)? {
                     let rail = rail.ok_or_else(|| null_defect(FILLET_EDGES_BUILT))?;
-                    access.mapping_find(k, rail, &edges, &mut middles, false)?;
+                    access.mapping_find(k, rail, &edges, false)?;
                 }
 
                 // set every non-rail fillet edge's fillet B-rep edge
@@ -1199,7 +1186,7 @@ impl<O: ClassObject + SolutionObject + Ord> FilletExecutive<O> {
                     if access.mapping_original_face(fe)?.is_none() {
                         continue;
                     }
-                    if let Err(error) = access.mapping_find(k, fe, &edges, &mut middles, false) {
+                    if let Err(error) = access.mapping_find(k, fe, &edges, false) {
                         if error.is_unported_or_cancelled() {
                             return Err(error);
                         }
@@ -1225,7 +1212,7 @@ impl<O: ClassObject + SolutionObject + Ord> FilletExecutive<O> {
                 if access.mapping_original_face(fe)?.is_some()
                     || access.mapping_original_edge(fe)?.is_some()
                 {
-                    access.mapping_find(k, fe, &edges, &mut middles, find_multiple_edges)?;
+                    access.mapping_find(k, fe, &edges, find_multiple_edges)?;
                 }
             }
         }

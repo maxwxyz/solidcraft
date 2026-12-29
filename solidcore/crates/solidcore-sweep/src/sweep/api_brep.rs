@@ -145,9 +145,7 @@ pub use crate::curve::composite_curve::OffsetCornerType;
 
 /// Why a draft corner was refused, and where (`SmTaperCornerRefusal`,
 /// `pOptRefusedCorner`; SolidCraft change).
-pub use crate::primitive::primitive_creation::p2::{
-    ClosingPart, CornerRefusal, TaperCornerRefusal, WallClosing,
-};
+pub use crate::primitive::primitive_creation::p2::{CornerRefusal, TaperCornerRefusal};
 
 /// The result of [`create_taper_extrude_with_corner`]: the solid, or the corner the
 /// draft could not close (the fork's `SM_ERR_INVALID_INPUT` with `pOptRefusal` set;
