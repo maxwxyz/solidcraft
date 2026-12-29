@@ -1,6 +1,6 @@
 # 37694 (Draft 44056): Wandwinkel der Stufenbohrung
 
-**Fertig.** Kopf `b4afcb40b79012100b9d594d8c89058d89879265`, fünf Commits, Fast-Forward von `9f32132bbb` (Zweig `claude/counterbore-draft`), Grundlage `main` `5bd6eb14b8`. Der Baum dieses Sitzungszweigs ist dieser Kopf plus `pr-text/`. PR-Text: `37694.md`, Bilder: `bilder/37694-*.png`.
+**Fertig.** Kopf `c677c25f4c93f4cbaf6657461856214202cf1a44`, ein Commit und Fast-Forward auf `add0f35f7ab00ee7ae4f9e5952830b9747f49663` (Kopf von `claude/counterbore-draft`), Grundlage `main` `5bd6eb14b8`. Der Baum dieses Sitzungszweigs ist dieser Kopf plus `pr-text/`. PR-Text: `37694.md`, Bilder: `bilder/37694-*.png`.
 
 Offen oder zu entscheiden:
 
