@@ -349,7 +349,6 @@ pub(crate) fn fields<'a>(doc: &Document, kind: &'a mut crate::dialogs::Kind) -> 
                 &mut opts.bridge,
                 &mut opts.far_diameter,
                 &mut opts.far_depth,
-                &mut opts.far_wall,
                 &mut opts.allowance,
             ]
         }

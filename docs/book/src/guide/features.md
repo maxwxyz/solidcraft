@@ -449,13 +449,6 @@ With **Hole Type** Countersink and Clearance, **Screw head** offers a countersun
 own. Scripts use `head: "ISO 10642"` with `clearance` on `solid.hole`: the hole type then
 defaults to countersink.
 
-A counterbore's wall can lean out, as a moulded or cast screw seat's does. **Wall angle** is measured
-from the hole's axis, from 0° to 89°, and empty is a straight wall. **Counterbore ⌀** is then the
-diameter at the flat floor, where the screw's head sits, and **⌀ at the face** shows what it opens to:
-an 8 mm counterbore 4 mm deep at 2° opens to 8.28 mm. The hole below it stays a cylinder. Hole tables
-and drawing callouts give the seat's diameter, the depth, the angle and the diameter at the face.
-Scripts use `cb_angle: "2 deg"` on `solid.hole`, and in `far` for a counterbore on the far side.
-
 **To Object** also takes an origin or construction plane, or a construction point. A plane
 drills to where the hole's axis meets it, and a point drills level with it, along the axis. The
 hole follows the plane or the point when a parameter moves it, and Edit Feature shows it again.
@@ -470,19 +463,8 @@ section picture shows the seat at the bottom of the hole, with its **Far counter
 back into the part from the face where the hole comes out of the bodies it cuts for the last time:
 through two plates with a gap, it is on the second plate's far face. Each copy of a patterned hole
 has its seat on its own far face, and a copy that misses the part is only a miss. Scripts use
-`far: {type: "countersink", cs_diameter, cs_angle}`, `far: {type: "counterbore", cb_diameter, cb_depth, cb_angle}`
+`far: {type: "countersink", cs_diameter, cs_angle}`, `far: {type: "counterbore", cb_diameter, cb_depth}`
 or `far: "same"` (the hole's own counterbore or countersink) on `solid.hole`.
-
-A blind hole can have a flat-bottomed recess cut from the opposite face, with a set thickness of
-material between the two. Set **Far Side** to Recess, and give its **Recess ⌀** and the **Material
-left**. The recess is as deep as leaves that much, so it follows the part: behind a 6 mm deep hole
-with a flat bottom, 2 mm of material leave room for a 4 mm deep recess in a 12 mm block, and for a
-6 mm deep one when the block grows to 14 mm. With a drill point, the material counts from its tip, so
-no place between the hole and the recess is thinner than you asked for. The window says how deep the
-recess comes out. The hole is refused, with the sizes, when it breaks through, when no room is left
-for the recess, and when the opposite face slants, curves or steps nearer to the hole's bottom than
-the material left. Where the hole faces a cavity in the part, the recess is cut from the cavity's near
-side. Scripts use `far: {type: "recess", diameter, wall}` with a `depth` or `to` on `solid.hole`.
 
 The **Thread** feature's **Hand** is **Right** (the default), **Left**, or **Both** (a right- and
 a left-handed groove crossing, as on a reversing screw). Scripts use `hand: "left"` (or `"right"`,
@@ -1020,7 +1002,7 @@ still be added through `set`. The fields of the common features:
 | Chamfer | `distance`, `distance2` or `angle`, `flip`, `edges`, `body`, `corner` (mitre\|chamfer) |
 | Box | `length`, `width`, `height`, `corner`, `operation` |
 | Cylinder | `radius`, `height`, `base`, `axis`, `operation`, `references` (an `edge` point and a `distance` each, as a hole's) |
-| Hole | `diameter`, `depth`, `position`, `direction`, `hole` (simple, drilled, counterbore, countersink), `thread`, `to`, `references` (an `edge` point and a `distance` each), `far` (a counterbore or countersink on the far side, or a recess behind a blind hole) |
+| Hole | `diameter`, `depth`, `position`, `direction`, `hole` (simple, drilled, counterbore, countersink), `thread`, `to`, `references` (an `edge` point and a `distance` each), `far` (a counterbore or countersink on the far side) |
 | Shell | `thickness`, `faces`, `direction`, `body`, `tangent_chain` |
 | Draft | `angle`, `faces`, `neutral`, `pull`, `body`, `tangent` (fill undercuts from the reflect lines) |
 | Parting Draft | `plane`, `angle`, `angle2` (optional opposite angle), `method`: enlarge\|shrink, `split`, `body`, `exclude` (a point on each face to keep undrafted) |

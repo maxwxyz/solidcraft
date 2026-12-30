@@ -107,27 +107,6 @@ struct Preset {
     /// and a preset without one, have none and save the same bytes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     allowance: Option<String>,
-    /// A counterbore's wall angle, as the command's `cb_angle` (#37694). Older presets, and one
-    /// with a straight wall, have none and save the same bytes.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    cb_angle: Option<String>,
-    /// The recess behind a blind hole, as the command's `far` recess (#37693). Older presets, and
-    /// one without a recess, have none and save the same bytes.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    recess: Option<Recess>,
-}
-
-/// A blind hole's rear recess (#37693): its diameter, and the material it leaves behind the hole.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-struct Recess {
-    diameter: String,
-    wall: String,
-}
-
-impl Recess {
-    fn sizes(&self) -> [&str; 2] {
-        [&self.diameter, &self.wall]
-    }
 }
 
 fn valid_text(text: &str, max: usize) -> bool {
@@ -151,13 +130,6 @@ impl Preset {
         if expressions.into_iter().any(|text| !valid_text(text, MAX_EXPRESSION))
             || self.allowance.as_ref().is_some_and(|text| text.trim().is_empty() || !valid_text(text, MAX_EXPRESSION))
             || (self.allowance.is_some() && self.tapped && self.thread_options.modeled)
-            || self
-                .cb_angle
-                .as_ref()
-                .is_some_and(|text| self.style != Style::Counterbore || text.trim().is_empty() || !valid_text(text, MAX_EXPRESSION))
-            || self.recess.as_ref().is_some_and(|recess| {
-                self.extent == Extent::All || recess.sizes().iter().any(|text| text.trim().is_empty() || !valid_text(text, MAX_EXPRESSION))
-            })
         {
             return Err("hole_presets.invalid_parameters");
         }
@@ -315,12 +287,6 @@ impl Preset {
                 .filter(|text| !text.is_empty() && !(opts.tapped && opts.modeled))
                 .map(|text| portable_length(text, true))
                 .transpose()?,
-            cb_angle: Some(opts.cb_angle.trim()).filter(|text| *kind == 1 && !text.is_empty()).map(Into::into),
-            recess: if opts.far == 3 {
-                Some(Recess { diameter: portable_length(&opts.far_diameter, true)?, wall: portable_length(&opts.far_wall, true)? })
-            } else {
-                None
-            },
         };
         preset.validate()?;
         Ok(preset)
@@ -372,10 +338,6 @@ impl Preset {
             || (self.tapped && !self.thread_options.full_length && self.thread_options.depth.as_deref().is_none_or(|text| !length(text)))
             // An allowance may be negative: any finite length.
             || self.allowance.as_deref().is_some_and(|text| !doc.eval(text, expr::Kind::Length).is_ok_and(f64::is_finite))
-            || self.cb_angle.as_deref().is_some_and(|text| {
-                !doc.eval(text, expr::Kind::Angle).is_ok_and(|v| solidcraft_engine::doc::counterbore_angle_problem(v).is_none())
-            })
-            || self.recess.as_ref().is_some_and(|recess| !recess.sizes().into_iter().all(length))
         {
             return Err("hole_presets.invalid_parameters");
         }
@@ -418,17 +380,6 @@ impl Preset {
         // parameter is not sent for it (#36051).
         opts.clearance_follows = None;
         opts.allowance = self.allowance.clone().unwrap_or_default();
-        opts.cb_angle = self.cb_angle.clone().unwrap_or_default();
-        match &self.recess {
-            Some(recess) => {
-                opts.far = 3;
-                opts.far_diameter.clone_from(&recess.diameter);
-                opts.far_wall.clone_from(&recess.wall);
-            }
-            // The dialog's own recess is not the preset's hole.
-            None if opts.far == 3 => opts.far = 0,
-            None => {}
-        }
         opts.head = 0;
         opts.head_filled = None;
         opts.recess_record = None;
@@ -774,84 +725,6 @@ mod tests {
         let Kind::Hole { opts, .. } = &dialog.kind else { panic!("expected Hole") };
         assert_eq!(*opts.refs, *references);
         assert_eq!(dialog.inputs, inputs);
-    }
-
-    /// #37694: a counterbore's preset keeps its wall angle; recalled over a hole with another one it
-    /// brings its own back, a straight wall included. Without an angle, and on another hole type,
-    /// the preset saves the same bytes as before, and an angle no hole takes is refused.
-    #[test]
-    fn hole_presets_keep_a_counterbores_wall_angle() {
-        let harness = crate::scenario::Harness::new();
-        let doc = Document::default();
-        let mut dialog = Dialog::for_command(&harness.app, "solid.hole").unwrap();
-        let set = |dialog: &mut Dialog, to: usize, angle: &str| {
-            let Kind::Hole { kind, opts, .. } = &mut dialog.kind else { panic!("expected Hole") };
-            (*kind, opts.cb_angle) = (to, angle.into());
-        };
-        let angle = |dialog: &Dialog| {
-            let Kind::Hole { opts, .. } = &dialog.kind else { panic!("expected Hole") };
-            opts.cb_angle.clone()
-        };
-        set(&mut dialog, 1, "");
-        let straight = Preset::capture(&dialog, "Straight", &doc).unwrap();
-        assert!(serde_json::to_value(&straight).unwrap().get("cb_angle").is_none());
-        set(&mut dialog, 1, " 2 deg ");
-        let leaning = Preset::capture(&dialog, "Leaning", &doc).unwrap();
-        let saved = serde_json::to_value(&leaning).unwrap();
-        assert_eq!(saved["cb_angle"], "2 deg", "{saved}");
-        let read: Preset = serde_json::from_value(saved).unwrap();
-        assert_eq!(read, leaning);
-        assert!(read.validate_active(&doc).is_ok() && !read.same_parameters(&straight));
-        straight.recall(&mut dialog).unwrap();
-        assert_eq!(angle(&dialog), "", "the straight one's own wall");
-        read.recall(&mut dialog).unwrap();
-        assert_eq!(angle(&dialog), "2 deg");
-        // Behind another hole type the text is not the hole's, and is not saved.
-        set(&mut dialog, 2, "2 deg");
-        assert!(serde_json::to_value(Preset::capture(&dialog, "Sunk", &doc).unwrap()).unwrap().get("cb_angle").is_none());
-        for bad in ["90 deg", "-1 deg", "3 mm"] {
-            set(&mut dialog, 1, bad);
-            assert!(Preset::capture(&dialog, "Bad", &doc).map_or(true, |p| p.validate_active(&doc).is_err()), "{bad}");
-        }
-    }
-
-    /// #37693: a preset keeps the recess behind a blind hole, its lengths in the unit they were typed
-    /// in; recalled over a hole with another one it brings its own back, or none. Without a recess it
-    /// saves the same bytes as before, and it doesn't touch the seat of a hole through the part.
-    #[test]
-    fn hole_presets_keep_a_blind_holes_rear_recess() {
-        let harness = crate::scenario::Harness::new();
-        let doc = Document::default();
-        let mut dialog = Dialog::for_command(&harness.app, "solid.hole").unwrap();
-        let set = |dialog: &mut Dialog, far: usize, all: bool, sizes: [&str; 2]| {
-            let Kind::Hole { opts, .. } = &mut dialog.kind else { panic!("expected Hole") };
-            (opts.far, opts.all) = (far, all);
-            (opts.far_diameter, opts.far_wall) = (sizes[0].into(), sizes[1].into());
-        };
-        let has = |dialog: &Dialog| {
-            let Kind::Hole { opts, .. } = &dialog.kind else { panic!("expected Hole") };
-            (opts.far, opts.far_diameter.clone(), opts.far_wall.clone())
-        };
-        let plain = Preset::capture(&dialog, "Plain", &doc).unwrap();
-        assert!(serde_json::to_value(&plain).unwrap().get("recess").is_none());
-        set(&mut dialog, 3, false, ["8", "2 mm"]);
-        let recessed = Preset::capture(&dialog, "Recessed", &doc).unwrap();
-        let saved = serde_json::to_value(&recessed).unwrap();
-        assert_eq!(saved["recess"], serde_json::json!({"diameter": "8 mm", "wall": "2 mm"}), "{saved}");
-        let read: Preset = serde_json::from_value(saved).unwrap();
-        assert!(read == recessed && read.validate_active(&doc).is_ok() && !read.same_parameters(&plain));
-        plain.recall(&mut dialog).unwrap();
-        assert_eq!(has(&dialog).0, 0, "the plain one has none");
-        read.recall(&mut dialog).unwrap();
-        assert_eq!(has(&dialog), (3, "8 mm".into(), "2 mm".into()));
-        set(&mut dialog, 1, true, ["11 mm", "2 mm"]);
-        plain.recall(&mut dialog).unwrap();
-        assert_eq!(has(&dialog).0, 1, "a far counterbore is the dialog's, as before");
-        // A hole through all has no recess to keep, and sizes that are none are refused.
-        for (all, sizes) in [(true, ["8 mm", "2 mm"]), (false, ["8 mm", ""]), (false, ["8 mm", "0 mm"]), (false, ["-8 mm", "2 mm"])] {
-            set(&mut dialog, 3, all, sizes);
-            assert!(Preset::capture(&dialog, "Bad", &doc).map_or(true, |p| p.validate_active(&doc).is_err()), "{all} {sizes:?}");
-        }
     }
 
     /// A clearance preset keeps the bolt size, the fit and a diameter typed over the table's;
