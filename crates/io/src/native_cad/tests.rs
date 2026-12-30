@@ -1951,10 +1951,8 @@ fn face_misses(body: &solidcraft_kernel::Body, i: usize, face: &serde_json::Valu
         ("plane", Some(FaceSurface::Plane { normal, .. })) => along(normal.vec(), vector(&face["normal"])),
         ("cylinder", Some(FaceSurface::Cylinder { origin, axis, radius })) => {
             let (axis, listed) = (axis.vec(), vector(&face["axis"]));
-            let off = origin - vector(&face["axis_through"]);
-            (radius - number("radius")).abs() < 1e-6
-                && (along(axis, listed) || along(axis * -1.0, listed))
-                && (off - listed * off.dot(listed)).len() < 1e-6
+            let off = solidcraft_kernel::distance_to_line(vector(&face["axis_through"]).into(), listed.into(), origin.into());
+            (radius - number("radius")).abs() < 1e-6 && (along(axis, listed) || along(axis * -1.0, listed)) && off < 1e-6
         }
         // A flat face the file holds as a spline may stay one, but it has to be flat.
         ("plane", None) if face["held_as"] == "spline" => {
