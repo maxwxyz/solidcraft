@@ -18650,7 +18650,7 @@ fn pins_follow_holes_along_an_edge_that_is_chamfered_and_moved_afterwards() {
     at_top(&mut s);
     assert_fits(&mut s, "moved");
     let path = dir.join("disc.sc").to_string_lossy().to_string();
-    run(&mut s, "doc.save", json!({"path": path}));
+    run(&mut s, "file.save", json!({"path": path}));
     let mut opened = Session::default();
     run(&mut opened, "doc.open", json!({"path": path}));
     in_holes(&opened, moved, 4, "opened again");
@@ -18752,6 +18752,7 @@ fn screws_follow_a_linked_plate_that_is_moved_and_turned() {
     for structure in [true, false] {
         let mut l = LinkedPlate::new("moved", "5", structure);
         let plate = l.s.doc.occurrences[0].id;
+        run(&mut l.s, "occurrence.ground", json!({"occurrence": plate, "grounded": false}));
         let screw = screw_in_hole(&mut l.s, 10.0);
         run(&mut l.s, "solid.pattern.follow", json!({"components": [screw.to_string()], "pattern": "Hole row", "part": "Linked plate"}));
         let turned = |[dx, dy, dz]: [f64; 3]| json!({"occurrence": plate, "to_matrix": [0, -1, 0, dx, 1, 0, 0, dy, 0, 0, 1, dz]});
