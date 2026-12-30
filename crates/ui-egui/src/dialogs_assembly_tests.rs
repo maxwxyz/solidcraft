@@ -8454,6 +8454,56 @@ fn hole_access_reads_and_draws_the_parts_where_they_show() {
     assert!(std::sync::Arc::ptr_eq(&design, &app.session.doc), "the design is not touched");
 }
 
+/// A move not captured and put back between two frames leaves the document and where the parts show
+/// as they were: the model's revision alone tells that they were elsewhere. An answer found before it is
+/// dropped, and so is one still under way, as Interference's and Socket Reach's are.
+#[test]
+fn hole_access_drops_an_answer_once_a_part_was_moved_and_put_back() {
+    let mut s = solidcraft_engine_app::session();
+    for (component, id, p) in [
+        ("Part", "solid.cylinder", json!({"radius": 4, "height": 4, "body_name": "Disc"})),
+        ("Clamp", "solid.box", json!({"corner": [7, -5, 14], "length": 3, "width": 10, "height": 5, "body_name": "Rib"})),
+    ] {
+        s.execute("component.create", &json!({"name": component})).unwrap();
+        s.execute(id, &p).unwrap();
+        if component == "Part" {
+            s.execute("solid.hole", &json!({"position": [0, 0, 4], "diameter": 4, "name": "Bore"})).unwrap();
+        }
+        s.execute("component.activate", &json!({"component": "root"})).unwrap();
+    }
+    let mut app = SolveApp::new(s, Services::default());
+    app.apply_off_thread = Some(std::time::Duration::ZERO);
+    let ctx = crate::fonts::test_context();
+    app.start(super::hole_access::COMMAND);
+    app.dialog.as_mut().unwrap().inputs[0].items = vec![Sel::Edge { body: "Disc".into(), index: 0, point: Vec3::new(2.0, 0.0, 4.0) }];
+    let there_and_back = |app: &mut SolveApp| {
+        let before = (app.session.doc.clone(), app.session.pending_moves.clone());
+        app.session.execute("occurrence.move", &json!({"occurrence": "Clamp:1", "translate": [50, 0, 0], "capture": false})).unwrap();
+        assert_ne!(before.1, app.session.pending_moves, "the clamp is elsewhere");
+        app.session.execute("component.revert_position", &json!({})).unwrap();
+        assert_eq!(before.1, app.session.pending_moves);
+        assert!(std::sync::Arc::ptr_eq(&before.0, &app.session.doc), "the document does not tell");
+    };
+
+    hole_access_answer(&mut app, &ctx);
+    hole_access_frame(&mut app, &ctx);
+    assert!(hole_access_form(&mut app).result.is_some(), "kept while nothing changes");
+    there_and_back(&mut app);
+    hole_access_frame(&mut app, &ctx);
+    assert!(hole_access_form(&mut app).result.is_none() && hole_access_form(&mut app).shown.is_empty(), "found before the clamp moved");
+
+    let mut f = hole_access_form(&mut app).clone();
+    super::hole_access::start(&app, &mut f, app.dialog.as_ref().map_or(&[][..], |d| &d.inputs[..]));
+    *hole_access_form(&mut app) = f;
+    there_and_back(&mut app);
+    let ended = (0..3000).any(|_| {
+        hole_access_frame(&mut app, &ctx);
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        hole_access_form(&mut app).check.is_none()
+    });
+    assert!(ended && hole_access_form(&mut app).result.is_none(), "asked before the clamp moved");
+}
+
 /// The tool Hole Access shows has the drill point it was checked with: the hole's own without an
 /// angle, 3 / tan 59° = 1.803 mm long on 6 mm, and 3 mm with 90° given.
 #[test]

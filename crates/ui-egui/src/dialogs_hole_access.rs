@@ -14,9 +14,8 @@ use solidcraft_engine::doc::joints::PlacedPose;
 use solidcraft_engine::geom::Mesh;
 use solidcraft_engine::{Ahead, Sel, Session, kernel};
 use std::collections::BTreeMap;
-use std::sync::{Arc, Weak};
 
-use super::{Check, pt};
+use super::{Check, Design, design_now, pt, still_shown};
 use crate::SolveApp;
 use crate::selection::{BODIES, EDGES, FACES, SelInput, SelectionExt as _};
 
@@ -75,7 +74,7 @@ pub struct HoleAccessForm {
     of: Vec<Sel>,
     asked: Sizes,
     stand: Stand,
-    design: Weak<solidcraft_engine::doc::Document>,
+    design: Design,
     pub(super) check: Option<Check>,
 }
 
@@ -112,7 +111,6 @@ fn side_fields<'a>(with_tool: &'a mut bool, flip: &'a mut bool) -> [Field<'a>; 2
 
 pub(super) fn rows(app: &mut SolveApp, host: &mut impl ToolBody, f: &mut HoleAccessForm, inputs: &[SelInput]) -> bool {
     let picked: Vec<Sel> = inputs.iter().flat_map(|i| i.items.clone()).collect();
-    let current = |design: &Weak<solidcraft_engine::doc::Document>| design.upgrade().is_some_and(|d| Arc::ptr_eq(&d, &app.session.doc));
     if let Some(c) = f.check.take() {
         match c.reply.lock().map(|mut r| r.take()).map_err(|_| ()) {
             Ok(None) => {
@@ -121,7 +119,7 @@ pub(super) fn rows(app: &mut SolveApp, host: &mut impl ToolBody, f: &mut HoleAcc
             }
             // Shown unless the design changed or a part moved meanwhile.
             Ok(Some((r, m))) => {
-                if current(&c.design) && f.stand.holds(&app.session) {
+                if still_shown(&c.design, app) && f.stand.holds(&app.session) {
                     (f.result, f.shown, f.of, f.design) = (Some(r), m, c.of, c.design);
                 }
                 host.request_frame_after(std::time::Duration::ZERO);
@@ -135,7 +133,7 @@ pub(super) fn rows(app: &mut SolveApp, host: &mut impl ToolBody, f: &mut HoleAcc
     }
     // A result for other picks, another tool or side, a design since changed or parts that now
     // show elsewhere is not this hole's answer: dropped with its shapes.
-    let stale = f.result.is_some() && (!current(&f.design) || !f.stand.holds(&app.session) || f.of != picked || f.asked != f.sizes);
+    let stale = f.result.is_some() && (!still_shown(&f.design, app) || !f.stand.holds(&app.session) || f.of != picked || f.asked != f.sizes);
     if stale {
         (f.result, f.shown) = (None, Vec::new());
     }
@@ -223,7 +221,7 @@ fn params(app: &SolveApp, inputs: &[SelInput], s: &Sizes) -> Result<Value, &'sta
 
 fn check(app: &SolveApp, inputs: &[SelInput], sizes: &Sizes) -> Check {
     let of: Vec<Sel> = inputs.iter().flat_map(|i| i.items.clone()).collect();
-    let check = Check { reply: Default::default(), design: Arc::downgrade(&app.session.doc), of, started: crate::now_ms() };
+    let check = Check { reply: Default::default(), design: design_now(app), of, started: crate::now_ms() };
     let reply = match params(app, inputs, sizes) {
         Err(id) => (json!({ "error": solidcraft_ui_text::tr(id) }), Vec::new()),
         Ok(p) => {
