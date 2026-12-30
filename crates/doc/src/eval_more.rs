@@ -199,13 +199,13 @@ pub(super) fn eval(
             }
             Ok(())
         }
-        FeatureKind::Rib { growth, .. } => {
+        FeatureKind::Rib { growth, along, .. } => {
             // The rib is built against the bodies where its sketch is drawn: a body of another,
             // moved component is met where it is shown (#17655), whether it takes part or only
             // stops the wall.
             let shown = targets_as_shown(st, f, &["*".to_string()])?;
             let tools = rib_tools(doc, vals, &shown, f)?;
-            if growth.is_some() {
+            if growth.is_some() || along.is_some() {
                 let mut bounds = Aabb3::EMPTY;
                 for tool in &tools {
                     bounds = bounds.union(&tool.body.exact_bounds()?);
@@ -602,9 +602,22 @@ pub(super) fn rib_source_tools(doc: &Document, vals: &BTreeMap<String, Value>, s
     rib_tools(doc, vals, &shown, src)
 }
 
+/// What a copy of a rib takes from the rib itself.
+#[derive(Clone, Copy, Default)]
+pub(super) struct RibSeed<'a> {
+    /// The sides its own walls took ([`rib_sides`]). A separate rib or web is one fitted tool,
+    /// with no side of its own.
+    pub(super) own: &'a [WallSide],
+    /// The direction its own walls grew in, already resolved, for a rib along a selected
+    /// direction ([`rib_direction`]).
+    pub(super) direction: Option<Vec3>,
+    /// The curves it runs along, already found, for a rib along model edges.
+    pub(super) run: Option<&'a super::rib_picks::RibRun>,
+}
+
 /// The walls of rib `f` where it is drawn ([`rib_walls`]).
 pub(super) fn rib_tools(doc: &Document, vals: &BTreeMap<String, Value>, st: &ModelState, f: &Feature) -> Result<Vec<Traced>> {
-    rib_walls(doc, vals, st, f, None, &[], None)?
+    rib_walls(doc, vals, st, f, None, RibSeed::default())?
 }
 
 /// What a copy keeps of one wall of a rib, whichever way the bodies lie at the copy.
@@ -621,7 +634,7 @@ pub(super) enum WallSide {
 /// [`WallSide`] of each wall of rib `f`, built against `st` where it is drawn, for a copy to keep
 /// ([`rib_walls`]).
 pub(super) fn rib_sides(doc: &Document, vals: &BTreeMap<String, Value>, st: &ModelState, f: &Feature) -> Result<Vec<WallSide>> {
-    Ok(walls_before_fitting(doc, vals, st, f, None, &[], None)?.into_iter().filter_map(|(_, side)| side).collect())
+    Ok(walls_before_fitting(doc, vals, st, f, None, RibSeed::default())?.into_iter().filter_map(|(_, side)| side).collect())
 }
 
 /// Whether a copy of rib `f` keeps a side of the rib's own ([`rib_sides`]): the taper of a
@@ -639,9 +652,7 @@ pub(super) fn rib_copies_keep_sides(f: &Feature) -> bool {
 /// The walls of rib `f` (one per curve for a web), each run until it meets the bodies. `at`
 /// moves the rib's sketch first: a pattern's or mirror's copy of the rib is built again where
 /// the copy is, against the bodies there (#4593), as a hole is drilled again at each copy.
-/// `own` is what a copy keeps of the rib's own walls ([`rib_sides`]). A separate rib or web is one
-/// fitted tool, with no side of its own. `seed_direction` is the direction the rib's own walls grew
-/// in, already resolved, for a copy of a rib along a selected direction ([`rib_direction`]).
+/// `seed` is what a copy takes from the rib itself.
 ///
 /// A separate rib or web whose every wall lies entirely inside the part has nothing to make:
 /// `Ok(Err(why))`, so that a copy of it can be left out. A web with only some of its walls
@@ -652,10 +663,9 @@ pub(super) fn rib_walls(
     st: &ModelState,
     f: &Feature,
     at: Option<&crate::Mat>,
-    own: &[WallSide],
-    seed_direction: Option<Vec3>,
+    seed: RibSeed<'_>,
 ) -> Result<std::result::Result<Vec<Traced>, DocError>> {
-    let walls = walls_before_fitting(doc, vals, st, f, at, own, seed_direction)?;
+    let walls = walls_before_fitting(doc, vals, st, f, at, seed)?;
     let walls: Vec<Traced> = walls.into_iter().map(|(wall, _)| wall).collect();
     // Join deliberately runs a wall a little way into its supports. A removable
     // divider must end on those faces without losing any of its walls.
@@ -704,15 +714,13 @@ fn walls_before_fitting(
     st: &ModelState,
     f: &Feature,
     at: Option<&crate::Mat>,
-    own: &[WallSide],
-    seed_direction: Option<Vec3>,
+    seed: RibSeed<'_>,
 ) -> Result<Vec<(Traced, Option<WallSide>)>> {
     let FeatureKind::Rib {
         start_mode,
         start_offset,
         end_mode,
         end_offset,
-        sketch,
         curves,
         growth,
         thickness,
@@ -730,7 +738,13 @@ fn walls_before_fitting(
     else {
         return Err(DocError::Invalid(format!("{} is not a rib", f.name)));
     };
-    let mut ss = st.sketch(sketch.0).ok_or_else(|| DocError::Unknown(format!("sketch {sketch}")))?.clone();
+    let RibSeed { own, direction: seed_direction, run } = seed;
+    let super::rib_picks::RibRun { mut ss, groups } = match run {
+        Some(run) => run.clone(),
+        None => super::rib_picks::rib_run(doc, vals, st, f)?,
+    };
+    // The pieces of every curve, in order.
+    let pieces: Vec<String> = groups.concat();
     // The sketch's normal as the copy carries it: a mirrored plane's own normal points the other
     // way, and a wall on both sides of the sketch would narrow the wrong way.
     let mut normal_there = None;
@@ -791,7 +805,7 @@ fn walls_before_fitting(
             .filter_map(|i| st.bodies.get(i))
             .filter(|b| participants.is_empty() || participants.iter().any(|name| name == "*" || name == &b.name))
             .collect();
-        return curves
+        return pieces
             .iter()
             .map(|id| {
                 let ci = ss.sketch.curve_index(id).ok_or_else(|| DocError::Unknown(format!("curve `{id}`")))?;
@@ -816,11 +830,11 @@ fn walls_before_fitting(
     // A rib's curves are one chain in whatever order they were picked: listed end to end they
     // are read as listed, else along the chain they make (as a sweep's path is).
     let groups: Vec<Vec<String>> = if *web {
-        curves.iter().map(|c| vec![c.clone()]).collect()
-    } else if chain_points(&ss, curves).is_ok() {
-        vec![curves.clone()]
+        groups
+    } else if chain_points(&ss, &pieces).is_ok() {
+        vec![pieces]
     } else {
-        vec![ss.chain_order(curves).unwrap_or_else(|_| curves.clone())]
+        vec![ss.chain_order(&pieces).unwrap_or(pieces)]
     };
     let mut tools = Vec::new();
     for (i, g) in groups.iter().enumerate() {

@@ -12704,8 +12704,9 @@ fn stored_placement_digest(doc: &Document, f: &Feature, st: Option<&ModelState>,
             reads.drawn_targets(st, f);
         }
         // And a rib, which is built against the bodies where its sketch is drawn (#17655).
-        FeatureKind::Rib { sketch, .. } => {
-            frame = doc.feature(sketch.0).map(|s| doc.component_transform(s.component));
+        FeatureKind::Rib { sketch, along, .. } => {
+            let owner = if along.is_some() { Some(f) } else { doc.feature(sketch.0) };
+            frame = owner.map(|s| doc.component_transform(s.component));
             reads.drawn_targets(st, f);
         }
         // And an emboss with no picked face, whose tools are built where its sketch is drawn. It
@@ -37897,7 +37898,7 @@ fn replay_planned(
                 }
             }
             cut_slots = slot_stride.unwrap_or(1);
-        } else if let FeatureKind::Rib { new_body, growth, .. } = &src.kind {
+        } else if let FeatureKind::Rib { new_body, growth, along, .. } = &src.kind {
             // A rib is built again at each copy of its sketch, against the bodies there (#4593):
             // its walls run until they meet the body, which may not lie the same way there. It
             // meets every body where its sketch's frame shows it (#17655).
@@ -37912,6 +37913,14 @@ fn replay_planned(
             } else {
                 None
             };
+            // So can it the edges the rib runs along.
+            let run = if along.is_some() {
+                let before = inputs.before(sources, src)?;
+                let _frames = ToolFrames::install(doc, src, before);
+                Some(rib_picks::rib_run(doc, vals, &*targets_as_shown(before, src, &["*".to_string()])?, src)?)
+            } else {
+                None
+            };
             // A separate rib or web makes one fitted tool, even for crossing walls.
             // Reserve its slot even when all placements of this source are skipped.
             if *new_body {
@@ -37923,6 +37932,7 @@ fn replay_planned(
             } else {
                 Vec::new()
             };
+            let seed = more::RibSeed { own: &own, direction, run: run.as_ref() };
             // The copies stay bodies of their own, so no two may hold the same material. Copies the
             // pattern joins are united whole.
             let separate = *new_body && !matches!(f.kind, FeatureKind::Pattern { join: true, .. });
@@ -37935,7 +37945,7 @@ fn replay_planned(
                 let m = transform(placement)?;
                 // A separate rib's or web's copy with nothing left to make is left out; its
                 // slot stays its own, so the other copies keep their names.
-                let walls = match more::rib_walls(doc, vals, &shown, src, Some(&m), &own, direction)? {
+                let walls = match more::rib_walls(doc, vals, &shown, src, Some(&m), seed)? {
                     Ok(walls) => walls,
                     Err(why) => {
                         buried.push((placement.slot.number, copies.len()));
@@ -39955,6 +39965,8 @@ pub use shaft_spline::{shaft_radius_at, spline_start_at};
 #[path = "eval_edge_picks.rs"]
 mod edge_picks;
 pub use edge_picks::{extend_picks_now, picks_to_keep};
+#[path = "eval_rib_picks.rs"]
+mod rib_picks;
 #[path = "eval_surface.rs"]
 mod surface;
 pub use surface::boundary_notice;
@@ -47133,6 +47145,7 @@ fn drawn_tools_change_bodies(kind: &FeatureKind) -> bool {
 fn tools_component(doc: &Document, f: &Feature) -> Option<u64> {
     match &f.kind {
         FeatureKind::Hole { points: Some(sp), .. } => doc.feature(sp.sketch.0).map(|s| s.component),
+        FeatureKind::Rib { along: Some(_), .. } => Some(f.component),
         FeatureKind::Rib { sketch, .. } => doc.feature(sketch.0).map(|s| s.component),
         // An Emboss with no picked face raises its profiles from its sketch's plane, in that
         // sketch's frame; one on a picked face places them on the face itself.

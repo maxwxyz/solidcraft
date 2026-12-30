@@ -7382,6 +7382,7 @@ fn redefine(s: &mut Session, p: &Value) -> Result<Value> {
     keep_loft_spacing(&old.kind, &mut new.kind);
     keep_rebuild_directions(&old.kind, &mut new.kind);
     keep_match_side(&old.kind, &mut new.kind);
+    super::rib_curves::keep_curve_ids(&old.kind, &mut new.kind);
     keep_pick_clamped_for_the_same_picks(&old, &mut new);
     let resized = keep_saved_radii_for_the_same_round(s, &old, &mut new);
     keep_to_snapped_face_on_the_same_pick(&old, &mut new);

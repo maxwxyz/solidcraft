@@ -1227,6 +1227,30 @@ pub enum RibGrowth {
     Reference { line: ObjectRef },
 }
 
+/// The model edges and 3D sketch curves a Rib or Web runs along in place of its sketch's curves.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, solidcraft_derive::Walk)]
+pub struct RibAlong {
+    /// In the order they were picked, one for each id in the feature's `curves`.
+    pub curves: Vec<RibCurve>,
+    /// The wall is drawn on the plane through the curves parallel to this one. Absent where the
+    /// curves lie in only one plane.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plane: Option<PlaneRef>,
+}
+
+/// One curve of a [`RibAlong`], resolved again at each rebuild.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, solidcraft_derive::Walk)]
+pub struct RibCurve {
+    /// The name the wall's faces know the curve by. It stays with the curve when others are added
+    /// or removed.
+    pub id: String,
+    /// A model edge, a 3D sketch curve or a sketch curve.
+    pub at: ObjectRef,
+}
+
+/// Why a rib along one straight run of picked edges needs a reference plane.
+pub const RIB_NEEDS_PLANE: &str = "the picked curves are one straight line, which lies in many planes: pick a reference plane for the wall";
+
 /// Revolve axis.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, solidcraft_derive::Walk)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -3129,8 +3153,13 @@ pub enum FeatureKind {
         /// Keep fitted walls separate from the solids that limit them.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         new_body: bool,
+        /// 0 with `along`.
         sketch: SketchId,
         curves: Vec<String>,
+        /// Model edges and 3D sketch curves, which `curves` then names. Absent for curves of
+        /// `sketch`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        along: Option<RibAlong>,
         #[walk(length = "Thickness")]
         thickness: Expr,
         /// Depth from the curves; `None` = to the next face of the body.

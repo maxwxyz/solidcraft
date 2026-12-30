@@ -1210,6 +1210,113 @@ pub fn runs_square_to(path: &[PathSpan], normal: Vec3, samples: usize, tol: f64)
         })
 }
 
+/// How a set of curves lies in space ([`flatness`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Flatness {
+    /// Every curve lies on one line, so many planes hold them. `origin` is on that line.
+    Straight {
+        /// The start of the first curve.
+        origin: Vec3,
+    },
+    /// One plane holds them all.
+    Flat {
+        /// The start of the first curve.
+        origin: Vec3,
+        /// The plane's unit normal, its largest component positive.
+        normal: Vec3,
+    },
+    /// No plane holds them.
+    Bent,
+}
+
+/// The points a span lies between: a plane or a line that holds them all holds the whole span.
+fn hull_points(span: &PathSpan) -> Option<Vec<Vec3>> {
+    Some(match *span {
+        PathSpan::Line { a, b } => vec![a, b],
+        // Three points of a circle fix its plane; the thirds of a whole turn are apart too.
+        PathSpan::Arc { .. } => [0.0, 1.0 / 3.0, 2.0 / 3.0, 1.0]
+            .into_iter()
+            .map(|t| span.point_on(t))
+            .collect::<Option<_>>()?,
+        PathSpan::Curve { .. } => span
+            .space_bezier()?
+            .ctrl()
+            .iter()
+            .map(|q| q.project())
+            .collect::<Option<_>>()?,
+        PathSpan::Bezier(b) => b
+            .ctrl()
+            .iter()
+            .map(|q| q.project())
+            .collect::<Option<_>>()?,
+    })
+}
+
+/// Whether `spans` lie on one line, in one plane or in none, within `tol`. Read from their
+/// control points, so no sampling. `None` for no span or one that is not finite.
+#[must_use]
+pub fn flatness(spans: &[PathSpan], tol: f64) -> Option<Flatness> {
+    let mut points = Vec::new();
+    for span in spans {
+        points.extend(hull_points(span)?);
+    }
+    let origin = *points.first()?;
+    if points.iter().any(|p| !p.is_finite()) {
+        return None;
+    }
+    let farthest = |from: &dyn Fn(Vec3) -> f64| {
+        points
+            .iter()
+            .map(|p| (*p, from(*p)))
+            .fold(None::<(Vec3, f64)>, |best, next| {
+                if best.is_none_or(|b| next.1 > b.1) {
+                    Some(next)
+                } else {
+                    best
+                }
+            })
+    };
+    let (end, reach) = farthest(&|p| len3(p - origin))?;
+    if reach <= tol {
+        return Some(Flatness::Straight { origin });
+    }
+    let along = unit3(end - origin)?;
+    let off = |p: Vec3| cross3(along, p - origin);
+    let (side, width) = farthest(&|p| len3(off(p)))?;
+    if width <= tol {
+        return Some(Flatness::Straight { origin });
+    }
+    let normal = unit3(off(side))?;
+    let normal = Vec3::from(crate::affine::canonical_axis_direction(normal.into()));
+    Some(if off_plane(&points, origin, normal) <= tol {
+        Flatness::Flat { origin, normal }
+    } else {
+        Flatness::Bent
+    })
+}
+
+/// Whether the plane through `origin` with the unit `normal` holds every span within `tol`.
+#[must_use]
+pub fn plane_holds(spans: &[PathSpan], origin: Vec3, normal: Vec3, tol: f64) -> bool {
+    spans.iter().all(|span| {
+        hull_points(span).is_some_and(|points| off_plane(&points, origin, normal) <= tol)
+    })
+}
+
+/// The largest distance of `points` from a plane (infinite for a point that is not finite).
+fn off_plane(points: &[Vec3], origin: Vec3, normal: Vec3) -> f64 {
+    points
+        .iter()
+        .map(|p| crate::vector::dot((*p - origin).into(), normal.into()).abs())
+        .fold(0.0, |most, d| {
+            if d.is_nan() {
+                f64::INFINITY
+            } else {
+                most.max(d)
+            }
+        })
+}
+
 /// Where a path bends more tightly than a section swept along it allows ([`folding_bend`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FoldingBend {
@@ -2165,5 +2272,70 @@ mod tests {
         for (a, b) in ts_unscaled.iter().zip(&ts_scaled) {
             assert!((a - b).abs() < 1e-11, "{ts_unscaled:?} vs {ts_scaled:?}");
         }
+    }
+
+    #[test]
+    fn curves_lie_on_a_line_in_a_plane_or_in_none() {
+        let line = |a: [f64; 3], b: [f64; 3]| PathSpan::Line {
+            a: a.into(),
+            b: b.into(),
+        };
+        let run = line([1.0, 2.0, 3.0], [31.0, 2.0, 3.0]);
+        let on = line([31.0, 2.0, 3.0], [40.0, 2.0, 3.0]);
+        assert_eq!(
+            flatness(&[run, on], 1e-6),
+            Some(Flatness::Straight {
+                origin: Vec3::new(1.0, 2.0, 3.0)
+            })
+        );
+        // A second line down the wall: the plane y = 2, its normal the positive way whichever
+        // way the lines run.
+        for down in [
+            line([31.0, 2.0, 3.0], [31.0, 2.0, -7.0]),
+            line([31.0, 2.0, -7.0], [31.0, 2.0, 3.0]),
+        ] {
+            assert_eq!(
+                flatness(&[run, down], 1e-6),
+                Some(Flatness::Flat {
+                    origin: Vec3::new(1.0, 2.0, 3.0),
+                    normal: Vec3::Y
+                })
+            );
+        }
+        let across = line([31.0, 2.0, -7.0], [31.0, 9.0, -7.0]);
+        let down = line([31.0, 2.0, 3.0], [31.0, 2.0, -7.0]);
+        assert_eq!(flatness(&[run, down, across], 1e-6), Some(Flatness::Bent));
+        // One quarter turn has a plane of its own.
+        let quarter = PathSpan::Arc {
+            a: Vec3::new(5.0, 0.0, 1.0),
+            center: Vec3::new(0.0, 0.0, 1.0),
+            axis: Vec3::Z * -1.0,
+            angle: std::f64::consts::FRAC_PI_2,
+        };
+        let Some(Flatness::Flat { normal, .. }) = flatness(&[quarter], 1e-6) else {
+            panic!("an arc is flat")
+        };
+        assert!(len3(normal - Vec3::Z) < 1e-12, "{normal:?}");
+        assert_eq!(flatness(&[], 1e-6), None);
+        assert_eq!(
+            flatness(&[line([f64::NAN, 0.0, 0.0], [1.0, 0.0, 0.0])], 1e-6),
+            None
+        );
+    }
+
+    #[test]
+    fn a_plane_holds_a_curve_only_with_all_its_control_points() {
+        let bow = PathSpan::Bezier(
+            SpaceBezier::cubic([
+                Vec3::new(0.0, 0.0, 4.0),
+                Vec3::new(1.0, 2.0, 4.0),
+                Vec3::new(3.0, 2.0, 4.0),
+                Vec3::new(4.0, 0.0, 4.0),
+            ])
+            .unwrap(),
+        );
+        assert!(plane_holds(&[bow], Vec3::new(9.0, 9.0, 4.0), Vec3::Z, 1e-6));
+        assert!(!plane_holds(&[bow], Vec3::ZERO, Vec3::Z, 1e-6));
+        assert!(!plane_holds(&[bow], Vec3::ZERO, Vec3::Y, 1e-6));
     }
 }

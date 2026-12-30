@@ -28,7 +28,7 @@ use crate::params::{self, MAX_STRING_LIST};
 
 /// The most curves a rib or web follows, and the most cells Boundary Fill fills, as
 /// `cmd/features_more.rs` reads them.
-const MAX_CURVES: usize = 1000;
+pub(crate) const MAX_CURVES: usize = 1000;
 const MAX_CELLS: usize = 1000;
 /// The most tool bodies Boundary Fill takes.
 const MAX_TOOLS: usize = 64;
@@ -52,13 +52,39 @@ pub(super) fn names_schema(description: &str, max: usize) -> Schema {
     })
 }
 
-/// Rib's and Web's `curves`: 1 to 1000 sketch curve ids.
-fn rib_curves<'de, D: Deserializer<'de>>(d: D) -> Result<Option<NameList>, D::Error> {
-    names_in(d, 1..=MAX_CURVES, "`curves` must list 1…1000 sketch curve ids")
+const RIB_CURVES_MESSAGE: &str = "`curves` must list 1…1000 sketch curve ids or model edges";
+
+/// Rib's and Web's `curves`: 1 to 1000 sketch curve ids, model edges and 3D sketch curves. Kept as
+/// given, for the handler.
+#[derive(Debug)]
+pub struct RibCurveList(pub Vec<Value>);
+
+fn rib_curves<'de, D: Deserializer<'de>>(d: D) -> Result<Option<RibCurveList>, D::Error> {
+    let list = match Value::deserialize(d)? {
+        Value::Array(list) => list,
+        one @ (Value::String(_) | Value::Object(_)) => vec![one],
+        _ => return Err(D::Error::custom(whole(RIB_CURVES_MESSAGE))),
+    };
+    if list.is_empty() || list.len() > MAX_CURVES {
+        return Err(D::Error::custom(whole(RIB_CURVES_MESSAGE)));
+    }
+    for item in &list {
+        if !item.is_string()
+            && let Err(why) = GeoRefParam::deserialize(item)
+        {
+            return Err(D::Error::custom(why));
+        }
+    }
+    Ok(Some(RibCurveList(list)))
 }
 
-fn rib_curves_schema(_: &mut SchemaGenerator) -> Schema {
-    names_schema("The sketch's open curves, by id: 1 to 1000.", MAX_CURVES)
+fn rib_curves_schema(generator: &mut SchemaGenerator) -> Schema {
+    let edge = generator.subschema_for::<GeoRefParam>();
+    let curve = json!({"anyOf": [{"type": "string"}, edge]});
+    json_schema!({
+        "description": "What the walls run along, 1 to 1000 curves in one plane: curves of the sketch by id, and model edges ({\"edge\": [x, y, z]}, a point on the edge in mm) or 3D sketch curves ({\"sketch\": id or name, \"curve\": id}) in place of a sketch or beside its curves. The edges are found again at each rebuild.",
+        "anyOf": [{"type": "string"}, edge, {"type": "array", "items": curve, "minItems": 1, "maxItems": MAX_CURVES}]
+    })
 }
 
 fn curves_required(schema: &mut Schema) {
@@ -119,7 +145,11 @@ pub struct RibParams {
     // refuses the call with its own message.
     #[serde(default, deserialize_with = "rib_curves")]
     #[schemars(schema_with = "rib_curves_schema")]
-    pub curves: Option<NameList>,
+    pub curves: Option<RibCurveList>,
+    /// A plane parallel to the wall, for model edges and 3D sketch curves. Needed when they are
+    /// one straight line, which lies in many planes. Default: the plane the curves lie in.
+    #[serde(default)]
+    pub plane: Option<PlaneParam>,
     /// The wall's thickness: across the sketch plane, or across the curves with `direction:
     /// normal`, or perpendicular to the wall with `direction: custom`.
     pub thickness: LengthExpr,

@@ -2336,7 +2336,7 @@ pub(crate) fn through_points(fit: &[Vec3]) -> Result<Option<WireCurve>> {
 /// Project a 3D sketch wire onto `plane`, keeping its exact analytic or spline image when the
 /// kernel certifies every exact piece of the wire, and falling back to fitting its polyline
 /// otherwise.
-fn project_sketch_wire(wire: &solidcraft_sketch::Wire, plane: &Plane) -> Result<Vec<LinkGeom>> {
+pub(crate) fn project_sketch_wire(wire: &solidcraft_sketch::Wire, plane: &Plane) -> Result<Vec<LinkGeom>> {
     if wire.pts.is_empty() {
         return Ok(Vec::new());
     }
@@ -3012,6 +3012,11 @@ fn projected_edges_owned(body: &crate::ModelBody, mesh: &Mesh, plane: &Plane, ed
         owners.resize(out.len().max(before), *e);
     }
     Ok((out, owners))
+}
+
+/// Edge `edge` of a solid or surface `body` projected on `plane`, exactly.
+pub(crate) fn edge_on_plane(body: &crate::ModelBody, plane: &Plane, edge: usize) -> Result<Vec<LinkGeom>> {
+    projected_edges_owned(body, &Mesh::default(), plane, &[edge]).map(|(geom, _)| geom)
 }
 
 /// Edge `e`'s exact pieces `g` with their outer ends on the edge's vertices, where they lie
@@ -5309,7 +5314,7 @@ fn merge_split_circles(geom: Vec<LinkGeom>) -> Vec<LinkGeom> {
 // ---------------------------------------------------------------------------------------------
 // Projection
 
-fn project_sketch_curve(sk: &Sketch, from: &Plane, ci: usize, to: &Plane, closed_control_spline: bool) -> Result<Vec<LinkGeom>> {
+pub(crate) fn project_sketch_curve(sk: &Sketch, from: &Plane, ci: usize, to: &Plane, closed_control_spline: bool) -> Result<Vec<LinkGeom>> {
     let map = |p: Vec2| to.to_local(from.to_world(p));
     let sampled = || {
         let pts: Vec<Vec3> = sk.polyline(ci).iter().map(|p| from.to_world(*p)).collect();

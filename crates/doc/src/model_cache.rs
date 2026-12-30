@@ -1213,6 +1213,9 @@ impl Model {
             if has_inclined_walls(doc) {
                 records["rib_growth_records"] = json!(1);
             }
+            if has_walls_on_edges(doc) {
+                records["rib_edge_records"] = json!(1);
+            }
             if has_move_read_by_copier(doc) {
                 records["move_records"] = json!(1);
             }
@@ -1293,11 +1296,16 @@ fn has_inclined_walls(doc: &Document) -> bool {
     doc.features.iter().any(|f| matches!(f.kind, FeatureKind::Rib { growth: Some(_), .. }))
 }
 
+fn has_walls_on_edges(doc: &Document) -> bool {
+    doc.features.iter().any(|f| matches!(f.kind, FeatureKind::Rib { along: Some(_), .. }))
+}
+
 impl SavedModel {
-    /// An older writer can preserve an inclined wall's direction in the document
-    /// while saving a model evaluated without it. Never freeze that fallback.
+    /// An older writer can preserve an inclined wall's direction, or the edges a wall runs along,
+    /// in the document while saving a model evaluated without it. Never freeze that fallback.
     pub fn supports_wall_directions(&self, doc: &Document) -> bool {
-        self.records.get("rib_growth_records").and_then(Json::as_u64) == Some(1) || !has_inclined_walls(doc)
+        let read = |record: &str| self.records.get(record).and_then(Json::as_u64) == Some(1);
+        (read("rib_growth_records") || !has_inclined_walls(doc)) && (read("rib_edge_records") || !has_walls_on_edges(doc))
     }
 
     /// The model another build saved for `doc`, kept up to the first feature whose result this
@@ -2332,6 +2340,9 @@ impl SavedModel {
         }
         if let Some(version) = self.records.get("rib_growth_records") {
             records["rib_growth_records"] = version.clone();
+        }
+        if let Some(version) = self.records.get("rib_edge_records") {
+            records["rib_edge_records"] = version.clone();
         }
         if let Some(version) = self.records.get("rib_new_body_records") {
             records["rib_new_body_records"] = version.clone();
