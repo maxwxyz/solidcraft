@@ -665,6 +665,22 @@ fn settle_published(s: &mut Session, mut solve: impl FnMut(&mut Session) -> join
     sol
 }
 
+/// Places the parts again that a drive left behind on published references its own position moved,
+/// with the values in `held` as they are. `None` when none moved.
+pub(super) fn follow_published(s: &mut Session, held: &joints::Held) -> Option<joints::Solution> {
+    let mut sol = None;
+    for _ in 0..PUBLISHED_ROUNDS {
+        if !keep_published_frames(s) {
+            break;
+        }
+        let next = drive_solution(s, held);
+        apply_solution(s, &next, false);
+        super::component::mirror::follow_in_drive(s);
+        sol = Some(next);
+    }
+    sol
+}
+
 /// Writes the frames that the joint sides on published references have now into the design, for a
 /// release that cannot follow a reference. True when one had moved.
 pub(super) fn keep_published_frames(s: &mut Session) -> bool {

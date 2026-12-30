@@ -2160,7 +2160,7 @@ impl Lit {
                     }
                     continue;
                 }
-                Sel::Occurrence { .. } | Sel::Drawing { .. } | Sel::PointCloudPoint { .. } | Sel::JointOrigin { .. } => continue,
+                Sel::Occurrence { .. } | Sel::Drawing { .. } | Sel::PointCloudPoint { .. } | Sel::JointOrigin { .. } | Sel::Published { .. } => continue,
             };
             selected.insert(thing);
         }

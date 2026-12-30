@@ -416,6 +416,7 @@ pub(crate) mod named_picks;
 mod named_selection;
 mod net_edits;
 mod notes;
+mod occurrence_replace;
 pub(crate) mod old_sections;
 #[cfg(test)]
 mod open_kept_tests;

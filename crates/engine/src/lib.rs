@@ -406,6 +406,11 @@ pub enum Sel {
     JointOrigin {
         name: String,
     },
+    /// A published reference as one placement of the component that publishes it has it.
+    Published {
+        path: Vec<u64>,
+        id: u64,
+    },
     /// An edge, identified by a point on it.
     Edge {
         body: String,
@@ -4531,6 +4536,7 @@ impl Session {
             Sel::Feature { id } => self.doc.feature(*id).is_some(),
             Sel::Occurrence { path } => self.occurrence_placement(path).is_ok(),
             Sel::JointOrigin { name } => self.doc.assembly.origins.iter().any(|origin| origin.name == *name),
+            Sel::Published { path, id } => self.published_frame(path, *id).is_ok(),
             other => match (other.body_name(), &world) {
                 (Some(name), Some(world)) => world.body(name).is_some(),
                 _ => true,

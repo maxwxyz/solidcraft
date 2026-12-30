@@ -496,18 +496,9 @@ pub(super) fn reversed_message(name: &str, axis: &str) -> String {
 
 fn show(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "published.show";
-    let (mut path, item) = placed(s, p, cmd)?;
-    let trace = s.doc.published_trace(item.component, item.id).map_err(|e| bad(cmd, e.to_string()))?;
-    path.extend(&trace.path);
-    let snap = trace.snap.clone();
-    let on_part = joints::resolve_origin(&s.doc, &s.model.state(), &JointOrigin::new(path.last().copied().unwrap_or(0), snap.clone()));
-    let on_part = on_part.map_err(|e| bad(cmd, e.to_string()))?;
-    let world = if path.is_empty() { solidcraft_doc::IDENTITY } else { s.doc.path_placement(&path).map(|(_, m)| m).unwrap_or(solidcraft_doc::IDENTITY) };
-    let frame = solidcraft_doc::mat_mul(&world, &on_part);
-    let mut items = faces_at(s, &path, &snap, &frame)?;
-    if items.is_empty() && !path.is_empty() {
-        items.push(Sel::Occurrence { path: path.clone() });
-    }
+    let (path, item) = placed(s, p, cmd)?;
+    let frame = s.published_frame(&path, item.id)?;
+    let (items, path) = s.published_source(&path, item.id)?;
     s.selection = items;
     reply(
         cmd,
@@ -522,6 +513,41 @@ fn show(s: &mut Session, p: &Value) -> Result<Value> {
             param_warnings: Vec::new(),
         },
     )
+}
+
+impl Session {
+    /// Where published reference `id` stands in the world on the placement `path` (empty for the
+    /// design's own), with parts moved and not captured yet where they show.
+    pub fn published_frame(&self, path: &[u64], id: u64) -> Result<Mat> {
+        let placed = self.placed_document();
+        let on = path.last().copied().unwrap_or(0);
+        let world = match path {
+            [] => solidcraft_doc::IDENTITY,
+            _ => placed.path_placement(path).map(|(_, m)| m).ok_or_else(|| bad("published", "that placement is not in the design"))?,
+        };
+        let r = placed.assembly.published_ref(id).map_err(|e| bad("published", e.to_string()))?;
+        if r.component != component_of(self, on) {
+            return Err(bad("published", format!("that placement does not publish `{}`", r.name)));
+        }
+        let own = frame_on(&placed, &self.model.state(), on, id).map_err(|e| bad("published", e.to_string()))?;
+        Ok(solidcraft_doc::mat_mul(&world, &own))
+    }
+
+    /// The geometry that published reference `id` comes from on the placement `path`: the faces it
+    /// is on, or the placed part where it is on none, and the placements down to that part.
+    pub fn published_source(&self, path: &[u64], id: u64) -> Result<(Vec<Sel>, Vec<u64>)> {
+        let doc = &self.doc;
+        let item = doc.assembly.published_ref(id).map_err(|e| bad("published", e.to_string()))?;
+        let trace = doc.published_trace(item.component, id).map_err(|e| bad("published", e.to_string()))?;
+        let frame = self.published_frame(path, id)?;
+        let mut path = path.to_vec();
+        path.extend(&trace.path);
+        let mut items = faces_at(self, &path, trace.snap, &frame)?;
+        if items.is_empty() && !path.is_empty() {
+            items.push(Sel::Occurrence { path: path.clone() });
+        }
+        Ok((items, path))
+    }
 }
 
 /// The faces a snap is on, on the bodies of the placement `path`, as the view selects them.
@@ -547,3 +573,7 @@ fn faces_at(s: &Session, path: &[u64], snap: &Snap, frame: &Mat) -> Result<Vec<S
     }
     Ok(out)
 }
+
+#[cfg(test)]
+#[path = "published_tests.rs"]
+mod tests;

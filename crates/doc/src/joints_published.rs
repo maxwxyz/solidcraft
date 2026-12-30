@@ -140,6 +140,25 @@ impl Assembly {
         self.joints.iter_mut().flat_map(|j| [&mut j.a, &mut j.b]).chain(self.origins.iter_mut().map(|o| &mut o.origin))
     }
 
+    /// Every origin a published reference can be under: joint sides, joint origins, motion traces,
+    /// and the round faces and tips of motion links.
+    pub fn every_side_mut(&mut self) -> Vec<&mut JointOrigin> {
+        let mut out: Vec<&mut JointOrigin> = self.joints.iter_mut().flat_map(|j| [&mut j.a, &mut j.b]).collect();
+        out.extend(self.origins.iter_mut().map(|o| &mut o.origin));
+        out.extend(self.traces.iter_mut().map(|t| &mut t.point));
+        for coupling in self.links.iter_mut().filter_map(|l| l.coupling.as_mut()) {
+            if let super::Coupling::Cam(cam) = coupling {
+                out.extend(cam.tip.as_mut());
+            } else {
+                out.extend(coupling.sizes_mut().into_iter().filter_map(|size| match size {
+                    super::Size::Circle(o) => Some(o),
+                    _ => None,
+                }));
+            }
+        }
+        out
+    }
+
     fn uses_published(&self) -> bool {
         self.joints.iter().any(|j| j.a.published.is_some() || j.b.published.is_some()) || self.origins.iter().any(|o| o.origin.published.is_some())
     }
@@ -409,7 +428,8 @@ impl Document {
 }
 
 impl PublishedKind {
-    fn with_article(self) -> &'static str {
+    /// It in words: `a frame`.
+    pub fn with_article(self) -> &'static str {
         match self {
             PublishedKind::Frame => "a frame",
             PublishedKind::Plane => "a plane",
