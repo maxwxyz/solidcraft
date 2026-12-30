@@ -551,7 +551,7 @@ pub fn fillet_weld(weld: &FilletWeld) -> Result<Fillet> {
         }
     }
     angle_notices(weld, size, face, &angles, &mut notices);
-    size_notices(weld, size, face, &sides, &mut notices);
+    size_notices(weld.family, size, face, &sides, &mut notices);
     // each span's end shapes, the start's at the end the row is laid from (6c), a length's own
     // where set (6d)
     let (groups, start, from, sections) = match &weld.row {
@@ -1422,7 +1422,7 @@ fn angle_notices(weld: &FilletWeld, size: Size, face: BeadFace, angles: &[JointA
     };
     for (height, half) in heights.into_iter().filter(|&(h, _)| h > 0.0) {
         for &JointAngle { angle, joint, .. } in angles {
-            convexity(weld, built_width(size, face, angle), height, half, joint, notices);
+            convexity((weld.family, weld.level), built_width(size, face, angle), height, half, joint, notices);
         }
         notices.dedup();
     }
@@ -1558,7 +1558,7 @@ pub(crate) fn aws_edge_leg(t: f64) -> f64 {
 /// kernel builds the bead ([`bead::legs_and_throat`]: a concave face's dip counted). Each plate is
 /// read on its own: one under 4 mm keeps the ISO notice back even where the other cannot be read,
 /// and plates that cannot be read do not keep it back; AWS notices need both. None refuses.
-fn size_notices(weld: &FilletWeld, size: Size, face: BeadFace, sides: &[JointSides], notices: &mut Vec<FilletNotice>) {
+fn size_notices(family: Family, size: Size, face: BeadFace, sides: &[JointSides], notices: &mut Vec<FilletNotice>) {
     let Ok(zone) = profiles::zone_tolerance() else { return };
     let mut told: Vec<usize> = Vec::new();
     for s in sides {
@@ -1574,7 +1574,7 @@ fn size_notices(weld: &FilletWeld, size: Size, face: BeadFace, sides: &[JointSid
             let (Some(n), Some(m)) = (normal(first), normal(second)) else { return [None, None] };
             [plate(first.0, first.1, legs[0], at, n, m, zone), plate(second.0, second.1, legs[1], at, m, n, zone)]
         };
-        match weld.family {
+        match family {
             Family::Iso => {
                 let within = !outside(FILLET_CORNER_DEGREES, s.angle.to_degrees());
                 if within && throat < MIN_THROAT_MM - zone {
@@ -1629,8 +1629,8 @@ fn built_width(size: Size, face: BeadFace, angle: f64) -> f64 {
 
 /// The notice for a convex face (or its half `half`) of `height` past the standard for a face
 /// `width` wide on joint `joint`.
-fn convexity(weld: &FilletWeld, width: f64, height: f64, half: Option<u8>, joint: usize, notices: &mut Vec<FilletNotice>) {
-    let (limit, source) = convexity_limit(weld.family, weld.level, width);
+fn convexity((family, level): (Family, Level), width: f64, height: f64, half: Option<u8>, joint: usize, notices: &mut Vec<FilletNotice>) {
+    let (limit, source) = convexity_limit(family, level, width);
     if height > limit {
         notices.push(FilletNotice::ConvexityPastStandard { joint, height, limit, source, half });
     }
@@ -1662,6 +1662,52 @@ pub(crate) fn concavity_told(
         FilletSize::Legs(legs) => Size::Legs(legs),
     };
     concavity_band(family, level, own, size, BeadFace::Arc(-depth), angle, joint)
+}
+
+/// [`convexity`] and [`size_notices`] for a joint the direct build makes (`weld_build`'s
+/// `quick_fillet`), which has no [`FilletWeld`]: between the faces `on`, each on its part, `angle`
+/// apart there. The joint is read as the general build reads it, and only where one of the two has
+/// something to judge, so an ordinary flat ISO fillet costs no read.
+pub(crate) fn sizes_told(
+    (family, level): (Family, Level),
+    size: FilletSize,
+    face: FilletFace,
+    angle: f64,
+    joint: usize,
+    on: [(&Body, usize); 2],
+) -> Vec<FilletNotice> {
+    let size = match size {
+        FilletSize::Throat(a) => Size::Throat(a),
+        FilletSize::Legs(legs) => Size::Legs(legs),
+    };
+    let (arc, height) = match face {
+        FilletFace::Flat => (BeadFace::Arc(0.0), None),
+        FilletFace::Convex { height } => (BeadFace::Arc(height), Some(height)),
+        FilletFace::Concave { depth } => (BeadFace::Arc(-depth), None),
+    };
+    let judged = match family {
+        Family::Iso => height.is_some() || bead::legs_and_throat(size, angle, arc).is_some_and(|(_, throat)| throat < MIN_THROAT_MM),
+        Family::IsoAluminium => height.is_some(),
+        Family::Aws => true,
+        Family::NoLimits => false,
+    };
+    let [(a, f), (b, g)] = on;
+    let read = || -> Option<(f64, Vec3)> {
+        if std::ptr::eq(a, b) {
+            let edge = *shared_edges(a, f, g).first()?;
+            return Some((bead::angle(a, edge, Some([f, g])).ok()?, solidcraft_kernel::edge_middle(a, edge).ok().flatten()?));
+        }
+        let read = bead::meet_read(&[a, b], &Meet { parts: [0, 1], faces: [f, g], size }).ok().flatten()?;
+        Some((read.angle, Vec3::from(read.middle)))
+    };
+    let mut notices = Vec::new();
+    if let Some((angle, at)) = judged.then(read).flatten() {
+        if let Some(height) = height {
+            convexity((family, level), built_width(size, arc, angle), height, None, joint, &mut notices);
+        }
+        size_notices(family, size, arc, &[JointSides { joint, angle, at, faces: on }], &mut notices);
+    }
+    notices
 }
 
 /// [`hole_notices`] for joints the direct build makes (`weld_build`'s `quick_fillet`), which has
@@ -1849,7 +1895,7 @@ fn among(weld: &FilletWeld, size: Size, face: BeadFace) -> Result<Fillet> {
         }
     }
     angle_notices(weld, size, face, &angles, &mut notices);
-    size_notices(weld, size, face, &sides, &mut notices);
+    size_notices(weld.family, size, face, &sides, &mut notices);
     // each span's end shapes, the start's at the end the row is laid from (6c)
     let (groups, start, from, sections) = match &weld.row {
         None => (vec![(weld.ends, weld.spans.clone(), Vec::new())], None, None, Vec::new()),

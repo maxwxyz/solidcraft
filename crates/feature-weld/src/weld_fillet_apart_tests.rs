@@ -109,6 +109,19 @@ fn past_the_standard_s_limit_the_gap_is_refused_naming_how_far_to_close_it() {
     assert!(matches!(weld(&p, &joint(&p, 6.0), &aws()), Err(FilletRefusal::GapPastStandard { limit, .. }) if limit == 5.0));
 }
 
+/// #40780: a silent band of the user's own says when a gap is told and closed by longer legs; whether
+/// it is past the limit stays the standard's: 0.5 + 0.2a = 1.35 at ISO 5817 level C for legs of 6.
+#[test]
+fn a_gap_past_the_user_s_own_band_alone_is_not_past_the_limit() {
+    let own = |silent: f64| WeldSettings { tolerances: [("gap".to_owned(), silent)].into_iter().collect(), ..iso() };
+    for (gap, settings, past) in [(1.0, own(0.5), false), (1.5, own(0.5), true), (1.5, iso(), true)] {
+        let p = parts(gap, 40.0);
+        let w = weld(&p, &joint(&p, DEFAULT_REACH_MM), &settings).unwrap();
+        check(&w, 6.0 + gap, &format!("gap {gap}"));
+        assert!(matches!(w.notices.as_slice(), [FilletNotice::Gap { past_limit, .. }] if *past_limit == past), "gap {gap}: {:?}", w.notices);
+    }
+}
+
 /// #40780: ISO symbols with AWS D1.1's limits, and the other way round. A 3 mm gap is past ISO 5817
 /// level D for these legs and within AWS D1.1's 5 mm: which one decides is the design's choice, not
 /// the symbols'. With symbols of a standard that has no limits here it is built, whatever its size

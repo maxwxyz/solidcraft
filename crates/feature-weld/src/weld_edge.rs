@@ -64,7 +64,7 @@ use crate::weld::WeldSettings;
 use crate::weld_joints::{FoundJoint, JointKind};
 use crate::weld_seam::{Laid, SeamNotice, SeamPiece, SeamRefusal, Turn, add, corners, lay, scale, sub};
 use crate::weld_spot::positive;
-use crate::weld_tolerance::{Deviation, Joint, Level, Sizes};
+use crate::weld_tolerance::{Deviation, Joint, Level, Sizes, tolerance};
 
 /// How thick a flush edge weld's mark is (Q169, the groove's seam mark, Q98).
 pub const FLUSH_MARK: f64 = 0.2;
@@ -272,8 +272,9 @@ pub enum EdgeNotice {
     /// The path turns a corner (the seam's notice), and how the cap was built round it.
     Path(SeamNotice, EdgeCorner),
     /// The plates' ends lie `by` apart; the cap stands on the lowest and fills the step. `outside`
-    /// names the standard whose limit the step passes.
-    Step { by: f64, outside: Option<&'static str> },
+    /// names the standard's last limit where the step passes it, `limit` the one of the weld's own
+    /// level where it passes that: the weld is judged by `limit`, not by a silent band the user set.
+    Step { by: f64, outside: Option<&'static str>, limit: Option<&'static str> },
     /// Two plates stand `by` apart; the cap bridges the gap.
     Gap { by: f64 },
     /// Two plates reach `by` into each other.
@@ -1113,8 +1114,11 @@ fn edge_weld_laid(
     let base = if step <= silent(Deviation::Misalignment) {
         top
     } else if step < fills {
-        let outside = band(Deviation::Misalignment).filter(|b| b.outside.is_some_and(|o| step > o)).map(|b| b.last);
-        notices.push(EdgeNotice::Step { by: step, outside });
+        // the standard's own band, not the user's silent one; none where no limits are chosen
+        let judged = tolerance(settings.family(), Joint::Edge, Deviation::Misalignment, sizes, level).filter(|b| b.outside.is_some());
+        let limit = judged.filter(|b| step > b.silent.max(tol)).map(|b| b.source);
+        let outside = judged.filter(|b| b.outside.is_some_and(|o| step > o)).map(|b| b.last);
+        notices.push(EdgeNotice::Step { by: step, outside, limit });
         low
     } else {
         return Err(EdgeRefusal::EndsApart { step });

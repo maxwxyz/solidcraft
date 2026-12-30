@@ -1654,6 +1654,77 @@ fn an_edge_weld_on_sheets_whose_tops_stand_apart_is_laid_on_the_picked_top_edge(
     }
 }
 
+/// A fillet made directly tells what the general builder tells of its size and its face, by the
+/// document that judges the weld (#40780): AWS D1.1's least leg on plates 10 thick (5) and its
+/// largest along the edge of a 6 mm plate (4.4), ISO 5817's least throat (3; legs of 4 give 2.83), and
+/// a face too high over its chord: 3.4 over legs of 12, whose chord of 17 allows 3.2 by AWS D1.1, and
+/// 4.05 over legs of 14, whose chord of 19.8 allows 1 + 0.15 × 19.8 = 3.97 at ISO 5817 level C. On two
+/// parts and on a corner of one; a fillet within them tells nothing.
+#[test]
+fn a_direct_fillet_tells_its_size_and_face_as_the_general_build_does() {
+    use super::{fillet_face, fillet_size, level, quick_fillet};
+    use crate::weld_acceptance::Acceptance::{self, AwsD11, Iso5817};
+    use crate::weld_fillet::{End, FilletNotice, FilletPick, FilletWeld, OutsideCorners, fillet_weld};
+    let base = block([-50.0, -40.0, -10.0], [50.0, 40.0, 0.0]);
+    let web = block([-50.0, -5.0, 0.0], [50.0, 5.0, 60.0]);
+    let sheet = block([-50.0, -5.0, 0.0], [50.0, 40.0, 6.0]);
+    let (on_base, on_top) = ([0.0, -7.0, 0.0], [0.0, -5.0, 2.0]);
+    type Told = fn(&FilletNotice) -> bool;
+    let cases: [(&Body, Acceptance, f64, f64, Option<Told>); 7] = [
+        (&web, AwsD11, 4.0, 0.0, Some(|n| matches!(n, FilletNotice::LegUnderMinimum { minimum, .. } if (minimum - 5.0).abs() < 1e-6))),
+        (&sheet, AwsD11, 5.0, 0.0, Some(|n| matches!(n, FilletNotice::LegPastEdge { limit, .. } if (limit - 4.4).abs() < 1e-6))),
+        (&web, AwsD11, 12.0, 3.4, Some(|n| matches!(n, FilletNotice::ConvexityPastStandard { limit, .. } if (limit - 3.2).abs() < 1e-6))),
+        (&web, Iso5817, 14.0, 4.05, Some(|n| matches!(n, FilletNotice::ConvexityPastStandard { limit, .. } if (limit - 3.9698).abs() < 1e-3))),
+        (&web, Iso5817, 4.0, 0.0, Some(|n| matches!(n, FilletNotice::ThroatUnderMinimum { throat, .. } if (throat - 8.0_f64.sqrt()).abs() < 1e-6))),
+        (&web, AwsD11, 6.0, 1.0, None),
+        (&web, Iso5817, 6.0, 1.0, None),
+    ];
+    for (top, acceptance, z, h, want) in cases {
+        let one = solidcraft_kernel::boolean(&base, top, BoolOp::Union).unwrap().unwrap();
+        let edge = one.nearest_edge([0.0, -5.0, 0.0].into(), 1e-3).unwrap().unwrap().0;
+        let picks = vec![
+            face("Base", base.nearest_face(on_base.into()).unwrap().1, on_base),
+            face("Top", top.nearest_face(on_top.into()).unwrap().1, on_top),
+        ];
+        let corner = vec![edge_pick("One", edge, [0.0, -5.0, 0.0])];
+        let two: (Vec<(&str, &Body)>, _, _) = (vec![("Base", &base), ("Top", top)], picks, FilletPick::Faces([on_base, on_top]));
+        for (parts, picks, pick) in [two, (vec![("One", &one)], corner, FilletPick::Edge([0.0, -5.0, 0.0]))] {
+            let height = [("z", z), ("h", h)];
+            let (sizes, face) = if h > 0.0 { (&height[..], "convex") } else { (&height[..1], "flat") };
+            let mut s = saved("fillet", sizes, vec![("line", picks)], |s| s.face = face.into());
+            s.acceptance = acceptance;
+            let what = format!("{} parts, {acceptance:?}, legs {z}, face {h}", parts.len());
+            let size = fillet_size(&s).unwrap();
+            assert!(quick_fillet(&pick, &parts, size, fillet_face(&s), None).is_some(), "{what}: made directly");
+            let general = fillet_weld(&FilletWeld {
+                part: parts[0].1,
+                others: parts[1..].iter().map(|p| p.1).collect(),
+                picks: vec![pick],
+                size,
+                face: fillet_face(&s),
+                other_side: false,
+                spans: Vec::new(),
+                row: None,
+                start: None,
+                start_at: None,
+                ends: [End::Square; 2],
+                corner: OutsideCorners::default(),
+                family: s.family(),
+                level: level(&s),
+                concavity: None,
+                second: None,
+            });
+            let general: Vec<WeldNotice> = general.unwrap().notices.into_iter().map(WeldNotice::Fillet).filter(WeldNotice::past_limits).collect();
+            let direct: Vec<WeldNotice> = build_weld(&s, &parts).unwrap().notices.into_iter().filter(WeldNotice::past_limits).collect();
+            assert_eq!(direct, general, "{what}");
+            match want {
+                Some(want) => assert!(matches!(&direct[..], [WeldNotice::Fillet(n)] if want(n)), "{what}: {direct:?}"),
+                None => assert!(direct.is_empty(), "{what}: {direct:?}"),
+            }
+        }
+    }
+}
+
 /// T264: a 20 × 6 tab through a slot 0.3 wider all round, 3 mm out on top, its four sides and the
 /// plate's top picked: one fillet across the clearance round the tab, its corners wrapped (the
 /// legs-2.5 triangle along 52 mm and turned a quarter round each corner, 178.862 mm³).
@@ -6665,13 +6736,14 @@ fn notices_say_what_they_build_with_in_the_builders_words() {
             band: 2.0,
             standard: "ISO 5817",
             asked: 4.0,
-            legs: 5.2
+            legs: 5.2,
+            past_limit: true
         })),
         "the parts stand up to 3.50 mm apart, past the 2.00 mm ISO 5817 allows: the legs grow from 4.00 to 5.20 mm"
     );
     // a groove's note: its text as it is
     assert_eq!(
-        said(&WeldNotice::Groove(crate::weld_groove::WeldNote { text: "the root is filled through".into(), warning: false })),
+        said(&WeldNotice::Groove(crate::weld_groove::WeldNote { text: "the root is filled through".into(), warning: false, past_limit: false })),
         "the root is filled through"
     );
     // a seam's sharp corner: radians said in degrees
@@ -6698,12 +6770,16 @@ fn notices_say_what_they_build_with_in_the_builders_words() {
     );
     // an edge weld's step: with and without the standard it passes
     assert_eq!(
-        said(&WeldNotice::Edge(crate::weld_edge::EdgeNotice::Step { by: 1.2, outside: Some("ISO 5817") })),
+        said(&WeldNotice::Edge(crate::weld_edge::EdgeNotice::Step { by: 1.2, outside: Some("ISO 5817"), limit: Some("ISO 5817, level C") })),
         "the plates' ends lie 1.20 mm apart: the cap stands on the lowest and fills the step, past ISO 5817's limit"
     );
     assert_eq!(
-        said(&WeldNotice::Edge(crate::weld_edge::EdgeNotice::Step { by: 1.2, outside: None })),
+        said(&WeldNotice::Edge(crate::weld_edge::EdgeNotice::Step { by: 1.2, outside: None, limit: None })),
         "the plates' ends lie 1.20 mm apart: the cap stands on the lowest and fills the step"
+    );
+    assert_eq!(
+        said(&WeldNotice::Edge(crate::weld_edge::EdgeNotice::Step { by: 1.2, outside: None, limit: Some("ISO 5817, level C") })),
+        "the plates' ends lie 1.20 mm apart: the cap stands on the lowest and fills the step, past ISO 5817, level C's limit"
     );
     // a stud's foot above the face: the collar bridges the gap
     assert_eq!(
@@ -7008,10 +7084,19 @@ fn fit_up_notices_have_words_fitwords() {
     use crate::weld_fillet_apart::FilletNotice;
     use crate::weld_stud::StudNotice;
     let words = |n: WeldNotice| n.text().unwrap_or_else(|| panic!("no words: {n:?}"));
-    let gap = words(WeldNotice::FilletApart(FilletNotice::Gap { smallest: 0.0, largest: 2.0, band: 0.5, standard: "ISO", asked: 7.07, legs: 9.07 }));
+    let gap = words(WeldNotice::FilletApart(FilletNotice::Gap {
+        smallest: 0.0,
+        largest: 2.0,
+        band: 0.5,
+        standard: "ISO",
+        asked: 7.07,
+        legs: 9.07,
+        past_limit: true,
+    }));
     assert!(gap.contains("0.00 to 2.00 mm apart") && gap.contains("9.07"), "{gap}");
     assert!(words(WeldNotice::FilletApart(FilletNotice::Overlap { by: 0.5 })).contains("0.50 mm into the other"));
-    let note = words(WeldNotice::Groove(crate::weld_groove::WeldNote { text: "the plates are offset by 2.00 mm".into(), warning: false }));
+    let note =
+        words(WeldNotice::Groove(crate::weld_groove::WeldNote { text: "the plates are offset by 2.00 mm".into(), warning: false, past_limit: true }));
     assert_eq!(note, "The plates are offset by 2.00 mm.");
     assert!(words(WeldNotice::Edge(EdgeNotice::Drift { by: 3.0 })).contains("wider or narrower along the weld, by up to 3.00 mm"));
     assert!(words(WeldNotice::Stud(StudNotice::Tilted { degrees: 5.0 })).contains("leans 5.0°"));

@@ -1186,14 +1186,12 @@ fn standard(s: &mut Session, p: &Value) -> Result<Value> {
             doc.weld_standard = standard;
         }
         doc.accept_welds_by(limits);
-        // the welds whose limits come from elsewhere than before are built and judged by both
+        // the welds whose limits come from elsewhere than before, on either side, are built and
+        // judged by both
         let converted = s.converted_welds();
-        let welds = s
-            .doc
-            .welds
-            .iter()
-            .zip(&doc.welds)
-            .filter(|(old, new)| !new.suppressed && !converted.contains(&new.id) && old.settings.judged_by() != new.settings.judged_by());
+        let sides = |weld: &solidcraft_doc::weld::WeldRecord| [weld.settings.judged_by(), weld.settings.other_side_judged_by()];
+        let welds =
+            s.doc.welds.iter().zip(&doc.welds).filter(|(old, new)| !new.suppressed && !converted.contains(&new.id) && sides(old) != sides(new));
         let judged: Vec<u64> = welds.map(|(_, new)| new.id).collect();
         let before = judgements(s, &judged, CMD)?;
         *s.doc_mut() = doc;
@@ -1206,6 +1204,7 @@ fn standard(s: &mut Session, p: &Value) -> Result<Value> {
                 id: weld.id,
                 number: format!("W{}", weld.number),
                 limits: weld.settings.judged_by().map(str::to_owned),
+                other_side_limits: weld.settings.other_side_judged_by().map(str::to_owned),
                 out_of_tolerance: out,
                 why,
             })

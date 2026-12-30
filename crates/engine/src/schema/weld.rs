@@ -438,6 +438,68 @@ mod tests {
         assert!(changed["why"][0].as_str().unwrap().contains("past AWS D1.1:2025 7.21.3"), "{r}");
         s.execute("edit.undo", &json!({})).unwrap();
         assert_eq!(told(&mut s), before);
+        // An aluminium weld: 1 mm is past ISO 5817 level B, as from the symbols, and within ISO 10042's
+        // 1.6 mm (0.2 × 8) once ISO's limits are chosen by name.
+        let id = s.doc.welds[0].id;
+        s.execute("weld.edit", &json!({"ids":[id],"set":{"quality":"ISO 10042-B"}})).unwrap();
+        assert_eq!(told(&mut s), before);
+        let r = s.execute("weld.standard", &json!({"limits":"iso5817"})).unwrap();
+        let changed = &r["changed"][0];
+        assert_eq!((&changed["limits"], &changed["out_of_tolerance"], changed.get("why")), (&json!("ISO 10042 B"), &json!(false), None), "{r}");
+    }
+    /// #40780: a weld is judged on both sides. A tee bevelled from +x with a 4 mm fillet at the back:
+    /// under AWS symbols the groove weld is judged by ISO 5817 level B, from the symbols and by name, but
+    /// the fillet goes from AWS D1.1 to ISO 5817 level C. So the reply lists the weld, with what judges
+    /// each side and what the fillet is past there: its throat of 2.83 mm is under 3 mm.
+    #[test]
+    fn a_weld_whose_other_side_alone_is_judged_otherwise_is_listed() {
+        let mut s = Session::default();
+        s.execute("weld.standard", &json!({"standard":"aws_a2_4_2020"})).unwrap();
+        s.execute("solid.box", &json!({"length":60,"width":40,"height":8,"corner":[-30,-20,0],"operation":"new","body_name":"Base"})).unwrap();
+        s.execute("sketch.create", &json!({"plane":"XZ"})).unwrap();
+        // (the XZ plane's second axis points down)
+        let web = json!([[-6, -8], [-4, -8], [6, -20], [6, -40], [-6, -40], [-6, -8]]);
+        s.execute("sketch.line", &json!({"points":web})).unwrap();
+        s.execute("sketch.finish", &json!({})).unwrap();
+        s.execute("solid.extrude", &json!({"distance":20,"symmetric":true,"operation":"new","body_name":"Web"})).unwrap();
+        let pick = |s: &Session, name: &str, from: [f64; 3], dir: [f64; 3]| {
+            let hits = s.model.state().body(name).unwrap().body.face_hits_by_ray(from, dir).unwrap();
+            let hit = hits.into_iter().min_by(|a, b| a.distance.total_cmp(&b.distance)).unwrap();
+            json!({"face":hit.point,"body":name,"index":hit.face})
+        };
+        let down = [0.0, 0.0, -1.0];
+        let groove = [pick(&s, "Web", [20.0, 0.0, 14.0], [-1.0, 0.0, 0.0]), pick(&s, "Base", [20.0, 0.0, 50.0], down)];
+        let fillet = json!({"weld_type":"fillet","size":{"z":"4 mm"},"size_by_leg":true});
+        let weld = json!({"weld_type":"butt","groove":"bevel","face":"flat","size":{"h":"1 mm"},"both_sides":true,"other_side":fillet,
+            "picks":{"groove":groove}});
+        s.execute("weld.create", &weld).unwrap();
+        assert_eq!(told(&mut s)[0].0, "built");
+        let sides = |s: &Session| s.doc.welds.iter().map(|w| [w.settings.judged_by(), w.settings.other_side_judged_by()]).collect::<Vec<_>>();
+        assert_eq!(sides(&s), [[Some("ISO 5817 B"), Some("AWS D1.1")]]);
+        let r = s.execute("weld.standard", &json!({"limits":"iso5817"})).unwrap();
+        assert_eq!(sides(&s), [[Some("ISO 5817 B"), Some("ISO 5817 C")]]);
+        let changed = &r["changed"][0];
+        assert_eq!((&changed["limits"], &changed["other_side_limits"]), (&json!("ISO 5817 B"), &json!("ISO 5817 C")), "{r}");
+        let why = changed["why"].as_array().unwrap();
+        assert!(matches!(&why[..], [one] if one.as_str().unwrap().contains("2.83")) && changed["out_of_tolerance"] == true, "{r}");
+    }
+    /// #40780: an edge weld whose step is past the limit of its own level is out of it, though within the
+    /// last level's.
+    #[test]
+    fn an_edge_weld_is_judged_by_its_own_level() {
+        let mut s = Session::default();
+        s.execute("weld.standard", &json!({"standard":"aws_a2_4_2020"})).unwrap();
+        for (name, x, height) in [("Low", 0.0, 60.0), ("High", 3.0, 60.8)] {
+            s.execute("solid.box", &json!({"length":3,"width":120,"height":height,"corner":[x,0,0],"operation":"new","body_name":name})).unwrap();
+        }
+        let at = [3.0, 60.0, 60.0];
+        let edge = s.model.state().body("Low").unwrap().body.nearest_edge(at.into(), 1e-3).unwrap().unwrap().0;
+        let weld = json!({"weld_type":"edge","size":{"h":"2 mm"},"face":"convex","picks":{"line":[{"edge":at,"body":"Low","index":edge}]}});
+        s.execute("weld.create", &weld).unwrap();
+        let r = s.execute("weld.standard", &json!({"limits":"iso5817"})).unwrap();
+        let changed = &r["changed"][0];
+        assert_eq!((&changed["limits"], &changed["out_of_tolerance"]), (&json!("ISO 5817 C"), &json!(true)), "{r}");
+        assert!(changed["why"][0].as_str().unwrap().contains("past ISO 5817:2023 Table 1 row 3.1, level C"), "{r}");
     }
     /// #40780: the choice is the design's, so a weld made, edited or copied after it is judged by it
     /// too, and what the panel tries out as well.
@@ -2148,6 +2210,9 @@ pub struct WeldJudged {
     pub number: String,
     /// The document and level that judge it, or null with no limits chosen.
     pub limits: Option<String>,
+    /// The ones that judge its other side, where that is a weld of its own that they judge.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub other_side_limits: Option<String>,
     /// It is past a limit, or does not build by it.
     pub out_of_tolerance: bool,
     /// The limits it is past, in words, each with its document; or that it has none.

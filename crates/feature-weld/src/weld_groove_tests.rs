@@ -1176,6 +1176,17 @@ fn plates_not_level_are_judged_by_the_weld_s_own_document() {
         }
     }
     assert_eq!(got.notes_by(Family::Iso), got.notes());
+    // an aluminium weld accepted by ISO 10042: 0.2 × 8 = 1.6 mm at level B
+    for (drop, past) in [(1.0, false), (2.0, true)] {
+        let (parts, faces) = y_groove_dropped(drop);
+        let notes = weld(&parts, &faces, &flat()).unwrap().notes_by(Family::IsoAluminium);
+        let offset = offset_notes(&notes);
+        assert_eq!(offset.len(), usize::from(past), "{drop}: {notes:?}");
+        for note in offset {
+            let named = note.text.contains("past ISO 10042:2018 Table 1 row 3.1 (507), level B, 1.60 mm for plates 8.00 mm thick");
+            assert!(named && note.past_limit, "{note:?}");
+        }
+    }
 }
 
 /// T202: plates of different thickness (8 and 10, an I groove with a gap of 1) whose tops are 1 apart
@@ -1333,6 +1344,8 @@ fn a_lofted_groove_whose_end_opens_past_the_cap_builds_with_a_warning() {
     let notes = got.notes();
     assert!(notes.iter().any(|n| n.warning && n.text.starts_with(&want)), "{want}: {notes:?}");
     assert_eq!(notes.iter().filter(|n| n.text.starts_with("an end section opens")).count(), 1, "only the far end: {notes:?}");
+    // past the limit it names, so the weld counts as out of its limits; the drift it follows does not
+    assert!(notes.iter().all(|n| n.past_limit == n.text.starts_with("an end section opens")), "{notes:?}");
 }
 
 /// T216: parts turned and moved together give the weld turned and moved with them (the same body

@@ -282,10 +282,15 @@ fn bad_input_is_refused() {
 /// The weld along the seam between plates at x 0..3 and 3..6 (ends at z 0 and `second`), and the
 /// plates, compared before and after.
 fn on_two(second: f64, gap: f64, face: Option<EdgeFace>) -> Result<Edge> {
+    on_two_by(second, gap, face, &WeldSettings::default())
+}
+
+/// [`on_two`] with the weld's own `settings`.
+fn on_two_by(second: f64, gap: f64, face: Option<EdgeFace>, settings: &WeldSettings) -> Result<Edge> {
     let (a, b) = (plate(0.0, 3.0, 0.0), plate(3.0 + gap, 6.0 + gap, second));
     let (ra, rb) = (a.try_record().unwrap().clone(), b.try_record().unwrap().clone());
     let plates = [EdgePlate { body: &a, end: end(&a, 1.5, 15.0) }, EdgePlate { body: &b, end: end(&b, 4.5 + gap, 15.0) }];
-    let got = edge_weld_on(&plates, [3.0, 0.0, 0.0], &[SeamPiece::Line { to: [3.0, 30.0, 0.0] }], face, &WeldSettings::default(), Level::C);
+    let got = edge_weld_on(&plates, [3.0, 0.0, 0.0], &[SeamPiece::Line { to: [3.0, 30.0, 0.0] }], face, settings, Level::C);
     assert_eq!(a.try_record().unwrap(), &ra, "plate 1 changed");
     assert_eq!(b.try_record().unwrap(), &rb, "plate 2 changed");
     got
@@ -324,7 +329,7 @@ fn a_step_less_than_the_cap_is_filled_with_a_notice() {
     let e = on_two(-0.8, 0.0, None).unwrap();
     check(&e.body, "step");
     // ISO 5817 row 3.1 at level C on 3 thick plates: 0.2 + 0.15 t = 0.65 silent; level D's 0.95 not passed
-    assert!(matches!(e.notices[..], [EdgeNotice::Step { by, outside: None }] if (by - 0.8).abs() < 1e-9), "{:?}", e.notices);
+    assert!(matches!(e.notices[..], [EdgeNotice::Step { by, outside: None, .. }] if (by - 0.8).abs() < 1e-9), "{:?}", e.notices);
     // the cap stands on the lower end and never runs into the higher plate
     let higher = plate(0.0, 3.0, 0.0);
     let into = solidcraft_kernel::boolean(&e.body, &higher, BoolOp::Intersect).unwrap();
@@ -335,6 +340,40 @@ fn a_step_less_than_the_cap_is_filled_with_a_notice() {
 fn a_step_past_level_d_names_the_standard() {
     let e = on_two(-1.0, 0.0, None).unwrap();
     assert!(matches!(e.notices[..], [EdgeNotice::Step { outside: Some(s), .. }] if s.contains("ISO 5817")), "{:?}", e.notices);
+}
+
+/// #40780: a step is judged by the limit of the weld's own level, 0.65 mm at ISO 5817 level C on 3 mm
+/// plates, and by AWS D1.1's 0.3 mm (a tenth), not by level D's 0.95 mm, whose passing only names that
+/// limit. A silent band of the user's own changes when a step is told, not whether it is past the limit.
+/// With no limits chosen none is past any.
+#[test]
+fn a_step_is_judged_by_the_limit_of_the_weld_s_own_level() {
+    use crate::weld_acceptance::Acceptance::{AwsD11, FromSymbols, Iso5817};
+    let own = |silent: f64| [("misalignment".to_owned(), silent)].into_iter().collect();
+    let c = Some("ISO 5817:2023 Table 1 row 3.1, level C");
+    for (symbols, acceptance, silent, step, want) in [
+        ("iso2553_2019_a", FromSymbols, None, 0.6, None),
+        ("iso2553_2019_a", FromSymbols, None, 0.8, Some((c, false))),
+        ("iso2553_2019_a", FromSymbols, None, 1.0, Some((c, true))),
+        ("aws_a2_4_2020", Iso5817, None, 0.8, Some((c, false))),
+        ("aws_a2_4_2020", FromSymbols, None, 0.4, Some((Some("AWS D1.1:2025 7.21.3 (2000: 5.22.3)"), true))),
+        ("iso2553_2019_a", AwsD11, None, 0.4, Some((Some("AWS D1.1:2025 7.21.3 (2000: 5.22.3)"), true))),
+        ("iso2553_2019_a", FromSymbols, Some(0.1), 0.4, Some((None, false))),
+        ("iso2553_2019_a", FromSymbols, Some(0.1), 0.8, Some((c, false))),
+        ("jis_z_3021", FromSymbols, None, 0.8, Some((None, false))),
+    ] {
+        let mut settings = WeldSettings { symbol_standard: symbols.into(), acceptance, ..WeldSettings::default() };
+        settings.tolerances = silent.map(own).unwrap_or_default();
+        let e = on_two_by(-step, 0.0, None, &settings).unwrap();
+        let steps = e.notices.iter().filter_map(|n| match *n {
+            EdgeNotice::Step { limit, outside, .. } => Some((limit, outside.is_some())),
+            _ => None,
+        });
+        assert_eq!(steps.collect::<Vec<_>>(), want.into_iter().collect::<Vec<_>>(), "{symbols} {acceptance:?} {silent:?} {step}");
+        for n in e.notices {
+            assert_eq!(crate::weld_build::WeldNotice::Edge(n).past_limits(), matches!(n, EdgeNotice::Step { limit: Some(_), .. }), "{n:?}");
+        }
+    }
 }
 
 #[test]

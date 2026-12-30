@@ -108,7 +108,10 @@ design's fillet, groove and edge welds (`weld.standard` with `limits`): `from_sy
 takes the symbol standard's own, ISO 5817 for ISO 2553 and AWS D1.1 for AWS A2.4; `iso5817` and
 `aws_d1_1` name them whatever the symbols, for an ISO drawing whose welds are accepted by AWS D1.1 or
 the other way round. A quality of `ISO 10042-…` still picks ISO 10042's limits where ISO 5817's
-would judge. Under a symbol standard with no limits here a weld is built with the notice "No limits
+would judge. A groove weld is held to level B whatever its own, and `from_symbols` keeps ISO 5817
+for it under AWS symbols and for an ISO 10042 quality, as before there was a choice. So `aws_d1_1` in
+an AWS design, or `iso5817` with an ISO 10042 quality, can change how its groove welds are judged.
+Under a symbol standard with no limits here a weld is built with the notice "No limits
 chosen" and not judged; it never falls back to ISO 5817. A change judges the design's welds again:
 the reply's `changed` lists those judged otherwise, with the document and level and what they are
 past, and one undo step takes it back.

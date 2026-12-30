@@ -273,16 +273,21 @@ fn the_design_s_choice_picks_the_limits_whatever_the_symbols() {
         assert_eq!(serde_json::to_value(a).unwrap(), a.name());
     }
     assert_eq!((Acceptance::named("iso2553"), Acceptance::default()), (None, FromSymbols));
-    // a groove weld's plate offset is held to ISO 5817 level B under AWS symbols too, unless AWS D1.1
-    // is chosen
-    for (symbols, acceptance, by) in [
-        ("iso2553_2019_a", FromSymbols, Some("ISO 5817 B")),
-        ("aws_a2_4_2020", FromSymbols, Some("ISO 5817 B")),
-        ("aws_a2_4_2020", AwsD11, Some("AWS D1.1")),
-        ("jis_z_3021", FromSymbols, None),
+    // a groove weld's plate offset is held to ISO 5817 level B under AWS symbols and for an aluminium
+    // weld's quality too, unless its limits are chosen by name
+    for (symbols, quality, acceptance, by) in [
+        ("iso2553_2019_a", None, FromSymbols, Some("ISO 5817 B")),
+        ("iso2553_2019_a", aluminium, FromSymbols, Some("ISO 5817 B")),
+        ("iso2553_2019_a", aluminium, Iso5817, Some("ISO 10042 B")),
+        ("iso2553_2019_a", iso_b, Iso5817, Some("ISO 5817 B")),
+        ("aws_a2_4_2020", None, FromSymbols, Some("ISO 5817 B")),
+        ("aws_a2_4_2020", None, AwsD11, Some("AWS D1.1")),
+        ("jis_z_3021", None, FromSymbols, None),
+        ("jis_z_3021", aluminium, FromSymbols, None),
     ] {
-        let butt = WeldSettings { weld_type: "butt".into(), symbol_standard: symbols.into(), acceptance, ..WeldSettings::default() };
-        assert_eq!(butt.judged_by(), by, "{symbols} {acceptance:?}");
+        let quality = quality.map(str::to_owned);
+        let butt = WeldSettings { weld_type: "butt".into(), symbol_standard: symbols.into(), quality, acceptance, ..WeldSettings::default() };
+        assert_eq!(butt.judged_by(), by, "{symbols} {:?} {acceptance:?}", butt.quality);
     }
     // a type these limits don't judge names none, and none is asked for
     let spot = WeldSettings { weld_type: "spot".into(), acceptance: Iso5817, ..WeldSettings::default() };

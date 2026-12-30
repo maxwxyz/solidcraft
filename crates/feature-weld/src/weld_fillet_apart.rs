@@ -44,15 +44,16 @@ use solidcraft_kernel::{
 use crate::weld::WeldSettings;
 use crate::weld_groove::{ALLOWANCE, MARK_HEIGHT};
 use crate::weld_joints::{FoundJoint, JointKind, PartFace};
-use crate::weld_tolerance::{Band, Deviation, Joint, Level, Sizes};
+use crate::weld_tolerance::{Band, Deviation, Joint, Level, Sizes, tolerance};
 
 /// What [`fillet_weld_between`] tells the user about a weld that built (Q135).
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
 pub enum FilletNotice {
     /// The parts stand `largest` apart (`smallest` at the joint's other end), past the silent band
-    /// `band` of `standard`: both legs grew from `asked` to `legs`.
+    /// `band` of `standard`: both legs grew from `asked` to `legs`. `past_limit`: the gap is past the
+    /// standard's own limit at the weld's level, not only past a narrower silent band the user set.
     #[error("the parts stand up to {largest:.2} mm apart, past the {band:.2} mm {standard} allows: the legs grow from {asked:.2} to {legs:.2} mm")]
-    Gap { smallest: f64, largest: f64, band: f64, standard: &'static str, asked: f64, legs: f64 },
+    Gap { smallest: f64, largest: f64, band: f64, standard: &'static str, asked: f64, legs: f64, past_limit: bool },
     /// One part reaches `by` into the other at the joint, past the silent band: the weld stands
     /// on the outer faces, its legs from where they meet.
     #[error("one part reaches {by:.2} mm into the other: welded on the outer faces")]
@@ -150,12 +151,12 @@ pub fn fillet_weld_between_joints(
     let zone = profiles::zone_tolerance().map_err(|e| KernelError::Failed(format!("zone tolerance: {e}")))?;
     let widest = joints.iter().flat_map(|j| j.gap).fold(0.0, f64::max);
     // one silent band for the whole weld, so every bead grows alike: the tightest of the joints'
-    let mut silent = f64::INFINITY;
+    let (mut silent, mut limit) = (f64::INFINITY, f64::INFINITY);
     for j in joints {
-        let [gap, _] = bands(parts, j, legs, settings, level, zone)?;
-        silent = silent.min(gap.silent);
+        let ([gap, _], own) = bands(parts, j, legs, settings, level, zone)?;
+        (silent, limit) = (silent.min(gap.silent), limit.min(own));
     }
-    let group = Group { widest, silent };
+    let group = Group { widest, silent, limit };
     let beads = joints.iter().map(|j| bead(parts, j, legs, options, settings, level, Some(group), false)).collect::<Result<Vec<_>>>()?;
     let Some(first) = beads.first() else {
         return Err(FilletRefusal::Invalid("a fillet between two parts needs a joint"));
@@ -246,11 +247,12 @@ fn wrap(a: &Bead, b: &Bead, zone: f64) -> Result<Vec<Body>> {
 }
 
 /// The beads of one weld along several joints: the widest gap of them all and the tightest silent
-/// band, which size every bead alike.
+/// band, which size every bead alike, and the tightest limit of the standard, which judges them.
 #[derive(Clone, Copy)]
 struct Group {
     widest: f64,
     silent: f64,
+    limit: f64,
 }
 
 /// A joint's faces, checked: on the two parts, both planar; their outward normals.
@@ -269,8 +271,10 @@ fn joint_normals(parts: [&Body; 2], joint: &FoundJoint) -> Result<[[f64; 3]; 2]>
 }
 
 /// The root gap's and the overlap's bands `settings`' standard gives `joint` at `level` for
-/// `legs`, read at the thinner of its parts there (the zone tolerance where it gives none).
-fn bands(parts: [&Body; 2], joint: &FoundJoint, legs: f64, settings: &WeldSettings, level: Level, zone: f64) -> Result<[Band; 2]> {
+/// `legs`, read at the thinner of its parts there (the zone tolerance where it gives none), and the
+/// standard's own limit for the gap, whatever silent band the user set (infinite with no limits
+/// chosen).
+fn bands(parts: [&Body; 2], joint: &FoundJoint, legs: f64, settings: &WeldSettings, level: Level, zone: f64) -> Result<([Band; 2], f64)> {
     let [n, m] = joint_normals(parts, joint)?;
     let [on, rising] = joint.faces;
     let thickness = [thickness(parts[on.part], on.face, n, joint, zone)?, thickness(parts[rising.part], rising.face, m, joint, zone)?];
@@ -287,7 +291,9 @@ fn bands(parts: [&Body; 2], joint: &FoundJoint, legs: f64, settings: &WeldSettin
             user: false,
         })
     };
-    Ok([band(Deviation::Gap), band(Deviation::Overlap)])
+    let own = tolerance(settings.family(), Joint::Fillet, Deviation::Gap, sizes, level);
+    let limit = own.filter(|b| b.refused_past.is_some()).map_or(f64::INFINITY, |b| b.silent);
+    Ok(([band(Deviation::Gap), band(Deviation::Overlap)], limit))
 }
 
 /// One joint's bead. Its own gap is refused past the standard's limit; with a `group`, the legs
@@ -318,7 +324,7 @@ fn bead(
     let (smallest, own) = (g0.min(g1), g0.max(g1));
 
     // the root gap and an overlap, by the weld's standard
-    let [gap, overlap] = bands(parts, joint, legs, settings, level, zone)?;
+    let ([gap, overlap], limit) = bands(parts, joint, legs, settings, level, zone)?;
     let mut notices = Vec::new();
     let mut size = legs;
     // the standard's limit holds whatever silent band the user set, judged by the joint's own gap
@@ -327,10 +333,11 @@ fn bead(
     {
         return Err(FilletRefusal::GapPastStandard { gap: own, limit, standard: gap.last });
     }
-    let g = group.unwrap_or(Group { widest: own, silent: gap.silent });
+    let g = group.unwrap_or(Group { widest: own, silent: gap.silent, limit });
     if g.widest > g.silent.max(zone) {
         size = legs + g.widest;
-        notices.push(FilletNotice::Gap { smallest, largest: g.widest, band: g.silent, standard: gap.source, asked: legs, legs: size });
+        let past_limit = g.widest > g.limit.max(zone);
+        notices.push(FilletNotice::Gap { smallest, largest: g.widest, band: g.silent, standard: gap.source, asked: legs, legs: size, past_limit });
     }
     if -smallest > overlap.silent.max(zone) {
         notices.push(FilletNotice::Overlap { by: -smallest });

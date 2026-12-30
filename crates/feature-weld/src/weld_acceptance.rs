@@ -67,10 +67,11 @@ impl WeldSettings {
     }
 
     /// The family a groove weld's plate offset and concave face are judged by: [`Self::family`], but
-    /// where the symbols decide an AWS weld keeps ISO 5817's, as it was always told.
+    /// where the symbols decide an AWS weld and one whose quality names ISO 10042 keep ISO 5817's, as
+    /// they were always told.
     pub(crate) fn groove_family(&self) -> Family {
         match self.family() {
-            Family::Aws if self.acceptance.is_from_symbols() => Family::Iso,
+            Family::Aws | Family::IsoAluminium if self.acceptance.is_from_symbols() => Family::Iso,
             family => family,
         }
     }
@@ -90,7 +91,8 @@ impl WeldSettings {
         if self.weld_type == "butt" {
             // (its plate offset is held to level B whatever its own level)
             return match self.groove_family() {
-                Family::Iso | Family::IsoAluminium => Some("ISO 5817 B"),
+                Family::Iso => Some("ISO 5817 B"),
+                Family::IsoAluminium => Some("ISO 10042 B"),
                 Family::Aws => Some("AWS D1.1"),
                 Family::NoLimits => None,
             };
@@ -106,5 +108,10 @@ impl WeldSettings {
             Family::Aws => Some("AWS D1.1"),
             Family::NoLimits => None,
         }
+    }
+
+    /// [`Self::judged_by`] of the other side, where it is a weld of its own ([`Self::other_side`]).
+    pub fn other_side_judged_by(&self) -> Option<&'static str> {
+        self.other_settings()?.judged_by()
     }
 }

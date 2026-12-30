@@ -637,6 +637,7 @@ fn whole_joint(picks: [&GroovePick<'_>; 2], options: &FillOptions, to_part_end: 
     weld.own.push(WeldNote {
         text: format!("a part ends before the other along the joint: the weld stops there, {built:.2} mm of the joint's {length:.2} mm"),
         warning: false,
+        past_limit: false,
     });
     Ok(weld)
 }
@@ -1449,6 +1450,7 @@ fn build(
                              (AWS D1.1:2025 7.21.4.2: twice the thinner plate, at most 20 mm)"
                         ),
                         warning: true,
+                        past_limit: true,
                     });
                 }
                 let [x, y, z] = end.at(Vec2::new(0.0, 0.0), u);
@@ -1460,6 +1462,7 @@ fn build(
                      one section: the weld follows it from end to end"
                 ),
                 warning: false,
+                past_limit: false,
             });
             loft_regions(&sections)?
         }
@@ -1526,28 +1529,25 @@ pub struct PlateOffset {
     tol: f64,
 }
 
-/// What a note of an offset past its limit says before it names the limit's document.
-const MISALIGNED: &str = "linear misalignment (ISO 6520-1 no. 507) past ";
-/// How a note ends on a groove its weld does not fill, all along it, under ISO 5817.
-const UNDERFILLED: &str = "that ISO 5817 permits at no quality level (Table 1, no. 1.14 allows it only as short imperfections)";
-
 impl PlateOffset {
     /// The notice where the offset is past the limit of `family`: ISO 5817's at level B
-    /// ([`misalignment_limit`]), or AWS D1.1's. None with no limits chosen.
+    /// ([`misalignment_limit`]), ISO 10042's at level B, or AWS D1.1's. None with no limits chosen.
     fn note(&self, family: Family) -> Option<WeldNote> {
         let Self { by, thickness: t, tol } = *self;
+        let band = || tolerance(family, weld_tolerance::Joint::Butt, Deviation::Misalignment, Sizes { t, ..Sizes::default() }, Level::B);
         let (limit, document) = match family {
-            Family::Iso | Family::IsoAluminium => (misalignment_limit(t), "ISO 5817 level B"),
-            Family::Aws => {
-                let sizes = Sizes { t, ..Sizes::default() };
-                let band = tolerance(family, weld_tolerance::Joint::Butt, Deviation::Misalignment, sizes, Level::default())?;
-                (band.outside?, band.last)
-            }
+            Family::Iso => (misalignment_limit(t), "ISO 5817 level B"),
+            // (AWS D1.1 has one limit, whatever the level)
+            Family::IsoAluminium | Family::Aws => band().map(|b| (b.silent, b.source))?,
             Family::NoLimits => return None,
         };
         (by > limit + tol).then(|| WeldNote {
-            text: format!("the plates are offset by {by:.2} mm on the arrow side: {MISALIGNED}{document}, {limit:.2} mm for plates {t:.2} mm thick"),
+            text: format!(
+                "the plates are offset by {by:.2} mm on the arrow side: linear misalignment (ISO 6520-1 no. 507) past {document}, {limit:.2} mm \
+                 for plates {t:.2} mm thick"
+            ),
             warning: false,
+            past_limit: true,
         })
     }
 }
@@ -1793,13 +1793,9 @@ pub struct WeldNote {
     /// surface all along the weld: on the weld face an incompletely filled groove that ISO 5817
     /// permits at no quality level, on the root side root concavity, see [`weld_note`]).
     pub warning: bool,
-}
-
-impl WeldNote {
-    /// Whether the note says the weld is past a limit it is accepted by.
-    pub(crate) fn past_limits(&self) -> bool {
-        self.text.contains(MISALIGNED) || self.text.ends_with(UNDERFILLED)
-    }
+    /// Whether the note says the weld is past a limit it is accepted by; not judged where no limits
+    /// are chosen ([`crate::weld_build::WeldNotice::past_limits`]).
+    pub past_limit: bool,
 }
 
 impl GrooveWeld {
@@ -1842,10 +1838,15 @@ fn face_name(side: FillSide) -> &'static str {
 /// plate thickness and quality level, all along a weld at some of them: still a warning, but not
 /// called 511 and not said to fail every level (CodeRabbit on #22033).
 /// Accepted by another document (`family`), the dip is still told, but ISO 5817 is not named; no AWS
-/// D1.1 limit for it is held here.
+/// D1.1 or ISO 10042 limit for it is held here.
 pub(crate) fn weld_note(note: &FillNote, zone: f64, family: Family) -> WeldNote {
-    let iso = matches!(family, Family::Iso | Family::IsoAluminium);
-    let elsewhere = if family == Family::Aws { "; SolidCraft holds no AWS D1.1 limit for it" } else { "" };
+    let iso = family == Family::Iso;
+    let elsewhere = match family {
+        Family::Aws => "; SolidCraft holds no AWS D1.1 limit for it",
+        Family::IsoAluminium => "; SolidCraft holds no ISO 10042 limit for it",
+        Family::Iso | Family::NoLimits => "",
+    };
+    let mut past_limit = false;
     let (text, warning) = match *note {
         FillNote::DeeperThanChannel { asked, channel } => {
             (format!("a depth of {asked:.2} mm is deeper than the groove ({channel:.2} mm): the whole groove is filled"), false)
@@ -1865,22 +1866,23 @@ pub(crate) fn weld_note(note: &FillNote, zone: f64, family: Family) -> WeldNote 
             ),
             true,
         ),
-        FillNote::BelowToes { side, depth, below: [left, right], .. } if left > zone || right > zone => (
-            format!(
+        FillNote::BelowToes { side, depth, below: [left, right], .. } if left > zone || right > zone => {
+            past_limit = iso;
+            let text = format!(
                 "the concave {} dips {depth:.2} mm below the chord, {left:.2} mm below the left plate's surface and {right:.2} mm \
                  below the right one's, all along the weld: an incompletely filled groove (ISO 6520-1 no. 511){}",
                 face_name(side),
-                if iso { format!(" {UNDERFILLED}") } else { elsewhere.to_owned() }
-            ),
-            true,
-        ),
+                if iso { " that ISO 5817 permits at no quality level (Table 1, no. 1.14 allows it only as short imperfections)" } else { elsewhere }
+            );
+            (text, true)
+        }
         FillNote::BelowToes { side, depth, .. } => {
             (format!("the concave {} dips {depth:.2} mm below the chord, not below either plate's surface", face_name(side)), false)
         }
         // shortcut: a note the kernel adds later shows in its own words until it gets weld words
         _ => (format!("{note:?}"), false),
     };
-    WeldNote { text, warning }
+    WeldNote { text, warning, past_limit }
 }
 
 /// Why a fill is refused, in weld words, with the size that builds where there is one.

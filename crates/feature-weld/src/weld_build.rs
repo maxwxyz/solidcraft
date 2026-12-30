@@ -427,7 +427,7 @@ impl WeldNotice {
                 }
                 Some(format!("{text}."))
             }
-            Self::FilletApart(crate::weld_fillet_apart::FilletNotice::Gap { smallest, largest, band, standard, asked, legs }) => Some(format!(
+            Self::FilletApart(crate::weld_fillet_apart::FilletNotice::Gap { smallest, largest, band, standard, asked, legs, .. }) => Some(format!(
                 "The parts stand {smallest:.2} to {largest:.2} mm apart along the joint, past {band:.2} mm ({standard}): both legs grow by the gap, from {asked:.2} to {legs:.2} mm."
             )),
             Self::FilletApart(crate::weld_fillet_apart::FilletNotice::Overlap { by }) => {
@@ -441,7 +441,7 @@ impl WeldNotice {
             }
             Self::Stud(StudNotice::Gap { by }) => Some(format!("The stud's foot stands {by:.2} mm off the face: the collar bridges the gap.")),
             Self::Stud(StudNotice::Sunk { by }) => Some(format!("The stud's foot is sunk {by:.2} mm into the face: the collar is built on the face.")),
-            Self::Edge(EdgeNotice::Step { by, outside }) => Some(match outside {
+            Self::Edge(EdgeNotice::Step { by, outside, limit }) => Some(match outside.or(*limit) {
                 Some(source) => format!("The plates' ends lie {by:.2} mm apart, past {source}: the cap stands on the lowest and fills the step."),
                 None => format!("The plates' ends lie {by:.2} mm apart: the cap stands on the lowest and fills the step."),
             }),
@@ -633,7 +633,7 @@ impl std::fmt::Display for WeldNotice {
                 }
                 // where a corner is, for the Weld panel to draw: no words of its own
                 EdgeNotice::Corner { .. } => Ok(()),
-                EdgeNotice::Step { by, outside } => match outside {
+                EdgeNotice::Step { by, outside, limit } => match outside.or(*limit) {
                     Some(source) => {
                         write!(f, "the plates' ends lie {by:.2} mm apart: the cap stands on the lowest and fills the step, past {source}'s limit")
                     }
@@ -832,9 +832,9 @@ impl WeldNotice {
                     | Fillet::LegUnderMinimum { .. }
                     | Fillet::LegPastEdge { .. }
             ),
-            Self::FilletApart(n) => matches!(n, crate::weld_fillet_apart::FilletNotice::Gap { .. }),
-            Self::Edge(n) => matches!(n, EdgeNotice::Step { outside: Some(_), .. }),
-            Self::Groove(note) => note.past_limits(),
+            Self::FilletApart(n) => matches!(n, crate::weld_fillet_apart::FilletNotice::Gap { past_limit: true, .. }),
+            Self::Edge(n) => matches!(n, EdgeNotice::Step { limit: Some(_), .. }),
+            Self::Groove(note) => note.past_limit,
             _ => false,
         }
     }
@@ -3385,7 +3385,7 @@ fn flare(s: &WeldSettings, parts: &[(&str, &Body)]) -> Result<BuiltWeld> {
                     "the rounds stand {:.2} mm apart, past {:.2} mm{past}: filled to where they come nearest and closed flat across the gap",
                     v.gap, band.silent
                 );
-                notices.push(WeldNotice::Groove(WeldNote { text, warning: false }));
+                notices.push(WeldNotice::Groove(WeldNote { text, warning: false, past_limit: !past.is_empty() }));
             }
             v.bead.body
         } else {
@@ -5128,6 +5128,8 @@ fn fillet_side(
     // the prisms of runs meeting at a corner, left to the general builder
     // (and how many picks made none)
     let (mut met, mut met_left): (Vec<Body>, usize) = (Vec::new(), 0);
+    // what the prisms' joints tell of their sizes and faces, where the prisms are the bead
+    let mut quick_told: Vec<WeldNotice> = Vec::new();
     let mut picks = picks;
     // (all around: the general builder, which wraps the corners the separate prisms leave open;
     // a face on each half is that builder's too, the prisms have one arc)
@@ -5163,20 +5165,20 @@ fn fillet_side(
                 quick_fillet(pick, parts, fitted, face, run_out).map(|body| (body, k))
             };
             let made: Vec<Option<(Body, f64)>> = quick_picks.iter().map(quick).collect();
-            // a concave face taking a joint's throat below its legs' (#24180 W21), told as the
-            // general builder tells it (the faces' angle: 180° less the angle of their normals)
+            // a concave face taking a joint's throat below its legs' (#24180 W21), a convex one too
+            // high and a size under or over the standard's, told as the general builder tells them
+            // (the faces' angle: 180° less the angle of their normals)
             let (family, own) = (s.family(), s.tolerances.get(Deviation::Concavity.key()).copied());
-            let concavity_span = solidcraft_profile::span("weld", "fillet_quick_concavity");
-            let short: Vec<WeldNotice> = quick_picks
-                .iter()
-                .zip(&made)
-                .enumerate()
-                .filter_map(|(i, (pick, made))| {
-                    let (_, on) = joint_faces(pick, parts)?;
-                    let angle = std::f64::consts::PI - dot(on[0].2, on[1].2).clamp(-1.0, 1.0).det_acos();
-                    crate::weld_fillet::concavity_told(family, level, own, scaled(made.as_ref()?.1), face, angle, i + 1).map(WeldNotice::Fillet)
-                })
-                .collect();
+            let sizes_span = solidcraft_profile::span("weld", "fillet_quick_sizes");
+            let of_joint = |i: usize, pick: &FilletPick, made: &Option<(Body, f64)>| -> Option<Vec<WeldNotice>> {
+                let (size, (_, on)) = (scaled(made.as_ref()?.1), joint_faces(pick, parts)?);
+                let angle = std::f64::consts::PI - dot(on[0].2, on[1].2).clamp(-1.0, 1.0).det_acos();
+                let mut told: Vec<_> = crate::weld_fillet::concavity_told(family, level, own, size, face, angle, i + 1).into_iter().collect();
+                let faces = on.map(|(part, face, _)| (parts[part].1, face));
+                told.extend(crate::weld_fillet::sizes_told((family, level), size, face, angle, i + 1, faces));
+                Some(told.into_iter().map(WeldNotice::Fillet).collect())
+            };
+            quick_told = quick_picks.iter().zip(&made).enumerate().filter_map(|(i, (pick, made))| of_joint(i, pick, made)).flatten().collect();
             // a hole under a toe (#24180 W19 item 2), told as the general builder tells it
             let holes = |made: &[Option<(Body, f64)>]| -> Vec<WeldNotice> {
                 // the joints' own parts only (`used`), not every part of the model
@@ -5208,7 +5210,7 @@ fn fillet_side(
                     })
                     .collect()
             };
-            drop(concavity_span);
+            drop(sizes_span);
             // runs meeting at a corner (a cover's edges all round, SM47): the general builder,
             // which closes the corner the square-ended prisms leave open
             // (kept to fall back on where that builder refuses)
@@ -5237,7 +5239,7 @@ fn fillet_side(
                 let done_picks: Vec<FilletPick> = done.iter().map(|(pick, _)| *pick).collect();
                 let share = done.iter().filter_map(|(_, made)| made.as_ref().map(|(_, k)| *k)).fold(1.0, f64::min);
                 quick_bodies = done.into_iter().filter_map(|(_, made)| made.map(|(body, _)| body)).collect();
-                let mut notices = short;
+                let mut notices = std::mem::take(&mut quick_told);
                 notices.extend(holed);
                 if share < 1.0 {
                     notices.push(WeldNotice::SizeReduced { share });
@@ -5449,12 +5451,15 @@ fn fillet_side(
     // (a rounded corner next to a straight side, turned and read back, builds only smaller: pg2-5c)
     if built.is_err() && !quick_bodies.is_empty() {
         let count = quick_left.unwrap_or(skipped + picks.len());
-        return Ok((BuiltWeld { bodies: quick_bodies, notices: vec![WeldNotice::PicksSkipped { count }] }, None));
+        quick_told.push(WeldNotice::PicksSkipped { count });
+        return Ok((BuiltWeld { bodies: quick_bodies, notices: quick_told }, None));
     }
     // runs meeting at a corner the general builder refuses: their prisms, square-ended, as before
     if built.is_err() && !met.is_empty() {
-        let notices = if skipped + met_left > 0 { vec![WeldNotice::PicksSkipped { count: skipped + met_left }] } else { Vec::new() };
-        return Ok((BuiltWeld { bodies: met, notices }, None));
+        if skipped + met_left > 0 {
+            quick_told.push(WeldNotice::PicksSkipped { count: skipped + met_left });
+        }
+        return Ok((BuiltWeld { bodies: met, notices: quick_told }, None));
     }
     if built.is_err()
         && let Some(refused) = sheet_refused
