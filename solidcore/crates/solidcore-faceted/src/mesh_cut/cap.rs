@@ -512,7 +512,16 @@ mod tests {
                 rims: vec![rim(&outline, 0), rim(&turned, 4)],
             };
             let capped = cap(&mut touched, [0., 0., 1.], 1000, || false, ears).unwrap();
-            let covered = area(touched.positive.as_ref().unwrap(), capped.added).abs();
+            // Without a sign, so that two caps over each other don't cancel out.
+            let piece = touched.positive.as_ref().unwrap();
+            let covered: f64 = piece
+                .triangles
+                .iter()
+                .map(|t| {
+                    let [a, b, c] = t.map(|i| Vec3::from(piece.positions[i as usize]));
+                    (b - a).cross(c - a).z.abs() / 2.0
+                })
+                .sum();
             if capped.added == 0 {
                 let unclear = vec![(0, Uncapped::Unclear), (1, Uncapped::Unclear)];
                 assert_eq!(capped.open, unclear, "start {start}");
