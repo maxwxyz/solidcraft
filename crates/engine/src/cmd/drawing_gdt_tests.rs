@@ -1197,12 +1197,20 @@ fn a_frame_that_another_one_makes_useless_is_advised() {
         zone.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
         frame(&size, "position", zone)
     };
+    let filtered = |mm: f64, parameter: Value| {
+        let filters = json!([{"kind": "gaussian", "owner": "feature", "parameters": [parameter]}]);
+        frame(&top, "flatness", json!({"tolerance_mm": mm, "filters": filters}))
+    };
     // Two frames, whether the second is on another plane, and which of them is advised of.
     let rows: Vec<(Value, Value, bool, Option<usize>)> = vec![
         (flat(0.1), flat(0.02), false, Some(0)),
         (flat(0.02), flat(0.1), false, Some(1)),
         (flat(0.02), flat(0.1), true, Some(1)),
         (flat(0.1), flat(0.1), false, Some(1)),
+        // One cutoff written in two units, another cutoff, and none.
+        (filtered(0.1, json!({"um": 800.0})), filtered(0.02, json!({"mm": 0.8})), false, Some(0)),
+        (filtered(0.1, json!({"um": 800.0})), filtered(0.02, json!({"mm": 2.5})), false, None),
+        (filtered(0.1, json!({"um": 800.0})), flat(0.02), false, None),
         (flat(0.1), frame(&json!({"face": [60, 20, 0]}), "flatness", json!({"tolerance_mm": 0.02})), false, None),
         (flat(0.1), frame(&top, "parallelism", json!({"tolerance_mm": 0.02, "datums": to(&["A"])})), false, None),
         (frame(&top, "surface_profile", json!({"datums": to(&["A"])})), frame(&top, "surface_profile", json!({"tolerance_mm": 0.02})), false, None),
@@ -1218,6 +1226,7 @@ fn a_frame_that_another_one_makes_useless_is_advised() {
     ];
     for (first, second, elsewhere, wanted) in rows {
         let row = format!("{first} then {second}, on another plane: {elsewhere}");
+        let [first_mm, second_mm] = [&first, &second].map(|frame| frame["tolerance_mm"].as_f64());
         let mut s = model_fixture();
         let [front, side] = ["front", "right"].map(|view| run(&mut s, "annotation.plane.add", json!({"on": {"view": view}}))["plane"].clone());
         for at in [[40, 20, 0], [0, 20, 15]] {
@@ -1239,6 +1248,10 @@ fn a_frame_that_another_one_makes_useless_is_advised() {
                 advice["why"].as_str().unwrap().starts_with(&format!("frame {} (", frames[1 - at])),
                 "{row}: it names the one that decides: {advice}"
             );
+            // Of two values the tighter one stays; of equal ones either can go.
+            let equal = first_mm == second_mm;
+            let which = if equal { "delete one of the two with".to_owned() } else { format!("delete frame {} with", frames[at]) };
+            assert!(advice["fix"].as_str().unwrap().starts_with(&which), "{row}: {advice}");
         }
     }
 }
@@ -1341,6 +1354,33 @@ fn frames_of_two_configurations_are_not_advised_of_as_one_said_twice() {
     assert_eq!(advised(&checked), vec![("repeated_control".to_owned(), frames[2].clone())], "{checked}");
     let why = checked["advisories"][0]["why"].as_str().unwrap();
     assert!(why.starts_with(&format!("frame {} (", frames[1].as_str().unwrap())), "the tighter one of its own configuration: {why}");
+}
+
+/// A motion study can put a view in another configuration too (#36558): its frame isn't compared with one
+/// on the design as it is. A study that only moves parts, or an exploded view, shows the same faces.
+#[test]
+fn a_view_whose_study_sets_a_configuration_is_not_advised_of_with_the_design() {
+    let mut s = model_fixture();
+    run(&mut s, "config.configure", json!({"params": [], "features": ["Hole"]}));
+    run(&mut s, "config.row", json!({"name": "Plain", "values": {"suppress:Hole": true}}));
+    run(&mut s, "motion.study", json!({"name": "Sets", "steps": 10, "configs": [{"step": 0, "config": "Plain"}]}));
+    run(&mut s, "motion.study", json!({"name": "Moves", "steps": 10, "configs": []}));
+    run(&mut s, "drawing.create", json!({}));
+    let mut flat = |study: Option<&str>, mm: f64| {
+        let view = json!({"sheet": "Sheet 1", "view": "front", "scale": "1:1", "position_mm": [100, 80]});
+        let view = run(&mut s, "drawing.view.base", view)["view"].clone();
+        if let Some(study) = study {
+            run(&mut s, "drawing.view.edit", json!({"view": view, "set": {"pose": {"study": study, "step": 5}}}));
+        }
+        let flat = json!({"view": view, "controls": {"edge": [20, 0, 30]}, "at": [20, 45], "characteristic": "flatness", "tolerance_mm": mm});
+        run(&mut s, FRAME_ADD, flat)["frame"].clone()
+    };
+    let (_, design) = (flat(Some("Sets"), 0.02), flat(None, 0.1));
+    let moves = flat(Some("Moves"), 0.3);
+    let checked = run(&mut s, "drawing.check", json!({}));
+    assert_eq!(advised(&checked), vec![("repeated_control".to_owned(), moves)], "{checked}");
+    let why = checked["advisories"][0]["why"].as_str().unwrap();
+    assert!(why.starts_with(&format!("frame {} (", design.as_str().unwrap())), "the design's own: {why}");
 }
 
 /// #36558: a line drawn between two projected corners is no edge of the model, so the step between them

@@ -7,7 +7,7 @@
 
 use std::collections::BTreeMap;
 
-use solidcraft_doc::annotations::FlatnessFilter;
+use solidcraft_doc::annotations::{FlatnessFilter, same_filters};
 use solidcraft_doc::drawing::dimension::{ReferenceShape, Status};
 use solidcraft_geom::gdt::{Characteristic, DatumReference, Zone, ZoneShape};
 
@@ -66,28 +66,35 @@ impl Requirement<'_> {
             && self.zone.material == other.zone.material
             && self.zone.projected_height_mm == other.zone.projected_height_mm
             && self.references == other.references
-            && self.filters.len() == other.filters.len()
-            && self.filters.iter().all(|filter| other.filters.contains(filter))
+            && same_filters(self.filters, other.filters)
             && self.on.is(&other.on)
             && way != Way::Untold
             && (way != Way::OfHost || self.host == other.host)
     }
 }
 
-/// Each of `frames` that has no effect beside another one, by its id, and why: of those that ask the same
+/// Why a frame has no effect, and whether the one that decides has the same value, so that either could go.
+pub(super) struct Repeated {
+    pub why: String,
+    pub equal: bool,
+}
+
+/// Each of `frames` that has no effect beside another one, by its id: of those that ask the same
 /// ([`Requirement::asks_as`]) the smallest zone decides, and of equal ones the first in `frames`.
-pub(super) fn repeated(frames: &[Requirement]) -> BTreeMap<u64, String> {
+pub(super) fn repeated(frames: &[Requirement]) -> BTreeMap<u64, Repeated> {
     let decides = |at: usize, frame: &Requirement| {
         let others = frames.iter().enumerate().filter(|(other, peer)| *other != at && frame.asks_as(peer));
         let before = others.filter(|(other, peer)| (peer.zone.value_mm, *other) < (frame.zone.value_mm, at));
         before.min_by(|(a, one), (b, two)| one.zone.value_mm.total_cmp(&two.zone.value_mm).then(a.cmp(b))).map(|(_, peer)| peer)
     };
     let why = |frame: &Requirement, by: &Requirement| {
-        if by.zone.value_mm < frame.zone.value_mm {
-            format!("{} asks the same of this feature with a smaller zone, so this frame has no effect", by.name)
+        let equal = by.zone.value_mm == frame.zone.value_mm;
+        let why = if equal {
+            "already asks the same of this feature"
         } else {
-            format!("{} already asks the same of this feature", by.name)
-        }
+            "asks the same of this feature with a smaller zone, so this frame has no effect"
+        };
+        Repeated { why: format!("{} {why}", by.name), equal }
     };
     frames.iter().enumerate().filter_map(|(at, frame)| Some((frame.frame, why(frame, decides(at, frame)?)))).collect()
 }
@@ -121,21 +128,23 @@ pub(super) fn of_model(s: &Session, component: Option<u64>) -> Vec<AdvisoryResul
             });
         }
     }
-    let repeated: BTreeMap<u64, BTreeMap<u64, String>> = frames.iter().map(|(component, frames)| (*component, repeated(frames))).collect();
+    let repeated: BTreeMap<u64, BTreeMap<u64, Repeated>> = frames.iter().map(|(component, frames)| (*component, repeated(frames))).collect();
     let mut out = Vec::new();
     for plane in planes() {
-        let mut add = |kind: AdvisoryKind, record: &str, id: serde_json::Value, why: String, fix: &str| {
+        let mut add = |kind: AdvisoryKind, record: &str, id: serde_json::Value, why: String, fix: String| {
             let object = CheckedRecord { kind: record.into(), id };
-            out.push(AdvisoryResult { kind, object, plane: plane.id, component: plane.component, why, fix: fix.into() });
+            out.push(AdvisoryResult { kind, object, plane: plane.id, component: plane.component, why, fix });
         };
         for datum in plane.datums.iter().filter(|d| annotations.frames_naming(plane.component, &d.letters).is_empty()) {
             let why = format!("no frame of component {} names datum {}", plane.component, datum.letters);
             let fix = "name it in a frame with annotation.frame.edit {frame, set: {datums}}, or delete it with annotation.datum.delete";
-            add(AdvisoryKind::UnusedDatum, "datum", datum.id.into(), why, fix);
+            add(AdvisoryKind::UnusedDatum, "datum", datum.id.into(), why, fix.into());
         }
         for frame in &plane.frames {
-            if let Some(why) = repeated.get(&plane.component).and_then(|of| of.get(&frame.id)) {
-                let fix = "delete one of the two with annotation.frame.delete, or change what this one asks with annotation.frame.edit";
+            if let Some(Repeated { why, equal }) = repeated.get(&plane.component).and_then(|of| of.get(&frame.id)) {
+                // The one that decides stays: without it the part could be made to the wider value.
+                let which = if *equal { "one of the two".to_owned() } else { format!("frame {}", frame.id) };
+                let fix = format!("delete {which} with annotation.frame.delete, or change what this one asks with annotation.frame.edit");
                 add(AdvisoryKind::RepeatedControl, "frame", frame.id.into(), why.clone(), fix);
             }
         }

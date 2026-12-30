@@ -197,6 +197,12 @@ impl FilterParameter {
     }
 }
 
+/// Whether `a` and `b` declare the same measurement conditions, whichever unit each value is written in.
+pub fn same_filters(a: &[FlatnessFilter], b: &[FlatnessFilter]) -> bool {
+    // Each owner occurs at most once. Only the parameters within its declaration are ordered.
+    a.len() == b.len() && a.iter().all(|a| b.iter().any(|b| a.equivalent(b)))
+}
+
 /// A declaration about the supplied measurements. The point checker never filters them.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
@@ -264,8 +270,7 @@ impl FlatnessCheck {
 
 impl ModelFrame {
     pub fn matches_filters(&self, filters: &[FlatnessFilter]) -> bool {
-        // Each owner occurs at most once. Only the parameters within its declaration are ordered.
-        self.filters.len() == filters.len() && self.filters.iter().all(|a| filters.iter().any(|b| a.equivalent(b)))
+        same_filters(&self.filters, filters)
     }
 
     /// The frame as [`gdt`] reads it, in `standard`.

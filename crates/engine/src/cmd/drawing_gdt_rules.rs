@@ -355,7 +355,8 @@ pub(super) struct Advice {
 /// What the frames and datum features of `d` say twice or for nothing, by the rules of
 /// [`super::annotation_advice`]: of the frames in views that `read` says the check reads. Views of one
 /// configuration are compared with each other, whichever sheet they are on, and never with those of
-/// another, where a face can have other tolerances.
+/// another, where a face can have other tolerances. A view in a motion study that sets a configuration
+/// or a parameter shows another model too, and is compared with views in the same step.
 pub(super) fn advice(s: &Session, d: &Drawing, read: impl Fn(u64) -> bool) -> Vec<Advice> {
     let mut out = Vec::new();
     for datum in d.datum_features.iter().filter(|datum| d.frames_naming(&datum.letters).is_empty()) {
@@ -363,14 +364,14 @@ pub(super) fn advice(s: &Session, d: &Drawing, read: impl Fn(u64) -> bool) -> Ve
         out.push(Advice { kind: AdvisoryKind::UnusedDatum, object: (CheckedKind::DatumFeature, datum.id), view: datum.view, why });
     }
     let mut sessions = ViewSessions::new(s);
-    // By configuration, each told on its own view.
-    let mut frames: BTreeMap<Option<u64>, Vec<(&FeatureFrame, Subject)>> = BTreeMap::new();
+    // By the model its view shows, each told on its own view.
+    let mut frames: BTreeMap<_, Vec<(&FeatureFrame, Subject)>> = BTreeMap::new();
     for frame in d.feature_frames.iter().filter(|frame| d.check_frame(frame).is_ok()) {
         let Ok(view) = d.resolve_view(frame.view) else { continue };
-        let configuration = sessions.choice(&view).configuration();
+        let shows = sessions.choice(&view).model_state();
         let Ok(on) = sessions.of(&view) else { continue };
         if matches!(on.doc.resolve_controls(&on.model, d, &frame.controls).0, Status::Ok) {
-            frames.entry(configuration).or_default().push((frame, subject(on, d, frame.view, &frame.controls)));
+            frames.entry(shows).or_default().push((frame, subject(on, d, frame.view, &frame.controls)));
         }
     }
     if frames.is_empty() {
@@ -399,8 +400,9 @@ pub(super) fn advice(s: &Session, d: &Drawing, read: impl Fn(u64) -> bool) -> Ve
             .collect();
         let mut repeated = repeated(&asked);
         for (frame, _) in &frames {
-            if let Some(why) = repeated.remove(&frame.id).filter(|_| read(frame.view)) {
-                out.push(Advice { kind: AdvisoryKind::RepeatedControl, object: (CheckedKind::FeatureFrame, frame.id), view: frame.view, why });
+            if let Some(found) = repeated.remove(&frame.id).filter(|_| read(frame.view)) {
+                let object = (CheckedKind::FeatureFrame, frame.id);
+                out.push(Advice { kind: AdvisoryKind::RepeatedControl, object, view: frame.view, why: found.why });
             }
         }
     }

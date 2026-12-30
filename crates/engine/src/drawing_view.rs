@@ -556,9 +556,10 @@ fn pose_key(pose: &Pose) -> (Vec<(u64, Vec<u64>)>, Option<StudyStep>) {
 }
 
 impl Choice {
-    /// The row of the design's table it draws, when that isn't the design as it is.
-    pub fn configuration(&self) -> Option<u64> {
-        self.configuration
+    /// What of it changes the model itself, and not only where its parts are: its configuration row, and its
+    /// study step when the study sets configurations or parameters ([`Choice::evaluates`]).
+    pub fn model_state(&self) -> (Option<u64>, Option<StudyStep>) {
+        (self.configuration, self.study.filter(|_| self.study_evaluates))
     }
 
     /// What saved view `view` draws, as it saves it. The key of the session it draws from is
