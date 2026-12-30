@@ -7,7 +7,7 @@ use crate::lineage::{Lineage, Operand};
 use crate::sheet;
 use crate::{EmbossFace, RibEndMode, RibThicknessAt};
 use cad_geom::det::DetMath;
-use cad_geom::extrude::{WallContact, WallFoot, WallSection};
+use cad_geom::extrude::{WallContact, WallFoot, WallRun, WallSection};
 use cad_geom::panel_drill;
 use cad_geom::plane_geom::FaceOntoPlane;
 use cad_geom::profile::Region2Geom;
@@ -935,7 +935,12 @@ fn directed_rib_to_next(
     extrude_within_reach([0.0, travel])?;
     let probes: Vec<_> = supports.iter().map(|b| RibBodyProbe::exact(&b.body)).collect();
     let stand = RibStand::directed(&probes, wall, id, thickness, travel);
-    let turn = (draft.angle != 0.0).then(|| draft.turn(&wall.plane, wall.draft_section(), false, &stand)).transpose()?;
+    let upright = || {
+        let half = thickness / 2.0;
+        let body = kernel::extrude(&wall.plane, &[wall.region(travel)], -half, half)?.into_iter().next();
+        body.ok_or_else(|| DocError::Invalid("the rib made no solid".into()))
+    };
+    let turn = (draft.angle != 0.0).then(|| draft.turn(&wall.plane, wall.draft_section(), false, &stand, upright)).transpose()?;
     let lean = turn.as_ref().map(|(neutral, pull)| (neutral, *pull, draft.angle));
     let bodies: Vec<_> = supports.iter().map(|b| &b.body).collect();
     let (body, faces, end) = kernel::wall_to_next(&wall.planes(travel, thickness), lean, &bodies)?;
@@ -1246,8 +1251,6 @@ struct RibCut {
     probe: usize,
     at: f64,
     enters: Option<bool>,
-    /// The record face, unless the body was met on its mesh.
-    face: Option<usize>,
 }
 
 impl<'a> RibBodyProbe<'a> {
@@ -1305,7 +1308,7 @@ impl<'a> RibBodyProbe<'a> {
             Some(mesh) => mesh,
             None => match self.exact.borrow_mut().face_hits_by_ray([o.x, o.y, o.z], [dir.x, dir.y, dir.z]) {
                 Ok(hits) => {
-                    cuts.extend(hits.into_iter().map(|hit| RibCut { probe, at: hit.distance, enters: hit.enters, face: Some(hit.face) }));
+                    cuts.extend(hits.into_iter().map(|hit| RibCut { probe, at: hit.distance, enters: hit.enters }));
                     return Ok(());
                 }
                 Err(e) => self.fall_back(e)?,
@@ -1313,7 +1316,7 @@ impl<'a> RibBodyProbe<'a> {
         };
         let index = self.index.get_or_init(|| solidcraft_geom::MeshIndex::new(mesh));
         let found = index.crossing_distances(mesh, o, dir, limit, tol, 4096usize.saturating_sub(cuts.len()));
-        cuts.extend(found.into_iter().map(|at| RibCut { probe, at, enters: None, face: None }));
+        cuts.extend(found.into_iter().map(|at| RibCut { probe, at, enters: None }));
         Ok(())
     }
 }
@@ -1392,13 +1395,21 @@ struct RibDraft {
 }
 
 impl RibDraft {
-    /// The neutral plane and the pull the sides of a wall lean about.
-    fn turn(self, plane: &Plane, section: WallSection, both: bool, stand: &RibStand<'_, '_>) -> Result<(Plane, Vec3)> {
+    /// The neutral plane and the pull the sides of a wall lean about. `upright` makes the wall before
+    /// they do.
+    fn turn(
+        self,
+        plane: &Plane,
+        section: WallSection,
+        both: bool,
+        stand: &RibStand<'_, '_>,
+        upright: impl FnOnce() -> Result<Body>,
+    ) -> Result<(Plane, Vec3)> {
         let (neutral, pull) = section
             .draft_plane(plane, self.pull.or(self.both_sides.filter(|_| both)))
             .ok_or_else(|| DocError::Invalid("the rib draft needs a pull direction".into()))?;
         let widens = if self.angle < 0.0 { pull } else { -pull };
-        let origin = if self.at_support { stand.foot(pull, both.then_some(widens))? } else { neutral.origin };
+        let origin = if self.at_support { stand.foot(&upright()?, pull, both.then_some(widens))? } else { neutral.origin };
         Ok((Plane { origin, ..neutral }, pull))
     }
 
@@ -1433,7 +1444,7 @@ impl RibDraft {
         if faces.len() < 2 || !wanted.iter().all(|role| found.contains(role)) {
             return Err(unknown());
         }
-        let (neutral, pull) = self.turn(plane, section, both, stand)?;
+        let (neutral, pull) = self.turn(plane, section, both, stand, || Ok(body.clone()))?;
         let drafted = match kernel::draft_faces(&body, &faces, &neutral, pull, self.angle) {
             Ok(drafted) => drafted,
             Err(e @ kernel::KernelError::Stopped(_)) => return Err(e.into()),
@@ -1472,25 +1483,35 @@ impl<'p, 'b> RibStand<'p, 'b> {
         Self { probes, run, growth, curve, thickness, limit: travel, tol: 1e-7 * (1.0 + travel) }
     }
 
-    /// A point of the face the wall stands on. A drafted wall has its thickness at one height
-    /// along `pull` only, so that face has to be flat and square to it. A wall on both sides of its
-    /// curves stands on the side it `widens` toward, or on the only one with a face. One that
-    /// meets nothing on its one side stands on the face its curves are drawn on.
-    fn foot(&self, pull: Vec3, widens: Option<Vec3>) -> Result<Vec3> {
-        let mut growth = match widens {
-            Some(widens) if cad_geom::facing::opposed(self.growth, widens) => -self.growth,
-            _ => self.growth,
-        };
-        let mut contacts = self.contacts(growth, self.limit)?;
-        if contacts.is_empty() {
-            growth = -growth;
-            contacts = self.contacts(growth, if widens.is_some() { self.limit } else { 0.0 })?;
-        }
+    /// A point of the face `wall`, before its sides lean, stands on. A drafted wall has its thickness
+    /// at one height along `pull` only, so that face has to be flat and square to it. A wall on both
+    /// sides of its curves stands on the side it `widens` toward, or on the only one with a face. One
+    /// that meets nothing on its one side stands on the face its curves are drawn on.
+    fn foot(&self, wall: &Body, pull: Vec3, widens: Option<Vec3>) -> Result<Vec3> {
         let refused = |why: &str| {
             let curve = self.curve;
             Err(DocError::Invalid(format!("the thickness of the wall on `{curve}` can't be held at the supporting face: {why}")))
         };
-        match cad_geom::extrude::wall_foot(&contacts, growth, pull, self.tol) {
+        let run = WallRun { points: &self.run, growth: self.growth, thickness: self.thickness };
+        let solids: Vec<&Body> = self.probes.iter().map(|probe| probe.body).collect();
+        let met = match kernel::wall_contacts(wall, &run, &solids, self.tol) {
+            Ok(met) => met,
+            Err(e @ kernel::KernelError::Stopped(_)) => return Err(e.into()),
+            Err(e) => return refused(&format!("the faces it meets can't be measured ({e}). Set the thickness at the sketch")),
+        };
+        let mut run = match widens {
+            Some(widens) if cad_geom::facing::opposed(self.growth, widens) => run.turned(),
+            _ => run,
+        };
+        let mut contacts = run.runs_into(&met, self.limit, self.tol);
+        contacts.extend(self.mesh_contacts(&run, self.limit)?);
+        if contacts.is_empty() {
+            let back = run.turned();
+            contacts = if widens.is_some() { back.runs_into(&met, self.limit, self.tol) } else { run.grows_from(&met, self.tol) };
+            contacts.extend(self.mesh_contacts(&back, if widens.is_some() { self.limit } else { 0.0 })?);
+            run = back;
+        }
+        match cad_geom::extrude::wall_foot(&contacts, run.growth, pull, self.tol) {
             WallFoot::Level(at) => Ok(at),
             WallFoot::Steps => refused(
                 "it stands on faces at different heights along the pull direction, and a drafted wall has its thickness at one height only. Give each height a wall of its own, or set the thickness at the sketch",
@@ -1498,28 +1519,31 @@ impl<'p, 'b> RibStand<'p, 'b> {
             WallFoot::Uneven => refused(
                 "that face isn't flat and square to the pull direction, and a drafted wall has its thickness at one height only. Choose a pull direction square to the face, or set the thickness at the sketch",
             ),
+            WallFoot::Unmeasured => refused(
+                "a face it meets has no exact surface to measure from, as on a mesh body. Convert the mesh to a solid first, or set the thickness at the sketch",
+            ),
             WallFoot::Missed => {
                 refused("the wall meets no face of a body. Turn it toward the part or give it more depth, or set the thickness at the sketch")
             }
         }
     }
 
-    /// What the wall meets first along `growth` within `limit`, from all along its run and across
-    /// its thickness. Where the run is in the material already it meets nothing.
-    fn contacts(&self, growth: Vec3, limit: f64) -> Result<Vec<WallContact>> {
-        // The rays start a hair behind the run, so that they meet a face it lies on.
-        let behind = self.thickness * 1e-3;
-        let limit = behind + limit + self.tol;
+    /// Where the wall meets a mesh body first along the growth of `run` within `limit`, from all
+    /// along it and across its thickness. A mesh has no exact face, so these only say that one is
+    /// met. Where the run is in the material already it meets nothing.
+    fn mesh_contacts(&self, run: &WallRun<'_>, limit: f64) -> Result<Vec<WallContact>> {
+        let mesh = |cut: &&RibCut| self.probes.get(cut.probe).is_some_and(|probe| probe.body.is_mesh());
+        if !self.probes.iter().any(|probe| probe.body.is_mesh()) {
+            return Ok(Vec::new());
+        }
         let mut out = Vec::new();
-        for at in cad_geom::extrude::wall_rays(&self.run, growth, self.thickness) {
-            let from = at - growth * behind;
-            let (entry, cuts) = rib_entry_cuts(self.probes, from, growth, limit, self.tol)?;
+        for ray in run.rays() {
+            // The rays start a hair behind the run, so that they meet a face it lies on.
+            let limit = ray.behind + limit + self.tol;
+            let (entry, cuts) = rib_entry_cuts(self.probes, ray.from, run.growth, limit, self.tol)?;
             let Some((h, _)) = entry.filter(|(h, _)| *h > self.tol && *h <= limit) else { continue };
-            for cut in cuts.iter().filter(|cut| (cut.at - h).abs() <= self.tol && cut.enters != Some(false)) {
-                let body = self.probes.get(cut.probe).map(|probe| probe.body);
-                let flat = body.zip(cut.face).and_then(|(body, face)| body.planar_face(face)).map(|plane| plane.normal());
-                out.push(WallContact { at: from + growth * cut.at, flat });
-            }
+            let there = |cut: &&RibCut| (cut.at - h).abs() <= self.tol && cut.enters != Some(false);
+            out.extend(cuts.iter().filter(there).filter(mesh).map(|cut| ray.unmeasured(cut.at)));
         }
         Ok(out)
     }
@@ -6648,8 +6672,7 @@ mod tests {
     /// in the material; and another body's crossings say nothing of this one.
     #[test]
     fn rib_cuts_tell_the_inside_only_where_they_agree() {
-        let cuts =
-            |told: &[(f64, Option<bool>)]| -> Vec<RibCut> { told.iter().map(|&(at, enters)| RibCut { probe: 0, at, enters, face: None }).collect() };
+        let cuts = |told: &[(f64, Option<bool>)]| -> Vec<RibCut> { told.iter().map(|&(at, enters)| RibCut { probe: 0, at, enters }).collect() };
         let through = cuts(&[(1.0, Some(true)), (2.0, Some(false)), (4.0, Some(true)), (5.0, Some(false))]);
         for (s, want) in [(0.5, false), (1.5, true), (3.0, false), (4.5, true), (6.0, false)] {
             assert_eq!(told_inside(&through, 0, s), Some(want), "{s}");

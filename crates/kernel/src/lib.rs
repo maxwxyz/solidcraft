@@ -535,6 +535,8 @@ pub mod topology;
 /// call.
 pub mod tspline;
 pub mod validity;
+mod wall_contacts;
+pub use wall_contacts::wall_contacts;
 
 pub use axes::{
     AxialPiece, AxisSpread, CommonAxis, axial_face_section, common_axis, extended_levels, face_neighbours, faces_about_axis, meeting_levels,

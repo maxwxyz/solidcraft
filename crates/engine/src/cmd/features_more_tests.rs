@@ -1437,6 +1437,81 @@ fn a_rib_held_at_its_support_needs_one_flat_face_square_to_the_pull() {
     assert!(rel(volume(&mut s), expected) < 1e-9, "{} vs {expected}", volume(&mut s));
 }
 
+/// A strip 1 mm high on the floor is a step however narrow it is: 0.6 mm across the wall between two
+/// places half a wall thickness apart, or 0.3 mm along one side of it. Refused in every direction,
+/// also for a wall that grows out of the floor. A bore through the floor is no step.
+#[test]
+fn a_rib_held_at_its_support_finds_a_strip_much_narrower_than_the_wall() {
+    let slope = 2.0_f64.to_radians().det_tan();
+    for (command, more) in [
+        ("solid.rib", json!({})),
+        ("solid.rib", json!({"direction": "normal"})),
+        ("solid.web", json!({"direction": "normal", "depth": 25})),
+        ("solid.rib", json!({"direction": "custom", "growth": [0, 0, -1]})),
+        ("solid.web", json!({"direction": "custom", "growth": [0, 0, -1], "depth": 12})),
+        ("solid.rib", json!({"direction": "normal", "depth": 10, "flip": true})),
+    ] {
+        // The last wall is drawn on the floor and grows out of it.
+        let (z, normal) = (if more["flip"] == true { 5 } else { 15 }, more["direction"] == "normal");
+        let mut plate = Session::default();
+        run(&mut plate, "solid.box", json!({"length": 40, "width": 40, "height": 30, "corner": [0, 0, -25], "body_name": "Plate"}));
+        let up = if normal { json!([0, 1, 0]) } else { json!([0, 0, 1]) };
+        run(&mut plate, "sketch.create", json!({"plane": {"origin": [0, 20, z], "x_dir": [1, 0, 0], "y_dir": up}, "name": "R"}));
+        run(&mut plate, "sketch.line", json!({"points": [[10, 0], [30, 0]], "ids": ["l1"]}));
+        run(&mut plate, "sketch.finish", json!({}));
+        let mut params = json!({"sketch": "R", "curves": ["l1"], "thickness": 2, "draft": "2 deg", "pull": "Z", "thickness_at": "support", "participants": ["Plate"]});
+        for (key, value) in more.as_object().unwrap() {
+            params[key.as_str()] = value.clone();
+        }
+        for (length, width, corner) in [(0.6, 40.0, [19.7, 0.0, 5.0]), (40.0, 0.3, [0.0, 20.3, 5.0])] {
+            let mut s = plate.scratch();
+            run(&mut s, "solid.box", json!({"length": length, "width": width, "height": 1, "corner": corner, "operation": "join"}));
+            let before = s.doc.to_json();
+            let error = s.execute(command, &params).unwrap_err().to_string();
+            assert!(error.contains("different heights"), "{params} {corner:?}: {error}");
+            assert_eq!(s.doc.to_json(), before);
+        }
+        if more["direction"] == "custom" && more["depth"].is_null() {
+            continue; // Such a wall ends on the next face, and over the bore there is none.
+        }
+        run(&mut plate, "solid.cylinder", json!({"radius": 0.3, "height": 40, "base": [20, 20, -30], "operation": "cut"}));
+        run(&mut plate, command, params.clone());
+        let state = plate.model.state();
+        for side in [-1.0, 1.0] {
+            let at = Vec3::new(12.0, 20.0 + side * (1.0 - slope), 6.0);
+            assert!(state.body("Plate").unwrap().body.face_within(at, 1e-6).unwrap().is_some(), "{params} {at:?}");
+        }
+    }
+}
+
+/// The faces of a mesh are not exact, so no thickness is held on them. The refusal says that, and not
+/// that the face isn't flat.
+#[test]
+fn a_rib_held_at_its_support_says_that_a_mesh_cannot_be_measured() {
+    let dir = std::env::temp_dir().join(format!("solidcraft-rib-support-mesh-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let stl = dir.join("plate.stl");
+    let mut source = Session::default();
+    run(&mut source, "solid.box", json!({"length": 40, "width": 40, "height": 5, "corner": [0, 0, 0]}));
+    run(&mut source, "file.export", json!({"path": stl}));
+    let mut s = Session::default();
+    run(&mut s, "file.insert_mesh", json!({"path": stl}));
+    run(&mut s, "component.activate", json!({"component": "root"}));
+    std::fs::remove_dir_all(&dir).unwrap();
+    for (name, z) in [("Over", 15), ("On", 5)] {
+        run(&mut s, "sketch.create", json!({"plane": "XY", "offset": z, "name": name}));
+        run(&mut s, "sketch.line", json!({"points": [[10, 20], [30, 20]], "ids": ["l1"]}));
+        run(&mut s, "sketch.finish", json!({}));
+        let mut params =
+            json!({"sketch": name, "curves": ["l1"], "thickness": 2, "direction": "normal", "draft": "2 deg", "thickness_at": "support"});
+        if name == "On" {
+            (params["depth"], params["flip"]) = (json!(10), json!(true));
+        }
+        let error = s.execute("solid.rib", &params).unwrap_err().to_string();
+        assert!(error.contains("no exact surface to measure") && !error.contains("flat"), "{name}: {error}");
+    }
+}
+
 /// Between a plate topped at z = 5 and one starting at z = 25, a wall on both sides of its sketch is
 /// 2 mm on the plate it widens toward, wherever it is drawn. With one plate it stands on that one.
 /// A copy 4 mm higher has its 2 mm at its own foot, and so has a mirrored one.
