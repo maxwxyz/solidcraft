@@ -789,15 +789,10 @@ impl<'a> PatternHoles<'a> {
         for (at, (_, frame)) in self.frames.iter().enumerate().filter(|(_, (path, _))| within.is_none_or(|within| path == within)) {
             for (k, (index, _, m)) in self.places.iter().enumerate() {
                 let Some(opening) = self.openings.get(*index) else { continue };
-                let line = opening.line.moved(&crate::mat_mul(frame, m));
-                let off = line.distance(p);
-                if off.is_finite() {
-                    holes.push(((at, k), line, off));
-                }
+                holes.push(((at, k), opening.line.moved(&crate::mat_mul(frame, m))));
             }
         }
-        let nearest = holes.iter().map(|(_, _, off)| *off).fold(f64::INFINITY, f64::min);
-        holes.into_iter().filter(|(_, _, off)| *off <= nearest + SAME_AXIS).map(|(hole, line, _)| (hole, line)).collect()
+        HoleLine::on_nearest_axis(holes, p, SAME_AXIS)
     }
 
     /// The hole nearest to `p`, a point on or near its axis, at `placement` of the pattern's component.

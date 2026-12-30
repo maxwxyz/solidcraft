@@ -3,8 +3,8 @@
 
 use cad_values::Vec3;
 
-use crate::affine::{apply_point, concat, rotation, translation, Matrix};
-use crate::vec_geom::{line_point_distance, span_along, Vec3Geom};
+use crate::affine::{Matrix, apply_point, concat, rotation, translation};
+use crate::vec_geom::{Vec3Geom, line_point_distance, span_along};
 
 /// The line of a hole: where it starts, the way it runs and how far.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -66,6 +66,25 @@ impl HoleLine {
     #[must_use]
     pub fn distance(&self, point: Vec3) -> f64 {
         line_point_distance(self.at, self.axis, point)
+    }
+
+    /// Those of `holes` whose lines are nearest to `point`, and as near as the nearest within
+    /// `tolerance`: the ones on one axis. One that is no finite distance away is left out.
+    #[must_use]
+    pub fn on_nearest_axis<T>(
+        holes: Vec<(T, Self)>,
+        point: Vec3,
+        tolerance: f64,
+    ) -> Vec<(T, Self)> {
+        let off = |line: &Self| Some(line.distance(point)).filter(|off| off.is_finite());
+        let nearest = holes
+            .iter()
+            .filter_map(|(_, line)| off(line))
+            .fold(f64::INFINITY, f64::min);
+        holes
+            .into_iter()
+            .filter(|(_, line)| off(line).is_some_and(|off| off <= nearest + tolerance))
+            .collect()
     }
 
     /// Whether the box `min`..`max` reaches, along the line, a stretch of the hole or comes within
@@ -130,6 +149,26 @@ mod tests {
 
     fn takes(m: &Matrix, p: Vec3) -> Vec3 {
         Vec3::from(apply_point(m, p.into()))
+    }
+
+    #[test]
+    fn the_holes_on_the_axis_nearest_to_a_point_are_told_from_the_others() {
+        let down = |x: f64, z: f64| HoleLine::drilled(Vec3::new(x, 0.0, z), -Vec3::Z);
+        let nowhere = HoleLine::drilled(Vec3::new(f64::NAN, 0.0, 0.0), -Vec3::Z);
+        let holes = vec![
+            ('a', down(0.0, 10.0)),
+            ('b', down(0.0, 30.0)),
+            ('c', down(30.0, 10.0)),
+            ('d', nowhere),
+        ];
+        let at = |x: f64| -> Vec<char> {
+            HoleLine::on_nearest_axis(holes.clone(), Vec3::new(x, 1.0, -50.0), 1e-6)
+                .into_iter()
+                .map(|(name, _)| name)
+                .collect()
+        };
+        assert_eq!((at(14.0), at(16.0)), (vec!['a', 'b'], vec!['c']));
+        assert!(HoleLine::on_nearest_axis(vec![('d', nowhere)], Vec3::ZERO, 1e-6).is_empty());
     }
 
     #[test]

@@ -19440,7 +19440,7 @@ fn pins_stay_when_their_cut_only_gets_deeper() {
         run(&mut s, "solid.pattern.follow", json!({"components": ["Pin"], "pattern": "Hole row"}));
         let row = |x: f64, y: f64| [0.0, 30.0, 60.0].map(|step| [x + step, y, 0.0]);
         assert_eq!(on_plate(&s, pin, 10.0, plate), row(10.0, 30.0));
-        let deeper = if extruded { json!({"distance": "-9"}) } else { json!({"height": "9"}) };
+        let deeper = if extruded { json!({"extent.distance": "-9"}) } else { json!({"height": "9"}) };
         run(&mut s, "timeline.edit", json!({"feature": "Pocket", "set": deeper}));
         assert!(s.model.results.iter().all(|r| r.error.is_none()));
         assert_eq!(on_plate(&s, pin, 10.0, plate), row(10.0, 30.0), "only deeper, extruded: {extruded}");
@@ -19481,6 +19481,9 @@ fn parts_in_the_holes_of_two_stacked_plates_are_told_apart() {
         run(&mut s, "solid.cylinder", json!({"radius": 2, "height": height, "base": [10, 30, base]}));
         at_top(&mut s);
     }
+    for plate in [lower, upper] {
+        run(&mut s, "occurrence.ground", json!({"occurrence": plate, "grounded": false}));
+    }
     let follow = |parts: &[&str]| json!({"components": parts, "pattern": "Hole row"});
     let e = s.execute("solid.pattern.follow", &follow(&["Low", "High"])).expect_err("two holes").to_string();
     assert!(e.contains("different holes"), "{e}");
@@ -19509,7 +19512,7 @@ fn insert_part_tells_two_holes_of_one_pattern_apart() {
     let upper =
         json!({"position": [10, 45, 10], "diameter": 6.6, "extent": "through_all", "direction": [0, 0, -1], "body": "Plate", "name": "Upper"});
     run(&mut s, "solid.hole", upper);
-    let row = json!({"features": ["Clearance", "Upper"], "dir1": [0, 1, 0], "count1": 1, "dir2": [1, 0, 0], "count2": 3, "spacing2": 50, "name": "Both rows"});
+    let row = json!({"features": ["Clearance", "Upper"], "dir1": [0, 1, 0], "count1": 1, "spacing1": 15, "dir2": [1, 0, 0], "count2": 3, "spacing2": 50, "name": "Both rows"});
     run(&mut s, "solid.pattern.rectangular", row);
     run(&mut s, "timeline.delete", json!({"feature": "Hole row"}));
     at_top(&mut s);
