@@ -1089,7 +1089,9 @@ mod tests {
                 assert!(refused.to_string().contains("does not cut through"));
                 let through = cut_both(&positions, &triangles, [0., 0., 1.], Z).unwrap();
                 assert_eq!(through.contours.loops, 1);
-                triangles.iter_mut().for_each(|t| t.swap(1, 2));
+                for t in &mut triangles {
+                    t.swap(1, 2);
+                }
             }
         }
     }
