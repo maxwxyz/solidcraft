@@ -208,10 +208,10 @@ impl Request {
         format: &'static str,
         files: Vec<(u64, String)>,
         stamp: Option<bool>,
-        lines: serde_json::Map<String, Value>,
+        choices: serde_json::Map<String, Value>,
     ) -> Self {
         let mut request = Self::new(folder, Kind::ExportSheet);
-        request.sheet_batch = Some(Arc::new(SheetBatch { drawing, format, files, stamp, lines }));
+        request.sheet_batch = Some(Arc::new(SheetBatch { drawing, format, files, stamp, choices }));
         request
     }
     /// It adds what it reads to the active design.
@@ -316,8 +316,9 @@ struct SheetBatch {
     drawing: u64,
     format: &'static str,
     stamp: Option<bool>,
-    /// The line choices each sheet's export takes, as one file's would: `lines` and `line_colours`.
-    lines: serde_json::Map<String, Value>,
+    /// The choices each sheet's export takes, as one file's would: `lines` and `line_colours`, and a
+    /// PNG's `dpi`, `colour` and `paper`.
+    choices: serde_json::Map<String, Value>,
     files: Vec<(u64, String)>,
 }
 
@@ -2389,7 +2390,7 @@ fn compute_sheet_batch(
                 if let Some(stamp) = batch.stamp {
                     params["stamp"] = json!(stamp);
                 }
-                for (key, value) in &batch.lines {
+                for (key, value) in &batch.choices {
                     params[key.as_str()] = value.clone();
                 }
                 match session.execute("drawing.export", &params) {
