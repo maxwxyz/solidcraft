@@ -8591,6 +8591,7 @@ const STARTED_WITH_VALUES: &[&str] = &[
     "joint.limits",
     "joint.reach",
     "occurrence.properties",
+    "occurrence.replace",
     "select.filter",
     "select.mode",
     "sketch.toggle_diameter",

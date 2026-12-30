@@ -39,7 +39,7 @@ pub static COMMANDS: &[CommandSpec] = &[
              z_turn_deg?, x_turn_deg?, old_value_mm?, new_value_mm?, candidates}], consumers: [{label, reference}], problems: [{kind, reference?, \
              message}] (empty when it can be made), removes_component. Read-only",
         ),
-    CommandSpec::new("occurrence.replace", "Replace Occurrence", crate::checked!("occurrence.replace", replace))
+    CommandSpec::new("occurrence.replace", "Replace Component", crate::checked!("occurrence.replace", replace))
         .icon("component")
         .contract(&CONTRACT)
         .output(output_schema_for::<ReplaceReport>)
