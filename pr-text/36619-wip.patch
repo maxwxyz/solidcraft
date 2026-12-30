@@ -1,0 +1,997 @@
+diff --git a/assets/locales/pending/point-on-face.json b/assets/locales/pending/point-on-face.json
+new file mode 100644
+index 0000000000..6182d74425
+--- /dev/null
++++ b/assets/locales/pending/point-on-face.json
+@@ -0,0 +1,66 @@
++{
++  "en": {
++    "cmd.construct.point.on_face": "Point Projected To Face",
++    "help.construct.point.on_face": "Creates a construction point where another point projects onto a flat or curved face: at the nearest place, or along the normal of its sketch. It stays on that face as the point or the face moves. Use it to place a hole, an axis or a tangent plane from a layout sketch.",
++    "ui.construct_place": "Place",
++    "ui.construct_place.direction": "Project",
++    "ui.construct_place.nearest": "Nearest place",
++    "ui.construct_place.sketch_normal": "Along the sketch normal"
++  },
++  "ar": {
++    "cmd.construct.point.on_face": "نقطة مُسقَطة على وجه",
++    "help.construct.point.on_face": "ينشئ نقطة إنشائية حيث تسقط نقطة أخرى على وجه مسطح أو منحنٍ: عند أقرب موضع، أو على امتداد عمودي الرسم التخطيطي الخاص بها. تبقى على ذلك الوجه عندما تتحرك النقطة أو الوجه. استخدمها لوضع ثقب أو محور أو مستوى مماس انطلاقًا من رسم تخطيطي للتوزيع.",
++    "ui.construct_place": "الموضع",
++    "ui.construct_place.direction": "الإسقاط",
++    "ui.construct_place.nearest": "أقرب موضع",
++    "ui.construct_place.sketch_normal": "على امتداد عمودي الرسم التخطيطي"
++  },
++  "de": {
++    "cmd.construct.point.on_face": "Punkt auf Fläche projiziert",
++    "help.construct.point.on_face": "Erzeugt einen Konstruktionspunkt, wo ein anderer Punkt auf eine ebene oder gekrümmte Fläche projiziert wird: an der nächsten Stelle oder entlang der Normalen seiner Skizze. Er bleibt auf dieser Fläche, wenn sich der Punkt oder die Fläche bewegt. Damit setzen Sie eine Bohrung, eine Achse oder eine Tangentialebene nach einer Layoutskizze.",
++    "ui.construct_place": "Stelle",
++    "ui.construct_place.direction": "Projektion",
++    "ui.construct_place.nearest": "Nächste Stelle",
++    "ui.construct_place.sketch_normal": "Entlang der Skizzennormalen"
++  },
++  "he": {
++    "cmd.construct.point.on_face": "נקודה מוטלת על פאה",
++    "help.construct.point.on_face": "יצירת נקודת עזר במקום שבו נקודה אחרת מוטלת על פאה שטוחה או עקומה: במקום הקרוב ביותר, או לאורך הנורמל של הסקיצה שלה. היא נשארת על אותה פאה כאשר הנקודה או הפאה זזות. משמשת למיקום קדח, ציר או מישור משיק לפי סקיצת פריסה.",
++    "ui.construct_place": "מקום",
++    "ui.construct_place.direction": "הטלה",
++    "ui.construct_place.nearest": "המקום הקרוב ביותר",
++    "ui.construct_place.sketch_normal": "לאורך הנורמל של הסקיצה"
++  },
++  "ja": {
++    "cmd.construct.point.on_face": "面に投影した点",
++    "help.construct.point.on_face": "別の点を平らな面または曲面に投影した位置に構築点を作ります。最も近い位置、またはその点のスケッチの法線方向に投影します。点や面が動いても、その面上にとどまります。レイアウトスケッチから穴、軸、接平面を配置するときに使います。",
++    "ui.construct_place": "位置",
++    "ui.construct_place.direction": "投影",
++    "ui.construct_place.nearest": "最も近い位置",
++    "ui.construct_place.sketch_normal": "スケッチの法線方向"
++  },
++  "ko": {
++    "cmd.construct.point.on_face": "면에 투영한 점",
++    "help.construct.point.on_face": "다른 점을 평평한 면이나 곡면에 투영한 위치에 구성점을 만듭니다. 가장 가까운 위치로, 또는 그 점이 있는 스케치의 법선 방향으로 투영합니다. 점이나 면이 움직여도 그 면 위에 머뭅니다. 배치 스케치에서 구멍, 축, 접평면을 배치할 때 사용합니다.",
++    "ui.construct_place": "위치",
++    "ui.construct_place.direction": "투영",
++    "ui.construct_place.nearest": "가장 가까운 위치",
++    "ui.construct_place.sketch_normal": "스케치 법선 방향"
++  },
++  "vi": {
++    "cmd.construct.point.on_face": "Điểm chiếu lên mặt",
++    "help.construct.point.on_face": "Tạo điểm dựng hình tại nơi một điểm khác chiếu lên một mặt phẳng hoặc mặt cong: tại vị trí gần nhất, hoặc theo pháp tuyến của bản phác thảo chứa nó. Điểm vẫn nằm trên mặt đó khi điểm gốc hoặc mặt di chuyển. Dùng để đặt lỗ, trục hoặc mặt phẳng tiếp tuyến từ một bản phác thảo bố trí.",
++    "ui.construct_place": "Vị trí",
++    "ui.construct_place.direction": "Chiếu",
++    "ui.construct_place.nearest": "Vị trí gần nhất",
++    "ui.construct_place.sketch_normal": "Theo pháp tuyến của bản phác thảo"
++  },
++  "zh": {
++    "cmd.construct.point.on_face": "投影到面的点",
++    "help.construct.point.on_face": "在另一个点投影到平面或曲面上的位置创建构造点：投影到最近的位置，或沿该点所在草图的法线投影。点或面移动时，它始终留在该面上。用于根据布局草图放置孔、轴或相切平面。",
++    "ui.construct_place": "位置",
++    "ui.construct_place.direction": "投影",
++    "ui.construct_place.nearest": "最近的位置",
++    "ui.construct_place.sketch_normal": "沿草图法线"
++  }
++}
+diff --git a/attribution/pending/point-on-face.md b/attribution/pending/point-on-face.md
+new file mode 100644
+index 0000000000..916b9427aa
+--- /dev/null
++++ b/attribution/pending/point-on-face.md
+@@ -0,0 +1,3 @@
++| File | Author | Source | Licence |
++|---|---|---|---|
++| crates/look/icons/design/svg/model/point_on_face.svg | SolidCraft contributors | original construction icon master (64 grid) | SolidCraft Brand Licence (LICENSE-BRAND) |
+diff --git a/crates/doc/src/construct.rs b/crates/doc/src/construct.rs
+index f80018565e..25729c9225 100644
+--- a/crates/doc/src/construct.rs
++++ b/crates/doc/src/construct.rs
+@@ -152,6 +152,17 @@ pub enum PointDef {
+         #[serde(default, skip_serializing_if = "Option::is_none")]
+         crossing: Option<KeptMeet>,
+     },
++    /// Where a point projects onto a face, inside the face's bounds (#36619): to the place nearest to
++    /// it, or, with `along_normal`, along the normal of the sketch the point is in, both ways.
++    /// `crossing` is the place chosen where there are several.
++    OnFace {
++        point: GeoRef,
++        face: GeoRef,
++        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
++        along_normal: bool,
++        #[serde(default, skip_serializing_if = "Option::is_none")]
++        crossing: Option<KeptMeet>,
++    },
+     /// At a fraction `t` (0…1) of the way along an edge or sketch curve. With `chain`, an edge
+     /// brings the edges that continue it tangentially and `t` runs along all of them (#26900).
+     AlongPath {
+@@ -2371,9 +2382,16 @@ pub(crate) fn resolve_axis(ctx: &Ctx, d: &AxisDef) -> Result<(Vec3, Vec3)> {
+             _ => line(ctx, edge),
+         },
+         AxisDef::NormalToFace { face, point: p } => {
+-            let s = face_surface_at(ctx, face)?;
+-            let q = point(ctx, p)?;
+-            kernel::datum::surface_foot_and_normal(s, q).map_err(|e| worded(Asked::NormalToFace, e))
++            let (s, q) = (touched(ctx, face)?, point(ctx, p)?);
++            match s {
++                Touched::Surface(s) => kernel::datum::surface_foot_and_normal(s, q).map_err(|e| worded(Asked::NormalToFace, e)),
++                // A freeform face has its bounds alone, no surface that goes on past them (#36619).
++                Touched::Face(b, face) => {
++                    let (meets, at) = nearest_places(b, face, q)?;
++                    let foot = meets.points.get(at?).ok_or(NoNearest::Beside)?;
++                    Ok((foot.at, foot.across))
++                }
++            }
+         }
+         AxisDef::TwoPlanes { a, b } => kernel::datum::planes_meet(&plane(ctx, a)?, &plane(ctx, b)?).map_err(|e| worded(Asked::TwoPlanes, e)),
+         AxisDef::TwoPoints { a, b } => {
+@@ -2405,6 +2423,14 @@ pub(crate) fn resolve_point(ctx: &Ctx, d: &PointDef) -> Result<Vec3> {
+             [first, second] => Ok(if *other_side { *second } else { *first }),
+             _ => Err(bad("the curve crosses the plane more than twice: choose a crossing")),
+         },
++        PointDef::OnFace { .. } => {
++            let (meets, first) = on_face(ctx, d)?;
++            let at = match d.crossing() {
++                Some(kept) => cad_geom::curve_meet::follow(&meets, kept).ok_or_else(|| bad(GONE))?,
++                None => first?,
++            };
++            meets.points.get(at).map(|m| m.at).ok_or_else(|| bad(GONE))
++        }
+         PointDef::AlongPath { path, t, chain } => {
+             let t = Document::eval_in(ctx.vals, t, Kind::Unitless)?;
+             along(ctx, path, t, *chain).map(|(p, _)| p)
+@@ -2568,14 +2594,103 @@ fn places(ctx: &Ctx, def: &PointDef) -> Result<Meets> {
+     Ok(meets)
+ }
+ 
++/// What a point says whose chosen place its picks no longer have.
++const GONE: &str = "the chosen crossing is gone: choose another";
++
++/// Why no place on a face is the nearest one to a point.
++#[derive(Clone, Copy)]
++enum NoNearest {
++    Around,
++    Beside,
++    /// How many are equally near.
++    Tied(usize),
++}
++
++impl From<NoNearest> for DocError {
++    fn from(why: NoNearest) -> Self {
++        match why {
++            NoNearest::Around => {
++                bad("the face bends round the point, so no one place on it is nearest: move the point off the centre of the bend")
++            }
++            NoNearest::Beside => bad("the point is not over the face: the place on it nearest to the point is on its edge"),
++            NoNearest::Tied(count) => bad(format!("{count} places on the face are equally near to the point: choose one")),
++        }
++    }
++}
++
++/// The places on a face to choose from, and which one is taken while none is chosen.
++type FacePlaces = (Meets, std::result::Result<usize, NoNearest>);
++
++/// The places of face `face` of `b` that `p` is straight over, and which is the nearest. Where there
++/// is no place at all, the reason is the error.
++fn nearest_places(b: &ModelBody, face: usize, p: Vec3) -> Result<FacePlaces> {
++    let feet = b.body.face_feet(face, p)?;
++    let first = if feet.around {
++        Err(NoNearest::Around)
++    } else if feet.beside {
++        Err(NoNearest::Beside)
++    } else if feet.tied > 1 {
++        Err(NoNearest::Tied(feet.tied))
++    } else {
++        Ok(0)
++    };
++    match first {
++        Err(why) if feet.meets.points.is_empty() => Err(why.into()),
++        first => Ok((feet.meets, first)),
++    }
++}
++
++/// The sketch a picked point is in, by feature: a point of it, or the centre or middle of a curve.
++pub fn sketch_of(g: &GeoRef) -> Option<u64> {
++    match g {
++        GeoRef::SketchPoint { sketch, .. } => Some(*sketch),
++        GeoRef::Snap { of, .. } => match **of {
++            GeoRef::SketchCurve { sketch, .. } => Some(sketch),
++            _ => None,
++        },
++        _ => None,
++    }
++}
++
++/// The normal of the sketch a picked point is in.
++fn sketch_normal(ctx: &Ctx, g: &GeoRef) -> Result<Vec3> {
++    let sketch = sketch_of(g).ok_or_else(|| bad("the point is in no sketch, so it has no sketch normal to project along: use the nearest place"))?;
++    let ss = ctx.st.sketch(sketch).ok_or_else(|| DocError::Unknown(format!("sketch {sketch}")))?;
++    Ok(ss.plane.normal())
++}
++
++/// Every place a point projects to on a face, and which one is taken while none is chosen: the one
++/// nearest to the point.
++fn on_face(ctx: &Ctx, def: &PointDef) -> Result<FacePlaces> {
++    let PointDef::OnFace { point: from, face, along_normal, crossing } = def else {
++        return Err(bad("the point is not projected onto a face"));
++    };
++    let (b, face) = face_pick(ctx.st, face)?;
++    let p = point(ctx, from)?;
++    if !along_normal {
++        return nearest_places(b, face, p);
++    }
++    let normal = sketch_normal(ctx, from)?;
++    // The sketch turned over is projected along the same line, which runs the way it did.
++    let normal = crossing.map_or(normal, |c| cad_geom::curve_meet::towards(normal, c.along));
++    let line = Curve::Line { start: p.into(), end: (p + normal).into() };
++    let meets = b.body.curve_meets_face(face, &[(&line, [f64::NEG_INFINITY, f64::INFINITY])])?;
++    if !meets.shared.is_empty() {
++        return Err(bad("the face runs along the sketch's normal there: there is no single point"));
++    }
++    let nearest = cad_geom::vec_geom::nearest_point(meets.points.iter().enumerate().map(|(i, m)| (i, m.at)), p);
++    let nearest = nearest.ok_or_else(|| bad("the point misses the face along the normal of its sketch: no part of the face is in line with it"))?;
++    Ok((meets, Ok(nearest)))
++}
++
+ /// The place chosen among those where the picks cross, or the first one where none is.
+ fn crossing_point(ctx: &Ctx, def: &PointDef) -> Result<Vec3> {
+     let meets = places(ctx, def)?;
+-    let at = match crossing_of(def) {
+-        Some(kept) => cad_geom::curve_meet::follow(&meets, kept).ok_or_else(|| bad("the chosen crossing is gone: choose another"))?,
++    let at = match def.crossing() {
++        Some(kept) => cad_geom::curve_meet::follow(&meets, kept).ok_or_else(|| bad(GONE))?,
+         None => 0,
+     };
+-    meets.points.get(at).map(|m| m.at).ok_or_else(|| bad("the chosen crossing is gone: choose another"))
++    meets.points.get(at).map(|m| m.at).ok_or_else(|| bad(GONE))
+ }
+ 
+ /// Why two picks that are not both lines have no curves to cross: a pick that is no curve at all
+@@ -2585,36 +2700,40 @@ fn no_curve(ctx: &Ctx, a: &GeoRef, b: &GeoRef, e: DocError) -> DocError {
+     [a, b].into_iter().filter(|g| !curve(g)).find_map(|g| line(ctx, g).err()).unwrap_or(e)
+ }
+ 
+-/// The crossing a point keeps.
+-fn crossing_of(def: &PointDef) -> Option<&KeptMeet> {
+-    match def {
+-        PointDef::TwoEdges { crossing, .. } | PointDef::EdgeAndPlane { crossing, .. } => crossing.as_ref(),
+-        _ => None,
+-    }
+-}
+-
+ /// The crossings a point can be chosen at ([`crossings`]).
+ #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+ pub struct Crossings {
+     /// How many there are, in order along the first pick.
+     pub count: usize,
+     /// The one the point is at, from 0; `None` where the kept one is gone, and where the point is
+-    /// where the picks' lines meet or come closest.
++    /// where the picks' lines meet or come closest, or at the nearest place of a face.
+     pub chosen: Option<usize>,
+-    /// Whether the picks have lines as well, which the point takes while no crossing is chosen.
++    /// Whether the picks have lines as well, which the point takes while no crossing is chosen, or
++    /// the point takes whichever place of a face is nearest.
+     pub lines: bool,
+ }
+ 
+-/// The crossings to choose from for a point through two edges, or at an edge and a plane or face;
+-/// `None` for another point, for one whose picks do not cross, and for one on a plane that needs no
++/// The crossings to choose from for a point through two edges, or at an edge and a plane or face, and
++/// the places for a point projected onto a face; `None` for another point, for one whose picks do not cross, and for one on a plane that needs no
+ /// choice or has Other side ([`has_other_side`]). `def` and `st` are in the frame of `component`,
+ /// the point's own.
+ pub fn crossings(doc: &Document, st: &ModelState, component: u64, def: &PointDef) -> Option<Crossings> {
+     let (vals, _) = doc.param_values();
+     let ctx = Ctx { doc, vals: &vals, st, depth: 0, component };
++    let kept = def.crossing();
++    if let PointDef::OnFace { along_normal, .. } = def {
++        let (meets, first) = on_face(&ctx, def).ok()?;
++        let count = meets.points.len();
++        // Of equally near places the point keeps the first until another is chosen.
++        let lines = !along_normal && !matches!(first, Err(NoNearest::Tied(_)));
++        let chosen = match kept {
++            Some(kept) => cad_geom::curve_meet::follow(&meets, kept),
++            None => (!lines).then(|| first.unwrap_or(0)),
++        };
++        return (count > 1 || kept.is_some()).then_some(Crossings { count, chosen, lines });
++    }
+     let meets = places(&ctx, def).ok()?;
+     let count = meets.points.len();
+-    let kept = crossing_of(def);
+     let lines = match def {
+         PointDef::TwoEdges { a, b, .. } => match (line(&ctx, a), line(&ctx, b)) {
+             (Ok(a), Ok(b)) => {
+@@ -2645,14 +2764,18 @@ pub fn crossings(doc: &Document, st: &ModelState, component: u64, def: &PointDef
+ /// Has a point through two edges, or at an edge and a plane or face, keep the crossing `choice`
+ /// (from 0, in order along the first pick). Without a choice it keeps the first where it is made of
+ /// a crossing or the plane is crossed more than twice, and nothing where it takes the picks' lines
+-/// or, by Other side, one of two places on a plane, as it always did. `def` and `st` as for
+-/// [`crossings`].
++/// or, by Other side, one of two places on a plane, as it always did. A point projected onto a face
++/// keeps the place nearest to it, but for one at the nearest place of all, which needs none. `def`
++/// and `st` as for [`crossings`].
+ ///
+ /// # Errors
+ /// Picks that do not cross or that overlap, and a `choice` past the crossings.
+ pub fn keep_crossing(doc: &Document, st: &ModelState, component: u64, def: &mut PointDef, choice: Option<usize>) -> Result<()> {
+     let (vals, _) = doc.param_values();
+     let ctx = Ctx { doc, vals: &vals, st, depth: 0, component };
++    if matches!(def, PointDef::OnFace { .. }) {
++        return keep_place(&ctx, def, choice);
++    }
+     let by_default = match &*def {
+         PointDef::TwoEdges { .. } => two_lines(&ctx, def).is_none(),
+         PointDef::EdgeAndPlane { plane, .. } => curved_face(&ctx, plane).is_some() || places(&ctx, def).is_ok_and(|m| m.points.len() > 2),
+@@ -2668,7 +2791,27 @@ pub fn keep_crossing(doc: &Document, st: &ModelState, component: u64, def: &mut
+     };
+     let kept = cad_geom::curve_meet::keep(&meets, choice.unwrap_or(0));
+     let kept = kept.ok_or_else(|| bad(format!("there is no such crossing: the picks cross or touch at {} place(s)", meets.points.len())))?;
+-    if let PointDef::TwoEdges { crossing, .. } | PointDef::EdgeAndPlane { crossing, .. } = def {
++    if let Some(crossing) = def.crossing_mut() {
++        *crossing = Some(kept);
++    }
++    Ok(())
++}
++
++/// [`keep_crossing`] for a point projected onto a face.
++fn keep_place(ctx: &Ctx, def: &mut PointDef, choice: Option<usize>) -> Result<()> {
++    let (meets, first) = on_face(ctx, def)?;
++    let along_normal = matches!(def, PointDef::OnFace { along_normal: true, .. });
++    let at = match (choice, first) {
++        (Some(at), _) => at,
++        (None, Ok(at)) if along_normal => at,
++        (None, Ok(_)) => return Ok(()),
++        // Of equally near places the first is taken and kept.
++        (None, Err(NoNearest::Tied(_))) => 0,
++        (None, Err(why)) => return Err(why.into()),
++    };
++    let kept = cad_geom::curve_meet::keep(&meets, at)
++        .ok_or_else(|| bad(format!("there is no such place: the point projects to {} on the face", meets.points.len())))?;
++    if let Some(crossing) = def.crossing_mut() {
+         *crossing = Some(kept);
+     }
+     Ok(())
+@@ -3050,6 +3193,22 @@ impl AxisDef {
+ }
+ 
+ impl PointDef {
++    /// The crossing or place chosen among several.
++    pub fn crossing(&self) -> Option<&KeptMeet> {
++        match self {
++            PointDef::TwoEdges { crossing, .. } | PointDef::EdgeAndPlane { crossing, .. } | PointDef::OnFace { crossing, .. } => crossing.as_ref(),
++            _ => None,
++        }
++    }
++
++    /// Where a point keeps its [`PointDef::crossing`]; `None` for a point that has no choice.
++    pub fn crossing_mut(&mut self) -> Option<&mut Option<KeptMeet>> {
++        match self {
++            PointDef::TwoEdges { crossing, .. } | PointDef::EdgeAndPlane { crossing, .. } | PointDef::OnFace { crossing, .. } => Some(crossing),
++            _ => None,
++        }
++    }
++
+     pub fn refs(&self) -> Vec<&GeoRef> {
+         match self {
+             PointDef::At { point } => vec![point],
+@@ -3058,6 +3217,7 @@ impl PointDef {
+             PointDef::Average { points } => points.iter().collect(),
+             PointDef::ThreePlanes { a, b, c } => vec![a, b, c],
+             PointDef::EdgeAndPlane { edge, plane, .. } => vec![edge, plane],
++            PointDef::OnFace { point, face, .. } => vec![point, face],
+             PointDef::AlongPath { path, .. } => vec![path],
+         }
+     }
+@@ -3070,6 +3230,7 @@ impl PointDef {
+             PointDef::Average { points } => points.iter_mut().collect(),
+             PointDef::ThreePlanes { a, b, c } => vec![a, b, c],
+             PointDef::EdgeAndPlane { edge, plane, .. } => vec![edge, plane],
++            PointDef::OnFace { point, face, .. } => vec![point, face],
+             PointDef::AlongPath { path, .. } => vec![path],
+         }
+     }
+diff --git a/crates/doc/src/feature_walk_tests/fixtures.rs b/crates/doc/src/feature_walk_tests/fixtures.rs
+index 9aa1f977e1..5f3e310258 100644
+--- a/crates/doc/src/feature_walk_tests/fixtures.rs
++++ b/crates/doc/src/feature_walk_tests/fixtures.rs
+@@ -271,6 +271,10 @@ pub(super) fn fixtures() -> Vec<(&'static str, Value)> {
+             "construction_point_crossing",
+             json!({"type": "construction_point", "def": {"type": "edge_and_plane", "edge": {"type": "edge", "at": o}, "plane": {"type": "face", "at": o}, "crossing": {"at": o, "along": [1, 0, 0], "across": [0, 0, 1], "place": 1, "of": 2, "facing": [[0, 0, 0], [0, 0, 1]]}}}),
+         ),
++        (
++            "construction_point_on_face",
++            json!({"type": "construction_point", "def": {"type": "on_face", "point": {"type": "sketch_point", "sketch": 6, "point": "p1"}, "face": {"type": "face", "at": o}, "along_normal": true, "crossing": {"at": o, "along": [1, 0, 0], "across": [0, 0, 1], "place": 1, "of": 2, "facing": [[0, 0, 0], [0, 0, 0]]}}}),
++        ),
+         (
+             "construction_point_along",
+             json!({"type": "construction_point", "def": {"type": "along_path", "path": {"type": "edge", "at": o}, "t": "pt.t"}}),
+diff --git a/crates/doc/src/feature_walk_tests/golden_exprs.txt b/crates/doc/src/feature_walk_tests/golden_exprs.txt
+index 0813a95b4b..bab66d8fbf 100644
+--- a/crates/doc/src/feature_walk_tests/golden_exprs.txt
++++ b/crates/doc/src/feature_walk_tests/golden_exprs.txt
+@@ -416,6 +416,7 @@ construction_point_planes
+     Offset = pt_c.offset (Length)
+   expressions: pt_a.angle, pt_a.offset, pt_b.angle, pt_b.offset, pt_c.angle, pt_c.offset, 0, 0, 0, 0, 0, 0, 0, 0, 0
+ construction_point_crossing
++construction_point_on_face
+ construction_point_along
+   inputs:
+     Distance (0 to 1) = pt.t (Unitless)
+diff --git a/crates/doc/src/format/pending/point-on-face.rs b/crates/doc/src/format/pending/point-on-face.rs
+new file mode 100644
+index 0000000000..deb9ad03e7
+--- /dev/null
++++ b/crates/doc/src/format/pending/point-on-face.rs
+@@ -0,0 +1,9 @@
++//! A construction point projected onto a face saves as a `construction_point` whose `def` is
++//! `on_face` (#36619): the `point` that is projected, the `face` (named as other face picks are),
++//! `along_normal` where it goes along the normal of the point's sketch and not to the nearest place,
++//! and the place chosen among several as `crossing`, in the form of the other points' crossings; a
++//! place at the nearest of the face has a zero `along`. A construction axis square to a face can now
++//! have a freeform face, which is saved as before. An older design has none of these and builds the
++//! same. The last release opens a design that has such a point with a newer-format warning, keeps
++//! the point on the timeline as a feature it cannot read, and saves it back as it came; what is
++//! built on the point fails there, and so does an axis square to a freeform face.
+diff --git a/crates/doc/src/walk.rs b/crates/doc/src/walk.rs
+index 4702e8f6bd..04f2711b29 100644
+--- a/crates/doc/src/walk.rs
++++ b/crates/doc/src/walk.rs
+@@ -997,7 +997,9 @@ impl Walk for PointDef {
+     /// A chosen crossing is where the picks were and how they ran there: it moves with them.
+     fn walk_geometry<'a>(&'a self, f: &mut dyn FnMut(GeoItem<'a>)) {
+         match self {
+-            PointDef::TwoEdges { a, b, crossing: Some(c) } | PointDef::EdgeAndPlane { edge: a, plane: b, crossing: Some(c), .. } => {
++            PointDef::TwoEdges { a, b, crossing: Some(c) }
++            | PointDef::EdgeAndPlane { edge: a, plane: b, crossing: Some(c), .. }
++            | PointDef::OnFace { point: a, face: b, crossing: Some(c), .. } => {
+                 f(Geo::Construct(a));
+                 f(Geo::Construct(b));
+                 f(Geo::Pos(&c.at));
+@@ -1010,7 +1012,9 @@ impl Walk for PointDef {
+     }
+     fn walk_geometry_mut<'a>(&'a mut self, f: &mut dyn FnMut(GeoItemMut<'a>)) {
+         match self {
+-            PointDef::TwoEdges { a, b, crossing: Some(c) } | PointDef::EdgeAndPlane { edge: a, plane: b, crossing: Some(c), .. } => {
++            PointDef::TwoEdges { a, b, crossing: Some(c) }
++            | PointDef::EdgeAndPlane { edge: a, plane: b, crossing: Some(c), .. }
++            | PointDef::OnFace { point: a, face: b, crossing: Some(c), .. } => {
+                 f(Geo::Construct(a));
+                 f(Geo::Construct(b));
+                 f(Geo::Pos(&mut c.at));
+diff --git a/crates/engine/src/cmd/construct.rs b/crates/engine/src/cmd/construct.rs
+index 181eda5466..6ef44d64bd 100644
+--- a/crates/engine/src/cmd/construct.rs
++++ b/crates/engine/src/cmd/construct.rs
+@@ -18,7 +18,7 @@ use crate::params::{bad, opt_vec3, req_expr, str_, vec3};
+ use crate::schema::construct::{
+     AxisEdgeParams, AxisNormalToFaceParams, AxisThroughCylinderParams, AxisTwoPlanesParams, AxisTwoPointsParams, MidplaneParams,
+     PlaneAlongPathParams, PlaneAxisPointParams, PlanePerpendicularParams, PlaneSquareToLineParams, PlaneTangentParams, PlaneThreePointsParams,
+-    PlaneTwoEdgesParams, PointAlongPathParams, PointAverageParams, PointCenterParams, PointEdgePlaneParams, PointThreePlanesParams,
++    PlaneTwoEdgesParams, PointAlongPathParams, PointAverageParams, PointCenterParams, PointEdgePlaneParams, PointOnFaceParams, PointThreePlanesParams,
+     PointTwoEdgesParams, PointVertexParams,
+ };
+ use crate::schema::features::FeatureResult;
+@@ -38,6 +38,7 @@ const POINT_TWO_EDGES_CONTRACT: TypedContract<PointTwoEdgesParams> = TypedContra
+ const POINT_THREE_PLANES_CONTRACT: TypedContract<PointThreePlanesParams> = TypedContract::new();
+ const POINT_CENTER_CONTRACT: TypedContract<PointCenterParams> = TypedContract::new();
+ const POINT_EDGE_PLANE_CONTRACT: TypedContract<PointEdgePlaneParams> = TypedContract::new();
++const POINT_ON_FACE_CONTRACT: TypedContract<PointOnFaceParams> = TypedContract::new();
+ const POINT_ALONG_PATH_CONTRACT: TypedContract<PointAlongPathParams> = TypedContract::new();
+ const POINT_AVERAGE_CONTRACT: TypedContract<PointAverageParams> = TypedContract::new();
+ const PLANE_MIDPLANE_CONTRACT: TypedContract<MidplaneParams> = TypedContract::new();
+@@ -110,6 +111,12 @@ pub static COMMANDS: &[CommandSpec] = &[
+         .contract(&POINT_EDGE_PLANE_CONTRACT)
+         .output(output_schema_for::<FeatureResult>)
+         .params("edge: edge, curve or line ref; plane: plane or face ref (a curved face is crossed within its bounds); other_side?: bool (the other of two crossings of a plane, as of a round edge); crossing?: which crossing, counted from 1 along the edge; name?"),
++    CommandSpec::new("construct.point.on_face", "Point Projected To Face", crate::checked!("construct.point.on_face", point_on_face)).begins_edit()
++        .at("SOLID", "CONSTRUCT")
++        .icon("point_on_face")
++        .contract(&POINT_ON_FACE_CONTRACT)
++        .output(output_schema_for::<FeatureResult>)
++        .params("point: point ref to project; face: face ref, projected onto within its bounds; along_normal?: bool (along the normal of the sketch the point is in, in place of to the nearest place); crossing?: which place, counted from 1; name?"),
+     CommandSpec::new("construct.point.along_path", "Point Along Path", crate::checked!("construct.point.along_path", point_along)).begins_edit()
+         .at("SOLID", "CONSTRUCT")
+         .icon("point_along_path")
+@@ -559,7 +566,7 @@ fn choose_crossing(s: &Session, cmd: &str, p: &Value, def: &mut PointDef) -> Res
+             Some(place.ok_or_else(|| bad(cmd, "`crossing` must be a whole number from 1"))?)
+         }
+     };
+-    if !matches!(def, PointDef::TwoEdges { .. } | PointDef::EdgeAndPlane { .. }) {
++    if def.crossing_mut().is_none() {
+         return Ok(());
+     }
+     let component = s.active_component;
+@@ -571,12 +578,8 @@ fn choose_crossing(s: &Session, cmd: &str, p: &Value, def: &mut PointDef) -> Res
+     let back = solidcraft_doc::mat_inverse(&frame).ok_or_else(|| bad(cmd, "the component's placement cannot be undone"))?;
+     let mut own = in_frame(def.clone(), &back);
+     solidcraft_doc::construct::keep_crossing(&doc, &seen, component, &mut own, choice)?;
+-    if let (
+-        PointDef::TwoEdges { crossing, .. } | PointDef::EdgeAndPlane { crossing, .. },
+-        PointDef::TwoEdges { crossing: kept, .. } | PointDef::EdgeAndPlane { crossing: kept, .. },
+-    ) = (def, in_frame(own, &frame))
+-    {
+-        *crossing = kept;
++    if let Some(crossing) = def.crossing_mut() {
++        *crossing = in_frame(own, &frame).crossing().copied();
+     }
+     Ok(())
+ }
+@@ -625,6 +628,10 @@ fn point_center(s: &mut Session, p: &Value) -> Result<Value> {
+     point_of_picks(s, p, "construct.point.center")
+ }
+ 
++fn point_on_face(s: &mut Session, p: &Value) -> Result<Value> {
++    point_of_picks(s, p, "construct.point.on_face")
++}
++
+ fn point_edge_plane(s: &mut Session, p: &Value) -> Result<Value> {
+     point_of_picks(s, p, "construct.point.edge_plane")
+ }
+@@ -677,6 +684,13 @@ pub(crate) fn picked_point_in(s: &Session, cmd: &str, p: &Value, st: &solidcraft
+             let other_side = flag_param(p, "other_side", cmd)?;
+             PointDef::EdgeAndPlane { edge: pick("edge")?, plane: pick("plane")?, other_side, crossing: kept_crossing(p, cmd)? }
+         }
++        "construct.point.on_face" => {
++            let (point, face) = (pick("point")?, pick("face")?);
++            if !matches!(face, GeoRef::Face { .. }) {
++                return Err(bad(cmd, "`face` must be a face of a body"));
++            }
++            PointDef::OnFace { point, face, along_normal: flag_param(p, "along_normal", cmd)?, crossing: kept_crossing(p, cmd)? }
++        }
+         "construct.point.along_path" => PointDef::AlongPath { path: pick("path")?, t: t_param(s, p, cmd)?, chain: chain_param(p, cmd)? },
+         "construct.point.average" => PointDef::Average { points: average_points(s, cmd, p, st)? },
+         _ => return Ok(None),
+@@ -707,6 +721,14 @@ pub fn point_crossings(s: &Session, cmd: &str, p: &Value, component: u64) -> Opt
+     Some(found)
+ }
+ 
++/// Whether the point pick `point`, given in the world, is one of a sketch, whose normal it can be
++/// projected along (#36619).
++pub fn point_is_in_sketch(s: &Session, point: &Value) -> bool {
++    let cmd = "construct.point.on_face";
++    let picked = s.world_state().ok().and_then(|world| geo_in(s, Some(point), cmd, "point", &world).ok());
++    picked.is_some_and(|point| solidcraft_doc::construct::sketch_of(&point).is_some())
++}
++
+ /// The point `cmd` makes of `p`'s picks, given in the world, in the frame of its own `component`,
+ /// and the model as that sees it.
+ fn own_point(s: &Session, cmd: &str, p: &Value, component: u64) -> Option<(PointDef, std::sync::Arc<solidcraft_doc::ModelState>)> {
+@@ -730,6 +752,7 @@ pub fn picked_point_refs(def: &PointDef) -> Option<(&'static str, Vec<(&'static
+         PointDef::ThreePlanes { a, b, c } => ("construct.point.three_planes", vec![("a", a), ("b", b), ("c", c)]),
+         PointDef::Center { of } => ("construct.point.center", vec![("of", of)]),
+         PointDef::EdgeAndPlane { edge, plane, .. } => ("construct.point.edge_plane", vec![("edge", edge), ("plane", plane)]),
++        PointDef::OnFace { point, face, .. } => ("construct.point.on_face", vec![("point", point), ("face", face)]),
+         PointDef::Average { points } => ("construct.point.average", points.iter().map(|p| ("points", p)).collect()),
+         PointDef::AlongPath { .. } => return None,
+     })
+diff --git a/crates/engine/src/cmd/mod.rs b/crates/engine/src/cmd/mod.rs
+index 241cb62280..d1b987fa5e 100644
+--- a/crates/engine/src/cmd/mod.rs
++++ b/crates/engine/src/cmd/mod.rs
+@@ -178,6 +178,7 @@ pub(crate) use construct::picked_point_in;
+ pub use construct::picked_point_refs;
+ pub use construct::point_crossings;
+ pub use construct::point_has_other_side;
++pub use construct::point_is_in_sketch;
+ pub(crate) use construct::stored_axis_key;
+ pub use construct_auto::construct_method;
+ pub use construct_auto::construct_methods;
+diff --git a/crates/engine/src/frames.rs b/crates/engine/src/frames.rs
+index 70e98ee975..7f89b157f4 100644
+--- a/crates/engine/src/frames.rs
++++ b/crates/engine/src/frames.rs
+@@ -137,12 +137,13 @@ const PICKED_AXES: [&str; 5] = [
+ 
+ /// The construction points (`cmd::picked_point`): an Edit Feature of a point maps its references
+ /// as a whole, as the picked planes and axes do.
+-const PICKED_POINTS: [&str; 7] = [
++const PICKED_POINTS: [&str; 8] = [
+     "construct.point.vertex",
+     "construct.point.two_edges",
+     "construct.point.three_planes",
+     "construct.point.center",
+     "construct.point.edge_plane",
++    "construct.point.on_face",
+     "construct.point.along_path",
+     "construct.point.average",
+ ];
+@@ -2419,9 +2420,7 @@ fn map_local_with_input(
+                 }
+                 // A crossing given back as saved lies in the world with the picks. One given by its
+                 // number is found by the command.
+-                if let solidcraft_doc::construct::PointDef::TwoEdges { crossing: Some(kept), .. }
+-                | solidcraft_doc::construct::PointDef::EdgeAndPlane { crossing: Some(kept), .. } = def
+-                {
++                if let Some(kept) = def.crossing() {
+                     out["crossing"] = serde_json::to_value(kept).ok()?;
+                 }
+             }
+diff --git a/crates/engine/src/schema/construct.rs b/crates/engine/src/schema/construct.rs
+index 61f047259e..a7ecc8df95 100644
+--- a/crates/engine/src/schema/construct.rs
++++ b/crates/engine/src/schema/construct.rs
+@@ -26,7 +26,8 @@ pub struct AxisThroughCylinderParams {
+ #[derive(Debug, Deserialize, JsonSchema)]
+ #[schemars(deny_unknown_fields)]
+ pub struct AxisNormalToFaceParams {
+-    /// The face: a plane, or a planar, cylindrical, conical, spherical or toroidal face.
++    /// The face: a plane, or a planar, cylindrical, conical, spherical, toroidal or freeform face. A
++    /// freeform face has to be nearest the point inside its bounds.
+     pub face: GeoRefParam,
+     /// The point the axis goes through, square to the face where the face is nearest it: a
+     /// vertex, a construction point, a sketch point, a fixed point, or the centre of a circular
+@@ -132,6 +133,30 @@ pub struct PointCenterParams {
+     pub common: ConstructionCommon,
+ }
+ 
++/// Add a construction point where a point projects onto a face, inside the face's bounds. It stays on
++/// that face as the point or the face changes, and is refused where the point misses the face.
++#[derive(Debug, Deserialize, JsonSchema)]
++#[schemars(deny_unknown_fields)]
++pub struct PointOnFaceParams {
++    /// The point to project: a sketch point, a vertex, a construction point or a fixed point.
++    pub point: GeoRefParam,
++    /// The face of a body, flat, round or freeform.
++    pub face: GeoRefParam,
++    /// Project along the normal of the sketch the point is in, both ways, in place of to the nearest
++    /// place, where the point is square over the face. Default: false.
++    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
++    #[schemars(with = "bool")]
++    pub along_normal: Option<bool>,
++    /// Which of the places the point projects to: counted from 1 along the sketch's normal, or from
++    /// the nearest one on. The point stays at the place chosen as the model changes, and is refused
++    /// while that one is gone. Default: the nearest.
++    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
++    #[schemars(with = "CrossingParam")]
++    pub crossing: Option<CrossingParam>,
++    #[serde(flatten, deserialize_with = "feature_common")]
++    pub common: ConstructionCommon,
++}
++
+ /// Add a construction point where a line meets a plane, or where a curve crosses or touches a face.
+ #[derive(Debug, Deserialize, JsonSchema)]
+ #[schemars(deny_unknown_fields)]
+diff --git a/crates/kernel-solidcore/src/body.rs b/crates/kernel-solidcore/src/body.rs
+index d07bbba083..3de6dd5e07 100644
+--- a/crates/kernel-solidcore/src/body.rs
++++ b/crates/kernel-solidcore/src/body.rs
+@@ -5639,6 +5639,25 @@ impl Body {
+         })
+     }
+ 
++    /// Where `p` is straight over face `face_index` (canonical index) as it is trimmed, exactly, the
++    /// nearest place first ([`solidcore_ops::Body::face_feet`]), with the face's normal there, out of
++    /// the body.
++    ///
++    /// # Errors
++    ///
++    /// [`KernelError::Invalid`] for a mesh body, a face past the body's faces or a point that is not
++    /// finite; [`KernelError::Failed`] for the kernel's failure.
++    pub fn face_feet(&self, face_index: usize, p: Vec3) -> Result<solidcore_record::curve_query::Feet> {
++        let Some(form) = self.ops_body() else { return Err(KernelError::Invalid("the body has no exact faces".into())) };
++        let (body, order) = &*form;
++        crate::guard("point over a face", || {
++            crate::watch::under_stop(|| body.face_feet(order, face_index, p.into())).map_err(|e| match e {
++                solidcore_ops::Error::Argument => KernelError::Invalid("the point or the face cannot be read".into()),
++                e => KernelError::Failed(format!("point over a face: {e}")),
++            })
++        })
++    }
++
+     /// Outward unit normals of faces at points, in `queries`'s order, under one lock and one
+     /// rollback snapshot of the body ([`solidcore_ops::Body::face_normals_at_points`]).
+     ///
+diff --git a/crates/kernel/src/curves.rs b/crates/kernel/src/curves.rs
+index 17680a0813..dbb1eda614 100644
+--- a/crates/kernel/src/curves.rs
++++ b/crates/kernel/src/curves.rs
+@@ -14,7 +14,7 @@ use solidcraft_kernel_api::record::{Plane, Seg2, Vec2};
+ 
+ pub use solidcraft_kernel_api::curves::{BezierChain, CurveAt, CurveOrder, CurveRefused, CurveSample, EllipseArc, RimError};
+ pub use solidcraft_kernel_api::record::curve_query::{
+-    Crossing, CubicPiece, CubicStanding, CurvePoint, CurveRayPoint, EllipseClosest, EllipseTarget, FitSplineBounds, KeptMeet, Meet, Meets,
++    Crossing, CubicPiece, CubicStanding, CurvePoint, CurveRayPoint, EllipseClosest, EllipseTarget, Feet, FitSplineBounds, KeptMeet, Meet, Meets,
+     PlanarBsplineClosest, PlanePart, PlaneSection,
+ };
+ 
+diff --git a/crates/kernel/src/stub/body.rs b/crates/kernel/src/stub/body.rs
+index d8602dc23c..dc11def4b2 100644
+--- a/crates/kernel/src/stub/body.rs
++++ b/crates/kernel/src/stub/body.rs
+@@ -1043,6 +1043,14 @@ impl Body {
+         refused("curve through a face")
+     }
+ 
++    /// Where `p` is straight over face `face_index`.
++    ///
++    /// # Errors
++    /// Always, in the stub build.
++    pub fn face_feet(&self, _face_index: usize, _p: Vec3) -> Result<solidcraft_kernel_api::record::curve_query::Feet> {
++        refused("point over a face")
++    }
++
+     /// Outward normals of faces at points, in `queries`'s order.
+     ///
+     /// # Errors
+diff --git a/crates/look/icons/design/requested_icons.txt b/crates/look/icons/design/requested_icons.txt
+index c36de98336..042a1f02ba 100644
+--- a/crates/look/icons/design/requested_icons.txt
++++ b/crates/look/icons/design/requested_icons.txt
+@@ -290,6 +290,7 @@ point	false
+ point_along_path	false
+ point_center	false
+ point_edge_plane	false
++point_on_face	false
+ point_three_planes	false
+ point_two_edges	false
+ point_vertex	false
+diff --git a/crates/look/icons/design/svg/model/point_on_face.svg b/crates/look/icons/design/svg/model/point_on_face.svg
+new file mode 100644
+index 0000000000..678557221a
+--- /dev/null
++++ b/crates/look/icons/design/svg/model/point_on_face.svg
+@@ -0,0 +1,9 @@
++<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
++  <title>Point projected to face</title>
++  <path d="M7.84 47.5Q14 27 29.66 27.4Q45 28 56.16 42.6L34.34 55.2Q24 41.5 7.84 47.5Z" fill="#e2e8ef" stroke="#34465b" stroke-width="2.55" stroke-linejoin="round" stroke-linecap="round"/>
++  <path d="M32 31L32 34" fill="none" stroke="#ffffff" stroke-width="5.4" stroke-linejoin="round" stroke-linecap="round"/>
++  <path d="M32 10L32 34" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="4.2 5.4"/>
++  <circle cx="32" cy="9.5" r="4.5" fill="#ffffff" stroke="currentColor" stroke-width="2.55"/>
++  <circle cx="32" cy="37" r="6.2" fill="#ffffff"/>
++  <circle cx="32" cy="37" r="4.5" fill="#236ead"/>
++</svg>
+diff --git a/crates/ui-egui/src/command_help.rs b/crates/ui-egui/src/command_help.rs
+index f9086a6832..c0d2a92796 100644
+--- a/crates/ui-egui/src/command_help.rs
++++ b/crates/ui-egui/src/command_help.rs
+@@ -64,6 +64,7 @@ pub const DOCUMENTED: &[&str] = &[
+     "construct.point.average",
+     "construct.point.center",
+     "construct.point.edge_plane",
++    "construct.point.on_face",
+     "construct.point.three_planes",
+     "construct.point.two_edges",
+     "construct.point.vertex",
+diff --git a/crates/ui-egui/src/dialogs.rs b/crates/ui-egui/src/dialogs.rs
+index f92a871a70..cab217d8c7 100644
+--- a/crates/ui-egui/src/dialogs.rs
++++ b/crates/ui-egui/src/dialogs.rs
+@@ -519,6 +519,9 @@ crate::dialog_descriptor::dialog_descriptors! {
+                 /// Point At Edge And Plane's Other side (#33741), shown while the edge crosses the
+                 /// plane at two points; `None` for the other methods.
+                 other_side: Option<bool>,
++                /// Point On Face's way along the normal of the point's sketch, in place of to the
++                /// nearest place (#36619); `None` for the other methods.
++                along_normal: Option<bool>,
+             },
+             /// Plane, Axis or Point (`construct.plane|axis|point`) while no method takes its picks;
+             /// once one does, the dialog is that method's own (`dialogs_auto`).
+@@ -1253,7 +1256,7 @@ struct TwoCrossings {
+ const CROSSING: &str = "crossing";
+ 
+ /// The commands that take a [`CROSSING`].
+-const CROSSING_POINTS: [&str; 2] = ["construct.point.two_edges", "construct.point.edge_plane"];
++const CROSSING_POINTS: [&str; 3] = ["construct.point.two_edges", "construct.point.edge_plane", "construct.point.on_face"];
+ 
+ /// [`Dialog::crossing_choice`] for the picks of one model.
+ #[derive(Clone, Debug)]
+@@ -1266,8 +1269,17 @@ struct CrossingChoice {
+     found: Option<solidcraft_engine::doc::construct::Crossings>,
+ }
+ 
+-/// The crossings a point through two edges, or at an edge and a plane or face, can be chosen at,
+-/// for its Crossing row (#36620). New picks let the choice go; a reopened point keeps its saved one
++/// Whether Point On Face offers the way along the normal of its point's sketch (#36619): the point is
++/// one of a sketch, or that way is saved.
++pub(crate) fn offers_sketch_normal(app: &SolveApp, d: &Dialog) -> bool {
++    let Kind::Construct { keys, along_normal: Some(along), .. } = &d.kind else { return false };
++    let Some(row) = keys.iter().position(|key| *key == "point") else { return false };
++    let picked = d.extra.get("point").cloned().or_else(|| sels(d, row).first().and_then(|sel| construct_ref(app, sel).ok()));
++    *along || picked.is_some_and(|point| solidcraft_engine::cmd::point_is_in_sketch(&app.session, &point))
++}
++
++/// The crossings a point through two edges, or at an edge and a plane or face, can be chosen at, and
++/// the places for a point on a face, for its Crossing row (#36620). New picks let the choice go; a reopened point keeps its saved one
+ /// while its picks stay.
+ pub(crate) fn crossing_choices(app: &SolveApp, d: &mut Dialog) -> Option<solidcraft_engine::doc::construct::Crossings> {
+     if !matches!(d.kind, Kind::Construct { command, .. } if CROSSING_POINTS.contains(&command)) {
+@@ -2030,7 +2042,8 @@ impl Dialog {
+                 let t = along.then(|| "0.5".to_string());
+                 let chain = along.then_some(false);
+                 let other_side = (command == "construct.point.edge_plane").then_some(false);
+-                Dialog::new(Kind::Construct { command, title, keys, t, chain, other_side }, inputs)
++                let along_normal = (command == "construct.point.on_face").then_some(false);
++                Dialog::new(Kind::Construct { command, title, keys, t, chain, other_side, along_normal }, inputs)
+             }
+             "construct.plane.along_path" => Dialog::new(
+                 Kind::PathPlane { t: "0.5".into(), sketch: None, chain: false, lie_along: false },
+@@ -6553,6 +6566,7 @@ fn stored_input_reference_key(d: &Dialog, index: usize) -> Option<&'static str>
+             | "construct.point.three_planes"
+             | "construct.point.center"
+             | "construct.point.edge_plane"
++            | "construct.point.on_face"
+             | "construct.point.along_path"
+             | "construct.point.average"
+             | "construct.axis.through_cylinder"
+@@ -13245,7 +13259,7 @@ fn feature_commands(app: &SolveApp, d: &Dialog, preview: bool) -> Result<Vec<(St
+             }
+             ("construct.plane.midplane", p)
+         }
+-        Kind::Construct { command, keys, t, chain, other_side, .. } => {
++        Kind::Construct { command, keys, t, chain, other_side, along_normal, .. } => {
+             let mut p = serde_json::Map::new();
+             for (i, key) in keys.iter().enumerate() {
+                 let input = d.inputs.get(i).map_or("", |inp| inp.label);
+@@ -13291,6 +13305,9 @@ fn feature_commands(app: &SolveApp, d: &Dialog, preview: bool) -> Result<Vec<(St
+             if *other_side == Some(true) {
+                 p.insert("other_side".into(), json!(true));
+             }
++            if *along_normal == Some(true) {
++                p.insert("along_normal".into(), json!(true));
++            }
+             (*command, Value::Object(p))
+         }
+         Kind::ConstructAuto { .. } => return Err(auto::refusal(d)),
+@@ -15435,6 +15452,9 @@ fn construct_picks(id: &str) -> Option<(&'static str, &'static str, &'static [(&
+                 &[("Edge", CURVE | AXES, "edge", false), ("Face or plane", SURFACE, "plane", false)],
+             )
+         }
++        "construct.point.on_face" => {
++            ("construct.point.on_face", "cmd.construct.point.on_face", &[("Point", POINT, "point", false), ("Face", FACES, "face", false)])
++        }
+         "construct.point.along_path" => ("construct.point.along_path", "POINT ALONG PATH", &[("Path", CURVE, "path", false)]),
+         "construct.point.average" => ("construct.point.average", "POINT AT AVERAGE OF POINTS", &[("Points", POINT, "points", true)]),
+         "construct.plane.axis_point" => (
+@@ -17872,10 +17892,13 @@ fn for_feature_filled(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<
+             {
+                 *other_side = Some(*saved);
+             }
+-            // The crossing as saved, in the world like the picks, until another is chosen.
+-            if let solidcraft_engine::doc::construct::PointDef::TwoEdges { crossing: Some(kept), .. }
+-            | solidcraft_engine::doc::construct::PointDef::EdgeAndPlane { crossing: Some(kept), .. } = def
++            if let (Kind::Construct { along_normal, .. }, solidcraft_engine::doc::construct::PointDef::OnFace { along_normal: saved, .. }) =
++                (&mut d.kind, def)
+             {
++                *along_normal = Some(*saved);
++            }
++            // The crossing as saved, in the world like the picks, until another is chosen.
++            if let Some(kept) = def.crossing() {
+                 d.extra.insert(CROSSING.into(), serde_json::to_value(kept).ok()?);
+             }
+             for input in &mut d.inputs {
+@@ -20814,6 +20837,7 @@ mod construct_ask_tests {
+         "construct.point.three_planes",
+         "construct.point.center",
+         "construct.point.edge_plane",
++        "construct.point.on_face",
+         "construct.point.along_path",
+         "construct.point.average",
+         "construct.plane.axis_point",
+diff --git a/crates/ui-egui/src/dialogs_dense.rs b/crates/ui-egui/src/dialogs_dense.rs
+index 55dc1d21ee..e937231d78 100644
+--- a/crates/ui-egui/src/dialogs_dense.rs
++++ b/crates/ui-egui/src/dialogs_dense.rs
+@@ -2210,13 +2210,14 @@ fn reverse_row(d: &mut Dialog, host: &mut impl ToolBody) {
+ /// places where the picks cross, or for two lines where those come closest.
+ fn crossing_row(app: &SolveApp, d: &mut Dialog, host: &mut impl ToolBody) -> bool {
+     let Some(found) = super::crossing_choices(app, d) else { return false };
++    let on_face = matches!(d.kind, Kind::Construct { along_normal: Some(_), .. });
+     let mut labels = Vec::with_capacity(found.count + 1);
+     let gone = d.extra.contains_key(super::CROSSING) && found.chosen.is_none();
+     if gone {
+         labels.push(tr!("ui.construct_crossing.gone").to_owned());
+     }
+     if found.lines {
+-        labels.push(tr!("ui.construct_crossing.lines").to_owned());
++        labels.push(if on_face { tr!("ui.construct_place.nearest") } else { tr!("ui.construct_crossing.lines") }.to_owned());
+     }
+     let first = labels.len();
+     labels.extend((1..=found.count).map(|place| tr!("ui.construct_crossing.place", place = &place.to_string(), count = &found.count.to_string())));
+@@ -2226,7 +2227,8 @@ fn crossing_row(app: &SolveApp, d: &mut Dialog, host: &mut impl ToolBody) -> boo
+     let shown = found.chosen.map_or(0, |place| first + place);
+     let mut picked = shown;
+     let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
+-    let enter = render(host, [Field::choice("construct_crossing", tr!("ui.construct_crossing"), &mut picked, &labels)]);
++    let label = if on_face { tr!("ui.construct_place") } else { tr!("ui.construct_crossing") };
++    let enter = render(host, [Field::choice("construct_crossing", label, &mut picked, &labels)]);
+     if picked != shown {
+         match (picked + 1).checked_sub(first).filter(|place| *place > 0) {
+             Some(place) => {
+@@ -2240,12 +2242,27 @@ fn crossing_row(app: &SolveApp, d: &mut Dialog, host: &mut impl ToolBody) -> boo
+     enter
+ }
+ 
++/// The Direction row of Point On Face, where its point is one of a sketch (#36619): to the nearest
++/// place, or along the sketch's normal.
++fn project_row(app: &SolveApp, d: &mut Dialog, host: &mut impl ToolBody) -> bool {
++    if !super::offers_sketch_normal(app, d) {
++        return false;
++    }
++    let Kind::Construct { along_normal: Some(along), .. } = &mut d.kind else { return false };
++    let mut picked = usize::from(*along);
++    let ways = [tr!("ui.construct_place.nearest"), tr!("ui.construct_place.sketch_normal")];
++    let enter = render(host, [Field::choice("construct_project", tr!("ui.construct_place.direction"), &mut picked, &ways)]);
++    *along = picked == 1;
++    enter
++}
++
+ fn additional_rows(app: &mut SolveApp, d: &mut Dialog, host: &mut impl ToolBody) -> bool {
+     if matches!(d.kind, Kind::ScanAlign(_)) {
+         crate::dialogs_scan_align::fields(host, app, d);
+         return false;
+     }
+     let mut enter = false;
++    enter |= project_row(app, d, host);
+     enter |= crossing_row(app, d, host);
+     if super::shows_other_side(app, d)
+         && let Kind::Construct { other_side: Some(other_side), .. } = &mut d.kind
+diff --git a/crates/ui-egui/src/timeline.rs b/crates/ui-egui/src/timeline.rs
+index d095fcd41c..0a45b159a2 100644
+--- a/crates/ui-egui/src/timeline.rs
++++ b/crates/ui-egui/src/timeline.rs
+@@ -594,6 +594,7 @@ pub(crate) fn icon_of(k: &FeatureKind) -> &'static str {
+             PointDef::ThreePlanes { .. } => "point_three_planes",
+             PointDef::Center { .. } => "point_center",
+             PointDef::EdgeAndPlane { .. } => "point_edge_plane",
++            PointDef::OnFace { .. } => "point_on_face",
+             PointDef::AlongPath { .. } => "point_along_path",
+             PointDef::Average { .. } => "c_midpoint",
+         },
+@@ -2723,6 +2724,7 @@ mod tests {
+             ("three_planes", PointDef::ThreePlanes { a: point(), b: point(), c: point() }),
+             ("center", PointDef::Center { of: point() }),
+             ("edge_plane", PointDef::EdgeAndPlane { edge: point(), plane: point(), other_side: false, crossing: None }),
++            ("on_face", PointDef::OnFace { point: point(), face: point(), along_normal: false, crossing: None }),
+             ("along_path", PointDef::AlongPath { path: point(), t: "0.5".into(), chain: false }),
+             ("average", PointDef::Average { points: vec![point(), point()] }),
+         ] {
+diff --git a/crates/ui-egui/src/timeline_2d/deps.rs b/crates/ui-egui/src/timeline_2d/deps.rs
+index 0ad95789ff..76b297cba9 100644
+--- a/crates/ui-egui/src/timeline_2d/deps.rs
++++ b/crates/ui-egui/src/timeline_2d/deps.rs
+@@ -736,7 +736,7 @@ fn collect_point_prereqs(def: &PointDef, prereqs: &mut BTreeSet<u64>, name_to_id
+         PointDef::At { point } | PointDef::Center { of: point } | PointDef::AlongPath { path: point, .. } => {
+             collect_geo_prereqs(point, prereqs, name_to_id, body_producers);
+         }
+-        PointDef::TwoEdges { a, b, .. } | PointDef::EdgeAndPlane { edge: a, plane: b, .. } => {
++        PointDef::TwoEdges { a, b, .. } | PointDef::EdgeAndPlane { edge: a, plane: b, .. } | PointDef::OnFace { point: a, face: b, .. } => {
+             collect_geo_prereqs(a, prereqs, name_to_id, body_producers);
+             collect_geo_prereqs(b, prereqs, name_to_id, body_producers);
+         }
+diff --git a/crates/ui-egui/src/workspace.rs b/crates/ui-egui/src/workspace.rs
+index 41fff4e25b..7cb3577f9d 100644
+--- a/crates/ui-egui/src/workspace.rs
++++ b/crates/ui-egui/src/workspace.rs
+@@ -654,6 +654,7 @@ pub fn groups(tab: &str, panel: &str) -> &'static [CommandGroup] {
+                     "construct.point.three_planes",
+                     "construct.point.center",
+                     "construct.point.edge_plane",
++                    "construct.point.on_face",
+                     "construct.point.along_path",
+                     "construct.point.average",
+                 ],
+diff --git a/tests/units/length_fields.txt b/tests/units/length_fields.txt
+index 9de7198e7a..b0bf76445e 100644
+--- a/tests/units/length_fields.txt
++++ b/tests/units/length_fields.txt
+@@ -382,6 +382,24 @@ construct.point.edge_plane .plane<GeoRef>.plane<Plane>.origin<PointExpr3>.z Leng
+ construct.point.edge_plane .plane<GeoRef>.plane<Plane>.origin<PointExpr3>[] LengthExpr
+ construct.point.edge_plane .plane<GeoRef>.point Point3
+ construct.point.edge_plane .plane<GeoRef>.vertex Point3
++construct.point.on_face .face<GeoRef>.edge Point3
++construct.point.on_face .face<GeoRef>.face Point3
++construct.point.on_face .face<GeoRef>.plane<Plane>.origin PointExpr3
++construct.point.on_face .face<GeoRef>.plane<Plane>.origin<PointExpr3>.x LengthExpr
++construct.point.on_face .face<GeoRef>.plane<Plane>.origin<PointExpr3>.y LengthExpr
++construct.point.on_face .face<GeoRef>.plane<Plane>.origin<PointExpr3>.z LengthExpr
++construct.point.on_face .face<GeoRef>.plane<Plane>.origin<PointExpr3>[] LengthExpr
++construct.point.on_face .face<GeoRef>.point Point3
++construct.point.on_face .face<GeoRef>.vertex Point3
++construct.point.on_face .point<GeoRef>.edge Point3
++construct.point.on_face .point<GeoRef>.face Point3
++construct.point.on_face .point<GeoRef>.plane<Plane>.origin PointExpr3
++construct.point.on_face .point<GeoRef>.plane<Plane>.origin<PointExpr3>.x LengthExpr
++construct.point.on_face .point<GeoRef>.plane<Plane>.origin<PointExpr3>.y LengthExpr
++construct.point.on_face .point<GeoRef>.plane<Plane>.origin<PointExpr3>.z LengthExpr
++construct.point.on_face .point<GeoRef>.plane<Plane>.origin<PointExpr3>[] LengthExpr
++construct.point.on_face .point<GeoRef>.point Point3
++construct.point.on_face .point<GeoRef>.vertex Point3
+ construct.point.three_planes .a<GeoRef>.edge Point3
+ construct.point.three_planes .a<GeoRef>.face Point3
+ construct.point.three_planes .a<GeoRef>.plane<Plane>.origin PointExpr3
