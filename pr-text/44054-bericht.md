@@ -28,11 +28,12 @@ Alle Erwartungswerte sind von Hand gerechnet.
 - Gegenprobe mit dem alten `thin.rs`: die ersten beiden Tests scheitern (`(1, 4)` statt `(1, 3)`). Der dritte besteht auch dort, er sichert nur die Ausnahme ab.
 - `rustfmt` auf den drei Dateien.
 - Clippy mit `-D warnings` für `solidcraft-sketch`, alle Ziele: sauber.
-
-## Noch offen (Stand 30.12., 20:25 UTC)
-
-- Engine-Tests `thin_extrude` mit dem neuen Test `the_stem_of_a_t_stays_straight_on_the_bar`: noch kein Ergebnis. Der erste Bau der Engine wurde nach etwa 40 Minuten wegen Speichermangel im Container beendet (kein Fehler im Code), er läuft mit einem Auftrag erneut. Das Ergebnis trage ich nach.
+- Engine-Integrationstests `thin_extrude`: 27 bestanden, 0 gescheitert, darunter der neue `the_stem_of_a_t_stays_straight_on_the_bar`.
 
 ## Nicht gelaufen
 
-- Clippy für die Engine (dort ist nur eine Testdatei geändert), die übrige Engine-Suite, Fenstertests, wasm, `cargo xtask ci`.
+- Gegenprobe für den Engine-Test (nur in `solidcraft-sketch` gemacht, siehe oben), Clippy für die Engine (dort ist nur eine Testdatei geändert), die übrige Engine-Suite, Fenstertests, wasm, `cargo xtask ci`.
+
+## Hinweis
+
+- 44441 baut auf demselben Code auf und hat den Fehler am T ebenfalls. Dort muss die Korrektur mit übernommen werden, wenn 44054 in main ist.
