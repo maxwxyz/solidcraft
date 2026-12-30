@@ -1,8 +1,53 @@
 # Bericht zu PR 44376 (#44140): dreizehn Bot-Hinweise
 
-**Stand 30.12., 11:00 UTC:** Zwölf der dreizehn Hinweise sind mit `4b66a5e45a` erledigt und als `5f2669ddd8` auf dem PR. Offen ist nur 5094704286 (Antwort 5095823014 des Bots). Dafür ist eine kleine Änderung geschrieben, aber noch nicht gebaut und nicht getestet: Ein Netz neben einem Körper mit gekrümmter Fläche ist nie mehr `certain` und zählt nicht als frei. Sie kommt nach dem Abschluss von #39277.
+**Stand 30.12., zweite Runde:** Alle dreizehn Hinweise sind bearbeitet. Zwölf stehen als `5f2669ddd8` auf dem PR. Der letzte, 5094704286 (Antwort 5095823014 des Bots), ist mit einem eigenen Commit behoben, der noch zu übernehmen ist:
 
-Commit: `4b66a5e45ac53c3a31403c89f8612cc26544521e`, direkt auf `6a318dac79124a4777e64cdfa62e8e2b8e94d24d`, ohne main.
+`ca752fbc6797a25237e9a3d245b0d77f3867ac3c`, direkt auf `5f2669ddd87d8293343721d19ba567644e3da3d8`, ohne main. Autor und Committer sind die noreply-Adresse von maxwxyz. Er trägt die Zeile `Claude-Session`, weil diese Sitzung sie setzen muss. Beim Übernehmen kann sie weg.
+
+Alles ab „Commit:“ weiter unten beschreibt die erste Runde.
+
+## Zweite Runde: 5094704286
+
+**Was jetzt gilt**
+
+- Ein Paar aus Netz und Körper ist nur noch `certain`, wenn alle Flächen des Körpers eben sind und er geschlossen ist, wenn ein Punkt in beiden gefunden wurde (sie überschneiden sich dann sicher) oder wenn schon die Boxen den Abstand zeigen.
+- Hat der Körper eine gekrümmte Fläche, wird der gemessene Abstand weiter gemeldet. `certain` ist `false`, `uncertain` nennt den Grund, `min_clearance_at_least` ist das, was die Boxen zeigen, sonst 0, und `min_clearance_at_most` fehlt. `inspect.removal_path` antwortet für so ein Paar `undecided` statt `free`.
+- Paare zweier exakter Körper sind unverändert, der Vernetzer auch.
+
+**Zylinder, Kegel, Kugel und Torus** gelten ebenfalls als nicht sicher. Eine geschlossene Schranke für die Sehnenhöhe der Dreiecke auf diesen Flächen habe ich in solidcore nicht gefunden. `sagitta` in `solidcore-blend` (`join_gap.rs`) rechnet nur die Höhe eines Kreisbogens über seiner Sehne, für die Nähte von Verrundungen. Es fehlt eine Funktion, die für ein Dreieck auf so einer Fläche die größte Abweichung aus Radius und Eckpunkten ausrechnet. Das wäre eine eigene Änderung in solidcore. Folge bis dahin: Eine Welle oder Bohrung neben einem Netz ist nur dann sicher frei, wenn die Boxen es zeigen.
+
+**Antwortsatz für den Thread:**
+
+> Fixed in the latest commit: samples on a curved face no longer count as a bound, so a mesh body beside a solid with any curved face is never certain and never counts as clear unless their boxes alone show the gap; the measured distance is still reported, and only solids with flat faces all round keep a certain result.
+
+**Tests**
+
+- Eben und sicher: `a_mesh_body_is_measured_on_its_triangles` (gab es schon) und `a_gap_on_triangles_right_at_the_clearance_is_not_certain` (jetzt mit ebenen Flächen).
+- Frei geformt und rund, nicht sicher: `a_mesh_beside_a_curved_face_is_measured_but_not_certain`.
+- Überschneidung bleibt sicher: `a_mesh_through_a_curved_face_overlaps_for_certain`.
+- Ausbauweg: `a_round_part_is_not_told_clear_of_a_mesh`.
+- Entfallen ist `the_range_of_a_gap_measured_on_triangles_holds_the_true_one`. Er verlangte für eine runde Bohrung genau die Sicherheit, die der Hinweis bestreitet. Er und `a_gap_on_triangles_right_at_the_clearance_is_not_certain` stammen aus der Vorarbeit zu #39282 (`c86158db5f`) und stehen nicht in main (`bbf3c1b300`). Gegen main braucht es deshalb keine Zeile `Test change:`, gegen #39282 schon. Kommt #39282 zuerst in main, dort beide Tests angleichen.
+
+| Lauf auf `ca752fbc67` | Ergebnis |
+|---|---|
+| `integration`, Filter `motion_timing removal_path sweep_clearance` | 105 bestanden, 0 gescheitert |
+| `integration`, Filter `schema skill length params` | 880 bestanden, 0 gescheitert |
+| `solidcraft-engine --lib`, Filter `sweep_clearance removal_path motion_timing` | 48 bestanden, 0 gescheitert, 2 von vornherein ausgelassen (`ignored`) |
+| `cargo fmt --all --check` | sauber |
+| `cargo clippy -p solidcraft-engine --all-targets -- -D warnings` | sauber |
+| `cargo xtask lists`, `layers`, `app-geometry`, `mesh-decisions` | ohne Fehler |
+
+Nicht gelaufen: `cargo xtask ci`, die ganze Testsuite, wasm, die Tests von `crates/mcp`. Die neuen Tests liefen nicht gegen den alten Code.
+
+**Dabei gesehen, nicht geändert: Ein bewegter Körper wird für jede Position neu vernetzt**
+
+`MeshSides::side` in `sweep_clearance_between.rs` behält die Dreiecke eines Körpers nur, solange er an derselben Stelle steht. Beim Bewegen werden sie jedes Mal neu gerechnet, außer der Körper ist eine platzierte Kopie eines Teils. Der neue Test zum Ausbauweg brauchte mit 5 mm Weg 58,8 s, allein auf einem Kern. Vier Stichproben im Lauf lagen alle im Vernetzer unter `MeshSides::side`. Mit 0,5 mm Weg sind es 8,7 s, so ist er jetzt im Commit. Die Suche darf 60 s dauern, ein längerer Weg neben einem Netz kann also an der Zeit scheitern und `undecided` ergeben. Diese Stelle ist in `5f2669ddd8` gleich, gemessen habe ich sie dort nicht. Abhilfe wäre, die Dreiecke einmal zu rechnen und mitzubewegen, wie es für Kopien schon geschieht. Das gehört nicht in diesen Commit.
+
+**Fehler außerhalb des PR:** Ein voller Dateipuffer im Container lässt `inspect.clearance` und die Tests dazu mit „not enough available memory“ abbrechen. Issue-Text: `pr-text/issue-container-memory-file-cache.md`.
+
+# Erste Runde
+
+Commit: `4b66a5e45ac53c3a31403c89f8612cc26544521e` (auf dem PR als `5f2669ddd8`), direkt auf `6a318dac79124a4777e64cdfa62e8e2b8e94d24d`, ohne main.
 Er liegt nur auf dem Sitzungszweig `claude/hopeful-feynman-ijgr2x` (hineingemergt). Geändert sind nur die Crate `solidcraft-engine` und `check-loop.md`.
 Autor ist `Claude <noreply@anthropic.com>`, die übrigen Commits des PR-Zweigs tragen die noreply-Adresse von maxwxyz. Wenn das einheitlich sein soll, beim Übernehmen ändern.
 
@@ -22,11 +67,11 @@ Die Texte der Hinweise kenne ich nur aus der Zusammenfassung des PR-Managers. Di
 | 5094704274 | behoben | Die Schranke wird über alle Sätze und Zeitabschnitte getrennt vom kleinsten Messwert geführt und ist 0, sobald einer keine liefert. |
 | 5094704278 | behoben | `pose` hat jetzt ein eigenes `at` in Sekunden; bei einem Gelenk im Weg ist das `clear_to` (im Beispiel 1,5 s), und das Schema sagt es. |
 | 5094704283 | behoben | Ein Paar ohne Messwert zählt als 0, ebenso weggelassene Paare ohne bekannte Box; das gilt auch für `inspect.removal_path` und `inspect.find_removal_path`. |
-| 5094704286 | behoben, mit Folge | Eine Fläche, die der Vernetzer nicht in die Toleranz bringt, gilt nicht mehr mit dem gemessenen Wert als begrenzt. Der Körper wird dann gegen Netze nicht gemessen, steht in `unchecked` und zählt nie als sicher. |
+| 5094704286 | in Runde 1 nur zum Teil, siehe oben | Eine Fläche, die der Vernetzer nicht in die Toleranz bringt, gilt nicht mehr mit dem gemessenen Wert als begrenzt. Der Körper wird dann gegen Netze nicht gemessen, steht in `unchecked` und zählt nie als sicher. |
 | 5094704289 | behoben | Die drei Tests nutzen `f64::MIN_POSITIVE`; das ergibt null Nanosekunden und hängt nicht von der Uhr ab. |
 | 5094704298 | behoben | `check-loop.md` sagt jetzt, dass eine Berührung bei `clearance` 0 zulässig ist, wenn `certain` wahr und `too_close` leer ist, und für welche Paare man nachfragen muss. |
 
-Zu 5094704286 offen: Auch für Flächen, die der Vernetzer als in der Toleranz meldet, prüft er das an denselben vier Stellen je Dreieck. Für gekrümmte Flächen ist die Schranke damit seine Zusage und kein Beweis. Das habe ich nicht geändert, es beträfe den Vernetzer selbst.
+Zu 5094704286 offen: Auch für Flächen, die der Vernetzer als in der Toleranz meldet, prüft er das an denselben vier Stellen je Dreieck. Für gekrümmte Flächen ist die Schranke damit seine Zusage und kein Beweis. Das ist seit der zweiten Runde berücksichtigt, siehe oben.
 
 ## Dazu gefunden und behoben
 
