@@ -40,8 +40,8 @@ fn find(k: &Kernel, b: &mut Brep, pull: Vec3, degrees: f64) -> Isoclines {
     let faces = faces(b);
     let request = Request {
         faces: &faces,
-        pull: pull.unitize().unwrap(),
-        sine: degrees.to_radians().sin(),
+        pull,
+        angle: degrees.to_radians(),
         tol: TOL,
     };
     let found = isoclines(k, b, &request).unwrap();
@@ -62,6 +62,11 @@ fn along(shape: &Shape, n: usize) -> impl Iterator<Item = Vec3> + '_ {
 
 #[track_caller]
 fn is_circle(shape: &Shape, centre: Vec3, normal: Vec3, radius: f64) {
+    is_circle_within(1e-9, shape, centre, normal, radius);
+}
+
+#[track_caller]
+fn is_circle_within(near: f64, shape: &Shape, centre: Vec3, normal: Vec3, radius: f64) {
     let Shape::Arc {
         centre: c,
         normal: n,
@@ -71,9 +76,9 @@ fn is_circle(shape: &Shape, centre: Vec3, normal: Vec3, radius: f64) {
     else {
         panic!("{shape:?} is no circle");
     };
-    assert!(c.distance(centre) < 1e-9, "{c:?} for {centre:?}");
-    assert!(n.cross(normal).length() < 1e-9, "{n:?}");
-    assert!((start.distance(*c) - radius).abs() < 1e-9, "{shape:?}");
+    assert!(c.distance(centre) < near, "{c:?} for {centre:?}");
+    assert!(n.cross(normal).length() < near, "{n:?}");
+    assert!((start.distance(*c) - radius).abs() < near, "{shape:?}");
     assert_eq!(*sweep, TAU, "{shape:?}");
 }
 
@@ -93,13 +98,22 @@ fn a_balls_curve_is_its_circle_of_latitude() {
         v(1.0, 1.0, 0.0),
         v(1.0, 0.0, 1.0),
         v(0.3, -0.5, 0.8),
+        // and past the poles so near that they are met but for rounding, and a little beside
+        v(1.0, 1e-9, 1e-9),
+        v(1.0, 0.0, 1e-6),
+        v(1e-7, 0.0, 1.0),
     ] {
-        for degrees in [0.0, 30.0, -30.0, 45.0, 3.0, -89.0, 89.5, 1e-3] {
+        for degrees in [0.0, 30.0, -30.0, 45.0, 3.0, -89.0, 89.5, 1e-3, 1e-7] {
             let found = find(k, &mut b, pull, degrees);
             assert_eq!(count(&found), [1, 0], "{pull:?} {degrees}: {found:#?}");
             let pull = pull.unitize().unwrap();
             let (sin, cos) = degrees.to_radians().sin_cos();
-            is_circle(
+            // one that passes a pole within a tenth of the tolerance is led through it
+            let beside = (0..2)
+                .map(|i| f64::from(2 * i - 1) * pull.z - sin)
+                .fold(f64::INFINITY, |m, off| m.min(off.abs() * 10.0));
+            is_circle_within(
+                if beside < 1e-6 { 1e-9 + beside } else { 1e-9 },
                 &found.curves[0].shape,
                 centre + pull * (10.0 * sin),
                 pull,
@@ -555,10 +569,10 @@ fn a_request_that_means_nothing_is_refused() {
     let k = &mut Kernel::default();
     let mut b = create_sphere(k, v(0.0, 0.0, 0.0), 10.0).unwrap();
     let faces = faces(&b);
-    for (pull, sine, tol) in [
-        (v(0.0, 0.0, 2.0), 0.0, TOL),
+    for (pull, angle, tol) in [
+        (v(0.0, 0.0, 0.0), 0.0, TOL),
         (v(0.0, 0.0, f64::NAN), 0.0, TOL),
-        (v(0.0, 0.0, 1.0), 1.0, TOL),
+        (v(0.0, 0.0, 1.0), PI / 2.0, TOL),
         (v(0.0, 0.0, 1.0), f64::NAN, TOL),
         (v(0.0, 0.0, 1.0), 0.0, 0.0),
         (v(0.0, 0.0, 1.0), 0.0, f64::INFINITY),
@@ -566,12 +580,81 @@ fn a_request_that_means_nothing_is_refused() {
         let request = Request {
             faces: &faces,
             pull,
-            sine,
+            angle,
             tol,
         };
         assert!(matches!(
             isoclines(k, &mut b, &request),
             Err(SolidError::InvalidInput { .. })
         ));
+    }
+}
+
+/// Four lines that meet in one point go on straight, and a square of four closes, whichever way
+/// round its sides are.
+#[test]
+fn curves_that_meet_are_one_wire() {
+    let line = |a: [f64; 2], b: [f64; 2]| Shape::Line {
+        start: v(a[0], a[1], 0.0),
+        end: v(b[0], b[1], 0.0),
+    };
+    let cross = [
+        line([0.0, 0.0], [1.0, 0.0]),
+        line([0.0, 1.0], [0.0, 0.0]),
+        line([0.0, 0.0], [0.0, -1.0]),
+        line([0.0, 0.0], [-1.0, 0.0]),
+    ];
+    let of = |s: &[Shape]| shape::wires(&s.iter().collect::<Vec<_>>(), 1e-6);
+    assert_eq!(
+        of(&cross),
+        [vec![(0, false), (3, true)], vec![(1, true), (2, true)]]
+    );
+    let square = [
+        line([0.0, 0.0], [1.0, 0.0]),
+        line([1.0, 1.0], [1.0, 0.0]),
+        line([1.0, 1.0], [0.0, 1.0]),
+        line([0.0, 0.0], [0.0, 1.0]),
+        line([5.0, 0.0], [6.0, 0.0]),
+    ];
+    let wires = of(&square);
+    assert_eq!(wires.len(), 2);
+    assert_eq!(wires[1], [(4, true)]);
+    assert_eq!(wires[0].len(), 4);
+    for (k, &(i, forward)) in wires[0].iter().enumerate() {
+        let (j, onward) = wires[0][(k + 1) % 4];
+        let end = square[i].ends()[usize::from(forward)];
+        assert_eq!(end, square[j].ends()[usize::from(!onward)]);
+    }
+}
+
+/// Turned round, a curve has the same points the other way.
+#[test]
+fn a_curve_turned_round_is_the_same_curve() {
+    let line = Shape::Line {
+        start: v(0.0, 0.0, 0.0),
+        end: v(1.0, 2.0, 3.0),
+    };
+    let arc = Shape::Arc {
+        centre: v(1.0, 0.0, 0.0),
+        normal: v(0.0, 0.0, 1.0),
+        start: v(3.0, 0.0, 0.0),
+        sweep: 2.0,
+    };
+    let spline = Shape::Spline(Spline {
+        knots: vec![0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 3.0, 3.0, 3.0, 3.0],
+        points: [0.0, 1.0, 2.0, 4.0, 5.0, 7.0]
+            .map(|x| v(x, x * x, 1.0))
+            .to_vec(),
+        closed: false,
+    });
+    for shape in [line, arc, spline] {
+        let turned = shape.reversed();
+        assert!((turned.length() - shape.length()).abs() < 1e-12);
+        for i in 0..=10 {
+            let p = turned.at(f64::from(i) / 10.0);
+            assert!(shape.distance(p) < 1e-9, "{shape:?} {i}");
+        }
+        assert!(turned.ends()[0].distance(shape.ends()[1]) < 1e-12);
+        assert!(turned.ends()[1].distance(shape.ends()[0]) < 1e-12);
     }
 }
