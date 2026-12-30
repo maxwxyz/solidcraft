@@ -26061,12 +26061,11 @@ fn refuse_wall_past_axis(
     regions: &[Region2],
     (o, d): (Vec2, Vec2),
 ) -> Result<()> {
-    let Some(d) = d.normalized() else { return Ok(()) };
+    let Some(d) = cad_geom::sketch::line_direction(o, o + d) else { return Ok(()) };
     // How far past the axis the regions reach: on the side they reach less far on.
     let past_axis = |regions: &[Region2]| {
-        let from = d.cross(o);
-        let past = |r: &Region2| kernel::affine::region_extent_along(r, d.perp(), 1e-9).map(|(lo, hi)| (from - lo).min(hi - from));
-        regions.iter().filter_map(past).fold(0.0, f64::max)
+        let to = |r: &Region2, way: Vec2| kernel::affine::region_reach_behind(r, o, way, 1e-9);
+        regions.iter().filter_map(|r| Some(to(r, d.perp())?.min(to(r, -d.perp())?))).fold(0.0, f64::max)
     };
     let past = past_axis(regions);
     if past <= WALL_AT_AXIS {
@@ -26077,17 +26076,26 @@ fn refuse_wall_past_axis(
         format!("{} {unit}", text.trim_end_matches(unit.as_str()).trim_end())
     };
     let paths = thin_wall_paths(ss, thin, profiles)?;
-    let across: Vec<f64> = paths.iter().flatten().flat_map(|s| s.polyline(1e-3)).map(|p| d.cross(p - o)).collect();
+    let across: Vec<f64> = paths.iter().flatten().flat_map(|s| s.polyline(1e-3)).map(|p| cad_geom::circle_points::off_line(o, d, p)).collect();
     if across.iter().any(|a| *a < -WALL_AT_AXIS) && across.iter().any(|a| *a > WALL_AT_AXIS) {
         return Err(DocError::Invalid("thin wall: its curves cross the revolve axis; draw them on one side of it".into()));
     }
-    // With two thicknesses, the one whose side alone still crosses; both where neither does alone.
     let shape = thin.shape(|e| val(vals, e, Kind::Length))?;
-    let alone = |inside: f64, outside: f64| {
-        inside + outside > 0.0
-            && solidcraft_sketch::thin_wall_profile(&paths, &crate::WallShape { inside, outside, ..shape })
+    let crosses = |shape: crate::WallShape| {
+        shape.inside + shape.outside > 0.0
+            && solidcraft_sketch::thin_wall_profile(&paths, &shape)
                 .is_ok_and(|w| past_axis(&w.regions.into_iter().map(|(r, _)| r).collect::<Vec<_>>()) > WALL_AT_AXIS)
     };
+    // Curves that start on the axis, as a cup's floor does: no thickness is thin enough for a round
+    // end there.
+    if !shape.ends.is_square() && !crosses(crate::WallShape { ends: crate::WallEnds::Square, ..shape }) {
+        return Err(DocError::Invalid(format!(
+            "thin wall: a round end of the wall crosses the revolve axis: it reaches {} past it; take square ends, or end the curves farther from the axis",
+            shown(past)
+        )));
+    }
+    // With two thicknesses, the one whose side alone still crosses; both where neither does alone.
+    let alone = |inside: f64, outside: f64| crosses(crate::WallShape { inside, outside, ..shape });
     let first = format!("its thickness of {}", shown(val(vals, &thin.thickness, Kind::Length)?));
     let too_large = match (&thin.thickness2, thin.side) {
         (Some(_), crate::ThinSide::TwoSides) => {
