@@ -37,4 +37,8 @@ Zwei Stellen mit Standardstapel sind nicht geändert, weil der Kommentar nur die
 
 Ob einer davon mehr als 2 MiB braucht, habe ich nicht gemessen. Meine Empfehlung: `kept measurements` mitnehmen, wenn bherbruck zustimmt, und `import-cache` in der Antwort nennen.
 
-@@REST@@
+## Zwischenstand der Tests auf 678cce36ca
+
+- UI-Tests gebaut. Der neue Test `ok_on_an_edited_web_has_the_stack_it_needs` besteht.
+- Ein erster Lauf von `apply_off_thread_tests` und `edit_in_place` neben dem Engine-Bau zählt nicht: Mindestens sechs Tests scheiterten mit „not enough available memory (0 MiB available, need at least 256 MiB)", weil der Compiler zur selben Zeit 12 GB belegte. Er wird allein wiederholt.
+- Engine-Tests werden noch gebaut, Clippy steht aus.
