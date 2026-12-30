@@ -567,7 +567,16 @@ pub fn wall_to_next(
     let (longer, on) = crate::polyhedron::convex_polyhedron_sides_about(origin, &drawn_out)?;
     let end_of = |side: &usize| wall.planes.get(*side).is_some_and(|(face, _)| *face == WallFace::End);
     let longer_sides: Vec<_> = on.iter().enumerate().filter(|(_, side)| end_of(side)).map(|(i, _)| i).collect();
-    let longer = longer.ops_body().ok_or_else(|| KernelError::Failed(format!("{NAME}: a body has no solidcore form")))?;
+    // The bodies that only this longer wall meets are none to stop the wall, but its ends may lie
+    // between them and the others.
+    let mut beyond = Vec::new();
+    for b in bodies.iter().filter(|b| !b.is_mesh()) {
+        if crate::apart(&prism, b)? && !crate::apart(&longer, b)? {
+            beyond.push(b.ops_body().ok_or_else(|| no_form(NAME))?);
+        }
+    }
+    let beyond: Vec<Form<'_>> = beyond.iter().map(|f| (&f.0, &f.1)).collect();
+    let longer = longer.ops_body().ok_or_else(|| no_form(NAME))?;
     let along = arr(wall.along);
     let sides = all(WallFace::End);
     let end = to_next(NAME, &prism, ends.far.first().copied(), bodies, |prism, bodies| {
@@ -577,6 +586,7 @@ pub fn wall_to_next(
             sides: &sides,
             longer: (&longer.0, &longer.1),
             longer_sides: &longer_sides,
+            beyond: &beyond,
             line: line.map(arr),
             overlap,
         };
@@ -587,6 +597,10 @@ pub fn wall_to_next(
 
 /// A solidcore form of a body: the body and its record's order.
 type Form<'a> = (&'a solidcore_ops::Body, &'a solidcore_ops::Order);
+
+fn no_form(name: &str) -> KernelError {
+    KernelError::Failed(format!("{name}: a body has no solidcore form"))
+}
 
 /// What `run` finds for the solid `prism` among those of `bodies` in its way ([`extrude_to_next`]),
 /// as this crate's value. A flat end in an opening of theirs is a piece of the prism's face `far`,
@@ -599,15 +613,14 @@ fn to_next(
     run: impl FnOnce(Form<'_>, &[Form<'_>]) -> solidcore_ops::Result<solidcore_ops::stop::ToNext>,
 ) -> Result<ToNextEnd> {
     use solidcore_ops::stop::{NextFace, ToNext};
-    let no_form = || KernelError::Failed(format!("{name}: a body has no solidcore form"));
-    let form = prism.ops_body().ok_or_else(no_form)?;
+    let form = prism.ops_body().ok_or_else(|| no_form(name))?;
     let mut forms = Vec::new();
     let mut given = Vec::new();
     for (j, b) in bodies.iter().enumerate() {
         if b.is_mesh() || crate::apart(prism, b)? {
             continue;
         }
-        forms.push(b.ops_body().ok_or_else(no_form)?);
+        forms.push(b.ops_body().ok_or_else(|| no_form(name))?);
         given.push(j);
     }
     if forms.is_empty() {

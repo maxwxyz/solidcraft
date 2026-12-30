@@ -944,7 +944,7 @@ fn directed_rib_to_next(
     // Over a hole in a support the wall runs on into it as far as one along the sketch normal does.
     let mut reach = 0.0_f64;
     for bounds in st.bodies.iter().filter_map(|b| b.body.exact_bounds().ok()) {
-        reach = reach.max((bounds.max - bounds.min).len());
+        reach = reach.max(bounds.diagonal());
     }
     let overlap = cad_geom::extrude::wall_overlap(thickness, reach);
     let (body, faces, end) = kernel::wall_to_next(&wall.planes(travel, thickness), lean, overlap, &bodies)?;

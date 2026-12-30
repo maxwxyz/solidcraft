@@ -101,6 +101,17 @@ impl ExactCurve {
         )
     }
 
+    /// The curve's least and greatest reach over `range` along `direction`, made a unit
+    /// ([`solidcore::query::curve_folds::reach_along`]). `None` where its turns are not known.
+    #[must_use]
+    pub fn reach_along(&self, range: [f64; 2], direction: Vec3) -> Option<[f64; 2]> {
+        solidcore::query::curve_folds::reach_along(
+            &self.0,
+            range,
+            solidcore_convert::vec3(direction),
+        )
+    }
+
     /// The point of the curve over `range` that lies farthest along `direction`, where the curve
     /// turns back along it ([`solidcore::query::curve_folds::farthest_turn`]). `None` for a straight
     /// curve, where the curve is only cut off at its farthest point, where it runs square to the

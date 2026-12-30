@@ -1043,6 +1043,49 @@ fn a_wall_along_a_vector_over_holes_is_the_one_along_the_normal() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
+/// Two more openings the vector (0, 0, -1) makes the normal's wall over. Two posts that are not
+/// joined, with tops at z = 5: the wall stands on one from x = 10 to 15 and ends at x = 30, in the
+/// gap before the other, 1 past their tops (400 + 2 x 15). A groove across the plate, 16 of section
+/// and 1 above its bottom, beside a hole of radius 0.3: the wall, 16 long, fills the groove, and the
+/// hole as deep and half of that 1 on, 4.5 from the plate's top.
+#[test]
+fn a_wall_along_a_vector_ends_between_two_posts_and_goes_on_to_a_groove() {
+    let small = std::f64::consts::PI * 0.09;
+    for growth in [json!({"direction": "normal"}), json!({"direction": "custom", "growth": [0, 0, -1]})] {
+        let wall = |s: &mut Session| {
+            let mut p = growth.clone();
+            p.as_object_mut().unwrap().extend(json!({"sketch": "R", "curves": ["l1"], "thickness": 2}).as_object().unwrap().clone());
+            run(s, "solid.rib", p);
+        };
+        let mut s = Session::default();
+        for (x, name) in [(5, "One"), (35, "Two")] {
+            run(
+                &mut s,
+                "solid.box",
+                json!({"length": 10, "width": 40, "height": 15, "corner": [x, 0, -10], "operation": "new_body", "body_name": name}),
+            );
+        }
+        run(&mut s, "sketch.create", json!({"plane": "XY", "offset": 15, "name": "R"}));
+        run(&mut s, "sketch.line", json!({"points": [[10, 20], [30, 20]], "ids": ["l1"]}));
+        run(&mut s, "sketch.finish", json!({}));
+        wall(&mut s);
+        let (one, two) = (body_volume(&s, "One"), body_volume(&s, "Two"));
+        assert!(rel(one, 6430.0) < 1e-9 && rel(two, 6000.0) < 1e-9, "{growth}: {one} {two}");
+
+        let mut s = plate_with_holes(5.0, &[[24.0, 20.0, 0.3]], &[[[22.0, 20.0], [38.0, 20.0]]]);
+        run(&mut s, "sketch.create", json!({"plane": {"origin": [0, 41, 0], "x_dir": [1, 0, 0], "y_dir": [0, 0, 1]}, "name": "G"}));
+        for points in [[[25, 6], [35, 6]], [[35, 6], [30, 1]], [[30, 1], [25, 6]]] {
+            run(&mut s, "sketch.line", json!({"points": points}));
+        }
+        run(&mut s, "sketch.finish", json!({}));
+        run(&mut s, "solid.extrude", json!({"sketch": "G", "distance": 42, "operation": "cut", "targets": ["Base"]}));
+        assert!(rel(body_volume(&s, "Base"), 7360.0 - 5.0 * small) < 1e-9, "{}", body_volume(&s, "Base"));
+        wall(&mut s);
+        let (made, expected) = (body_volume(&s, "Base"), 7360.0 - 0.5 * small + 352.0);
+        assert!(rel(made, expected) < 1e-9, "{growth}: {made}, not {expected}");
+    }
+}
+
 /// Leaning 3 along the line or across it for 4 down, the wall still stands on the plate over 20 of
 /// line and 10 of height, 2 thick along the line and 2 / 0.8 = 2.5 across: 400 or 500. It travels
 /// 1 on into a hole, 0.8 down. A second plate behind the first changes nothing, nor does a draft

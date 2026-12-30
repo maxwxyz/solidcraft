@@ -169,6 +169,18 @@ pub fn turns_along(curve: &CurveEval, [a, b]: [f64; 2], direction: Vec3) -> Opti
     Some(out)
 }
 
+/// The least and the greatest reach of `curve` over `[a, b]` along `direction`, made a unit: of its
+/// points at both ends and where it turns ([`turns_along`]). `None` where the turns are not known.
+pub fn reach_along(curve: &CurveEval, [a, b]: [f64; 2], direction: Vec3) -> Option<[f64; 2]> {
+    let d = direction.normalized()?;
+    let mut reach = [f64::INFINITY, f64::NEG_INFINITY];
+    for t in turns_along(curve, [a, b], d)?.into_iter().chain([a, b]) {
+        let height = curve.point(t).filter(|p| p.is_finite())?.dot(d);
+        reach = [reach[0].min(height), reach[1].max(height)];
+    }
+    Some(reach)
+}
+
 /// How much farther than its end a curve may run, against its reach over the interval, for that end
 /// to be its turn ([`farthest_turn`]): an end where a rim is parted lies on the turn but for
 /// rounding, and no length read there changes by more.
@@ -422,6 +434,37 @@ mod tests {
 
     fn close(a: Vec3, b: Vec3, tol: f64) -> bool {
         a.dist(b) <= tol
+    }
+
+    /// A circle of radius 20 about (3, 4) reaches from -17 to 23 along x, half of it from 4 to 24
+    /// along y, whatever the direction's length. A line's reach is its ends'.
+    #[test]
+    fn a_curve_reaches_along_a_direction_from_turn_to_turn() {
+        let circle = CurveEval::new(&Curve::Circle {
+            frame: Frame {
+                origin: [3., 4., 0.],
+                x_axis: [1., 0., 0.],
+                y_axis: [0., 1., 0.],
+            },
+            radius: 20.,
+        })
+        .unwrap();
+        let near = |a: Option<[f64; 2]>, b: [f64; 2]| {
+            a.is_some_and(|a| (a[0] - b[0]).abs() < 1e-12 && (a[1] - b[1]).abs() < 1e-12)
+        };
+        let pi = std::f64::consts::PI;
+        let x = reach_along(&circle, [0., TAU], Vec3::new(5., 0., 0.));
+        assert!(near(x, [-17., 23.]), "{x:?}");
+        let y = reach_along(&circle, [0., pi], Vec3::new(0., 0.1, 0.));
+        assert!(near(y, [4., 24.]), "{y:?}");
+        let line = CurveEval::new(&Curve::Line {
+            start: [1., 2., 3.],
+            end: [4., 0., 3.],
+        })
+        .unwrap();
+        let y = reach_along(&line, [0., 1.], Vec3::new(0., 1., 0.));
+        assert!(near(y, [0., 2.]), "{y:?}");
+        assert!(reach_along(&circle, [0., TAU], Vec3::new(0., 0., 0.)).is_none());
     }
 
     /// Where a curve turns back seen along a direction: a circle of radius 20 about the origin
