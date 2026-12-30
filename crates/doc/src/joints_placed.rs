@@ -389,7 +389,7 @@ impl Document {
         if below.is_empty() || inside.len() > MAX_PLACEMENT_DEPTH {
             return side.clone();
         }
-        JointOrigin { occurrence: top.id, inside, snap: side.snap.clone() }
+        JointOrigin { occurrence: top.id, inside, published: side.published, snap: side.snap.clone() }
     }
 
     /// [`Self::through_subassembly`] for many joint sides at once, indexing occurrences once.
@@ -631,7 +631,7 @@ impl Document {
                         return SolvedSide::NotFound;
                     };
                     let snap = frame_snap(&mat_mul(&carried, &on_part));
-                    SolvedSide::Resolved(JointOrigin { occurrence: top.id, inside: path.to_vec(), snap })
+                    SolvedSide::Resolved(JointOrigin { occurrence: top.id, inside: path.to_vec(), published: None, snap })
                 }
             })
             .collect()
