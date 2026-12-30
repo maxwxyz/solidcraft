@@ -14,6 +14,7 @@ Nebenbei gesehen, nur im Code gelesen und nicht durch einen Test belegt: Isolate
 - `cargo fmt --check` und Clippy (`--all-targets --profile ci -- -D warnings`) für `solidcraft-doc` und `solidcraft-engine`: sauber.
 - `cargo xtask` `layers`, `app-geometry`, `lists`, `mesh-decisions` und `scripts/test-format-pending.sh`: bestanden.
 - `git merge-tree` gegen `main` bei `bbf3c1b300`: keine Konflikte.
+- Nachtrag: Gegen das neuere `main` bei `838ec51f49` gibt es einen Konflikt in `crates/engine/src/lib.rs`, in `execute_registered`. Beide Seiten bleiben: `self.follow_swapped_visibility();` steht vor `let mut out = …`, darunter folgt der neue Block von `main` zum Neubau gespeicherter Körper. `09e2645363` allein hat dort keinen Konflikt.
 
 ## Was nicht gelaufen ist
 
