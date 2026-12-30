@@ -38,7 +38,7 @@ impl StoredBytes {
 }
 
 /// What is asked of a body whether or not its geometry is loaded, read when it was opened.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Counts {
     pub(crate) faces: usize,
     pub(crate) edges: usize,
@@ -48,6 +48,8 @@ pub(crate) struct Counts {
     /// [`Body::is_surface`] and [`Body::has_open_edge`].
     pub(crate) surface: bool,
     pub(crate) open_edge: bool,
+    /// [`crate::rigor::blend_face_indices`] of the record.
+    pub(crate) blends: Vec<usize>,
     /// [`crate::placement::near_origin`] of the record.
     pub(crate) near_origin: bool,
     /// [`Body::retained_bytes`] once it is loaded.
@@ -158,6 +160,7 @@ pub fn open_stored_body(all: &Arc<Vec<u8>>, range: std::ops::Range<usize>, resto
         tolerance: record.tolerance,
         surface: body.is_surface(),
         open_edge: body.has_open_edge(),
+        blends: crate::rigor::blend_face_indices(record),
         near_origin: crate::placement::near_origin(record),
         retained: body.retained_bytes(),
     };
