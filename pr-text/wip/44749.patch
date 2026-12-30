@@ -200,7 +200,7 @@ index 373e15c0d8..46072f60ce 100644
  /// independently, with 2 mm at the sketch and 2 + 20 tan(a) at the root for a +Z pull.
  /// The ends stay square. A crossing web's overlap is the integral of the squared width.
 diff --git a/crates/kernel-solidcore/src/surface_trim.rs b/crates/kernel-solidcore/src/surface_trim.rs
-index 774bb89830..93ea2e3baf 100644
+index 774bb89830..0a96391d1a 100644
 --- a/crates/kernel-solidcore/src/surface_trim.rs
 +++ b/crates/kernel-solidcore/src/surface_trim.rs
 @@ -481,7 +481,7 @@ pub type ToNextEnd = solidcraft_kernel_api::op_values::ToNextEnd<Body>;
@@ -243,7 +243,7 @@ index 774bb89830..93ea2e3baf 100644
      const NAME: &str = "the wall To Next";
      let _span = solidcraft_profile::span("kernel", "wall_to_next");
      let [(_, [origin, _]), ..] = wall.planes;
-@@ -545,8 +553,40 @@ pub fn wall_to_next(wall: &WallPlanes, draft: Option<(&Plane, Vec3, f64)>, bodie
+@@ -545,8 +553,35 @@ pub fn wall_to_next(wall: &WallPlanes, draft: Option<(&Plane, Vec3, f64)>, bodie
          far: all(WallFace::Far),
          tip: between.iter().enumerate().filter(|(_, of)| tip(of)).map(|(i, _)| i).collect(),
      };
@@ -254,17 +254,12 @@ index 774bb89830..93ea2e3baf 100644
 +    for b in bodies.iter().filter(|b| !b.is_mesh()) {
 +        let reach = b.exact_bounds()?;
 +        let far = solidcore_ops::measure::box_max_distance_to_point(arr(reach.min), arr(reach.max), arr(origin));
-+        out = out.max(2.0 * far.map_err(|e| KernelError::Failed(format!("{NAME}: {e}")))?);
++        out = out.max(far.map_err(|e| KernelError::Failed(format!("{NAME}: {e}")))?);
 +    }
-+    let line = wall.planes.iter().filter(|(face, _)| *face == WallFace::End).map(|&(_, [at, _])| at);
-+    let line: Vec<_> = line.collect();
-+    let &[from, to] = line.as_slice() else { return Err(KernelError::Internal(format!("{NAME}: a line without two ends"))) };
-+    out += from.dist(to);
-+    let drawn_out: Vec<_> = wall
-+        .planes
-+        .iter()
-+        .map(|&(face, [at, n])| crate::HalfSpace { n, d: (at - origin).dot(n) + if face == WallFace::End { out } else { 0.0 } })
-+        .collect();
++    let no_line = || KernelError::Internal(format!("{NAME}: a line without two ends"));
++    let line = wall.segment().ok_or_else(no_line)?;
++    let drawn_out = wall.drawn_out(out).ok_or_else(no_line)?;
++    let drawn_out = drawn_out.planes.map(|(_, [at, n])| crate::HalfSpace { n, d: cad_geom::vector::distance_along(arr(at), arr(origin), arr(n)) });
 +    let (longer, on) = crate::polyhedron::convex_polyhedron_sides_about(origin, &drawn_out)?;
 +    let end_of = |side: &usize| wall.planes.get(*side).is_some_and(|(face, _)| *face == WallFace::End);
 +    let longer_sides: Vec<_> = on.iter().enumerate().filter(|(_, side)| end_of(side)).map(|(i, _)| i).collect();
@@ -278,7 +273,7 @@ index 774bb89830..93ea2e3baf 100644
 +            sides: &sides,
 +            longer: (&longer.0, &longer.1),
 +            longer_sides: &longer_sides,
-+            line: [arr(from), arr(to)],
++            line: line.map(arr),
 +            overlap,
 +        };
 +        solidcore_ops::stop::wall_to_next(&wall, bodies, along)
@@ -286,7 +281,7 @@ index 774bb89830..93ea2e3baf 100644
      Ok((prism, faces, end))
  }
  
-@@ -554,10 +594,12 @@ pub fn wall_to_next(wall: &WallPlanes, draft: Option<(&Plane, Vec3, f64)>, bodie
+@@ -554,10 +589,12 @@ pub fn wall_to_next(wall: &WallPlanes, draft: Option<(&Plane, Vec3, f64)>, bodie
  type Form<'a> = (&'a solidcore_ops::Body, &'a solidcore_ops::Order);
  
  /// What `run` finds for the solid `prism` among those of `bodies` in its way ([`extrude_to_next`]),
@@ -300,7 +295,7 @@ index 774bb89830..93ea2e3baf 100644
      bodies: &[&Body],
      run: impl FnOnce(Form<'_>, &[Form<'_>]) -> solidcore_ops::Result<solidcore_ops::stop::ToNext>,
  ) -> Result<ToNextEnd> {
-@@ -588,6 +630,10 @@ fn to_next(
+@@ -588,6 +625,10 @@ fn to_next(
                  .map(|f| match *f {
                      NextFace::Prism(p) => Ok(crate::record::from_face(0, p, crate::history::Change::Kept)),
                      NextFace::Body { body, face } => Ok(crate::record::from_face(1 + body_of(body)?, face, crate::history::Change::Modified)),
@@ -311,7 +306,7 @@ index 774bb89830..93ea2e3baf 100644
                  })
                  .collect::<Result<Vec<_>>>()?;
              let operands: Vec<&Body> = std::iter::once(prism).chain(bodies.iter().copied()).collect();
-@@ -4026,7 +4072,7 @@ mod tests {
+@@ -4026,7 +4067,7 @@ mod tests {
          {
              let angle = degrees.to_radians();
              let lean = (angle != 0.0).then_some((&neutral, pull, angle));
@@ -320,7 +315,7 @@ index 774bb89830..93ea2e3baf 100644
              let far = faces.iter().filter(|f| **f == WallFace::Far).count();
              let sides = |f: &u32| matches!(faces[*f as usize], WallFace::Below | WallFace::Above);
              let tips = prism.record().edges.iter().filter(|e| e.uses.iter().all(|u| sides(&u.face))).count();
-@@ -4052,12 +4098,12 @@ mod tests {
+@@ -4052,12 +4093,12 @@ mod tests {
          let beyond = slab(40.0);
          let beside = crate::box_solid(Vec3::new(-20.0, 1.0, -0.1), Vec3::new(3.0, 3.0, 0.1)).unwrap();
          let lean = |degrees: f64| Some((&neutral, pull, degrees.to_radians()));
@@ -377,6 +372,32 @@ index d6a4d5742a..df1a1c1f06 100644
  }
  
  /// [`solidcraft_kernel_solidcore::face_split_extended`], marking the Split operation's family used.
+diff --git a/docs/book/command-guides/solid.rib.md b/docs/book/command-guides/solid.rib.md
+index 84b94424dd..ae98fb64a8 100644
+--- a/docs/book/command-guides/solid.rib.md
++++ b/docs/book/command-guides/solid.rib.md
+@@ -29,7 +29,7 @@ Add a thin wall along an open sketch line, filled out to the faces of the part:
+ 
+ Choose **Axis or edge** and select an axis, a straight edge or a sketch line. The wall follows that reference through edits. Choose **Vector** to enter unitless X, Y and Z components instead. Check the preview and use **Flip** to reverse the direction. Thickness is measured perpendicular to the wall. A fixed Depth measures travel along the chosen direction.
+ 
+-Use one straight line. For example, draw a line along X at Z = 10 mm above a plate whose top is Z = 0. Enter X = 0, Y = 3 and Z = −4 and leave Depth empty. The wall starts at the drawn line and its centre reaches the plate 7.5 mm farther along Y. If any part of the wall misses the plate, adjust the direction or move the line.
++Use one straight line. For example, draw a line along X at Z = 10 mm above a plate whose top is Z = 0. Enter X = 0, Y = 3 and Z = −4 and leave Depth empty. The wall starts at the drawn line and its centre reaches the plate 7.5 mm farther along Y. Over a hole in the plate it ends just inside the hole. If any part of the wall runs past the edge of the plate, adjust the direction or move the line.
+ 
+ #### Try it: put a gusset in an L-bracket
+ 
+diff --git a/docs/book/command-guides/solid.web.md b/docs/book/command-guides/solid.web.md
+index e7dc464637..e44f1d2b35 100644
+--- a/docs/book/command-guides/solid.web.md
++++ b/docs/book/command-guides/solid.web.md
+@@ -28,7 +28,7 @@ Add a grid of thin walls from several open sketch lines at once, each filled out
+ 
+ Choose **Axis or edge** and select an axis, a straight edge or a sketch line. The wall follows that reference through edits. Choose **Vector** to enter unitless X, Y and Z components instead. Check the preview and use **Flip** to reverse the direction. Thickness is measured perpendicular to the wall. A fixed Depth measures travel along the chosen direction.
+ 
+-Each straight line grows in the same direction. With **Depth** empty, each wall must reach a support across its full width. If a wall misses, Web identifies the line. Adjust the direction or remove that line from the selection.
++Each straight line grows in the same direction. With **Depth** empty, each wall must reach a support across its full width. Over a hole or a gap that the support goes on beyond, the wall ends just inside it. If a wall misses, Web identifies the line. Adjust the direction or remove that line from the selection.
+ 
+ With a fixed **Depth**, every wall travels the specified distance. A wall that misses the part can remain a separate piece of the same body. Check the preview for gaps and for walls that extend through the part.
+ 
 diff --git a/solidcore/crates/cad-geom/src/extrude.rs b/solidcore/crates/cad-geom/src/extrude.rs
 index dd154302e0..b47a54b995 100644
 --- a/solidcore/crates/cad-geom/src/extrude.rs
@@ -395,19 +416,230 @@ index dd154302e0..b47a54b995 100644
  /// Normal walls use every station. In-plane walls probe a subset for direction.
  pub fn wall_probe_stride(count: usize, normal: bool) -> usize {
      if normal { 1 } else { (count / 24).max(1) }
+diff --git a/solidcore/crates/cad-geom/src/lib.rs b/solidcore/crates/cad-geom/src/lib.rs
+index 424e10161a..62a2ace4ce 100644
+--- a/solidcore/crates/cad-geom/src/lib.rs
++++ b/solidcore/crates/cad-geom/src/lib.rs
+@@ -159,6 +159,7 @@ pub mod spread;
+ pub mod stepped_lines;
+ pub mod stock_surf;
+ pub mod strip;
++pub mod support_plane;
+ pub mod surf;
+ pub mod symmetry;
+ pub mod tangent_draft;
+diff --git a/solidcore/crates/cad-geom/src/support_plane.rs b/solidcore/crates/cad-geom/src/support_plane.rs
+new file mode 100644
+index 0000000000..2e1bd5249a
+--- /dev/null
++++ b/solidcore/crates/cad-geom/src/support_plane.rs
+@@ -0,0 +1,192 @@
++//! The planes a thin wall run on to the next face stands on, and where it ends in an opening of the
++//! material there. The kernel holding that material finds the faces and cuts the wall; where the
++//! cut goes is here.
++
++use cad_values::Vec3;
++
++use crate::plane_geom::{WallFace, WallPlanes};
++use crate::vec_geom::Vec3Geom;
++
++impl WallPlanes {
++    /// The two ends of the segment the wall starts from.
++    #[must_use]
++    pub fn segment(&self) -> Option<[Vec3; 2]> {
++        let ends = |face: &WallFace| *face == WallFace::End;
++        let mut ends = self.planes.iter().filter(|(face, _)| ends(face));
++        let mut next = || ends.next().map(|(_, [at, _])| *at);
++        Some([next()?, next()?])
++    }
++
++    /// The same wall from a longer segment: each of its ends moved on by `reach` and the length of
++    /// the segment, so that the wall runs past everything within `reach` of either end.
++    #[must_use]
++    pub fn drawn_out(&self, reach: f64) -> Option<Self> {
++        let [a, b] = self.segment()?;
++        let by = reach + a.dist(b);
++        let mut longer = self.clone();
++        for (face, [at, out]) in &mut longer.planes {
++            if *face == WallFace::End {
++                *at += *out * by;
++            }
++        }
++        Some(longer)
++    }
++}
++
++/// A plane a wall run on from a segment stands on, and how far past it the wall ends where the
++/// material on that plane has an opening.
++#[derive(Clone, Copy, Debug)]
++pub struct WallFloor {
++    /// Where the travel from the middle of the segment meets the plane.
++    at: Vec3,
++    /// The plane's unit normal, on the side the wall travels to.
++    normal: Vec3,
++    /// The unit direction of the travel.
++    along: Vec3,
++    /// How far the wall travels to `at`.
++    travel: f64,
++    /// How far past the plane it ends in an opening, along the travel.
++    overlap: f64,
++}
++
++impl WallFloor {
++    /// The plane through `on`, square to `normal` (of any length, either way round), under a wall
++    /// from the segment `segment` along `along`. `None` where the travel is within `grazing` (the
++    /// sine of an angle) of running along the plane, or a direction has no length.
++    #[must_use]
++    pub fn new(
++        [on, normal]: [Vec3; 2],
++        [a, b]: [Vec3; 2],
++        along: Vec3,
++        overlap: f64,
++        grazing: f64,
++    ) -> Option<Self> {
++        let (along, normal) = (along.normalized()?, normal.normalized()?);
++        let facing = normal.dot(along);
++        if !(facing.is_finite() && facing.abs() > grazing) {
++            return None;
++        }
++        let normal = normal * facing.signum();
++        let middle = a.lerp(b, 0.5);
++        let travel = (on - middle).dot(normal) / facing.abs();
++        Some(Self {
++            at: middle + along * travel,
++            normal,
++            along,
++            travel,
++            overlap,
++        })
++    }
++
++    /// The plane's unit normal, on the side the wall travels to.
++    #[must_use]
++    pub fn normal(&self) -> Vec3 {
++        self.normal
++    }
++
++    /// How far the wall travels to the plane, from the middle of its segment.
++    #[must_use]
++    pub fn travel(&self) -> f64 {
++        self.travel
++    }
++
++    /// How far `p` lies before the plane, straight up from it: less than 0 past it.
++    #[must_use]
++    pub fn before(&self, p: Vec3) -> f64 {
++        (self.at - p).dot(self.normal)
++    }
++
++    /// Whether `p` lies on the plane: within `tol` of it per mm of the travel, and of 1 mm.
++    #[must_use]
++    pub fn holds(&self, p: Vec3, tol: f64) -> bool {
++        self.before(p).abs() <= tol * (1.0 + self.travel.abs())
++    }
++
++    /// Whether the other is the same plane, within the angle `tol` and as [`Self::holds`] says.
++    #[must_use]
++    pub fn is_same(&self, other: &Self, tol: f64) -> bool {
++        self.normal.dist(other.normal) <= tol && self.holds(other.at, tol)
++    }
++
++    /// Ends the wall at most halfway through material `depth` deep behind the plane, straight down
++    /// from it.
++    pub fn end_within(&mut self, depth: f64) {
++        self.overlap = self.overlap.min(0.5 * depth / self.normal.dot(self.along));
++    }
++
++    /// The square across the travel at which the wall ends in an opening, and how deep a block on
++    /// it, straight on along [`Self::normal`], holds all of the box from `lo` to `hi` past it.
++    #[must_use]
++    pub fn beyond(&self, [lo, hi]: [Vec3; 2]) -> ([Vec3; 4], f64) {
++        let at = self.at + self.along * self.overlap;
++        let far = Vec3::new(
++            (lo.x - at.x).abs().max((hi.x - at.x).abs()),
++            (lo.y - at.y).abs().max((hi.y - at.y).abs()),
++            (lo.z - at.z).abs().max((hi.z - at.z).abs()),
++        );
++        let size = 2.0 * far.len();
++        let u = self.normal.any_perp() * size;
++        let v = self.normal.cross(u);
++        ([at - u - v, at + u - v, at + u + v, at - u + v], size)
++    }
++}
++
++/// The points at `steps` equal steps along the segment, with both its ends.
++pub fn even_points([a, b]: [Vec3; 2], steps: u32) -> impl Iterator<Item = Vec3> {
++    (0..=steps).map(move |i| a.lerp(b, f64::from(i) / f64::from(steps.max(1))))
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use crate::plane_geom::DirectedWall;
++
++    /// A wall from 5 to 25 along x, its line drawn out by 30 and its own 20 at both ends.
++    #[test]
++    fn a_wall_drawn_out_starts_from_the_longer_segment() {
++        let segment = [Vec3::new(5.0, 7.0, 3.0), Vec3::new(25.0, 7.0, 3.0)];
++        let wall = DirectedWall::new(segment, -Vec3::Z, false).unwrap();
++        let planes = wall.planes(10.0, 2.0);
++        assert_eq!(planes.segment(), Some(segment));
++        let longer = planes.drawn_out(30.0).unwrap();
++        let drawn = [Vec3::new(-45.0, 7.0, 3.0), Vec3::new(75.0, 7.0, 3.0)];
++        assert_eq!(longer.segment(), Some(drawn));
++        assert_eq!(longer.planes[..4], planes.planes[..4]);
++    }
++
++    /// A wall from 5 to 25 along x at z = 15 leans 3 along x for 4 down, onto a plate at z = 5: it
++    /// travels 12.5 from its middle (15, 7, 15) to (22.5, 7, 5). In a hole it ends 1 further on,
++    /// 0.8 down, or halfway through a plate 1 thick.
++    #[test]
++    fn a_wall_floor_is_the_plane_the_wall_reaches() {
++        let segment = [Vec3::new(5.0, 7.0, 15.0), Vec3::new(25.0, 7.0, 15.0)];
++        let along = Vec3::new(3.0, 0.0, -4.0);
++        let floor = |z: f64, normal: Vec3| {
++            let on = Vec3::new(-40.0, 90.0, z);
++            WallFloor::new([on, normal], segment, along, 1.0, 1e-6)
++        };
++        let near = |a: Vec3, b: Vec3| a.dist(b) < 1e-12;
++        for up in [Vec3::Z * 3.0, -Vec3::Z] {
++            let mut plate = floor(5.0, up).unwrap();
++            assert!(near(plate.normal(), -Vec3::Z) && (plate.travel() - 12.5).abs() < 1e-12);
++            assert!((plate.before(Vec3::new(1.0, 2.0, 8.0)) - 3.0).abs() < 1e-12);
++            assert!((plate.before(Vec3::new(1.0, 2.0, 4.0)) + 1.0).abs() < 1e-12);
++            assert!(plate.is_same(&floor(5.0, Vec3::Z).unwrap(), 1e-7));
++            assert!(!plate.is_same(&floor(4.999, Vec3::Z).unwrap(), 1e-7));
++            let bounds = [Vec3::new(0.0, 0.0, -10.0), Vec3::new(40.0, 40.0, 20.0)];
++            for (z, depth) in [(4.2, 5.0), (4.5, 1.0)] {
++                plate.end_within(depth);
++                let (square, size) = plate.beyond(bounds);
++                assert!(square.iter().all(|p| (p.z - z).abs() < 1e-12), "{square:?}");
++                let (x, y) = (square.map(|p| p.x), square.map(|p| p.y));
++                let holds = |of: [f64; 4], [lo, hi]: [f64; 2]| {
++                    of.iter().any(|v| *v < lo) && of.iter().any(|v| *v > hi)
++                };
++                assert!(holds(x, [0.0, 40.0]) && holds(y, [0.0, 40.0]) && z - size < -10.0);
++            }
++        }
++        assert!(floor(5.0, Vec3::Y).is_none() && floor(5.0, Vec3::ZERO).is_none());
++        let points: Vec<Vec3> = even_points(segment, 2).collect();
++        assert_eq!(points, [segment[0], Vec3::new(15.0, 7.0, 15.0), segment[1]]);
++    }
++}
 diff --git a/solidcore/crates/solidcore-ops/src/stop.rs b/solidcore/crates/solidcore-ops/src/stop.rs
-index ff400ed1bb..a79a8e7822 100644
+index ff400ed1bb..795918c249 100644
 --- a/solidcore/crates/solidcore-ops/src/stop.rs
 +++ b/solidcore/crates/solidcore-ops/src/stop.rs
-@@ -21,6 +21,7 @@
+@@ -21,6 +21,8 @@
  use std::collections::BTreeSet;
  
  use cad_geom::disjoint::{join_least, root};
++use cad_geom::support_plane::{even_points, WallFloor};
 +use cad_geom::vec_geom::Vec3Geom;
  use solidcore::nurbs::b_spline_surface_n_lib::p2::OrientType;
  use solidcore::query::api_queries::{
      edgeuse_binormal_away_from, unit_direction, vertex_match_tolerance,
-@@ -29,15 +30,18 @@ use solidcore::query::tangent_edge::{side_along, SideAlong};
+@@ -29,15 +31,18 @@ use solidcore::query::tangent_edge::{side_along, SideAlong};
  use solidcore::topology::edgeuse::p1 as eu1;
  use solidcore::topology::{edge, face, EdgeId};
  use solidcore::{EntityRef, Point3, Vec3};
@@ -427,7 +659,7 @@ index ff400ed1bb..a79a8e7822 100644
  use crate::trim::remove_faces;
  use crate::{Error, Result};
  
-@@ -1137,6 +1141,8 @@ pub enum NextFace {
+@@ -1137,6 +1142,8 @@ pub enum NextFace {
          /// Its record face.
          face: usize,
      },
@@ -436,7 +668,7 @@ index ff400ed1bb..a79a8e7822 100644
  }
  
  /// The solid an extrude To Next keeps ([`extrude_to_next`]).
-@@ -1224,7 +1230,7 @@ pub fn extrude_to_next(
+@@ -1224,7 +1231,7 @@ pub fn extrude_to_next(
      along: [f64; 3],
  ) -> Result<ToNext> {
      let ends = ends_by_angle(prism, order, bodies, along)?;
@@ -445,7 +677,7 @@ index ff400ed1bb..a79a8e7822 100644
  }
  
  /// [`extrude_to_next`] for the tool of a cut: where the profile starts partly inside the bodies'
-@@ -1241,7 +1247,7 @@ pub fn cut_to_next(
+@@ -1241,7 +1248,7 @@ pub fn cut_to_next(
      along: [f64; 3],
  ) -> Result<ToNext> {
      let ends = ends_by_angle(prism, order, bodies, along)?;
@@ -454,7 +686,7 @@ index ff400ed1bb..a79a8e7822 100644
  }
  
  /// The caps of a straight prism run along `along` ([`extrude_to_next`]), told by their angle to it.
-@@ -1295,26 +1301,374 @@ pub fn prism_to_next(
+@@ -1295,26 +1302,346 @@ pub fn prism_to_next(
      bodies: &[(&Body, &Order)],
      along: [f64; 3],
  ) -> Result<ToNext> {
@@ -485,6 +717,10 @@ index ff400ed1bb..a79a8e7822 100644
 +    /// How far it runs on into an opening, along its travel.
 +    pub overlap: f64,
 +}
++
++/// The largest normal angle a face a wall stands on may have at its least: it faces the travel
++/// somewhere, and is no side of the wall's or of a hole's.
++const FACING_ANGLE: f64 = std::f64::consts::FRAC_PI_2 - CAP_ANGLE;
 +
 +/// The most faces a wall may stand on that [`wall_to_next`] tries to end it past.
 +const MAX_FLOORS: usize = 16;
@@ -546,30 +782,10 @@ index ff400ed1bb..a79a8e7822 100644
 +    Ok(found)
 +}
 +
-+/// A plane a wall stands on ([`wall_to_next`]).
-+#[derive(Clone, Copy, Debug)]
-+struct Floor {
-+    /// Where the travel from the middle of the wall's line meets it.
-+    at: RecordVec3,
-+    /// Its unit normal, on the side the wall travels to.
-+    normal: RecordVec3,
-+    /// How far the wall travels there from the middle of its line.
-+    travel: f64,
-+    /// How far past it the wall ends in an opening.
-+    overlap: f64,
-+}
-+
-+impl Floor {
-+    /// How far `p` lies past the plane.
-+    fn past(&self, p: impl Into<RecordVec3>) -> f64 {
-+        (p.into() - self.at).dot(self.normal)
-+    }
-+
-+    /// Whether every edge of face `face` of `record` lies past the plane or on it.
-+    fn has_past(&self, record: &Record, face: usize) -> Result<bool> {
-+        let reach = face_reach(record, face, self.normal, |p| self.past(p))?;
-+        Ok(reach.is_some_and(|[lo, _]| lo >= -largest_tolerance(record)))
-+    }
++/// Whether every edge of face `face` of `record` lies past `floor` or on it.
++fn lies_past(floor: &WallFloor, record: &Record, face: usize) -> Result<bool> {
++    let reach = face_reach(record, face, floor.normal(), |p| floor.before(p))?;
++    Ok(reach.is_some_and(|[_, before]| before <= largest_tolerance(record)))
 +}
 +
 +/// The least and the greatest of what `height` gives over edge `edge` of `record`, a measure along
@@ -622,15 +838,31 @@ index ff400ed1bb..a79a8e7822 100644
 +    Ok(reach)
 +}
 +
++/// The point on the edges of face `face` of `record` farthest along `travel`, measured square to a
++/// plane with the normal `normal`. `None` as for [`face_reach`].
++fn farthest_on(
++    record: &Record,
++    face: usize,
++    normal: RecordVec3,
++    travel: RecordVec3,
++) -> Result<Option<RecordVec3>> {
++    let up = if normal.dot(travel) < 0.0 {
++        -normal
++    } else {
++        normal
++    };
++    let far = face_reach(record, face, up, |p| p.dot(up))?;
++    Ok(far.map(|[_, far]| up * far))
++}
++
 +/// The planes the wall may end past ([`wall_to_next`]), the farthest along its travel first: those
 +/// of the faces of the bodies that bound what `met` keeps of it from in front.
-+fn floors(wall: &Wall<'_>, met: &Met, travel: RecordVec3) -> Result<Vec<Floor>> {
++fn floors(wall: &Wall<'_>, met: &Met, travel: RecordVec3) -> Result<Vec<WallFloor>> {
 +    let Met { kept, material } = met;
-+    let [a, b] = wall.line.map(RecordVec3::from);
-+    let middle = a.lerp(b, 0.5);
++    let line = wall.line.map(RecordVec3::from);
 +    let start = wall.ends.start.first().ok_or(Error::Argument)?;
 +    let start = wall.prism.0.face_plane_normal(wall.prism.1, *start)?;
-+    let mut floors: Vec<Floor> = Vec::new();
++    let mut floors: Vec<WallFloor> = Vec::new();
 +    for &f in &kept.faces {
 +        let origin = kept.origins.get(f);
 +        if !origin.is_some_and(|o| o.prism.is_empty() && !o.body.is_empty()) {
@@ -639,13 +871,11 @@ index ff400ed1bb..a79a8e7822 100644
 +        let angle = kept
 +            .body
 +            .face_normal_angle_interval_on_arcs(&kept.rorder, f, travel.into())?;
-+        if !angle.is_some_and(|[lo, hi]| {
-+            lo < std::f64::consts::FRAC_PI_2 - CAP_ANGLE && hi <= BLOCKING_ANGLE
-+        }) {
++        if !angle.is_some_and(|[lo, hi]| lo < FACING_ANGLE && hi <= BLOCKING_ANGLE) {
 +            continue;
 +        }
 +        let surface = kept.record.faces.get(f).map(|face| &face.surface);
-+        let (on, normal) = match (surface, &start) {
++        let plane = match (surface, &start) {
 +            (
 +                Some(Surface::Plane {
 +                    origin,
@@ -655,78 +885,61 @@ index ff400ed1bb..a79a8e7822 100644
 +                _,
 +            ) => {
 +                let (u, v) = (RecordVec3::from(*u_axis), RecordVec3::from(*v_axis));
-+                (RecordVec3::from(*origin), u.cross(v))
++                [RecordVec3::from(*origin), u.cross(v)]
 +            }
 +            (Some(_), Some(start)) => {
 +                let normal = RecordVec3::from(start.value);
-+                let way = if normal.dot(travel) < 0.0 { -1.0 } else { 1.0 };
-+                let normal = normal * way;
-+                let reach = face_reach(&kept.record, f, normal, |p| (p - middle).dot(normal))?;
-+                let Some([_, far]) = reach else { continue };
-+                (middle + normal * far, normal)
++                match farthest_on(&kept.record, f, normal, travel)? {
++                    Some(on) => [on, normal],
++                    None => continue,
++                }
 +            }
 +            _ => continue,
 +        };
-+        let Some(normal) = normal.normalized() else {
++        let Some(floor) = WallFloor::new(plane, line, travel, wall.overlap, ON_PAST) else {
 +            continue;
 +        };
-+        let along = normal.dot(travel);
-+        if along.abs() <= ON_PAST {
-+            continue;
-+        }
-+        let normal = normal * along.signum();
-+        let far = (on - middle).dot(normal) / along.abs();
-+        let floor = Floor {
-+            at: middle + travel * far,
-+            normal,
-+            travel: far,
-+            overlap: wall.overlap,
-+        };
-+        let same = |g: &Floor| {
-+            g.normal.dist(normal) <= CAP_ANGLE && g.past(on).abs() <= CAP_ANGLE * (1.0 + far.abs())
-+        };
-+        if !floors.iter().any(same) {
++        if !floors.iter().any(|g| g.is_same(&floor, CAP_ANGLE)) {
 +            floors.push(floor);
 +        }
 +    }
-+    floors.sort_by(|a, b| b.travel.total_cmp(&a.travel));
++    floors.sort_by(|a, b| b.travel().total_cmp(&a.travel()));
 +    floors.truncate(MAX_FLOORS);
 +    let border = material.to_record()?.1;
 +    for floor in &mut floors {
-+        if let Some(depth) = depth_behind(material, &border, [a, b], travel, floor)? {
-+            floor.overlap = floor.overlap.min(0.5 * depth);
++        if let Some(depth) = depth_behind(material, &border, line, travel, floor)? {
++            floor.end_within(depth);
 +        }
 +    }
 +    Ok(floors)
 +}
 +
-+/// The least material of `material` behind `floor` along `travel`, over the points where the
++/// The least material of `material` behind `floor`, straight through it, over the points where the
 +/// travels from [`FLOOR_STEPS`] equal steps of `line` first meet the material on that plane.
 +/// `None` where none does.
 +fn depth_behind(
 +    material: &Body,
 +    order: &Order,
-+    [a, b]: [RecordVec3; 2],
++    line: [RecordVec3; 2],
 +    travel: RecordVec3,
-+    floor: &Floor,
++    floor: &WallFloor,
 +) -> Result<Option<f64>> {
 +    let mut least: Option<f64> = None;
-+    for step in 0..=FLOOR_STEPS {
-+        let from = a.lerp(b, f64::from(step) / f64::from(FLOOR_STEPS));
++    for from in even_points(line, FLOOR_STEPS) {
 +        let hits = material.face_hits_by_ray(order, from.into(), travel.into())?;
 +        let Some(first) = hits.first() else {
 +            continue;
 +        };
-+        let near = CAP_ANGLE * (1.0 + first.distance);
-+        if first.enters != Some(true) || floor.past(first.point).abs() > near {
++        if first.enters != Some(true) || !floor.holds(first.point.into(), CAP_ANGLE) {
 +            continue;
 +        }
-+        let out = hits
++        // (Not along the travel, which may leave the material through the side of a hole.)
++        let through = material.face_hits_by_ray(order, first.point, floor.normal().into())?;
++        let out = through
 +            .iter()
-+            .find(|h| h.enters == Some(false) && h.distance > first.distance + near);
++            .find(|h| h.enters == Some(false) && !floor.holds(h.point.into(), CAP_ANGLE));
 +        if let Some(out) = out {
-+            let depth = out.distance - first.distance;
-+            least = Some(least.map_or(depth, |l| l.min(depth)));
++            least = Some(least.map_or(out.distance, |l| l.min(out.distance)));
 +        }
 +    }
 +    Ok(least)
@@ -738,22 +951,13 @@ index ff400ed1bb..a79a8e7822 100644
 +    wall: &Wall<'_>,
 +    bodies: &[(&Body, &Order)],
 +    travel: RecordVec3,
-+    floor: &Floor,
++    floor: &WallFloor,
 +) -> Result<Option<Next>> {
 +    let (prism, order) = wall.prism;
 +    let (longer, lorder) = wall.longer;
-+    let at = floor.at + travel * floor.overlap;
 +    let (lo, hi) = longer.bounds()?;
-+    let size = 2.0 * box_max_distance_to_point(lo, hi, at.into())?;
-+    let u = floor.normal.any_perp();
-+    let v = floor.normal.cross(u);
-+    let corner = |s: f64, t: f64| <[f64; 3]>::from(at + u * (s * size) + v * (t * size));
-+    let corners = [
-+        corner(-1.0, -1.0),
-+        corner(1.0, -1.0),
-+        corner(1.0, 1.0),
-+        corner(-1.0, 1.0),
-+    ];
++    let (square, size) = floor.beyond([lo.into(), hi.into()]);
++    let corners = square.map(<[f64; 3]>::from);
 +    let square: Vec<Curve> = corners
 +        .into_iter()
 +        .zip(corners.into_iter().cycle().skip(1))
@@ -761,7 +965,7 @@ index ff400ed1bb..a79a8e7822 100644
 +        .collect();
 +    let beyond = extrude(
 +        &square,
-+        floor.normal.into(),
++        floor.normal().into(),
 +        size,
 +        0.0,
 +        DraftCorner::Curvature,
@@ -841,7 +1045,7 @@ index ff400ed1bb..a79a8e7822 100644
      provenance::take::<Origin>()?;
      let (cur, mapped) = prism.copy_with_order(order)?;
      let faces = (0..mapped.faces.len()).map(|i| {
-@@ -1350,7 +1704,31 @@ fn to_next(
+@@ -1350,7 +1677,31 @@ fn to_next(
          tool.attach(&tmapped, tags)?;
          tools.push(tool);
      }
@@ -860,7 +1064,7 @@ index ff400ed1bb..a79a8e7822 100644
 +    bodies: &[(&Body, &Order)],
 +    along: [f64; 3],
 +    cut: bool,
-+    floor: Option<&Floor>,
++    floor: Option<&WallFloor>,
 +) -> Result<(ToNext, Option<Met>)> {
 +    runs(bodies, along)?;
 +    let past = |of: &[usize], count: usize| of.iter().any(|&i| i >= count);
@@ -874,7 +1078,7 @@ index ff400ed1bb..a79a8e7822 100644
      let air = boolean(cur.copy()?, material.copy()?, BooleanOp::Subtract)?;
      let inside = intersect_copies(&cur, &material)?;
      let air = air.map(starting).transpose()?.flatten();
-@@ -1358,7 +1736,7 @@ fn to_next(
+@@ -1358,7 +1709,7 @@ fn to_next(
      let (kept, is_inside) =
          match (air, inside) {
              (Some(_), Some(k)) if cut => (k, true),
@@ -883,7 +1087,7 @@ index ff400ed1bb..a79a8e7822 100644
              (Some(k), None) => (k, false),
              (None, Some(k)) => (k, true),
              (None, None) => return Err(Error::Internal(
-@@ -1366,87 +1744,104 @@ fn to_next(
+@@ -1366,87 +1717,109 @@ fn to_next(
                      .into(),
              )),
          };
@@ -915,7 +1119,12 @@ index ff400ed1bb..a79a8e7822 100644
 +
 +impl Kept {
 +    /// What the lumps kept of a prism run along `along` are ([`to_next`]).
-+    fn judged(&self, is_inside: bool, along: [f64; 3], floor: Option<&Floor>) -> Result<ToNext> {
++    fn judged(
++        &self,
++        is_inside: bool,
++        along: [f64; 3],
++        floor: Option<&WallFloor>,
++    ) -> Result<ToNext> {
 +        let Kept {
 +            body,
 +            record,
@@ -987,7 +1196,7 @@ index ff400ed1bb..a79a8e7822 100644
 +            };
 +            // Past a wall's floor a face may look back: a side of the opening the wall ends in.
 +            let let_past = match floor {
-+                Some(floor) => floor.has_past(record, f)?,
++                Some(floor) => lies_past(floor, record, f)?,
 +                None => false,
 +            };
 +            match body.face_normal_angle_interval_on_arcs(rorder, f, along)? {
@@ -1064,7 +1273,7 @@ index ff400ed1bb..a79a8e7822 100644
  }
  
  /// The lumps of a boolean's result that hold a piece of a To Next prism's start cap
-@@ -2384,6 +2779,150 @@ mod tests {
+@@ -2384,6 +2757,150 @@ mod tests {
          }
      }
  
@@ -1124,13 +1333,13 @@ index ff400ed1bb..a79a8e7822 100644
 +    /// A wall 20 x 2 falls 10 onto a plate: 400. Over a hole it ends 1 past the plate's top, which
 +    /// adds the hole's part under the wall: pi r r for a small hole wherever it is, half of that
 +    /// under the wall's end, and for a hole of radius 3 the strip 2 wide of its disc,
-+    /// 2 (sqrt 8 + 9 asin(1 / 3)). In a plate 1 thick it ends halfway, and a body behind the plate
++    /// 2 (2 sqrt 2 + 9 asin(1 / 3)). In a plate 1 thick it ends halfway, and a body behind the plate
 +    /// adds nothing. Leaning 3 along the line for 4 down it goes 0.8 deep into a hole.
 +    #[test]
 +    fn a_wall_over_a_hole_ends_past_the_face_beside_it() {
 +        all_fixes();
 +        let small = std::f64::consts::PI * 0.09;
-+        let strip = 2.0 * (8.0_f64.sqrt() + 9.0 * ASIN_THIRD);
++        let strip = 2.0 * (2.0 * std::f64::consts::SQRT_2 + 9.0 * ASIN_THIRD);
 +        let down = [0.0, 0.0, -1.0];
 +        let lean = [0.6, 0.0, -0.8];
 +        for (deep, holes, along, more) in [

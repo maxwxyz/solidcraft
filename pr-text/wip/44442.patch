@@ -1,0 +1,428 @@
+diff --git a/crates/doc/src/eval.rs b/crates/doc/src/eval.rs
+index 1757ae6e91..8f9e6b1c43 100644
+--- a/crates/doc/src/eval.rs
++++ b/crates/doc/src/eval.rs
+@@ -37917,9 +37917,12 @@ fn replay_planned(
+             if *new_body {
+                 tools_per_placement = 1;
+             }
+-            // The sides its walls took are the rib's own, as it was built.
++            // The sides its walls took are the rib's own, as it was built: against the bodies there
++            // were then, each where it is shown, one that is gone by now too.
+             let own = if more::rib_copies_keep(src) {
+-                more::rib_kept(doc, vals, &*targets_as_shown(inputs.before(sources, src)?, src, &["*".to_string()])?, src, direction)?
++                let before = inputs.before(sources, src)?;
++                let _frames = ToolFrames::install(doc, src, before);
++                more::rib_kept(doc, vals, &*targets_as_shown(before, src, &["*".to_string()])?, src, direction)?
+             } else {
+                 Vec::new()
+             };
+diff --git a/crates/doc/src/eval_more.rs b/crates/doc/src/eval_more.rs
+index 8a71712b5f..34e5befd95 100644
+--- a/crates/doc/src/eval_more.rs
++++ b/crates/doc/src/eval_more.rs
+@@ -876,7 +876,7 @@ fn walls_before_fitting(
+     };
+     let mut tools = Vec::new();
+     for (i, g) in groups.iter().enumerate() {
+-        let path = rib_path(st, &ss, g, ends, *extend, *normal && draft.angle != 0.0)?;
++        let path = rib_path(st, &ss, g, ends, *extend, *normal && (draft.angle != 0.0 || draft.top.round.is_some()))?;
+         let kept = own.get(i).copied().unwrap_or_default();
+         let draft = RibDraft { top: RibTop { kept: kept.rounded, ..top }, ..draft };
+         tools.push(if *normal {
+diff --git a/crates/engine/src/cmd/features_more_tests.rs b/crates/engine/src/cmd/features_more_tests.rs
+index b599ee3bad..32a610025c 100644
+--- a/crates/engine/src/cmd/features_more_tests.rs
++++ b/crates/engine/src/cmd/features_more_tests.rs
+@@ -2488,6 +2488,66 @@ fn a_rib_along_an_arc_has_its_top_rounded_all_along() {
+     }
+ }
+ 
++/// #36671: a rib of an older design follows an arc in straight pieces. Given a round, those are
++/// rounded too: the round takes the same share of the wall as of its section, but for the corners
++/// between the pieces, which turn less than 3 degrees.
++#[test]
++fn a_rib_along_an_arc_in_straight_pieces_has_its_top_rounded_too() {
++    let mut s = Session::default();
++    run(&mut s, "solid.box", json!({"length": 60, "width": 40, "height": 5, "corner": [0, 0, 0], "body_name": "Plate"}));
++    run(&mut s, "sketch.create", json!({"plane": "XY", "offset": 15, "name": "R"}));
++    run(&mut s, "sketch.arc.center_point", json!({"center": [10, 10], "start": [30, 10], "end": [10, 30], "ids": ["a1"]}));
++    run(&mut s, "sketch.finish", json!({}));
++    run(&mut s, "solid.rib", json!({"sketch": "R", "curves": ["a1"], "thickness": 4, "direction": "normal"}));
++    let wall = |radius: Option<f64>| {
++        let mut doc = s.doc.clone();
++        let rib = doc.features.iter_mut().find_map(|f| match &mut f.kind {
++            solidcraft_doc::FeatureKind::Rib { whole_curves, top_radius, .. } => Some((whole_curves, top_radius)),
++            _ => None,
++        });
++        let (whole_curves, top_radius) = rib.unwrap();
++        *whole_curves = false;
++        *top_radius = radius.map(|r| r.to_string().into());
++        let mut older = Session::new(doc);
++        assert!(older.model.state().body("Plate").unwrap().body.validity().is_empty());
++        volume(&mut older) - 12000.0
++    };
++    let (sharp, round) = (wall(None), wall(Some(1.0)));
++    // A few straight pieces, so a little less than along the arc itself.
++    let whole = 40.0 * 20.0 * std::f64::consts::FRAC_PI_2;
++    assert!(sharp < whole - 1e-3 && rel(sharp, whole) < 1e-3, "{sharp} beside {whole}");
++    assert!(rel(round, sharp * (1.0 - 2.0 * off(1.0) / 40.0)) < 1e-5, "{round} of {sharp}");
++}
++
++/// #36671: a pin of radius 0.3 that stands on the top of a wall along an arc, over its outer edge,
++/// is seen wherever along the edge it stands: at 11 of 32 equal steps, between two of the places
++/// an edge is looked at anyway, and at 11.5. One 1 mm higher leaves the edge free.
++#[test]
++fn a_thin_pin_on_the_top_edge_of_a_wall_along_an_arc_is_seen() {
++    for step in [11.0_f64, 11.5] {
++        let (sin, cos) = (step / 32.0 * std::f64::consts::FRAC_PI_2).det_sin_cos();
++        for (gap, free) in [(0.0, false), (1.0, true)] {
++            let mut s = Session::default();
++            run(&mut s, "solid.box", json!({"length": 60, "width": 40, "height": 5, "corner": [0, 0, 0], "body_name": "Plate"}));
++            let base = [10.0 + 22.0 * cos, 10.0 + 22.0 * sin, 15.0 + gap];
++            run(&mut s, "solid.cylinder", json!({"radius": 0.3, "height": 5, "base": base, "operation": "new", "body_name": "Pin"}));
++            run(&mut s, "sketch.create", json!({"plane": "XY", "offset": 15, "name": "R"}));
++            run(&mut s, "sketch.arc.center_point", json!({"center": [10, 10], "start": [30, 10], "end": [10, 30], "ids": ["a1"]}));
++            run(&mut s, "sketch.finish", json!({}));
++            let wall = json!({"sketch": "R", "curves": ["a1"], "thickness": 4, "direction": "normal", "top_radius": 1, "participants": ["Plate"]});
++            let made = s.execute("solid.rib", &wall);
++            if free {
++                made.unwrap();
++                let expected = 12000.0 + 20.0 * std::f64::consts::FRAC_PI_2 * (40.0 - 2.0 * off(1.0));
++                assert!(rel(body_volume(&s, "Plate"), expected) < 1e-7, "{step}: {}", body_volume(&s, "Plate"));
++            } else {
++                let said = made.unwrap_err().to_string();
++                assert!(said.contains("part of the wall's top edges lies against the part"), "{step}: {said}");
++            }
++        }
++    }
++}
++
+ /// #36671: a wall in a direction of its own is 12.5 long along it and 20 wide, and its top lies
+ /// across that direction.
+ #[test]
+diff --git a/crates/engine/src/frames_tests.rs b/crates/engine/src/frames_tests.rs
+index fa0850d91e..a1303018cc 100644
+--- a/crates/engine/src/frames_tests.rs
++++ b/crates/engine/src/frames_tests.rs
+@@ -1240,6 +1240,42 @@ fn a_root_rib_joins_only_the_part_its_sketch_is_across() {
+     assert!((body_volume(&s, "Base block") - 12400.0).abs() < 1e-6 && (body_volume(&s, "Cap block") - BLOCK).abs() < 1e-6);
+ }
+ 
++/// #36671: a wall of its own stands on Cap, shown 40 to the side and 2 up, so its round runs along
++/// the far end of the wall, 10 above. Copies made after Cap is gone have it there too, not along
++/// the end Cap's own place would leave free.
++#[test]
++fn copies_of_a_rib_on_a_moved_part_that_is_gone_keep_its_round_top() {
++    for (copy, params) in [
++        ("solid.mirror", json!({"features": ["Wall"], "plane": {"origin": [0, 40, 0], "normal": [0, 1, 0]}})),
++        ("solid.pattern.rectangular", json!({"features": ["Wall"], "dir1": [0, 1, 0], "count1": 2, "spacing1": 50})),
++    ] {
++        let mut s = two_parts(0.0, [0.0; 3]);
++        run(&mut s, "component.activate", json!({"component": "root"}));
++        run(&mut s, "occurrence.move", json!({"occurrence": "Cap:1", "translate": [40, 0, 2]}));
++        run(&mut s, "sketch.create", json!({"plane": "XY", "offset": 12, "name": "RibSketch"}));
++        run(&mut s, "sketch.line", json!({"points": [[50, 15], [70, 15]], "ids": ["l1"]}));
++        run(&mut s, "sketch.finish", json!({}));
++        run(
++            &mut s,
++            "solid.rib",
++            json!({"sketch": "RibSketch", "curves": ["l1"], "thickness": 4, "direction": "normal", "depth": 10, "flip": true, "operation": "new", "top_radius": 1, "name": "Wall", "body_name": "Rib"}),
++        );
++        run(&mut s, "solid.remove", json!({"bodies": ["Cap block"]}));
++        run(&mut s, copy, params);
++        let state = s.model.state();
++        let walls: Vec<_> = state.bodies.iter().filter(|b| b.name != "Base block").collect();
++        assert_eq!(walls.len(), 2, "{copy}");
++        for wall in walls {
++            let bounds = wall.body.exact_bounds().unwrap();
++            let (y, x) = (bounds.min.y + 0.05, 60.0);
++            let holds = |z: f64| wall.body.classify_point(Vec3::new(x, y, z)).unwrap() != solidcraft_kernel::PointClass::Outside;
++            // A corner of the section 0.05 in from its side and its end: kept sharp below, rounded above.
++            assert!((bounds.min.z - 12.0).abs() < 1e-6 && (bounds.max.z - 22.0).abs() < 1e-6, "{copy} {}: {bounds:?}", wall.name);
++            assert!(holds(12.05) && !holds(21.95), "{copy}: the round of {} is at its other end", wall.name);
++        }
++    }
++}
++
+ /// #17655: an open-ended rib stops at the face of a moved body that does not take part, where that
+ /// body is shown: Cap, shown beside Base and 2 mm up, is the floor under the part of the wall
+ /// that runs past Base's end, not Cap's unmoved place.
+diff --git a/crates/kernel-solidcore/src/body.rs b/crates/kernel-solidcore/src/body.rs
+index 65986e79cd..544c141fca 100644
+--- a/crates/kernel-solidcore/src/body.rs
++++ b/crates/kernel-solidcore/src/body.rs
+@@ -6159,6 +6159,19 @@ impl Body {
+         QueriesOf::new(self).face_hits_by_ray(origin, direction)
+     }
+ 
++    /// Where `curve` over `range` meets the faces of this body, as its parameters in order along
++    /// it: each point it meets one at, and both ends of each stretch it lies on one
++    /// ([`solidcore_ops::curve::meets_body`]).
++    ///
++    /// # Errors
++    /// [`KernelError::Invalid`] for a curve or a range the kernel refuses;
++    /// [`KernelError::Failed`] for a mesh body and the kernel's failure.
++    pub fn curve_meets(&self, curve: &solidcore_record::brep::Curve, range: [f64; 2]) -> Result<Vec<f64>> {
++        let form = self.exact_form("where a curve meets a body")?;
++        let (body, order) = &*form;
++        solidcore_ops::curve::meets_body(curve, range, body, order).map_err(|e| ops_failure("where a curve meets a body", e))
++    }
++
+     /// Many rays and points asked of this body in a row, each as [`Body::face_hits_by_ray`] and
+     /// [`Body::classify_point`] answer it.
+     pub fn queries(&self) -> Box<dyn solidcraft_kernel_api::BodyQueries + '_> {
+diff --git a/crates/kernel/src/stub/body.rs b/crates/kernel/src/stub/body.rs
+index ef1e8f0a3e..f19276d4d7 100644
+--- a/crates/kernel/src/stub/body.rs
++++ b/crates/kernel/src/stub/body.rs
+@@ -1035,6 +1035,14 @@ impl Body {
+         Box::new(QueriesOf { body: self })
+     }
+ 
++    /// Where `curve` over `range` meets the faces of this body, as its parameters.
++    ///
++    /// # Errors
++    /// Always, in the stub build, which holds no exact faces.
++    pub fn curve_meets(&self, _curve: &solidcraft_kernel_api::record::brep::Curve, _range: [f64; 2]) -> Result<Vec<f64>> {
++        refused("where a curve meets a body")
++    }
++
+     /// The faces the ray from `origin` along `direction` meets, nearest first.
+     ///
+     /// # Errors
+diff --git a/crates/kernel/src/wall_top.rs b/crates/kernel/src/wall_top.rs
+index f0b329b305..83d29d08d8 100644
+--- a/crates/kernel/src/wall_top.rs
++++ b/crates/kernel/src/wall_top.rs
+@@ -2,7 +2,7 @@
+ //! solids the wall is built against, and the radius that rounds the top from side to side
+ //! ([`cad_geom::wall_top`]), asked of the kernel that holds each body.
+ 
+-use cad_geom::wall_top::{TopEdgeRun, TopLine, full_round_radii, top_edge_lie};
++use cad_geom::wall_top::{TopEdgeRun, TopLine, full_round_radii, stretches, top_edge_lie};
+ use solidcraft_kernel_api::eval::{CurveEval, RecordEval};
+ use solidcraft_kernel_api::record::Vec3;
+ 
+@@ -22,8 +22,8 @@ pub struct TopEdge {
+     pub lie: TopEdgeLie,
+ }
+ 
+-/// Where a curved edge is looked at, evenly spread between its ends.
+-const STATIONS: usize = 32;
++/// The fewest stretches a curved edge is looked at in.
++const STRETCHES: usize = 32;
+ 
+ /// The points at the given places of `edge`, from 0 at its start to 1 at its end.
+ fn points_on(wall: &Body, edge: usize, places: impl Iterator<Item = f64>) -> Result<Vec<Vec3>> {
+@@ -34,6 +34,27 @@ fn points_on(wall: &Body, edge: usize, places: impl Iterator<Item = f64>) -> Res
+     places.map(|at| curve.point(from + (to - from) * at).ok_or_else(unread)).collect()
+ }
+ 
++/// A point in the middle of each stretch of the curved edge `edge` of `wall` that lies one way to
++/// `solids`: between its ends and every place it meets a face of theirs or leaves one it lies on
++/// ([`Body::curve_meets`]; a solid the kernel cannot tell them of is judged in even stretches). A
++/// stretch no longer than `step` is left out, as on a straight edge.
++fn stations_on(wall: &Body, edge: usize, solids: &[&Body], step: f64) -> Result<Vec<Vec3>> {
++    let unread = || KernelError::Failed("a wall's top edge has no curve to read".into());
++    let exact = wall.edge_exact(edge).ok_or_else(unread)?;
++    let [from, to] = exact.interval;
++    let mut meets = Vec::new();
++    for solid in solids.iter().filter(|b| !b.is_mesh() && !b.is_surface()) {
++        match solid.curve_meets(exact.parameters(), exact.interval) {
++            Ok(met) => meets.extend(met.into_iter().map(|at| (at - from) / (to - from))),
++            Err(e @ KernelError::Stopped(_)) => return Err(e),
++            Err(_) => {}
++        }
++    }
++    let places = stretches(&meets, STRETCHES);
++    let points = points_on(wall, edge, places.iter().flat_map(|&[a, b]| [a, 0.5 * (a + b), b]))?;
++    Ok(points.chunks_exact(3).filter_map(|p| if let [a, middle, b] = p { (a.dist(*b) > step).then_some(*middle) } else { None }).collect())
++}
++
+ /// The edges of `wall` between its faces `sides` and `top`, each with how it lies to `solids`
+ /// within `step` of it ([`TopEdgeLie`]). Mesh and surface bodies among `solids` are passed over.
+ ///
+@@ -56,7 +77,7 @@ pub fn wall_top_edges(wall: &Body, sides: &[usize], top: &[usize], solids: &[&Bo
+             let [from, to] = ends.as_slice() else { continue };
+             TopEdgeRun::Straight { ends: [*from, *to], normals: [up.value.into(), out.value.into()] }
+         } else {
+-            let points = points_on(wall, edge, (0..STATIONS).map(|i| (i as f64 + 0.5) / STATIONS as f64))?;
++            let points = stations_on(wall, edge, solids, step)?;
+             let asked: Vec<_> = points.iter().flat_map(|&p| [(top, p), (side, p)]).collect();
+             let normals = wall.face_normals_at(&asked)?;
+             let stations = points.iter().zip(normals.chunks(2)).filter_map(|(&p, n)| match n {
+diff --git a/solidcore/crates/cad-geom/src/wall_top.rs b/solidcore/crates/cad-geom/src/wall_top.rs
+index 93a00a775d..3a3338fab4 100644
+--- a/solidcore/crates/cad-geom/src/wall_top.rs
++++ b/solidcore/crates/cad-geom/src/wall_top.rs
+@@ -18,7 +18,7 @@ pub enum TopEdgeRun {
+         /// The normals of the top and the side.
+         normals: [Vec3; 2],
+     },
+-    /// Points inside any other edge, each with the normals there.
++    /// A point inside each stretch ([`stretches`]) of any other edge, with the normals there.
+     Stations(Vec<(Vec3, [Vec3; 2])>),
+ }
+ 
+@@ -35,6 +35,22 @@ pub enum TopEdgeLie {
+     Buried,
+ }
+ 
++/// The stretches of an edge, each from one place to the next, from 0 at its start to 1 at its end:
++/// between the places it meets the solids at (`meets`, in any order), and at least `count`, so that
++/// one it only comes near is seen too.
++#[must_use]
++pub fn stretches(meets: &[f64], count: usize) -> Vec<[f64; 2]> {
++    let mut places: Vec<f64> = (0..=count).map(|i| i as f64 / count as f64).collect();
++    places.extend(meets.iter().copied().filter(|at| *at > 0.0 && *at < 1.0));
++    places.sort_by(f64::total_cmp);
++    places
++        .iter()
++        .zip(places.iter().skip(1))
++        .filter(|(a, b)| a < b)
++        .map(|(a, b)| [*a, *b])
++        .collect()
++}
++
+ /// The points that tell how an edge lies at `at`: one in the wall, one over its top and one
+ /// beside its side, `step` off the edge. The last two stay half as far within the wall the other
+ /// way, so a face level with the top beside it, or with the side above it, is told by its material.
+@@ -240,6 +256,14 @@ mod tests {
+         assert_eq!(stands, Ok(TopEdgeLie::Covered));
+     }
+ 
++    #[test]
++    fn an_edge_is_parted_where_it_meets_the_solids_and_evenly() {
++        assert_eq!(stretches(&[], 2), [[0.0, 0.5], [0.5, 1.0]]);
++        let met = [0.75, 0.5, 0.125, 0.75, 1.0, -0.5, 1.5, f64::NAN];
++        let parted = [[0.0, 0.125], [0.125, 0.5], [0.5, 0.75], [0.75, 1.0]];
++        assert_eq!(stretches(&met, 2), parted);
++    }
++
+     fn line(a: Vec3, b: Vec3, side: Vec3) -> TopLine {
+         TopLine {
+             ends: [a, b],
+diff --git a/solidcore/crates/solidcore-ops/src/curve.rs b/solidcore/crates/solidcore-ops/src/curve.rs
+index 1ae49d536c..a158dce69a 100644
+--- a/solidcore/crates/solidcore-ops/src/curve.rs
++++ b/solidcore/crates/solidcore-ops/src/curve.rs
+@@ -951,6 +951,64 @@ pub fn closest_point_over(
+     })?
+ }
+ 
++/// Where `curve` over `range` (an edge's curve and interval) meets the faces of `body`, as
++/// parameters of the record in order along it: each point it meets one at, and both ends of each
++/// stretch it lies on one, up to that face's own edges. Between two of them, or one of them and an
++/// end, the curve stays inside the body, outside it or on it. The kernel's
++/// [`solidcore::intersect::api_intersectors::curve_face_contacts`], on every kind of curve and
++/// surface; its solves may add UV trim curves to the body, as a ray's do. Empty where they do not
++/// meet.
++///
++/// # Errors
++/// [`Error::Argument`] for a curve the record or the kernel's constructors refuse, or a range that
++/// is not an edge interval of the record; the kernel's status otherwise.
++pub fn meets_body(
++    curve: &Curve,
++    range: [f64; 2],
++    body: &crate::Body,
++    order: &crate::Order,
++) -> Result<Vec<f64>> {
++    if check_curve(curve, &mut Budget::input()).is_err()
++        || check_interval(&range, curve.natural()).is_err()
++    {
++        return Err(Error::Argument);
++    }
++    let record = solidcore_convert::curve(curve).map_err(|_| Error::Argument)?;
++    let points = crate::session::with_body("curve::meets_body", body, |k, b| {
++        let made = match from_parameters(k, &record, range) {
++            Ok(made) => made,
++            Err(SolidError::InvalidInput { .. }) => return Ok(Err(Error::Argument)),
++            Err(e) => return Err(e),
++        };
++        let mut points = Vec::new();
++        for &face in &order.faces {
++            let met =
++                api_intersectors::curve_face_contacts(k, &made.curve, b, face, 0.5 * MEETS_WITHIN)?;
++            for t in met.into_iter().flat_map(|met| met.t) {
++                let p = made.curve.evaluate_point(k, t)?;
++                points.push([p.x, p.y, p.z]);
++            }
++        }
++        Ok(Ok(points))
++    })??;
++    let mut at = Vec::new();
++    for p in points {
++        // The kernel meets the whole curve: a place past the range is nearest one of its ends.
++        let near = closest_point_over(curve, range, p, MEETS_WITHIN)?;
++        at.extend(
++            near.filter(|c| c.distance <= MEETS_WITHIN)
++                .map(|c| c.parameter),
++        );
++    }
++    at.sort_by(f64::total_cmp);
++    at.dedup();
++    Ok(at)
++}
++
++/// How near the curve a place common to it and a body is, in mm: twice the tolerance the two are
++/// met within, that of the kernel's other curve intersectors.
++const MEETS_WITHIN: f64 = 0.002;
++
+ /// The middle of `part` over `part_range` (an edge's curve and interval) where that edge runs along
+ /// the edge `on` over `on_range`, `None` where it does not: the kernel's
+ /// [`solidcore::query::deviation::runs_along`]. The edge's ends, middle and quarter points are
+@@ -1619,6 +1677,53 @@ pub fn stretch_cvs(
+ mod tests {
+     use super::*;
+ 
++    /// A circle of radius 4 about the middle of a box's edge lies on the box's top over half its
++    /// turn, from one end of that edge's middle 8 to the other; its part from 0.25 to a half turn
++    /// comes onto it and ends there. 1 above the top it meets nothing. An upright one of radius 2 with its
++    /// centre 1 below the top crosses the top where sin t = 1 / 2.
++    #[test]
++    fn a_curve_meets_a_body_where_it_comes_onto_a_face_and_leaves_it() {
++        use std::f64::consts::{PI, TAU};
++        let body = crate::make_box([0.0, 0.0, -5.0], [10.0, 10.0, 5.0]).unwrap();
++        let (_, order) = body.to_record().unwrap();
++        let circle = |origin: [f64; 3], x_axis, y_axis, radius| Curve::Circle {
++            frame: solidcore_record::brep::Frame {
++                origin,
++                x_axis,
++                y_axis,
++            },
++            radius,
++        };
++        let (x, y, z) = ([1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]);
++        for (curve, range, wanted) in [
++            (
++                circle([10.0, 5.0, 0.0], x, y, 4.0),
++                [0.0, TAU],
++                vec![0.5 * PI, 1.5 * PI],
++            ),
++            (
++                circle([10.0, 5.0, 0.0], x, y, 4.0),
++                [0.25, PI],
++                vec![0.5 * PI, PI],
++            ),
++            (circle([10.0, 5.0, 1.0], x, y, 4.0), [0.0, TAU], vec![]),
++            (
++                circle([5.0, 5.0, -1.0], x, z, 2.0),
++                [0.0, PI],
++                vec![PI / 6.0, 5.0 * PI / 6.0],
++            ),
++        ] {
++            let mut found = meets_body(&curve, range, &body, &order).unwrap();
++            // (Each face there names the place, within the kernel's tolerance.)
++            found.dedup_by(|a, b| (*a - *b).abs() < 1e-3);
++            let near = |(a, b): (&f64, &f64)| (a - b).abs() < 1e-6;
++            assert!(
++                found.len() == wanted.len() && found.iter().zip(&wanted).all(near),
++                "{curve:?}: {found:?}, not {wanted:?}"
++            );
++        }
++    }
++
+     #[test]
+     fn iges_closed_direction_ignores_knot_spacing() {
+         let points = vec![
