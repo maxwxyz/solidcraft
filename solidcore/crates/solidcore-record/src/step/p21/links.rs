@@ -49,11 +49,11 @@ pub struct Links {
     header_end: usize,
 }
 
-fn lexer(text: &str) -> Lexer<'_> {
+fn lexer(text: &[u8]) -> Lexer<'_> {
     Lexer {
-        s: text.as_bytes(),
-        i: if text.starts_with('\u{feff}') {
-            '\u{feff}'.len_utf8()
+        s: text,
+        i: if text.starts_with(b"\xef\xbb\xbf") {
+            3
         } else {
             0
         },
@@ -180,13 +180,32 @@ impl Lexer<'_> {
     }
 }
 
+/// Whether `text`, in any encoding of 8-bit characters, has a REFERENCE section where [`read`]
+/// looks for one. Reads no further than the first DATA section, so it costs little to ask of any
+/// file.
+#[must_use]
+pub fn has_references(text: &[u8]) -> bool {
+    let mut lx = lexer(text);
+    if lx.keyword().ok().as_deref() != Some("ISO-10303-21") || !lx.eat(b';').unwrap_or(false) {
+        return false;
+    }
+    while let Ok(section) = lx.keyword() {
+        match section.as_str() {
+            "REFERENCE" => return true,
+            "HEADER" | "ANCHOR" if lx.skip_section().is_ok() => {}
+            _ => return false,
+        }
+    }
+    false
+}
+
 /// Read the ANCHOR and REFERENCE sections of `text`. A file that has neither has no links,
 /// whatever else is wrong with it: that is for [`super::parse`] to say.
 ///
 /// # Errors
 /// One of the two sections breaks the syntax.
 pub fn read(text: &str) -> Result<Links, Error> {
-    let mut lx = lexer(text);
+    let mut lx = lexer(text.as_bytes());
     let mut links = Links::default();
     if lx.keyword().ok().as_deref() != Some("ISO-10303-21") || !lx.eat(b';').unwrap_or(false) {
         return Ok(links);
@@ -626,7 +645,7 @@ impl<'a> Joining<'a> {
         let Some(m) = self.members.get(member) else {
             return Ok(());
         };
-        let mut lx = lexer(m.text);
+        let mut lx = lexer(m.text.as_bytes());
         lx.i = m.links.header_end;
         let mut written = 0usize;
         loop {

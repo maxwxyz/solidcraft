@@ -58,6 +58,11 @@ fn the_two_sections_are_read() {
     assert_eq!(links.references[&3], None);
     assert_eq!(links.references.len(), 2);
     assert_eq!(links.values, 1);
+    assert!(has_references(text.as_bytes()));
+    let latin1: Vec<u8> = text.chars().map(|c| c as u8).collect();
+    assert!(has_references(
+        &[b"/* \xe4 */ ", latin1.as_slice()].concat()
+    ));
 }
 
 #[test]
@@ -71,6 +76,7 @@ fn a_file_without_the_sections_has_no_links() {
     ] {
         let links = read(text).unwrap();
         assert!(links.anchors.is_empty() && links.references.is_empty());
+        assert!(!has_references(text.as_bytes()));
     }
 }
 
