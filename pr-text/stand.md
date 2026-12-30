@@ -9,6 +9,13 @@
 
   Text `pr-text/41263.md`, zehn Bilder `pr-text/bilder/41263-*.png`, alle angesehen. `efa0f5cd6bc6eb6aad5b6e7115bd80957bce8398` war ein Zwischenstand und ist nicht zu übernehmen.
 
+- **44849 (Skizze trifft einen gerade noch möglichen Abstand):** fertig, zwei Commits direkt auf `f5bfcea8164ce1e02cf3253b0cb20077b0242100`:
+  1. `790ab1a04a287a2c63239ae03e115118b98374ae` (cad-geom: `turning_point`)
+  2. `ff449be4a2e730ca96883bb589cc612db95c1272` (Skizzenlöser, Tests)
+
+  Text `pr-text/44849.md`, kein Bild (die Verschiebung beträgt 1e-4 mm). Grenzen stehen im PR-Text: Skizzenteile über 400 Unbekannte, gespeicherte schon gelöste Skizzen, lange gestreckte Ketten.
+- **44506 (neun Bot-Hinweise):** in Arbeit, Commit und `pr-text/44506-bericht.md` folgen.
+
 ## Offen bei 41263
 
 - Vorher-Bilder: Schritte stehen im PR-Text unter `BEFORE-PICTURE`.
