@@ -15,13 +15,14 @@ use solidcraft_engine::doc::{BomType, expr};
 use solidcraft_engine::schema::linkage::FitReport;
 use solidcraft_engine::{Sel, Session};
 use solidcraft_theme::Tokens;
+use solidcraft_ui_intent::form::CardDelete;
 
 use super::trace::{self, POLL, TraceForm, Tracing};
 use super::{Hover, SNAPS, SnapKind, SnapPt, glyph, placed_snap, sel_items, snap_in};
 use crate::SolveApp;
 use crate::dialogs::tool_body::ToolBody;
 use crate::selection::{POINTS, SKETCH_LINES, SelInput};
-use crate::tool_form::{CardDelete, Field, Numeric};
+use crate::tool_form::{Field, Numeric};
 use crate::viewport::Proj;
 
 const MARKER: &str = "linkage.marker";
@@ -180,7 +181,8 @@ pub fn layout_rows(app: &mut SolveApp, host: &mut impl ToolBody, f: &mut LayoutF
             Field::expr(&length, "Length", &mut link.length, "").with_help(tr!("linkage.length_tip")),
             Field::value(&on, "Points", &points),
         ];
-        let card = CardDelete { tooltip: tr!("linkage.remove"), target: &group, clicked: &mut delete };
+        let target = format!("dialog:button:{label}:Delete");
+        let card = CardDelete { tooltip: tr!("linkage.remove"), target: &target, clicked: &mut delete };
         enter |= host.show([Field::removable_group(&group, &label, fields, card)]);
         if delete {
             gone = Some(k);
@@ -250,7 +252,7 @@ pub fn layout_rows(app: &mut SolveApp, host: &mut impl ToolBody, f: &mut LayoutF
 #[derive(Clone, Debug)]
 pub struct FitForm {
     /// The link to replace, by occurrence.
-    link: Option<u64>,
+    pub link: Option<u64>,
     swap: bool,
     copy: bool,
     accept_length: bool,
@@ -297,7 +299,9 @@ pub fn fit_start(app: &SolveApp, joint: usize) -> (FitForm, Vec<SelInput>) {
         _ => None,
     });
     let list = links(s);
-    let link = selected.filter(|id| list.iter().any(|(l, _)| l == id)).or(list.first().map(|(id, _)| *id));
+    // The one selected, else the one whose point a kept trace follows: its path is compared.
+    let traced = s.doc.assembly.traces.iter().filter_map(|t| t.occurrence.last().copied());
+    let link = selected.into_iter().chain(traced).find(|id| list.iter().any(|(l, _)| l == id)).or(list.first().map(|(id, _)| *id));
     let form = FitForm {
         link,
         swap: false,
@@ -408,7 +412,7 @@ pub fn fit_rows(app: &mut SolveApp, host: &mut impl ToolBody, f: &mut FitForm, i
         f.report = Some((key, r));
     }
     if let Some((_, Ok(r))) = &f.report {
-        let mm = |v: f64| crate::prefs::show_mm(app, v, 3);
+        let mm = |v: f64| crate::length_input::shown(&app.session.doc, v);
         let spacing = tr!("linkage.spacing_values", link = &mm(r.link_spacing_mm), part = &mm(r.part_spacing_mm));
         host.show([Field::value("linkage_spacing", tr!("linkage.spacing"), &spacing)]);
         if !r.fits {
@@ -464,11 +468,11 @@ fn compare_rows(app: &mut SolveApp, host: &mut impl ToolBody, f: &mut FitForm, i
     let degrees = r["input"]["unit"] == "deg";
     let shown = |v: &Value, degrees: bool| {
         let v = v.as_f64().unwrap_or(0.0);
-        if degrees { format!("{v:.1}°") } else { crate::prefs::show_mm(app, v, 2) }
+        if degrees { format!("{v:.1}°") } else { crate::prefs::show_mm(app, v, 1) }
     };
     if let (Some(off), Some(k)) = (r["max_displacement_mm"].as_f64(), r["max_at"].as_u64()) {
         let at = r["input"]["values"].get(k as usize).map(|v| shown(v, degrees)).unwrap_or_default();
-        let text = tr!("linkage.max_at", off = &crate::prefs::show_mm(app, off, 3), joint = joint, value = &at);
+        let text = tr!("linkage.max_at", off = &crate::prefs::show_mm(app, off, 1), joint = joint, value = &at);
         host.show([Field::value("linkage_max", tr!("linkage.max"), &text)]);
     }
     for (which, who) in [("before", tr!("linkage.with_link")), ("after", tr!("linkage.with_part"))] {
@@ -524,7 +528,7 @@ pub fn overlay(app: &SolveApp, painter: &egui::Painter, proj: &Proj, f: &FitForm
         let &[a, b, ..] = ends else { return };
         if let (Some(a), Some(b)) = (proj.to_screen(a), proj.to_screen(b)) {
             painter.line_segment([a, b], Stroke::new(1.5, colour));
-            crate::canvas::note_at(painter, a + (b - a) * 0.5, &crate::prefs::show_mm(app, mm, 3));
+            crate::canvas::note_at(painter, a + (b - a) * 0.5, &crate::length_input::shown(&app.session.doc, mm));
         }
     };
     let report = f.report.as_ref().and_then(|(_, r)| r.as_ref().ok());
