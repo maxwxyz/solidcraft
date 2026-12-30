@@ -18851,6 +18851,157 @@ fn screws_follow_a_pattern_two_links_away() {
     assert_fits(&mut s, "two links away");
 }
 
+/// #44337: a design between the linked one and this one gets its plate from another file. The ids of the holes'
+/// pattern are the same there, but its name is not: the screws don't take their places from it until it is picked.
+/// A copy of the file with the same pattern is followed on.
+#[test]
+fn screws_do_not_follow_the_pattern_of_another_design_two_links_away() {
+    let mut l = LinkedPlate::new("other-source", "3", true);
+    let linked = *l.s.doc.links.keys().next().expect("a link");
+    let copy = l.dir.join("copy.sc");
+    std::fs::copy(&l.path, &copy).unwrap();
+    let other = l.dir.join("other.sc");
+    run(&mut l.part, "timeline.rename", json!({"feature": "Hole row", "name": "Vent holes"}));
+    run(&mut l.part, "parameters.change", json!({"name": "pitch", "expression": "20 mm"}));
+    run(&mut l.part, "file.save", json!({"path": other}));
+    let middle = l.dir.join("middle.sc");
+    run(&mut l.s, "file.save", json!({"path": middle}));
+    let (mut s, frame) = frame_of(&middle);
+    let screw = screw_in_hole(&mut s, 10.0);
+    let made = run(&mut s, "solid.pattern.follow", json!({"components": [screw.to_string()], "pattern": "Hole row", "part": frame}));
+    let relink = |l: &mut LinkedPlate, s: &mut Session, path: &std::path::Path| {
+        run(&mut l.s, "component.relink", json!({"component": linked, "path": path}));
+        run(&mut l.s, "file.save", json!({}));
+        run(s, "component.update_links", json!({}));
+    };
+    relink(&mut l, &mut s, &copy);
+    assert_eq!((stands_at(&s, screw), error_of(&s, &made)), (vec![10.0, 40.0, 70.0], String::new()), "the same pattern in a copy of the file");
+    relink(&mut l, &mut s, &other);
+    let error = error_of(&s, &made);
+    assert!(error.contains("no longer has `Hole row`"), "{error}");
+    assert_eq!(stands_at(&s, screw), [10.0], "no copy in a hole of the other pattern");
+    let pick = json!({"components": [screw.to_string()], "pattern": "Vent holes", "part": frame});
+    run(&mut s, "timeline.redefine", json!({"feature": made["feature"], "command": "solid.pattern.follow", "params": pick}));
+    assert_eq!((stands_at(&s, screw), error_of(&s, &made)), (vec![10.0, 30.0, 50.0], String::new()));
+}
+
+/// A design that links the one at `path` as its grounded part "Frame", at the top level, and that part.
+fn frame_of(path: &std::path::Path) -> (Session, u64) {
+    let mut s = Session::default();
+    run(&mut s, "component.insert_design", json!({"path": path, "name": "Frame", "structure": true}));
+    let top = s.doc.occurrences[0].id;
+    run(&mut s, "occurrence.ground", json!({"occurrence": top, "grounded": true}));
+    at_top(&mut s);
+    let frame = s.doc.occurrences[0].component;
+    (s, frame)
+}
+
+/// #44337: two links away, a hole that no pattern made is not taken for one of the pattern beside it, and one of
+/// the pattern is found.
+#[test]
+fn a_single_hole_two_links_away_belongs_to_no_pattern() {
+    let mut l = LinkedPlate::new("alone", "3", true);
+    run(&mut l.part, "component.activate", json!({"component": "Plate"}));
+    let alone =
+        json!({"position": [40, 45, 10], "diameter": 6.6, "extent": "through_all", "direction": [0, 0, -1], "body": "Plate", "name": "Alone"});
+    l.change("solid.hole", alone);
+    let middle = l.dir.join("middle.sc");
+    run(&mut l.s, "file.save", json!({"path": middle}));
+    let (mut s, _) = frame_of(&middle);
+    let insert = |at: Value| json!({"family": "socket_head_cap_screw", "size": "M6", "length": 20, "at": at, "follow_pattern": true});
+    let parts = s.doc.components.len();
+    let e = s.execute("parts.insert", &insert(json!([[43.3, 45, 10]]))).expect_err("in no pattern").to_string();
+    assert!(e.contains("follow_pattern"), "{e}");
+    assert_eq!(s.doc.components.len(), parts);
+    let made = run(&mut s, "parts.insert", insert(rims(&[40.0])));
+    assert_eq!(stands_at(&s, made["component"].as_u64().expect("a screw")), [10.0, 40.0, 70.0]);
+}
+
+/// #44337: the body of the linked plate is turned by a Move after its holes, and nothing in the plate's own design
+/// copies a feature after it: the file that is saved still says where the Move took the holes. So it is for a design
+/// that links the plate and moves its body, and is linked itself.
+#[test]
+fn screws_follow_a_linked_plate_whose_body_was_moved_after_its_holes() {
+    let turn = |body: &str| json!({"bodies": [body], "axis": [0, 0, 1], "angle": "90 deg"});
+    let assert_along_y = |s: &mut Session, sign: f64, label: &str| {
+        let at = [-30.0 * sign, 10.0 * sign, 10.0];
+        let rim = json!({"family": "socket_head_cap_screw", "size": "M6", "length": 20, "at": [at[0] + 3.3, at[1], at[2]]});
+        let screw = run(s, "parts.insert", rim)["component"].as_u64().expect("a screw");
+        let made = run(s, "solid.pattern.follow", json!({"components": [screw.to_string()], "pattern": "Hole row"}));
+        assert_eq!(error_of(s, &made), "", "{label}");
+        let mut at: Vec<[f64; 2]> = axes_of(s, screw).iter().map(|(p, _)| [p.x, p.y].map(|v| (v * 1e6).round() / 1e6 + 0.0)).collect();
+        at.sort_by(|a, b| (a[1] * sign).total_cmp(&(b[1] * sign)));
+        assert_eq!(at, [10.0, 40.0, 70.0].map(|y| [-30.0 * sign, y * sign]), "{label}");
+        assert_fits(s, label);
+    };
+    let mut l = LinkedPlate::new("turned", "3", true);
+    run(&mut l.part, "component.activate", json!({"component": "Plate"}));
+    run(&mut l.part, "solid.move", turn("Plate"));
+    let saved = l.dir.join("turned.sc");
+    run(&mut l.part, "file.save", json!({"path": saved}));
+    let (mut s, _) = frame_of(&saved);
+    let middle = l.dir.join("middle.sc");
+    run(&mut s, "file.save", json!({"path": middle}));
+    assert_along_y(&mut s, 1.0, "linked");
+
+    // Turned once more in the design between: half a turn in all.
+    let mut s = Session::default();
+    run(&mut s, "component.insert_design", json!({"path": saved, "name": "Plate", "structure": false}));
+    let body = s.model.state().bodies[0].name.clone();
+    run(&mut s, "solid.move", json!({"bodies": [body], "axis": [0, 0, 1], "angle": "180 deg"}));
+    run(&mut s, "file.save", json!({"path": middle}));
+    let (mut s, _) = frame_of(&middle);
+    assert_along_y(&mut s, -1.0, "two links away");
+}
+
+/// #44337: the step that holds a linked plate comes after the pattern of the screws in the timeline: that is said,
+/// as for a pattern of this design.
+#[test]
+fn a_linked_plate_later_in_the_timeline_gives_no_places() {
+    let mut l = LinkedPlate::new("later", "3", true);
+    let screw = screw_in_hole(&mut l.s, 10.0);
+    let made = run(&mut l.s, "solid.pattern.follow", json!({"components": [screw.to_string()], "pattern": "Hole row"}));
+    let id = made["feature"].as_u64().expect("a feature");
+    let mut doc = (*l.s.doc).clone();
+    assert_eq!(doc.followed_pattern_problem(doc.feature(id).expect("there")), None);
+    let at = doc.features.iter().position(|f| f.id == id).expect("there");
+    let pattern = doc.features.remove(at);
+    doc.features.insert(0, pattern);
+    let why = doc.followed_pattern_problem(&doc.features[0]).expect("too early");
+    assert!(why.contains("later in the timeline"), "{why}");
+    assert_eq!(doc.inactive_pattern_occurrences().len(), 2, "its copies are not shown");
+}
+
+/// #44337: two patterns of one name in one part of a linked design: the name with the part does not say which is
+/// meant, the ids that the refusal gives do.
+#[test]
+fn a_linked_pattern_of_a_name_used_twice_is_found_by_its_ids() {
+    let mut l = LinkedPlate::new("twice", "3", true);
+    run(&mut l.part, "component.activate", json!({"component": "Plate"}));
+    let upper =
+        json!({"position": [10, 45, 10], "diameter": 6.6, "extent": "through_all", "direction": [0, 0, -1], "body": "Plate", "name": "Upper"});
+    run(&mut l.part, "solid.hole", upper);
+    let row = json!({"features": ["Upper"], "dir1": [1, 0, 0], "count1": 2, "spacing1": 50, "name": "Upper row"});
+    l.change("solid.pattern.rectangular", row);
+    let screw = screw_in_hole(&mut l.s, 10.0);
+    // As an import of an older design can have them: the names of the two patterns are the same.
+    for link in l.s.doc_mut().links.values_mut() {
+        link.patterns.iter_mut().flatten().for_each(|p| p.name = "Hole row".into());
+    }
+    let ids: Vec<Vec<u64>> = l.s.doc.patterns_of_links().map(|found| found.pattern.id.clone()).collect();
+    assert_eq!(ids.len(), 2);
+    let with = |pattern: Value| json!({"components": [screw.to_string()], "pattern": pattern});
+    let mut named = with(json!("Hole row"));
+    named["part"] = json!(l.s.doc.patterns_of_links().next().expect("one").component);
+    let e = l.s.execute("solid.pattern.follow", &named).expect_err("which one").to_string();
+    assert!(ids.iter().all(|id| e.contains(&format!("{id:?}"))), "{e}");
+    l.s.param_check = crate::schema::ParamCheck::Strict;
+    run(&mut l.s, "solid.pattern.follow", with(json!(ids[0])));
+    assert_eq!(stands_at(&l.s, screw), [10.0, 40.0, 70.0]);
+    let e = l.s.execute("solid.pattern.follow", &with(json!([1, 2, 3]))).expect_err("no such pattern").to_string();
+    assert!(e.contains("no linked part"), "{e}");
+}
+
 /// The rims of the holes of [`plate_with_a_hole_row`] at `xs`.
 fn rims(xs: &[f64]) -> Value {
     xs.iter().map(|x| json!([x + 3.3, 30, 10])).collect()
@@ -19185,6 +19336,22 @@ fn a_joint_on_a_copy_that_goes_is_reported_when_another_part_is_picked() {
     assert!(edited["warnings"].to_string().contains("Tag to pin"), "{edited}");
 }
 
+/// #39271: Undo before the change was evaluated for a reply brings the joint back, so nothing says it was removed.
+#[test]
+fn a_joint_that_undo_brought_back_is_not_reported() {
+    let (mut s, _) = joint_on_the_fourth_pin("Tag to pin");
+    s.set_defer_edit_refreshes(true);
+    let plate = s.doc.features[0].id;
+    run(&mut s, "timeline.edit", json!({"feature": plate, "set": {"length": "150"}}));
+    s.refresh();
+    s.set_defer_edit_refreshes(false);
+    let undone = run(&mut s, "edit.undo", json!({}));
+    assert!(s.doc.assembly.joints.iter().any(|j| j.name == "Tag to pin"), "the joint is back");
+    assert!(!undone.to_string().contains("Tag to pin"), "{undone}");
+    let next = run(&mut s, "inspect.interference", json!({}));
+    assert!(!next.to_string().contains("Tag to pin"), "{next}");
+}
+
 /// #39271: the plate's body moved by a Move after the holes takes the pins along, and in the design opened with the
 /// model saved in it they stay in the holes when the plate is moved.
 #[test]
@@ -19201,4 +19368,205 @@ fn pins_stay_in_holes_that_a_move_feature_moved_after_opening() {
     s.model = solidcraft_doc::Model::adopt(&s.doc, &saved).expect("adopted");
     run(&mut s, "occurrence.move", json!({"occurrence": plate, "translate": [0, 50, 0]}));
     assert_eq!(on_plate(&s, pin, 45.0, plate), row);
+}
+
+/// #39271: the hole the row copies is itself put elsewhere in the plate, and the plate stays. A pin that no joint
+/// holds goes with it once, and so do its copies; a screw with a joint in the hole ends there too. A hole drilled
+/// from the other side turns its pin round.
+#[test]
+fn pins_go_with_the_hole_their_pattern_copies() {
+    for in_hole in [10.0, 40.0] {
+        let mut s = plate_with_a_hole_row("3");
+        let screw = screw_in_hole(&mut s, in_hole);
+        run(&mut s, "solid.pattern.follow", json!({"components": [screw.to_string()], "pattern": "Hole row"}));
+        let (pin, _, plate) = loose_pin_in_hole(&mut s, in_hole);
+        let made = run(&mut s, "solid.pattern.follow", json!({"components": ["Pin"], "pattern": "Hole row"}));
+        let row = |x: f64, y: f64| [0.0, 30.0, 60.0].map(|step| [x + step, y, 0.0]);
+        assert_eq!(on_plate(&s, pin, in_hole, plate), row(10.0, 30.0));
+        let before = s.doc.occurrences.clone();
+        run(&mut s, "timeline.edit", json!({"feature": "Clearance", "set": {"position": [20, 25, 10]}}));
+        assert_eq!((on_plate(&s, pin, in_hole, plate), error_of(&s, &made)), (row(20.0, 25.0).to_vec(), String::new()), "from {in_hole}");
+        run(&mut s, "joint.solve", json!({}));
+        assert_eq!(on_plate(&s, pin, in_hole, plate), row(20.0, 25.0), "once");
+        assert_eq!(stands_at(&s, screw), [20.0, 50.0, 80.0], "the screws with their joints");
+        run(&mut s, "edit.undo", json!({}));
+        assert_eq!(s.doc.occurrences, before, "Undo is one step");
+        run(&mut s, "edit.redo", json!({}));
+        let mut s = Session::new(solidcraft_doc::Document::from_json(&s.doc.to_json()).unwrap());
+        run(&mut s, "timeline.edit", json!({"feature": "Clearance", "set": {"position": [15, 25, 10]}}));
+        assert_eq!(on_plate(&s, pin, in_hole, plate), row(15.0, 25.0), "opened, and moved again");
+        // With its pattern and its plate moved too, by all of it in one step each.
+        run(&mut s, "parameters.change", json!({"name": "pitch", "expression": "35 mm"}));
+        run(&mut s, "occurrence.move", json!({"occurrence": plate, "translate": [3, 4, 5], "axis": [0, 0, 1], "angle": "40 deg", "capture": true}));
+        assert_eq!(on_plate(&s, pin, in_hole, plate), [0.0, 35.0, 70.0].map(|step| [15.0 + step, 25.0, 0.0]));
+    }
+
+    let mut s = plate_with_a_hole_row("2");
+    let (pin, _, _) = loose_pin_in_hole(&mut s, 10.0);
+    run(&mut s, "solid.pattern.follow", json!({"components": ["Pin"], "pattern": "Hole row"}));
+    run(&mut s, "timeline.edit", json!({"feature": "Clearance", "set": {"position": [10, 30, 0], "direction": [0, 0, 1]}}));
+    // Drawn from 0 to 20 through a plate 10 thick, it stood out 10 at the top: now it does at the bottom.
+    let ends: Vec<f64> = s
+        .doc
+        .occurrences
+        .iter()
+        .filter(|o| o.component == pin)
+        .map(|o| solidcraft_doc::apply_point(&o.transform, cad_values::Vec3::new(10.0, 30.0, 20.0)).z)
+        .collect();
+    assert!(ends.len() == 2 && ends.iter().all(|z| (z + 10.0).abs() < 1e-9), "{ends:?}");
+}
+
+/// #39271: the hole is a cut. Its pin goes where the cut goes, across it and along it, and stays when the cut is only
+/// made deeper. A drilled cylinder and an extruded circle behave the same.
+#[test]
+fn pins_stay_when_their_cut_only_gets_deeper() {
+    for extruded in [true, false] {
+        let mut s = Session::default();
+        run(&mut s, "component.create", json!({"name": "Plate", "grounded": true}));
+        run(&mut s, "solid.box", json!({"length": 200, "width": 60, "height": 20, "corner": [0, 0, -20], "body_name": "Plate"}));
+        if extruded {
+            run(&mut s, "sketch.create", json!({"plane": "XY", "name": "Holes"}));
+            run(&mut s, "sketch.circle.center", json!({"center": [10, 30], "radius": 3}));
+            run(&mut s, "sketch.finish", json!({}));
+            run(&mut s, "solid.extrude", json!({"sketch": "Holes", "distance": -5, "operation": "cut", "name": "Pocket"}));
+        } else {
+            let cut = json!({"radius": 3, "height": 5, "base": [10, 30, 0], "axis": [0, 0, -1], "operation": "cut", "targets": ["Plate"], "name": "Pocket"});
+            run(&mut s, "solid.cylinder", cut);
+        }
+        let row = json!({"features": ["Pocket"], "dir1": [1, 0, 0], "count1": 3, "spacing1": 30, "name": "Hole row"});
+        run(&mut s, "solid.pattern.rectangular", row);
+        at_top(&mut s);
+        let (pin, _, plate) = loose_pin_in_hole(&mut s, 10.0);
+        run(&mut s, "solid.pattern.follow", json!({"components": ["Pin"], "pattern": "Hole row"}));
+        let row = |x: f64, y: f64| [0.0, 30.0, 60.0].map(|step| [x + step, y, 0.0]);
+        assert_eq!(on_plate(&s, pin, 10.0, plate), row(10.0, 30.0));
+        let deeper = if extruded { json!({"extent.distance": "-9"}) } else { json!({"height": "9"}) };
+        run(&mut s, "timeline.edit", json!({"feature": "Pocket", "set": deeper}));
+        assert!(s.model.results.iter().all(|r| r.error.is_none()));
+        assert_eq!(on_plate(&s, pin, 10.0, plate), row(10.0, 30.0), "only deeper, extruded: {extruded}");
+        if !extruded {
+            run(&mut s, "timeline.edit", json!({"feature": "Pocket", "set": {"base": [17, 26, 0]}}));
+            assert_eq!(on_plate(&s, pin, 10.0, plate), row(17.0, 26.0));
+        }
+    }
+}
+
+/// #39271: a pattern of pins copied by a second pattern: with the holes gone from the first, the copies of both are
+/// hidden, and both are back with the holes.
+#[test]
+fn copies_of_pins_whose_holes_are_gone_are_hidden_too() {
+    let mut s = plate_with_a_hole_row("3");
+    let (pin, ..) = loose_pin_in_hole(&mut s, 10.0);
+    let made = run(&mut s, "solid.pattern.follow", json!({"components": ["Pin"], "pattern": "Hole row", "name": "Pins"}));
+    run(&mut s, "solid.pattern.rectangular", json!({"features": ["Pins"], "dir1": [0, 0, 1], "count1": 2, "spacing1": 100}));
+    let all = [0.0, 0.0, 30.0, 30.0, 60.0, 60.0];
+    assert_eq!(stands_at(&s, pin), all);
+    run(&mut s, "timeline.suppress", json!({"feature": "Hole row", "suppressed": true}));
+    assert!(!error_of(&s, &made).is_empty());
+    assert_eq!(stands_at(&s, pin), [0.0], "only the pin that was placed");
+    run(&mut s, "timeline.suppress", json!({"feature": "Hole row", "suppressed": false}));
+    assert_eq!(stands_at(&s, pin), all);
+}
+
+/// #39271: two plates, one on the other, both with the row. Parts on one axis sit in one hole only when they reach
+/// into the same: a pin in each plate does not, a bolt through both holds its washer and its nut together, and a
+/// washer goes with the plate it lies on.
+#[test]
+fn parts_in_the_holes_of_two_stacked_plates_are_told_apart() {
+    let mut s = plate_with_a_hole_row("3");
+    let lower = placement_named(&s, "Plate");
+    let upper = run(&mut s, "occurrence.copy", json!({"occurrence": lower, "translate": [0, 0, 10]}))["occurrence"].as_u64().expect("a copy");
+    for (name, base, height) in [("Low", -5, 9), ("High", 16, 9), ("Bolt", -5, 30), ("Washer", 20, 2), ("Nut", -3, 3)] {
+        run(&mut s, "component.create", json!({"name": name, "grounded": false}));
+        run(&mut s, "solid.cylinder", json!({"radius": 2, "height": height, "base": [10, 30, base]}));
+        at_top(&mut s);
+    }
+    for plate in [lower, upper] {
+        run(&mut s, "occurrence.ground", json!({"occurrence": plate, "grounded": false}));
+    }
+    let follow = |parts: &[&str]| json!({"components": parts, "pattern": "Hole row"});
+    let e = s.execute("solid.pattern.follow", &follow(&["Low", "High"])).expect_err("two holes").to_string();
+    assert!(e.contains("different holes"), "{e}");
+    let made = run(&mut s, "solid.pattern.follow", follow(&["Bolt", "Washer", "Nut"]));
+    assert_eq!(made["occurrences"].as_array().map(Vec::len), Some(6), "{made}");
+    run(&mut s, "edit.undo", json!({}));
+    for (part, plate) in [("Washer", upper), ("Low", lower)] {
+        run(&mut s, "solid.pattern.follow", follow(&[part]));
+        let id = s.doc.components.iter().find(|c| c.name == part).expect("there").id;
+        assert_eq!(stands_at(&s, id), [0.0, 30.0, 60.0]);
+        for (moved, stays) in [(lower, plate == upper), (upper, plate == lower)] {
+            run(&mut s, "occurrence.move", json!({"occurrence": moved, "translate": [5, 0, 0], "capture": true}));
+            let want = if stays { [0.0, 30.0, 60.0] } else { [5.0, 35.0, 65.0] };
+            assert_eq!(stands_at(&s, id), want, "{part}");
+            run(&mut s, "edit.undo", json!({}));
+        }
+    }
+}
+
+/// #44337: one pattern copies two holes. A screw in one of them says nothing of the other: holes of both have no
+/// pattern in common for Insert Part, those of either have.
+#[test]
+fn insert_part_tells_two_holes_of_one_pattern_apart() {
+    let mut s = plate_with_a_hole_row("1");
+    run(&mut s, "component.activate", json!({"component": "Plate"}));
+    let upper =
+        json!({"position": [10, 45, 10], "diameter": 6.6, "extent": "through_all", "direction": [0, 0, -1], "body": "Plate", "name": "Upper"});
+    run(&mut s, "solid.hole", upper);
+    let row = json!({"features": ["Clearance", "Upper"], "dir1": [0, 1, 0], "count1": 1, "spacing1": 15, "dir2": [1, 0, 0], "count2": 3, "spacing2": 50, "name": "Both rows"});
+    run(&mut s, "solid.pattern.rectangular", row);
+    run(&mut s, "timeline.delete", json!({"feature": "Hole row"}));
+    at_top(&mut s);
+    let insert = |at: Value| json!({"family": "socket_head_cap_screw", "size": "M6", "length": 20, "at": at, "follow_pattern": true});
+    let parts = s.doc.components.len();
+    let e = s.execute("parts.insert", &insert(json!([[63.3, 30, 10], [63.3, 45, 10]]))).expect_err("two holes").to_string();
+    assert!(e.contains("follow_pattern"), "{e}");
+    assert_eq!(s.doc.components.len(), parts);
+    for y in [30, 45] {
+        let made = run(&mut s, "parts.insert", insert(json!([[63.3, y, 10], [13.3, y, 10]])));
+        let screw = made["component"].as_u64().expect("a screw");
+        let mut at: Vec<[f64; 2]> = axes_of(&s, screw).iter().map(|(p, _)| [p.x, p.y].map(|v| (v * 1e6).round() / 1e6)).collect();
+        at.sort_by(|a, b| a[0].total_cmp(&b[0]));
+        assert_eq!(at, [10.0, 60.0, 110.0].map(|x| [x, f64::from(y)]));
+        assert_fits(&mut s, "one row");
+    }
+}
+
+/// #44337: with two plates of one design on each other, Insert Part takes the plate whose hole is picked: the
+/// screws go with that one when it is moved.
+#[test]
+fn insert_part_follows_the_holes_of_the_plate_that_was_picked() {
+    for (z, upper_picked) in [(20, true), (0, false)] {
+        let mut s = plate_with_a_hole_row("3");
+        let lower = placement_named(&s, "Plate");
+        let upper = run(&mut s, "occurrence.copy", json!({"occurrence": lower, "translate": [0, 0, 10]}))["occurrence"].as_u64().expect("a copy");
+        let insert = json!({"family": "socket_head_cap_screw", "size": "M6", "length": 50, "at": [[13.3, 30, z]], "follow_pattern": true});
+        let screw = run(&mut s, "parts.insert", insert)["component"].as_u64().expect("a screw");
+        assert_eq!(stands_at(&s, screw), [10.0, 40.0, 70.0]);
+        let picked = if upper_picked { upper } else { lower };
+        for o in [lower, upper] {
+            run(&mut s, "occurrence.ground", json!({"occurrence": o, "grounded": false}));
+        }
+        run(&mut s, "occurrence.ground", json!({"occurrence": if upper_picked { lower } else { upper }, "grounded": true}));
+        run(&mut s, "occurrence.move", json!({"occurrence": picked, "translate": [0, 7, 0], "capture": true}));
+        run(&mut s, "joint.solve", json!({}));
+        let axes = axes_of(&s, screw);
+        assert!(axes.len() == 3 && axes.iter().all(|(p, _)| (p.y - 37.0).abs() < 1e-6), "picked at {z}: {axes:?}");
+    }
+}
+
+/// #44337: a point on the countersink of a hole names that hole for `follow_pattern`, as it does without it.
+#[test]
+fn insert_part_follows_the_pattern_of_a_countersink_that_is_picked() {
+    let mut s = Session::default();
+    run(&mut s, "component.create", json!({"name": "Plate", "grounded": true}));
+    run(&mut s, "solid.box", json!({"length": 200, "width": 60, "height": 10, "corner": [0, 0, 0], "body_name": "Plate"}));
+    let sunk = json!({"position": [20, 30, 10], "diameter": 6.6, "type": "countersink", "cs_diameter": 13.2, "cs_angle": 90, "extent": "through_all", "name": "Sunk"});
+    run(&mut s, "solid.hole", sunk);
+    run(&mut s, "solid.pattern.rectangular", json!({"features": ["Sunk"], "dir1": [1, 0, 0], "count1": 3, "spacing1": 40, "name": "Hole row"}));
+    at_top(&mut s);
+    // Halfway down the cone, which is 3.3 mm deep.
+    let on_cone = json!([[24.95, 30, 8.35]]);
+    let params = json!({"family": "countersunk_socket_screw", "size": "M6", "length": 20, "at": on_cone, "follow_pattern": true});
+    let screw = run(&mut s, "parts.insert", params)["component"].as_u64().expect("a screw");
+    assert_eq!(stands_at(&s, screw), [20.0, 60.0, 100.0]);
 }

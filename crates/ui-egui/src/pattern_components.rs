@@ -7,7 +7,6 @@ use crate::dialogs::tool_body::ToolBody;
 use crate::dialogs::{Dialog, Kind, pick_depth};
 use crate::selection::{BODIES, OCCURRENCES};
 use crate::tool_form::Field;
-use cad_values::Vec3;
 use solidcraft_engine::{Sel, Session};
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -155,6 +154,8 @@ pub(crate) fn pattern_to_follow(doc: &solidcraft_engine::doc::Document, id: u64)
 #[derive(Clone, Debug, PartialEq)]
 pub struct LinkedRow {
     pub name: String,
+    /// The ids that lead to it, which name it alone.
+    pub id: Vec<u64>,
     /// The component with its holes: the linked one, or one inside it.
     pub part: u64,
     /// The feature that holds the linked design's bodies, which stands for it in the window's input.
@@ -168,11 +169,18 @@ thread_local! {
 
 impl LinkedRow {
     fn of(found: solidcraft_engine::doc::PatternOfLink<'_>) -> Self {
-        LinkedRow { name: found.pattern.name.clone(), part: found.component, import: found.import }
+        LinkedRow { name: found.pattern.name.clone(), id: found.pattern.id.clone(), part: found.component, import: found.import }
+    }
+
+    /// The command's parameters for it: its name and part, or its ids where another pattern in that part has the
+    /// same name.
+    pub(crate) fn params(&self, doc: &solidcraft_engine::doc::Document) -> serde_json::Value {
+        let called = doc.patterns_of_links().filter(|found| found.pattern.name == self.name && found.is_in(doc, self.part)).count();
+        if called > 1 { serde_json::json!({"pattern": self.id}) } else { serde_json::json!({"pattern": self.name, "part": self.part}) }
     }
 
     /// The pattern that made the picked face, the wall of a hole in a linked part.
-    pub(crate) fn of_face(s: &Session, body: &str, index: usize, point: Vec3) -> Option<Self> {
+    pub(crate) fn of_face(s: &Session, body: &str, index: usize) -> Option<Self> {
         if s.doc.links.is_empty() {
             return None;
         }
@@ -182,22 +190,21 @@ impl LinkedRow {
             if cache.0 != s.revision {
                 *cache = (s.revision, HashMap::new());
             }
-            cache.1.entry((body.to_string(), index)).or_insert_with(|| Self::find(s, body, index, point)).clone()
+            cache.1.entry((body.to_string(), index)).or_insert_with(|| Self::find(s, body, index)).clone()
         })
     }
 
-    fn find(s: &Session, body: &str, index: usize, point: Vec3) -> Option<Self> {
+    fn find(s: &Session, body: &str, index: usize) -> Option<Self> {
         let model = s.model.state();
-        let placed = s.placed_document();
-        let (_, source, component, path, _) = placed.body_frames_with_source(&model).into_iter().find(|(name, ..)| name == body)?;
+        let (_, source, component, ..) = s.placed_document().body_frames_with_source(&model).into_iter().find(|(name, ..)| name == body)?;
         let names = solidcraft_engine::doc::naming::face_names(model.body(&source)?);
-        let at = solidcraft_engine::doc::apply_point(&solidcraft_engine::doc::mat_inverse(&placed.path_transform(component, &path)?)?, point);
-        s.doc.pattern_of_linked_face(names.get(index)?, component, at).map(Self::of)
+        s.doc.pattern_of_linked_face(names.get(index)?, component).map(Self::of)
     }
 
     /// The pattern of `hole`, in the design whose bodies feature `import` holds, when the link still has it.
     pub(crate) fn of_hole(doc: &solidcraft_engine::doc::Document, import: u64, hole: &solidcraft_engine::doc::LinkedHole) -> Option<Self> {
-        doc.patterns_of_links().find(|found| found.import == import && found.pattern.id == hole.pattern).map(Self::of)
+        let pattern = hole.pattern_in(doc, import)?;
+        doc.patterns_of_links().find(|found| found.import == import && found.pattern.id == pattern.id).map(Self::of)
     }
 }
 
@@ -278,8 +285,11 @@ pub(crate) fn follow_pattern_definition() -> Result<solidcraft_ui_intent::form::
                 parameters: &["components", "components[]", "occurrences[][]"],
             },
         },
-        // A pattern of a linked design is told from others of its name by the part.
-        Input { parameter: None, route: Route::PickGroup { field: id("tool/pick_1")?, role: id("holes")?, parameters: &["pattern", "part"] } },
+        // A pattern of a linked design is told from others of its name by the part, or by its ids.
+        Input {
+            parameter: None,
+            route: Route::PickGroup { field: id("tool/pick_1")?, role: id("holes")?, parameters: &["pattern", "pattern[]", "part"] },
+        },
         named("name"),
         no_body("body_name"),
         no_body("body_names"),

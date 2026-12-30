@@ -46,6 +46,29 @@ pub(super) fn tool_positions(doc: &Document, st: &ModelState, src: &Feature, too
         .map(|outward| tool.fire_ray(centre + outward * (2.0 * reach), -outward).ok().flatten().map_or(fallback, |hit| hit.point)))
 }
 
+/// The two ends of the opening `tool` of `src` makes, for components that sit in it: of a round one that is not
+/// an extrusion the ends of its cylinders, when all are on one axis, else [`tool_positions`].
+pub(super) fn opening_ends(doc: &Document, st: &ModelState, src: &Feature, tool: &Body) -> Result<[Vec3; 2]> {
+    if matches!(src.kind, FeatureKind::Extrude { .. }) {
+        return tool_positions(doc, st, src, tool);
+    }
+    let mut round = (0..tool.face_count()).filter_map(|face| kernel::cylinder_between_rims(tool, face));
+    let Some(first) = round.next() else { return tool_positions(doc, st, src, tool) };
+    let (at, axis) = (first.axis_point, first.axis.vec());
+    let along = |c: &kernel::CylinderFace| [c.start, c.end].map(|t| distance_along(at.into(), axis.into(), (c.axis_point + c.axis * t).into()));
+    let mut reach = along(&first);
+    for other in round {
+        let off = cad_geom::vec_geom::line_point_distance(at, axis, other.axis_point);
+        if !parallel(other.axis.vec(), axis) || off > 1e-7 * other.radius.max(1.0) {
+            return tool_positions(doc, st, src, tool);
+        }
+        for t in along(&other) {
+            reach = [reach[0].min(t), reach[1].max(t)];
+        }
+    }
+    Ok(reach.map(|t| at + axis * t))
+}
+
 /// The entrance of a hole at its translated spot, using the drilling direction and target scope.
 pub(super) fn hole_positions(st: &ModelState, src: &Feature, at: Vec3, dir: Vec3) -> [Vec3; 2] {
     [hole_on_surface(st, at, dir, hole_drill_scope(src)); 2]
