@@ -358,7 +358,7 @@ fn lay_link(s: &mut Session, source: &Source, group: &Group, joined_at: &[Vec2],
     let sketch = id_in(&made, "sketch", cmd)?;
     step(s, cmd, "sketch.line", json!({"points": [[0.0, 0.0], [distance, 0.0]], "infer": false}))?;
     step(s, cmd, "sketch.constraint.fix", json!({"entities": ["l1.start"]}))?;
-    step(s, cmd, "sketch.constraint.horizontal", json!({"entities": ["l1"]}))?;
+    step(s, cmd, "sketch.constraint.horizontal", json!({"line": "l1"}))?;
     let sized =
         step(s, cmd, "sketch.dimension", json!({"entities": ["l1"], "value": length.map_or_else(|| format!("{distance} mm"), str::to_string)}))?;
     let mut points = Vec::new();
@@ -474,6 +474,8 @@ fn lay(s: &mut Session, source: &Source, groups: &[Group], joins: &[Join], q: &L
         let length = k.checked_sub(1).and_then(|k| q.links.get(k)).and_then(|l| l.length.as_deref());
         laid.push((lay_link(s, source, &own, &joined_at, length, cmd)?, own));
     }
+    // The joints take their origins from the sketches just made.
+    s.refresh();
     let [_, x] = source.axes();
     let mut made = Vec::new();
     for j in joins {
@@ -582,11 +584,14 @@ fn matched(s: &Session, q: &FitKeys, cmd: &str) -> Result<Matched> {
     let mut frames = Vec::new();
     for frame in &q.frames {
         let mut v = frame.0.clone();
-        if let (Some(part), Some(m)) = (given, v.as_object_mut())
-            && !m.contains_key("occurrence")
-            && !m.contains_key("path")
-        {
-            m.insert("occurrence".into(), json!(part));
+        if let Some(m) = v.as_object_mut() {
+            let on = match m.get("occurrence").and_then(Value::as_str) {
+                Some(name) => Some(one_instance(s, name, cmd)?),
+                None => given.filter(|_| !m.contains_key("occurrence") && !m.contains_key("path")),
+            };
+            if let Some(on) = on {
+                m.insert("occurrence".into(), json!(on));
+            }
         }
         frames.push(origin_param(s, Some(&v), cmd)?);
     }

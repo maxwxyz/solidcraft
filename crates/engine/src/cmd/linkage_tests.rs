@@ -88,17 +88,17 @@ fn trace(s: &mut Session, on: &str) -> Value {
 /// turned a quarter. The first hole is at (200, 50), the second `span` further along y.
 fn rod(s: &mut Session, name: &str, span: f64) {
     run(s, "component.create", json!({"name": name, "activate": true, "grounded": false}));
-    run(s, "solid.box", json!({"min": [-5, -5, 0], "size": [span + 10.0, 10, 4]}));
+    run(s, "solid.box", json!({"length": span + 10.0, "width": 10, "height": 4, "corner": [-5, -5, 0]}));
     for x in [0.0, span] {
         run(s, "solid.hole", json!({"position": [x, 0, 4], "diameter": 6}));
     }
     run(s, "component.activate", json!({"component": 0}));
-    run(s, "occurrence.move", json!({"occurrence": name, "axis_origin": [0, 0, 0], "axis": [0, 0, 1], "angle": 90, "translate": [200, 50, 0]}));
+    run(s, "occurrence.move", json!({"occurrence": name, "axis_origin": [0, 0, 0], "axis": [0, 0, 1], "angle": "90 deg", "translate": [200, 50, 0]}));
 }
 
-/// The rod's hole rims at height `z` over its underside.
+/// The rod's hole rims at height `z` over its underside, each by a point on it.
 fn holes(name: &str, span: f64, z: f64) -> Value {
-    json!([{"occurrence": name, "circle": [200, 50, z]}, {"occurrence": name, "circle": [200, 50.0 + span, z]}])
+    json!([{"occurrence": name, "circle": [203, 50, z]}, {"occurrence": name, "circle": [203, 50.0 + span, z]}])
 }
 
 fn joint_names(s: &Session) -> Vec<&str> {
@@ -207,8 +207,8 @@ fn rod_of_the_same_length_runs_the_layouts_study() {
 
     let r = run(&mut s, "linkage.fit_part", json!({"link": "Coupler", "frames": holes("Rod", 60.0, 4.0)}));
     assert_eq!(s.undo.len(), undo + 1);
-    assert_eq!((&r["part"], &r["removed_link"], &r["pins"][0]["follows"]), (&json!("Rod"), &json!(true), &json!(true)), "{r}");
-    assert!(s.doc.occurrences.iter().all(|o| o.name != "Coupler"));
+    assert_eq!((&r["part"], &r["removed_link"], &r["pins"][0]["follows"]), (&json!("Rod:1"), &json!(true), &json!(true)), "{r}");
+    assert!(s.doc.occurrences.iter().all(|o| o.name != "Coupler:1"));
     assert_eq!(joint_names(&s), ["O1", "J1", "J2", "O2"]);
     assert_eq!(s.doc.assembly.studies, layout.assembly.studies);
     // The rod's upper rims meet the pins of the layout's plane, so the rod is under it.
@@ -219,7 +219,7 @@ fn rod_of_the_same_length_runs_the_layouts_study() {
         let kept = run(s, "motion.trace", json!({"study": "Stroke", "occurrence": "Rod", "point": [30, 20, 0], "samples": 3}));
         assert_path(&kept["points"], &[0.0, 30.0, 60.0].map(midpoint), 1e-6);
     }
-    let rod = s.doc.occurrences.iter().find(|o| o.name == "Rod").map(|o| o.id);
+    let rod = s.doc.occurrences.iter().find(|o| o.name == "Rod:1").map(|o| o.id);
     assert_eq!(s.doc.assembly.traces[0].occurrence.last().copied(), rod);
     // The rod is bought, the two arms of the layout still are not.
     let bom = run(&mut s, "assembly.bom", json!({}));
@@ -294,31 +294,37 @@ fn compare_names_the_joint_limit_that_ends_the_motion() {
         assert_eq!(r[path]["points"].as_array().map(Vec::len), Some(5));
     }
     // The driven joint's own limit: it stands still there, and the comparison says so.
-    run(&mut s, "joint.limits", json!({"joint": "O2", "index": 0, "min": null, "max": null}));
+    run(&mut s, "joint.limits", json!({"joint": "O2", "index": 0, "min": -180, "max": 180}));
     run(&mut s, "joint.limits", json!({"joint": "O1", "index": 0, "min": 0, "max": 25}));
     let stop = run(&mut s, "linkage.compare", q)["after"]["stop"].clone();
     assert_eq!((&stop["sample"], &stop["why"], &stop["joint"]), (&json!(3), &json!("limit"), &json!("O1")), "{stop}");
 }
 
-/// Picked on the under side the holes' axes point down: refused with the way out, and with
-/// `reverse` the rod is turned over and runs the same path.
+/// Which way the rod's own z points in the world.
+fn up(s: &Session, part: &str) -> f64 {
+    let id = s.doc.occurrences.iter().find(|o| o.name == part).map(|o| o.id).unwrap();
+    solidcraft_doc::joints::occurrence_world(&s.doc, id)[2][2]
+}
+
+/// The holes' axes point out of the rod, so the rod lies under the layout's plane whichever side
+/// both are picked on, turned over for the under side, and over the plane with both reversed. One
+/// picked on the other side points the other way: refused with the way out.
 #[test]
 fn turned_axes_are_refused_or_reversed() {
+    for (z, reverse, stands) in [(4.0, false, 1.0), (0.0, false, -1.0), (4.0, true, -1.0), (0.0, true, 1.0)] {
+        let mut s = laid_out();
+        rod(&mut s, "Rod", 60.0);
+        let r = run(&mut s, "linkage.fit_part", json!({"link": "Coupler", "frames": holes("Rod", 60.0, z), "reverse": [reverse, reverse]}));
+        assert_eq!(r["pins"][1]["reversed"], json!(reverse), "{r}");
+        assert!((up(&s, "Rod:1") - stands).abs() < 1e-9, "{z} {reverse}: {}", up(&s, "Rod:1"));
+        assert_eq!(run(&mut s, "joint.solve", json!({}))["conflicts"], json!([]));
+        assert_path(&trace(&mut s, "Rod"), &[0.0, 30.0, 60.0].map(midpoint), 1e-6);
+    }
     let mut s = laid_out();
     rod(&mut s, "Rod", 60.0);
-    let mut p = json!({"link": "Coupler", "frames": holes("Rod", 60.0, 0.0)});
-    let e = refused(&mut s, "linkage.fit_part", &p);
-    assert!(e.contains("the other way") && e.contains("reverse"), "{e}");
-    // Only one hole picked on the wrong side.
     let one = json!({"link": "Coupler", "frames": [holes("Rod", 60.0, 4.0)[0], holes("Rod", 60.0, 0.0)[1]]});
     let e = refused(&mut s, "linkage.fit_part", &one);
-    assert!(e.contains("frame 2"), "{e}");
-
-    p["reverse"] = json!([true, true]);
-    let r = run(&mut s, "linkage.fit_part", p);
-    assert_eq!(r["pins"][1]["reversed"], json!(true), "{r}");
-    assert_eq!(run(&mut s, "joint.solve", json!({}))["conflicts"], json!([]));
-    assert_path(&trace(&mut s, "Rod"), &[0.0, 30.0, 60.0].map(midpoint), 1e-6);
+    assert!(e.contains("frame 2") && e.contains("the other way") && e.contains("reverse"), "{e}");
 }
 
 /// The first arm is on the B side of its ground pin and on the A side of the coupler's: reversed
@@ -337,18 +343,18 @@ fn a_turned_arm_keeps_the_sense_of_the_drive() {
 fn unclear_parts_and_frames_are_refused() {
     let mut s = laid_out();
     rod(&mut s, "Rod", 60.0);
-    let frames = holes("Rod", 60.0, 4.0);
     run(&mut s, "occurrence.copy", json!({"occurrence": "Rod", "translate": [40, 0, 0]}));
-    let second = json!([{"circle": [240, 50, 4]}, {"circle": [240, 110, 4]}]);
-    let rod_component = s.doc.occurrences.iter().find(|o| o.name == "Rod").map(|o| o.component).unwrap();
-    s.doc_mut().components.iter_mut().find(|c| c.id == rod_component).unwrap().name = "Connecting rod".into();
+    let frames = holes("Rod:1", 60.0, 4.0);
+    let second = json!([{"circle": [243, 50, 4]}, {"circle": [243, 110, 4]}]);
+    let on_arm = json!({"occurrence": "Arm A", "sketch": "Arm A layout", "point": "l1.end"});
     let cases = [
-        (json!({"link": "Coupler", "part": "Connecting rod", "frames": second}), "is placed 2 times"),
+        (json!({"link": "Coupler", "part": "Rod", "frames": second}), "`Rod` is placed 2 times: name one of Rod:1, Rod:2"),
+        (json!({"link": "Coupler", "frames": holes("Rod", 60.0, 4.0)}), "`Rod` is placed 2 times"),
         (json!({"link": "Coupler", "frames": [frames[0]]}), "2 joints (J1, J2)"),
-        (json!({"link": "Coupler", "frames": frames, "joints": ["J1", "O2"]}), "`O2` is not a joint of `Coupler`"),
-        (json!({"link": "Coupler", "frames": [frames[0], {"occurrence": "Arm A", "sketch": "Arm A layout", "point": "l1.end"}]}), "different parts"),
+        (json!({"link": "Coupler", "frames": frames, "joints": ["J1", "O2"]}), "`O2` is not a joint of `Coupler:1`"),
+        (json!({"link": "Coupler", "frames": [frames[0], on_arm]}), "different parts"),
         (json!({"link": "Coupler", "frames": [frames[0], frames[0]]}), "an axis of their own"),
-        (json!({"link": "Coupler", "frames": [frames[0], holes("Rod", 60.0, 0.0)[1]], "reverse": [false, true]}), "4.0000 mm along the axis"),
+        (json!({"link": "Coupler", "frames": [frames[0], holes("Rod:1", 60.0, 0.0)[1]], "reverse": [false, true]}), "4.0000 mm along the axis"),
     ];
     for (p, why) in cases {
         let e = refused(&mut s, "linkage.fit_part", &p);
@@ -356,7 +362,7 @@ fn unclear_parts_and_frames_are_refused() {
     }
     // Fitted once, the same instance cannot take the other links' place; a copy of it can.
     run(&mut s, "linkage.fit_part", json!({"link": "Coupler", "frames": frames}));
-    let on_rod = json!([{"occurrence": "Rod", "circle": [0, 20, 0]}, {"occurrence": "Rod", "circle": [60, 20, 0]}]);
+    let on_rod = json!([{"occurrence": "Rod:1", "circle": [0, 20, 0]}, {"occurrence": "Rod:1", "circle": [60, 20, 0]}]);
     let e = refused(&mut s, "linkage.fit_part", &json!({"link": "Arm B", "frames": on_rod, "accept_length": true}));
     assert!(e.contains("is held by"), "{e}");
 }
@@ -369,7 +375,7 @@ fn swapped_frames_turn_the_part_end_for_end() {
         let mut s = laid_out();
         rod(&mut s, "Rod", 60.0);
         run(&mut s, "linkage.fit_part", json!({"link": "Coupler", "frames": holes("Rod", 60.0, 4.0), "swap": swap}));
-        let rod = s.doc.occurrences.iter().find(|o| o.name == "Rod").map(|o| o.id).unwrap();
+        let rod = s.doc.occurrences.iter().find(|o| o.name == "Rod:1").map(|o| o.id).unwrap();
         let first = solidcraft_doc::apply_point(&solidcraft_doc::joints::occurrence_world(&s.doc, rod), Vec3::new(0.0, 0.0, 4.0));
         assert!(first.dist(Vec3::new(if swap { 60.0 } else { 0.0 }, 20.0, 0.0)) < 1e-6, "{swap} {first:?}");
     }
@@ -381,7 +387,7 @@ fn copy_places_another_instance() {
     let mut s = laid_out();
     rod(&mut s, "Rod", 60.0);
     let at = |s: &Session, id: u64| solidcraft_doc::joints::occurrence_world(&s.doc, id);
-    let picked = s.doc.occurrences.iter().find(|o| o.name == "Rod").map(|o| o.id).unwrap();
+    let picked = s.doc.occurrences.iter().find(|o| o.name == "Rod:1").map(|o| o.id).unwrap();
     let before = at(&s, picked);
     let r = run(&mut s, "linkage.fit_part", json!({"link": "Coupler", "frames": holes("Rod", 60.0, 4.0), "copy": true}));
     assert_eq!(at(&s, picked), before);
