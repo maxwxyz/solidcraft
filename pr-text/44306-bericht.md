@@ -17,10 +17,13 @@ Für 3 bis 6 gibt es Tests mit den genannten Zahlen.
 
 ## Gelaufen
 
-- `solidcraft-dynamics`: alle Tests bestanden.
+Alles auf dem Stand des Commits, Linux, Profil `ci`:
+
+- `solidcraft-dynamics`: 94 Tests bestanden.
 - `solidcraft-engine`: 12 Tests zu `motor_check` und 3 Vertragstests (`motion_motor_check`) bestanden.
+- `solidcraft-ui-egui`: `command_registry_requires_classified_tool_modes_and_inputs` bestanden.
+- Clippy mit `-D warnings`, alle Ziele, für `solidcraft-dynamics`, `solidcraft-engine` und `solidcraft-ui-egui`: ohne Befund.
 - `cargo xtask lists`, `layers`, `app-geometry`, `mesh-decisions`, `kernel-cases --coverage`: bestanden.
-- Läuft noch: Clippy und der Registrierungstest zu Punkt 2.
 
 ## Nicht gelaufen
 
