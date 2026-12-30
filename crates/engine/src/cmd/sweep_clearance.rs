@@ -1543,6 +1543,7 @@ mod pose_counts {
         static MESH_LIMITS: Cell<MeshLimits> = const { Cell::new((None, None)) };
         static MESH_BYTES: Cell<(usize, usize)> = const { Cell::new((0, 0)) };
         static TRIANGLES: Cell<usize> = const { Cell::new(0) };
+        static MESHINGS: Cell<usize> = const { Cell::new(0) };
     }
 
     pub(super) fn record() {
@@ -1629,6 +1630,16 @@ mod pose_counts {
     /// How many since it was last asked.
     pub(super) fn take_triangles() -> usize {
         TRIANGLES.with(|c| c.replace(0))
+    }
+
+    /// A solid was meshed, to measure pairs on.
+    pub(super) fn record_meshing() {
+        MESHINGS.with(|c| c.set(c.get() + 1));
+    }
+
+    /// How often since it was last asked.
+    pub(super) fn take_meshings() -> usize {
+        MESHINGS.with(|c| c.replace(0))
     }
 
     /// Lowers the measurements a call may make between the positions of its sweep.

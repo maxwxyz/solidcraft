@@ -37,7 +37,7 @@ use cad_geom::triangle_crossing::{TriangleCrossing, triangle_crossing};
 use cad_geom::triangle_parts::{TrianglePart, triangle_parts};
 use serde_json::Value;
 use solidcraft_doc::joints::JointKind;
-use solidcraft_doc::{Mat, ModelBody, mat_inverse};
+use solidcraft_doc::{Mat, ModelBody, mat_inverse, mat_mul};
 use solidcraft_geom::mesh_distance::{MeshClosest, TriangleSet, box_gap};
 use solidcraft_geom::{Aabb3, Mesh};
 use solidcraft_kernel::api::record::Vec3;
@@ -331,12 +331,11 @@ impl Course {
 
     /// Marks the bodies that `t`, posed at `x`, has elsewhere than the course does, or in another
     /// shape. True when there are any.
-    fn check(&mut self, t: &Session, x: f64) -> bool {
-        let placed = places(t);
+    fn check(&mut self, placed: &HashMap<String, Placed>, x: f64) -> bool {
         let astray: Vec<String> = self
             .bodies
             .iter()
-            .filter(|(name, b)| b.goes != Goes::Astray && !(self.stands(name, b.goes, x, &placed) && self.keeps_shape(name, &placed)))
+            .filter(|(name, b)| b.goes != Goes::Astray && !(self.stands(name, b.goes, x, placed) && self.keeps_shape(name, placed)))
             .map(|(name, _)| name.clone())
             .collect();
         for name in &astray {
@@ -867,7 +866,8 @@ impl Search<'_> {
                 &mut posed
             }
         };
-        self.left |= self.course.check(t, x);
+        let placed = places(t);
+        self.left |= self.course.check(&placed, x);
         let world = t.world_state()?;
         let is_mesh = |name: &str| world.body(name).is_some_and(|b| b.body.is_mesh());
         let (on_meshes, solid): (Vec<_>, Vec<_>) = pairs.iter().cloned().partition(|(a, b)| is_mesh(a) || is_mesh(b));
@@ -877,9 +877,10 @@ impl Search<'_> {
         }
         for (a, b) in on_meshes {
             stop_if_cancelled()?;
+            let place = |name: &str| placed.get(name).filter(|_| self.course.bodies.get(name).is_none_or(|b| b.goes != Goes::Still));
             let at = match (world.body(&a), world.body(&b)) {
-                (Some(x), Some(y)) if a <= b => self.meshes.measure_in_time(x, y),
-                (Some(x), Some(y)) => self.meshes.measure_in_time(y, x),
+                (Some(x), Some(y)) if a <= b => self.meshes.measure_in_time([x, y], [place(&a), place(&b)]),
+                (Some(x), Some(y)) => self.meshes.measure_in_time([y, x], [place(&b), place(&a)]),
                 _ => Seen::Unchecked,
             };
             seen.insert(key(&a, &b), at);
@@ -1294,8 +1295,11 @@ struct MeshSides {
     /// The meshes of the parts that placed copies show, by the part and the chord asked for: a
     /// copy that moves shows the same one, moved.
     parts: HashMap<(usize, u64), (DisplayShare, Option<Reported>)>,
+    /// The meshes of the other solids that move, by name, where they were first measured: they are
+    /// not meshed again at each position.
+    first: HashMap<String, First>,
     room: Room,
-    /// What `kept` and `parts` take together (bytes).
+    /// What `kept`, `parts` and `first` take together (bytes).
     bytes: usize,
 }
 
@@ -1305,6 +1309,14 @@ type Reported = (Mesh, f64);
 /// What the triangles of a part take (bytes).
 fn weight(made: Option<&Reported>) -> usize {
     made.map_or(0, |(mesh, _)| mesh.heap_bytes())
+}
+
+/// A solid that moves, where it was meshed.
+struct First {
+    /// Back from there.
+    back: Mat,
+    shape: Body,
+    made: Option<Reported>,
 }
 
 /// A body's triangles, kept.
@@ -1362,20 +1374,20 @@ impl Side {
 impl MeshSides {
     fn new(aim: Aim) -> Self {
         let named = Some(time_for_named());
-        MeshSides { aim, deadline: None, named, kept: HashMap::new(), parts: HashMap::new(), room: Room::now(), bytes: 0 }
+        MeshSides { aim, deadline: None, named, kept: HashMap::new(), parts: HashMap::new(), first: HashMap::new(), room: Room::now(), bytes: 0 }
     }
 
     /// [`Self::measure`], while there is time. At the positions the sweep names the pairs share
     /// [`SEARCH_S`]: one of them may take many seconds, and there can be thousands. Past it they are
     /// not measured. The solids measured on their faces in between take none of it.
-    fn measure_in_time(&mut self, a: &ModelBody, b: &ModelBody) -> Seen {
-        let Some(left) = self.named else { return self.measure(a, b) };
+    fn measure_in_time(&mut self, pair: [&ModelBody; 2], places: [Option<&Placed>; 2]) -> Seen {
+        let Some(left) = self.named else { return self.measure(pair, places) };
         if left.is_zero() {
             return Seen::Unchecked;
         }
         let began = web_time::Instant::now();
         self.deadline = Some(began + left);
-        let seen = self.measure(a, b);
+        let seen = self.measure(pair, places);
         self.named = Some(left.saturating_sub(began.elapsed()));
         seen
     }
@@ -1383,13 +1395,14 @@ impl MeshSides {
     /// The gap of a pair with a mesh body, as [`Self::seen`] tells it. A pair whose triangles take
     /// more than there is room for, with their connected parts where those are asked for, is not
     /// measured. How many a mesh body has is known, so none are made for a pair it has too many for.
-    fn measure(&mut self, a: &ModelBody, b: &ModelBody) -> Seen {
+    /// `places`: where each is, if it moves.
+    fn measure(&mut self, [a, b]: [&ModelBody; 2], [at_a, at_b]: [Option<&Placed>; 2]) -> Seen {
         let pair = [a.name.as_str(), b.name.as_str()];
         let own = |body: &Body| body.triangle_mesh().map_or(0, |(_, triangles)| TriangleSet::bytes_for(triangles.len()));
         if own(&a.body).saturating_add(own(&b.body)) > self.room.pair {
             return Seen::Unchecked;
         }
-        let (Some(of_a), Some(of_b)) = (self.side(a, &pair), self.side(b, &pair)) else { return Seen::Unchecked };
+        let (Some(of_a), Some(of_b)) = (self.side(a, at_a, &pair), self.side(b, at_b, &pair)) else { return Seen::Unchecked };
         if of_a.bytes().saturating_add(of_b.bytes()) > self.room.pair {
             self.make_room(&[]);
             return Seen::Unchecked;
@@ -1432,8 +1445,8 @@ impl MeshSides {
         Seen::Gap(Gap { distance: d.distance, near: Some([d.a, d.b]), off, bounded, exact: false })
     }
 
-    /// The triangles of body `b`, one of the `pair` being measured.
-    fn side(&mut self, b: &ModelBody, pair: &[&str]) -> Option<Arc<Side>> {
+    /// The triangles of body `b`, one of the `pair` being measured, which moves where it is `placed`.
+    fn side(&mut self, b: &ModelBody, placed: Option<&Placed>, pair: &[&str]) -> Option<Arc<Side>> {
         if let Some(kept) = self.kept.get(&b.name)
             && kept.of.matches(&b.body)
         {
@@ -1447,7 +1460,11 @@ impl MeshSides {
         } else {
             let shown = b.display_tol();
             let chord = (self.aim.tolerance / 4.0).clamp(shown / 20.0, shown);
-            let made = self.meshed(&b.body, chord).filter(|(mesh, _)| TriangleSet::bytes_for(mesh.triangle_count()) <= most);
+            let made = match placed.filter(|_| b.body.display_share().is_none()) {
+                Some(placed) => self.moved(b, placed, chord),
+                None => self.meshed(&b.body, chord),
+            };
+            let made = made.filter(|(mesh, _)| TriangleSet::bytes_for(mesh.triangle_count()) <= most);
             made.map(|(mesh, off)| Side::new(TriangleSet::new(&mesh), off, flat_all_round(b)))
         };
         let side = side.map(Arc::new);
@@ -1474,7 +1491,8 @@ impl MeshSides {
 
     /// Where more is kept beside the `pair` than there is room for, lets go of it down to half the
     /// room, so that not every body that comes has all the others looked through: the bodies first, the
-    /// largest before the others, then the meshes of parts, which their copies are made from.
+    /// largest before the others, then the meshes of parts, which their copies are made from, and
+    /// those of the solids that move, where they were first measured.
     fn make_room(&mut self, pair: &[&str]) {
         let own = pair.iter().filter_map(|name| self.kept.get(*name)).fold(0usize, |sum, kept| sum.saturating_add(kept.bytes));
         if self.bytes.saturating_sub(own) <= self.room.kept {
@@ -1499,6 +1517,34 @@ impl MeshSides {
             }
             self.parts.remove(&at);
             self.bytes = self.bytes.saturating_sub(bytes);
+        }
+        let first = self.first.iter().map(|(name, first)| (weight(first.made.as_ref()), name.clone()));
+        let mut first: Vec<(usize, String)> = first.filter(|(bytes, _)| *bytes > 0).collect();
+        first.sort_unstable_by(|a, b| b.cmp(a));
+        for (bytes, name) in first {
+            if self.bytes <= most {
+                return;
+            }
+            self.first.remove(&name);
+            self.bytes = self.bytes.saturating_sub(bytes);
+        }
+    }
+
+    /// The triangles of the solid `b`, which moves and is `placed` here: those of where it was first
+    /// measured, moved, as long as it keeps its shape. The first `chord` asked for holds all along.
+    fn moved(&mut self, b: &ModelBody, placed: &Placed, chord: f64) -> Option<Reported> {
+        if !self.first.get(&b.name).is_some_and(|first| same_geometry(&first.shape, &placed.shape)) {
+            let Some(back) = mat_inverse(&placed.frame) else { return reported(&b.body, chord) };
+            let made = reported(&b.body, chord);
+            self.bytes = self.bytes.saturating_add(weight(made.as_ref()));
+            let old = self.first.insert(b.name.clone(), First { back, shape: placed.shape.clone(), made });
+            self.bytes = self.bytes.saturating_sub(weight(old.and_then(|old| old.made).as_ref()));
+        }
+        let first = self.first.get(&b.name)?;
+        let (mesh, off) = first.made.as_ref()?;
+        match placed_mesh(mesh, &mat_mul(&placed.frame, &first.back)) {
+            Some(mesh) => Some((mesh, *off)),
+            None => reported(&b.body, chord),
         }
     }
 
@@ -1535,6 +1581,8 @@ fn flat_all_round(b: &ModelBody) -> bool {
 /// far they do by the report the mesher gives with them. `None` where it cannot be meshed whole or
 /// the report does not say.
 fn reported(body: &Body, chord: f64) -> Option<Reported> {
+    #[cfg(test)]
+    super::pose_counts::record_meshing();
     let faces = FaceModes { planar: PlanarFaces::Compact, curved: CurvedFaces::Chord };
     let (mesh, report) = body.export_mesh_with(&MeshSpec::chord(chord), faces).ok()?;
     Some((mesh, stands_off(&report, chord)?))
@@ -1658,7 +1706,7 @@ pub(super) fn holds_part<'a>(
 pub(super) fn seen_on_triangles(a: &ModelBody, b: &ModelBody, tolerance: f64, deadline: Option<web_time::Instant>) -> Seen {
     let mut meshes = MeshSides::new(Aim { threshold: 0.0, tolerance });
     meshes.deadline = deadline;
-    meshes.measure(a, b)
+    meshes.measure([a, b], [None; 2])
 }
 
 /// Whether two bodies whose triangles meet overlap, however far the triangles stand off the faces:

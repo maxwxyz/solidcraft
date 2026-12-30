@@ -545,6 +545,34 @@ fn loose_triangles_are_told_apart_in_the_room_of_their_pair() {
     assert!(matches!(seen, Seen::Gap(g) if (g.distance - 2.0).abs() < 1e-9) && taken == whole, "{taken} {whole}");
 }
 
+/// A solid is meshed once for a sweep past a mesh, not at each position: its triangles go along with it.
+/// A round bar comes down on the scan of a floor from 20 mm above it to 2 mm. A block turns by 90 degrees
+/// about the floor's corner, 15 mm from it, and ends beside the floor's end at 10 mm.
+#[test]
+fn a_solid_that_moves_past_a_mesh_is_meshed_once() {
+    let mut s = Session::default();
+    insert_floor(&mut s, "once");
+    for (component, id, solid) in [
+        ("Rod", "solid.cylinder", json!({"base": [3, 3, 20], "radius": 2, "height": 10, "operation": "new", "body_name": "Bar"})),
+        ("Arm", "solid.box", json!({"length": 5, "width": 5, "height": 5, "corner": [-2, -20, -2], "operation": "new", "body_name": "Block"})),
+    ] {
+        run(&mut s, "component.activate", json!({"component": 0}));
+        run(&mut s, "component.create", json!({"name": component}));
+        run(&mut s, id, solid);
+    }
+    run(&mut s, "component.activate", json!({"component": 0}));
+    let down = json!({"occurrence": occurrence(&s, "Rod"), "direction": [0, 0, -1], "from": 0, "to": 18, "step": 6, "gap_tolerance": 0.1});
+    let round = json!({"occurrences": ["Arm"], "route": [{"turn": 90, "axis": [0, 0, 1], "pivot": [0, 0, 0]}]});
+    for (id, p, gap) in [(SWEEP, down, 2.0), ("inspect.removal_path", round, 5.0)] {
+        pose_counts::take_meshings();
+        let r = run(&mut s, id, p);
+        let pairs = r["pairs"].as_array().into_iter().flatten().filter_map(|pair| pair["min_clearance"].as_f64());
+        let least = pairs.chain(r["min_clearance"]["distance"].as_f64()).fold(f64::INFINITY, f64::min);
+        assert!((least - gap).abs() < 1e-9 && r["measurements"].as_u64().unwrap() >= 3, "{r}");
+        assert_eq!(pose_counts::take_meshings(), 1, "{r}");
+    }
+}
+
 /// How much two scans of 1000 triangles, 5 mm apart, take is told by how many they are: with a byte less
 /// than that they are not measured and no memory is taken for either, though each alone would fit. With
 /// just that much they are. A solid's twelve triangles are counted once it is meshed: with a byte less
