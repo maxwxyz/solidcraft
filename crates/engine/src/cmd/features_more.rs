@@ -322,14 +322,6 @@ fn coil_expr(p: &Value, k: &str, cmd: &str) -> Result<Option<Expr>> {
     }
 }
 
-fn curves_param(p: &Value, cmd: &str) -> Result<Vec<String>> {
-    let c = string_list(cmd, p, "curves")?;
-    if c.is_empty() || c.len() > 1000 {
-        return Err(bad(cmd, "`curves` must list 1…1000 sketch curve ids"));
-    }
-    Ok(c)
-}
-
 fn rib_like(s: &mut Session, p: &Value, cmd: &str, web: bool) -> Result<Value> {
     let RibCurves { sketch, curves, along } = rib_curves(s, p, cmd)?;
     let thickness = req_expr(cmd, p, "thickness")?;

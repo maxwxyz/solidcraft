@@ -2279,7 +2279,7 @@ fn a_wall_on_edges_takes_its_plane_from_them_or_asks_for_one() {
             p["flip"] = json!(flip);
             let mut side = s.scratch();
             run(&mut side, command, p.clone());
-            measure(&mut side)["bbox"]["max"][2].as_f64().is_some_and(|z| (z - 15.0).abs() < 1e-9)
+            measure(&mut side)["bodies"][0]["bbox"]["max"][2].as_f64().is_some_and(|z| (z - 15.0).abs() < 1e-9)
         });
         assert!(up.is_some(), "{command}: {}", measure(&mut s));
         run(&mut s, command, p.clone());
@@ -2336,11 +2336,14 @@ fn a_wall_names_the_edge_it_lost() {
         let mut s = Session::default();
         run(&mut s, "solid.box", json!({"length": 60, "width": 40, "height": 5, "corner": [0, 0, -5], "body_name": "Base", "name": "Plate"}));
         run(&mut s, "solid.box", json!({"length": 30, "width": 2, "height": 10, "corner": [10, 9, 0], "operation": "join", "name": "Divider"}));
-        run(
-            &mut s,
-            command,
-            json!({"curves": [{"edge": [25, 9, 10]}, {"edge": [25, 11, 10]}], "thickness": 1, "depth": 5, "direction": "normal", "flip": true, "name": "Wall"}),
-        );
+        // One wall, or one on each long side.
+        let (curves, plane) = if command == "solid.rib" {
+            (json!([{"edge": [25, 9, 10]}]), json!("XY"))
+        } else {
+            (json!([{"edge": [25, 9, 10]}, {"edge": [25, 11, 10]}]), Value::Null)
+        };
+        let p = json!({"curves": curves, "plane": plane, "thickness": 1, "depth": 5, "direction": "normal", "flip": true, "name": "Wall"});
+        run(&mut s, command, p);
         let made = volume(&mut s);
         run(&mut s, "timeline.suppress", json!({"feature": "Divider", "suppressed": true}));
         let error = last_error(&s).unwrap_or_default();
@@ -2426,6 +2429,7 @@ fn a_wall_on_an_edge_of_a_moved_component_stands_on_that_edge() {
     run(&mut s, "component.create", json!({"name": "Part"}));
     run(&mut s, "solid.box", json!({"length": 30, "width": 20, "height": 10, "body_name": "Block"}));
     let occurrence = s.doc.occurrences.last().unwrap().id;
+    run(&mut s, "occurrence.ground", json!({"occurrence": occurrence, "grounded": false}));
     run(&mut s, "occurrence.move", json!({"occurrence": occurrence, "translate": [100, 0, 0], "capture": true}));
     let curves = json!([{"edge": [115, 0, 10]}, {"edge": [115, 20, 10]}]);
     run(&mut s, "solid.web", json!({"curves": curves, "thickness": 2, "depth": 5, "direction": "normal", "flip": true}));
