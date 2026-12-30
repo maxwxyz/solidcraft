@@ -82,8 +82,11 @@ pub struct Resolved<'a> {
     pub bytes: Cow<'a, [u8]>,
     /// Whether the file links to others.
     pub linked: bool,
-    /// What the user is told: the links that were not followed, and what became of the others.
+    /// What the user is told: the links that were not followed, and what they lead to that is not read.
     pub warnings: Vec<String>,
+    /// That the text holds a copy of what the links lead to. Nothing is wrong, so it is for the reply
+    /// to a program alone.
+    pub copied: Option<String>,
 }
 
 /// The path a link in the file at `from` names, below the same folder or in the same archive, and
@@ -317,7 +320,7 @@ pub fn has_links(bytes: &[u8]) -> bool {
 /// # Errors
 /// The work was cancelled, or all the files together are over the limits of one STEP file.
 pub fn resolve<'a>(bytes: &'a [u8], files: Files<'_>, at: &str) -> Result<Resolved<'a>> {
-    let as_it_is = |linked, warnings| Resolved { bytes: Cow::Borrowed(bytes), linked, warnings };
+    let as_it_is = |linked, warnings| Resolved { bytes: Cow::Borrowed(bytes), linked, warnings, copied: None };
     // Only a file with the section has links: the others are not copied to find that out.
     if !has_links(bytes) {
         return Ok(as_it_is(false, Vec::new()));
@@ -377,14 +380,14 @@ pub fn resolve<'a>(bytes: &'a [u8], files: Files<'_>, at: &str) -> Result<Resolv
     }
     let mut others = Named::default();
     following.loaded.iter().skip(1).for_each(|file| others.add(|| format!("`{}`", shown_path(&file.path))));
-    if others.count > 0 {
-        warnings.push(format!(
+    let copied = (others.count > 0).then(|| {
+        format!(
             "The design holds a copy of what it took from {}: {others}. It does not follow later changes of {}, and a STEP export writes one file without the links",
             counted(others.count, "linked file", "linked files"),
             if others.count == 1 { "that file" } else { "those files" },
-        ));
-    }
-    Ok(Resolved { bytes: Cow::Owned(joined.text.into_bytes()), linked: true, warnings })
+        )
+    });
+    Ok(Resolved { bytes: Cow::Owned(joined.text.into_bytes()), linked: true, warnings, copied })
 }
 
 #[cfg(test)]
@@ -397,8 +400,9 @@ mod tests {
         format!("ISO-10303-21;\nHEADER;\nENDSEC;\n{sections}DATA;\n{data}ENDSEC;\nEND-ISO-10303-21;\n")
     }
 
-    /// The entities of `top/main.stp`, read with `files` beside it in an archive, and the warnings.
-    fn read(references: &str, files: &[(&str, &str)]) -> (Exchange, Vec<String>) {
+    /// The entities of `top/main.stp`, read with `files` beside it in an archive, the warnings and what
+    /// is said of the copy.
+    fn read(references: &str, files: &[(&str, &str)]) -> (Exchange, Vec<String>, Option<String>) {
         let main = file(&format!("REFERENCE;\n{references}ENDSEC;\n"), "#1=USES(#2);\n#3=OWN();\n");
         let mut entries: Vec<(&str, &[u8])> = vec![("top/main.stp", main.as_bytes())];
         entries.extend(files.iter().map(|(path, text)| (*path, text.as_bytes())));
@@ -407,7 +411,7 @@ mod tests {
         let files = opened.package.as_ref().map_or(Files::None, Files::Packed);
         let resolved = resolve(&opened.bytes, files, &files.main_file()).unwrap();
         assert!(resolved.linked);
-        (p21::parse(std::str::from_utf8(&resolved.bytes).unwrap()).unwrap(), resolved.warnings)
+        (p21::parse(std::str::from_utf8(&resolved.bytes).unwrap()).unwrap(), resolved.warnings, resolved.copied)
     }
 
     #[test]
@@ -440,13 +444,14 @@ mod tests {
         let b = file("ANCHOR;\n<pin>=<c.stp#pin>;\nENDSEC;\n", "#1=B();\n");
         let c = file("ANCHOR;\n<pin>=#5;\nENDSEC;\nREFERENCE;\n#5=<../d.stp#pin>;\nENDSEC;\n", "#1=C();\n");
         let d = file("ANCHOR;\n<pin>=#7;\nENDSEC;\n", "#7=PIN(#8);\n#8=TIP();\n");
-        let (ex, warnings) = read("#2=<../parts/b.stp#pin>;\n", &[("parts/b.stp", &b), ("parts/c.stp", &c), ("d.stp", &d)]);
+        let (ex, warnings, copied) = read("#2=<../parts/b.stp#pin>;\n", &[("parts/b.stp", &b), ("parts/c.stp", &c), ("d.stp", &d)]);
         let pin = ex.get(1).unwrap().params()[0].as_ref_id().unwrap();
         assert_eq!(ex.get(pin).unwrap().name(), "PIN");
         let tip = ex.get(pin).unwrap().params()[0].as_ref_id().unwrap();
         assert_eq!(ex.get(tip).unwrap().name(), "TIP");
-        assert_eq!(warnings.len(), 1, "{warnings:?}");
-        assert!(warnings[0].contains("3 linked files") && warnings[0].contains("`parts/c.stp`"), "{warnings:?}");
+        assert!(warnings.is_empty(), "nothing is wrong: {warnings:?}");
+        let copied = copied.unwrap();
+        assert!(copied.contains("3 linked files") && copied.contains("`parts/c.stp`"), "{copied}");
     }
 
     /// Only what needs the link is missing, and the reason is told by name.
@@ -466,7 +471,7 @@ mod tests {
             ("../../b.stp#pin", "the path leads out of the archive"),
             ("http://127.0.0.1/b.stp#pin", "it is an address"),
         ] {
-            let (ex, warnings) = read(&format!("#2=<{resource}>;\n"), &[("top/b.stp", &circle), ("top/notes.stp", "not STEP")]);
+            let (ex, warnings, _) = read(&format!("#2=<{resource}>;\n"), &[("top/b.stp", &circle), ("top/notes.stp", "not STEP")]);
             assert_eq!(ex.entities.values().map(|e| e.name()).filter(|name| *name != "B").collect::<Vec<_>>(), ["OWN"], "{resource}");
             assert!(warnings[0].starts_with("1 link was not followed because ") && warnings[0].contains(why), "{resource}: {warnings:?}");
             assert!(warnings[0].contains(&format!("`{resource}`")), "{warnings:?}");
@@ -477,7 +482,7 @@ mod tests {
     fn a_file_without_links_is_handed_on_as_it_is() {
         for text in [file("", "#1=A();\n"), file("ANCHOR;\n<x>=#1;\nENDSEC;\n", "#1=A();\n"), "nothing".into()] {
             let resolved = resolve(text.as_bytes(), Files::None, "").unwrap();
-            assert!(matches!(resolved, Resolved { bytes: Cow::Borrowed(_), linked: false, ref warnings } if warnings.is_empty()));
+            assert!(matches!(resolved, Resolved { bytes: Cow::Borrowed(_), linked: false, ref warnings, copied: None } if warnings.is_empty()));
         }
         // A damaged section does not keep the file's own bodies out.
         let damaged = file("REFERENCE;\n#2=nowhere;\nENDSEC;\n", "#1=A();\n");
