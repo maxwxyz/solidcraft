@@ -78,10 +78,10 @@ fn picked(inputs: &[SelInput], input: usize, ends: bool) -> Vec<(u64, String)> {
                 }
             }
             Sel::PlacedSketchPoint { sketch, id, .. } => points.push((*sketch, id.clone())),
-            Sel::SketchCurve { id, sketch: Some(sketch) } if ends => {
+            Sel::ExternalSketchCurve { sketch, id } | Sel::SketchCurve { id, sketch: Some(sketch) } if ends => {
                 points.extend(["start", "end"].map(|end| (*sketch, format!("{id}.{end}"))));
             }
-            Sel::SketchCurve { id, sketch: Some(sketch) } => points.push((*sketch, id.clone())),
+            Sel::ExternalSketchCurve { sketch, id } | Sel::SketchCurve { id, sketch: Some(sketch) } => points.push((*sketch, id.clone())),
             _ => {}
         }
     }
@@ -291,7 +291,9 @@ pub fn fit_start(app: &SolveApp, joint: usize) -> (FitForm, Vec<SelInput>) {
     let s = &app.session;
     let selected = s.selection.iter().find_map(|sel| match sel {
         Sel::Occurrence { path } => path.last().copied(),
-        Sel::SketchCurve { sketch: Some(sketch), .. } => s.doc.feature(*sketch).and_then(|f| s.doc.occurrence_of(f.component)).map(|o| o.id),
+        Sel::ExternalSketchCurve { sketch, .. } | Sel::SketchCurve { sketch: Some(sketch), .. } => {
+            s.doc.feature(*sketch).and_then(|f| s.doc.occurrence_of(f.component)).map(|o| o.id)
+        }
         Sel::SketchPoint { id } => {
             let sketch = id.split_once(':')?.0.parse().ok()?;
             s.doc.feature(sketch).and_then(|f| s.doc.occurrence_of(f.component)).map(|o| o.id)

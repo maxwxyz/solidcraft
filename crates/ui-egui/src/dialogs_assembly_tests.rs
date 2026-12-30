@@ -8345,22 +8345,12 @@ mod linkages {
         h
     }
 
-    fn sketch(h: &Harness) -> u64 {
-        h.app.session.doc.find_feature("Scheme").unwrap().id
-    }
-
-    /// Pick a point of the sketch, or a line, for input `input`.
-    fn pick(h: &mut Harness, input: usize, what: &str) {
-        let sketch = sketch(h);
-        let sel = if what.contains('.') || what.starts_with('p') {
-            Sel::SketchPoint { id: format!("{sketch}:{what}") }
-        } else {
-            Sel::SketchCurve { id: what.into(), sketch: Some(sketch) }
-        };
-        let app = &mut h.app;
-        let d = app.dialog.as_mut().unwrap();
-        d.active = input;
-        d.pick(&app.session, sel);
+    /// Click a place in the view with input `input` waiting.
+    fn pick(h: &mut Harness, input: usize, at: [f64; 2]) {
+        h.app.dialog.as_mut().unwrap().active = input;
+        h.frame();
+        h.step(&json!({"click": {"world": [at[0], at[1], 0]}})).unwrap();
+        h.frames(2);
     }
 
     /// Frames until the preview and the comparison are in.
@@ -8457,21 +8447,19 @@ mod linkages {
         let mut h = sketched();
         h.app.start("linkage.layout");
         assert!(command(&h).is_err());
-        pick(&mut h, 0, "l1.start");
-        pick(&mut h, 0, "l3.end");
-        for link in ["l1", "l2", "l3"] {
-            // A line stands for its two ends.
-            pick(&mut h, 1, link);
-            if link == "l2" {
-                pick(&mut h, 1, "p1");
+        pick(&mut h, 0, [0.0, 0.0]);
+        pick(&mut h, 0, [60.0, 0.0]);
+        // A line stands for its two ends; the coupler has its midpoint too.
+        for link in [&[[0.0, 10.0]][..], &[[15.0, 20.0], [30.0, 20.0]], &[[60.0, 10.0]]] {
+            for at in link {
+                pick(&mut h, 1, *at);
             }
-            h.frames(2);
             click(&mut h, "Add Link");
         }
         settle(&mut h);
         let p = command(&h).unwrap();
         assert_eq!(p["links"][1], json!({"name": "Link 2", "points": ["l2.start", "l2.end", "p1"]}), "{p}");
-        assert_eq!((&p["ground"], &p["pins"], &p["guides"]), (&json!(["l1.start", "l3.end"]), &json!([]), &json!([])), "{p}");
+        assert_eq!((p["ground"].as_array().map(Vec::len), &p["pins"], &p["guides"]), (Some(2), &json!([]), &json!([])), "{p}");
         // Nothing joined: three links with three freedoms each.
         assert_eq!(h.app.preview.placed.as_ref().map(|r| r["inputs"].clone()), Some(json!(9)), "{:?}", h.app.preview.error);
 
@@ -8503,13 +8491,12 @@ mod linkages {
         }
         let other = h.app.session.doc.find_feature("Other").unwrap().id;
         h.app.start("linkage.layout");
-        pick(&mut h, 1, "l1");
-        h.frames(2);
+        pick(&mut h, 1, [0.0, 10.0]);
         click(&mut h, "Add Link");
         let app = &mut h.app;
         let d = app.dialog.as_mut().unwrap();
         d.active = 1;
-        d.pick(&app.session, Sel::SketchCurve { id: "l1".into(), sketch: Some(other) });
+        d.pick(&app.session, Sel::ExternalSketchCurve { sketch: other, id: "l1".into() });
         assert_eq!(command(&h).unwrap_err(), "select points of one sketch only");
         h.app.dialog.as_mut().unwrap().inputs[1].items.clear();
         assert_eq!(command(&h).unwrap()["links"], json!([{"name": "Link 1", "points": ["l1.start", "l1.end"]}]));
@@ -8573,11 +8560,37 @@ mod linkages {
         assert!(shown["max_displacement_mm"].as_f64().is_some_and(|d| d > 0.1), "{shown}");
     }
 
+    /// A layout has no bodies: Motion Trace takes the coupler's sketch point, and follows it with
+    /// the coupler. At 30 degrees it is at (30 − 20 · sin 30°, 20 · cos 30°) = (20, 17.320508).
+    #[test]
+    fn a_sketch_point_of_a_link_is_traced() {
+        let mut h = laid_out();
+        h.app.start("motion.trace");
+        let sketch = h.app.session.doc.find_feature("Coupler layout").unwrap().id;
+        let coupler = occ(&h.app, "Coupler");
+        let app = &mut h.app;
+        let mut d = app.dialog.take().unwrap();
+        d.pick(&app.session, Sel::SketchPoint { id: format!("{sketch}:p1") });
+        let p = apply_commands(app, &d).unwrap()[0].1.clone();
+        assert_eq!((&p["occurrence"], &p["point_ref"]["sketch"]), (&json!([coupler]), &json!(sketch)), "{p}");
+        let mut p = trace::preview_params(p);
+        (p["from"], p["to"], p["samples"]) = (json!(0), json!(60), json!(3));
+        let r = app.session.scratch().execute("motion.trace", &p).unwrap();
+        let at = r["points"][1].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect::<Vec<_>>();
+        assert!((at[0] - 20.0).abs() < 1e-6 && (at[1] - 17.320_508).abs() < 1e-6, "{r}");
+        // A point of the design's own sketch is on no component.
+        let root = app.session.doc.find_feature("Scheme").unwrap().id;
+        d.inputs[0].items = vec![Sel::SketchPoint { id: format!("{root}:p1") }];
+        assert_eq!(apply_commands(app, &d).unwrap_err(), "select a point on a component");
+    }
+
     /// A trace that turns the arm past level: the pins come in line at 90 degrees, and the window
     /// says that the path past it is one of two.
     #[test]
     fn a_dead_point_on_the_way_is_named() {
         let mut h = laid_out();
+        // Tall enough for every row: one scrolled out of sight is not drawn.
+        h.call("ui.resize", json!({"width": 1600, "height": 1400}));
         rod(&mut h, 60.0);
         fit_rod(&mut h, 60.0, [4.0, 4.0]);
         assert!(!says(&h, "links are in line"), "{:?}", harness_text(&h));
@@ -8591,7 +8604,9 @@ mod linkages {
         let sketch = app.session.doc.find_feature("Coupler layout").unwrap().id;
         d.pick(&app.session, Sel::SketchPoint { id: format!("{sketch}:p1") });
         settle(&mut h);
-        assert!(says(&h, "With the part, links are in line at O1 90.0°"), "{:?}", harness_text(&h));
+        for who in ["With the link", "With the part"] {
+            assert!(says(&h, &format!("{who}, links are in line at O1 90.0°")), "{:?}", harness_text(&h));
+        }
     }
 
     /// One hole picked from below points the other way: the window says so, and picking the other

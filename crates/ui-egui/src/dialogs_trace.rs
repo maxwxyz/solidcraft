@@ -114,9 +114,19 @@ fn range(s: &Session, joint: usize, index: usize) -> (String, String) {
     }
 }
 
-/// The occurrence path placing the picked body: the instance clicked, also when its component
-/// (or a sub-assembly holding it) is placed more than once (empty: the root design).
+/// The occurrence path placing the picked body or sketch point: the instance clicked, also when
+/// its component (or a sub-assembly holding it) is placed more than once (empty: the root design).
+/// `None` for a sketch point of the root design, which no joint moves.
 fn path(s: &Session, sel: &Sel) -> Option<Vec<u64>> {
+    match sel {
+        Sel::PlacedSketchPoint { path, .. } => return Some(path.clone()),
+        Sel::SketchPoint { id } => {
+            let sketch = id.split_once(':')?.0.parse().ok()?;
+            let component = s.doc.feature(sketch)?.component;
+            return (component != 0).then(|| s.feature_path(component));
+        }
+        _ => {}
+    }
     let body = body_of(sel)?;
     s.doc.body_frames(&s.model.state()).into_iter().find(|(name, ..)| name == body).map(|(_, _, path, _)| path)
 }
