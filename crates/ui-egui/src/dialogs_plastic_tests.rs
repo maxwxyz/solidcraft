@@ -370,9 +370,14 @@ fn optional_field_hints_have_messages() {
 /// wide and 2 high, from the edge `outside` says.
 fn lip_on_a_rim(outside: bool) -> Harness {
     let mut h = Harness::new();
-    h.app.set_origin_shown(false);
     h.app.run("solid.box", json!({"length": 80, "width": 50, "height": 30})).unwrap();
     h.app.run("solid.shell", json!({"faces": [[40, 25, 30]], "thickness": 2})).unwrap();
+    lip_window(h, outside)
+}
+
+/// The Lip window on the rim at [`RIM`] of the part in `h`, as [`lip_on_a_rim`] has it.
+fn lip_window(mut h: Harness, outside: bool) -> Harness {
+    h.app.set_origin_shown(false);
     h.step(&json!({"call": "ui.view", "params": {"view": "iso"}})).unwrap();
     near_the_rim(&mut h);
     h.step(&json!({"start": "plastic.lip"})).unwrap();
@@ -444,6 +449,25 @@ fn pulling_the_width_of_a_lip_starts_at_the_edge_chosen() {
     assert!(
         matches!(&h.app.dialog.as_ref().unwrap().kind, Kind::Plastic(Pl::Lip { gap, width, .. }) if gap.is_empty() && sizes::short(width) == "1.5 mm")
     );
+}
+
+/// A rim 2 mm wide at the arrow and 1 mm at the far wall takes no lip of 1 mm: the pull stops
+/// before that (#41267).
+#[test]
+fn pulling_the_width_of_a_lip_stops_where_the_rim_is_narrowest() {
+    use crate::test_support::sizes::{self, ok};
+    for outside in [false, true] {
+        let mut h = Harness::new();
+        h.app.run("solid.box", json!({"length": 80, "width": 50, "height": 30})).unwrap();
+        h.app.run("solid.box", json!({"length": 77, "width": 46, "height": 28, "corner": [2, 2, 2], "operation": "cut"})).unwrap();
+        let mut h = lip_window(h, outside);
+        sizes::set(&mut h, "width", "0.5 mm");
+        sizes::pull(&mut h, "width", RIM, Vec3::new(if outside { 3.0 } else { -3.0 }, 0.0, 0.0));
+        let wide: f64 = sizes::text(&h, "width").trim_end_matches(" mm").parse().unwrap();
+        assert!((0.5..1.0).contains(&wide), "outside: {outside}: {wide}");
+        assert_eq!(h.app.preview.error, None);
+        ok(&mut h);
+    }
 }
 
 /// The arrows of the width and the height are in reach in a large and in a small window.

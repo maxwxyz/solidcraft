@@ -15,13 +15,13 @@ use cad_values::Vec3;
 use egui::{Id, Pos2};
 use solidcraft_engine::Sel;
 
-use super::hole::{APART, Pulls, focused_of, hangs, keep_parameter, stand};
+use super::hole::{APART, Pulls, focused_of, hangs, keep_parameter, stand, within_parameter};
 use super::{SHORTEST, arrow_id, first_inks, pull, side};
 use crate::SolveApp;
 use crate::canvas::{ARROW_STUB, arrow_ends, arrow_grab, px_length, second_inks};
 use crate::dialogs::{Dialog, Kind};
 use crate::dialogs_plastic::Pl;
-use crate::place_gizmo::plastic_sizes::{Seen, handles};
+use crate::place_gizmo::plastic_sizes::{Seen, fits, handles};
 use crate::viewport::Proj;
 
 /// How far along a lip's edge from the place picked the arrow of its width stands (logical
@@ -56,7 +56,8 @@ pub(in crate::canvas) fn show(
     let keys = pl.sizes();
     let ctx = ui.ctx().clone();
     let rim = rim_place(app, &ctx, proj, d, foot);
-    let handles = handles(app, d, foot, out, Seen { side: &|at| side(app, proj, at, Some(out)), rim });
+    let seen = Seen { side: &|at| side(app, proj, at, Some(out)), rim };
+    let handles = handles(app, d, foot, out, seen);
     let stands: Vec<_> = handles.iter().map(|h| stand(app, &ctx, proj, d, &h.size, h.runs)).collect();
     let height = height_line(app, proj, d, foot, out);
     let mut grips: Vec<(Option<&str>, Pos2)> = handles.iter().zip(&stands).filter_map(|(h, s)| Some((Some(h.size.key), s.as_ref()?.1))).collect();
@@ -78,6 +79,7 @@ pub(in crate::canvas) fn show(
         let size = &handle.size;
         let line = stand.filter(|_| shown.contains(&Some(size.key))).and_then(|(stand, _)| {
             let ink = if handle.second { second_inks() } else { first_inks() };
+            let size = &within_parameter(app, &ctx, d, size, &|d| fits(app, d, foot, out, seen));
             keep_parameter(app, d, size.key, solidcraft_engine::doc::expr::Kind::Length, |d| {
                 pull(app, ui, painter, proj, d, size, stand, ink, grid_ctx)
             })
@@ -127,13 +129,14 @@ fn apart<'a>(grips: &[(Option<&'a str>, Pos2)], wanted: Option<Option<&str>>, gi
 type RimKey = (u64, u64, String, [u64; 3], bool);
 
 /// Where the arrow of a lip's width stands: on the edge of the rim picked at `at` that Rim Edge
-/// says. The rim is read from the body once, and again only when what it is read from changes.
-fn rim_place(app: &SolveApp, ctx: &egui::Context, proj: &Proj, d: &Dialog, at: Vec3) -> Option<RimPlace> {
+/// says; and how wide a band the rim has room for. The rim is read from the body once, and again
+/// only when what it is read from changes.
+fn rim_place(app: &SolveApp, ctx: &egui::Context, proj: &Proj, d: &Dialog, at: Vec3) -> Option<(RimPlace, f64)> {
     let Kind::Plastic(Pl::Lip { outside, .. }) = &d.kind else { return None };
     let Sel::Face { body, .. } = d.inputs.first()?.items.first()? else { return None };
     let key: RimKey = (app.session.revision, d.opened, body.clone(), [at.x, at.y, at.z].map(f64::to_bits), *outside);
     let id = Id::unique("sc_lip_rim");
-    let rim = match ctx.data(|m| m.get_temp::<(RimKey, Option<Arc<Rim>>)>(id)).filter(|(read, _)| *read == key) {
+    let rim = match ctx.data(|m| m.get_temp::<(RimKey, Option<Arc<(Rim, f64)>>)>(id)).filter(|(read, _)| *read == key) {
         Some((_, rim)) => rim,
         None => {
             let world = crate::open_meshing::session_world(&app.session);
@@ -142,7 +145,8 @@ fn rim_place(app: &SolveApp, ctx: &egui::Context, proj: &Proj, d: &Dialog, at: V
             rim
         }
     };
-    rim?.place(at, px_length(proj, app.cam.half_height(), BESIDE))
+    let (rim, room) = &*rim?;
+    Some((rim.place(at, px_length(proj, app.cam.half_height(), BESIDE))?, *room))
 }
 
 #[cfg(test)]

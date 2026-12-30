@@ -189,6 +189,15 @@ pub(crate) struct Sizes {
     pub sides: Option<Sides>,
 }
 
+impl Sizes {
+    /// Whether a hole can be made of them, as far as they tell: each is in its range, and so is the
+    /// angle where there are sides to turn (`turns`).
+    pub(crate) fn fits(&self, turns: bool) -> bool {
+        let angle = |s: &Sides| (s.range.0..=s.range.1).contains(&(2.0 * s.cone.half));
+        !self.walls.is_empty() && self.walls.iter().all(Size::fits) && self.sides.as_ref().map_or(!turns, angle)
+    }
+}
+
 /// The sizes of a hole at `centre` on a face that `out` (unit) points out of, with the handles
 /// where the view sees them best. None for any other window.
 pub(crate) fn sizes(app: &SolveApp, d: &Dialog, centre: Vec3, out: Vec3, seen: Seen) -> Sizes {

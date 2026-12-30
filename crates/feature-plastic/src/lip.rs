@@ -5,6 +5,7 @@
 
 use cad_geom::det::DetMath;
 use cad_geom::plastic_walls::Rim;
+use cad_geom::size_walls::reach;
 use cad_values::{Loop2, Plane, Region2, Seg2, Vec3};
 use solidcraft_geom::Ring;
 use solidcraft_kernel::affine::loop_crosses_itself;
@@ -344,18 +345,34 @@ pub fn rim_band(body: &Body, at: Vec3, width: f64, free: f64, outside: bool) -> 
 }
 
 /// The two edges of the planar rim at `at`, the one [`rim_band`] and [`raise_band`] measure their
-/// width from first: the outer one (`outside`) or the inner one.
-pub fn rim(body: &Body, at: Vec3, outside: bool) -> Result<Rim> {
+/// width from first: the outer one (`outside`) or the inner one; and how wide a band along that one
+/// has room on the rim all the way round, which a narrower band has too. That is the rim's width
+/// where it is narrowest, or less where a band of that width cannot go round a corner.
+pub fn rim(body: &Body, at: Vec3, outside: bool) -> Result<(Rim, f64)> {
     body.require_brep("a rim")?;
     let (fi, n) = face_at(body, at)?;
     guard("rim", || {
         let (outer, inner) = body_rim_loops(body, fi, n)?;
         let plane = Plane::from_normal(at, n).ok_or_else(|| fail("rim plane"))?;
-        let edge = |lp: &[(u32, bool)]| profile(&pieces(&body_edges(body, lp)?, n)?, &plane);
-        let (outer, inner) = (edge(&outer)?, edge(&inner)?);
-        let (edge, other) = if outside { (outer, inner) } else { (inner, outer) };
-        Ok(Rim { plane, edge, other })
+        let (along, other) = if outside { (outer, inner) } else { (inner, outer) };
+        let along = pieces(&body_edges(body, &along)?, n)?;
+        let rim = Rim { plane, edge: profile(&along, &plane)?, other: profile(&pieces(&body_edges(body, &other)?, n)?, &plane)? };
+        // What [`raise_band`] asks of a band that does not reach past the rim.
+        let tol = band_tolerance(body);
+        let fits = |width: f64| {
+            let far = offset_loop(&along, n, width, tol).and_then(|far| profile(&far, &plane));
+            let on_the_rim = if outside { LoopPlacement::Outside } else { LoopPlacement::Inside };
+            far.is_ok_and(|far| loop_crosses_itself(&far, tol) == Some(false) && loop_placement(&far, &rim.other, tol) == Some(on_the_rim))
+        };
+        let narrowest = rim.narrowest();
+        let room = if fits(narrowest - 4.0 * tol) { narrowest } else { reach(4.0 * tol, true, |width| width < narrowest && fits(width)) };
+        Ok((rim, room))
     })
+}
+
+/// How near to each other the loops of a rim and its band meet, from the body's size.
+fn band_tolerance(body: &Body) -> f64 {
+    (body.size() * 1e-7).max(1e-9) * 100.0
 }
 
 /// A rim edge's NURBS form moved by `d`.
@@ -478,8 +495,7 @@ pub fn raise_band(body: &Body, at: Vec3, width: f64, height: f64, outside: bool)
     if rec.shells.len() != 1 {
         return Err(fail("a body in one piece"));
     }
-    let size = body.size();
-    let tol = (size * 1e-7).max(1e-9) * 100.0;
+    let tol = band_tolerance(body);
     let (fi, n) = face_at(body, at)?;
     guard("lip", || {
         let mut asm = Assembly::from_record(&rec)?;

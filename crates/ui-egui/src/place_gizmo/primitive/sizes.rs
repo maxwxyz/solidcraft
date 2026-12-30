@@ -34,6 +34,13 @@ pub(crate) struct Size {
     pub plain: bool,
 }
 
+impl Size {
+    /// Whether the size is one its range has.
+    pub(crate) fn fits(&self) -> bool {
+        self.mm.is_some_and(|v| self.range.holds(v))
+    }
+}
+
 /// How far a pull may take a size (mm).
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Range {
@@ -43,10 +50,12 @@ pub(crate) struct Range {
     ends: [bool; 2],
     /// How far short of such an end it stops at least.
     short: f64,
+    /// The smallest size there is, wherever the ends are.
+    least: f64,
 }
 
 impl Range {
-    pub(crate) const ABOVE_ZERO: Range = Range { low: 0.0, high: f64::INFINITY, ends: [false; 2], short: 0.0 };
+    pub(crate) const ABOVE_ZERO: Range = Range { low: 0.0, high: f64::INFINITY, ends: [false; 2], short: 0.0, least: f64::NEG_INFINITY };
 
     /// Longer than `low`, along the axis or, where `way` is below zero, against it.
     fn beyond(low: f64, way: f64) -> Range {
@@ -70,16 +79,34 @@ impl Range {
         Range { short, ..self }
     }
 
+    /// The range without the sizes below `least`, which itself is one.
+    pub(crate) fn at_least(self, least: f64) -> Range {
+        Range { least, ..self }
+    }
+
     /// The range of a number that is `by` more than the one this range holds.
     pub(crate) fn shifted(self, by: f64) -> Range {
-        Range { low: self.low + by, high: self.high + by, ..self }
+        Range { low: self.low + by, high: self.high + by, least: self.least + by, ..self }
+    }
+
+    /// The range between the ends `low` and `high`, which cannot be reached, in place of its own. A
+    /// `low` that is only the smallest size there is is none to stop short of.
+    pub(crate) fn between(self, low: f64, high: f64) -> Range {
+        Range { low: if low <= self.least + POINT { self.low.min(low) } else { low }, high, ends: [false; 2], ..self }
+    }
+
+    /// Whether `v` is in the range, however near to its ends.
+    pub(crate) fn holds(self, v: f64) -> bool {
+        let [low, high] = self.ends;
+        v >= self.least && (v > self.low || low && v >= self.low) && (v < self.high || high && v <= self.high)
     }
 
     /// `v` held in the range, `gap` short of an end it may not reach, and whether it was held.
     pub(crate) fn hold(self, v: f64, gap: f64) -> (f64, bool) {
         let gap = gap.max(self.short).min((self.high - self.low) * 0.5).max(0.0);
         let [low, high] = self.ends.map(|reached| if reached { 0.0 } else { gap });
-        let (low, high) = (self.low + low, self.high - high);
+        let low = (self.low + low).max(self.least);
+        let high = (self.high - high).max(low);
         if v < low {
             (low, true)
         } else if v > high {

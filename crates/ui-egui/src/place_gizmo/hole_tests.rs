@@ -1145,6 +1145,64 @@ fn pulling_a_size_that_is_a_parameters_name_changes_the_parameter() {
     assert!((volume(&mut h) - 15_214.6).abs() < 0.05, "{}", volume(&mut h));
 }
 
+/// The step of a parameter's change and of its hole is one before the history takes it (#41261): a
+/// full history drops its oldest step for it, and no second one.
+#[test]
+fn a_pulled_parameter_takes_one_step_of_a_full_history() {
+    let mut h = holed(|_| ());
+    h.app.dialog = None;
+    for name in ["bore", "spare"] {
+        h.app.run("parameters.add", json!({"name": name, "expression": "6 mm"})).unwrap();
+    }
+    let mut full = 0;
+    for value in 1..1000 {
+        h.app.run("parameters.change", json!({"name": "spare", "expression": format!("{value} mm")})).unwrap();
+        if h.app.session.undo.len() == full {
+            break;
+        }
+        full = h.app.session.undo.len();
+    }
+    again(&mut h, |k| {
+        let Kind::Hole { diameter, .. } = k else { return };
+        *diameter = "bore".into();
+    });
+    let steps = |h: &Harness| h.app.session.undo.iter().map(|step| step.id).collect::<Vec<_>>();
+    let before = steps(&h);
+    let out = right(&h);
+    pull(&mut h, "diameter", out);
+    h.step(&json!({"click": {"handle": "dialog:OK"}})).unwrap();
+    h.settle();
+    assert!(h.app.dialog.is_none(), "OK closed the window");
+    let after = steps(&h);
+    assert_eq!((after.len(), &after[..full - 1]), (full, &before[1..]), "the oldest step alone is gone");
+    h.app.run("edit.undo", json!({})).unwrap();
+    assert_eq!(h.app.session.doc.param("bore").map(|p| short(&p.expr)).as_deref(), Some("6 mm"));
+}
+
+/// A counterbore that is narrower the wider the bore is: a pull of the bore's parameter stops where
+/// the two would meet at 8 mm (#41267).
+#[test]
+fn a_pulled_parameter_stops_where_a_recess_that_reads_it_would_not_fit() {
+    let mut h = holed(|_| ());
+    h.app.dialog = None;
+    h.app.run("parameters.add", json!({"name": "bore", "expression": "6 mm"})).unwrap();
+    again(&mut h, |k| {
+        let Kind::Hole { kind, diameter, cb_diameter, cb_depth, opts, .. } = k else { return };
+        (*kind, *diameter, *cb_diameter, *cb_depth) = (1, "bore".into(), "16 mm - bore".into(), "4 mm".into());
+        opts.all = true;
+    });
+    let out = right(&h) * 6.0;
+    let (from, to) = pull_points(&mut h, "diameter", out);
+    // In one go past where they meet. It is held a step of 1 mm short of there.
+    pointer(&mut h, from, None);
+    pointer(&mut h, from, Some(true));
+    pointer(&mut h, to, None);
+    pointer(&mut h, to, Some(false));
+    h.settle();
+    assert_eq!(size(&mut h, "diameter"), "bore = 7 mm");
+    ok(&mut h);
+}
+
 /// With a seat on the far side, or the layers of a bridge under the counterbore, a pull leaves the
 /// bore between them that the plate has room for.
 #[test]

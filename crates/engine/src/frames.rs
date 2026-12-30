@@ -1696,6 +1696,18 @@ pub(crate) fn edited_world(s: &Session, params: &Value) -> crate::Result<Option<
     Ok(Some(std::sync::Arc::new(solidcraft_doc::world_state(&s.placed_document(), &input)?)))
 }
 
+/// The way an edit's `direction`, which the command reads as `given`, points in the world: one sent
+/// back as the feature saves it is in its component's coordinates ([`read_vectors`]).
+pub(crate) fn edited_direction(s: &Session, params: &Value, given: Vec3) -> Vec3 {
+    let Some(cmd) = params.get("command").and_then(Value::as_str) else { return given };
+    let Some(feature) = edit_target(s, params).filter(|_| placed(s)) else { return given };
+    let mut context = s.scratch();
+    context.active_component = feature.component;
+    let frame = context.active_component_frame();
+    let saved = read_vectors(s, cmd, &feature.kind, params, &frame).kept.iter().any(|kept| kept.param == "/direction");
+    if saved { apply_vector(&frame, given) } else { given }
+}
+
 /// Normalize a grouped Thread's explicit body identities before the existing frame mapper.
 /// The records come from the command's input prefix, never from geometry or the final model.
 fn thread_body_picks(s: &Session, input: &solidcraft_doc::ModelState, faces: &[Value]) -> crate::Result<Vec<Value>> {

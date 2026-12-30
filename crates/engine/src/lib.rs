@@ -1653,6 +1653,11 @@ impl ComputedCommands {
         after.inserted_loop_edges(before).map_err(|error| EngineError::Other(error.to_string()))
     }
 
+    /// The name of the last undo step the batch makes. None when it makes none.
+    pub fn undo_label(&self) -> Option<&str> {
+        self.computed.undo.last().map(|step| step.label.as_str())
+    }
+
     /// Collapse all undo snapshots produced by this multi-command batch into one undo step
     /// restoring the state before the first command (including pending moves/joints), with the
     /// History marker where it was before a feature editor opened.

@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use solidcraft_engine::doc::Document;
 use solidcraft_engine::doc::expr::{Kind as ValueKind, definition, is_literal};
 use solidcraft_engine::doc::naming;
-use solidcraft_engine::{Sel, Session, Snapshot, StepId};
+use solidcraft_engine::{Sel, Session};
 
 use crate::dialogs::{Dialog, HoleOpts, Kind};
 use crate::place_gizmo::hole::sizes::{self as hole, CS_ANGLE, KEYS};
@@ -253,20 +253,4 @@ pub(crate) fn settle(k: &mut Kind) {
 /// Whether the window's fields change a parameter.
 pub(crate) fn any(k: &Kind) -> bool {
     keys(k).iter().any(|key| text(k, key).and_then(|text| changed(k, text)).is_some())
-}
-
-/// Makes the steps of `undo` after the step `last` one step that takes back all of them: the
-/// parameters' and the holes'. It is named after the last of them.
-pub(crate) fn one_step(undo: &mut Vec<Snapshot>, last: Option<StepId>) {
-    let kept = match last {
-        Some(last) => undo.iter().position(|step| step.id == last).map(|i| i + 1),
-        None => Some(0),
-    };
-    let Some(kept) = kept.filter(|kept| undo.len() > kept + 1) else { return };
-    let label = undo.last().map(|step| step.label.clone());
-    let steps = undo.iter().skip(kept).map(|step| step.steps).sum();
-    undo.truncate(kept + 1);
-    if let (Some(first), Some(label)) = (undo.last_mut(), label) {
-        (first.label, first.steps) = (label, steps);
-    }
 }

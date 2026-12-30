@@ -10,7 +10,8 @@ use serde_json::Value;
 use solidcraft_doc::{ModelBody, ModelState, naming};
 use solidcraft_kernel::{Members, point_closest};
 
-use crate::params::{bad, vec3};
+use super::features::hole_direction_param;
+use crate::params::{bad, direction3, vec3};
 use crate::{Result, Session, frames};
 
 const HOLE: &str = "solid.hole";
@@ -86,7 +87,10 @@ pub(crate) fn follow(s: &Session, id: &str, params: &Value) -> Result<Option<Val
         None => s.world_state()?,
     };
     let mut placed = given.clone();
-    let axis = given.get("direction").and_then(vec3);
+    // The feature's own axis, in the world, as its command reads it.
+    let axis =
+        given.get("direction").and_then(|v| if cmd == HOLE { hole_direction_param(s, v, cmd).ok().map(|(_, dir)| dir) } else { direction3(v) });
+    let axis = axis.map(|axis| if edit { frames::edited_direction(s, params, axis) } else { axis });
     let set = |v: Option<&mut Value>, key: &str, find: &dyn Fn(&ModelBody, &NamedPick) -> std::result::Result<Vec3, String>| -> Result<()> {
         let Some(v) = v else { return Ok(()) };
         let Some(pick) = named_pick(v) else { return Ok(()) };

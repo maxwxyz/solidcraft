@@ -7,7 +7,7 @@ use cad_values::{Loop2, Plane, Region2, Seg2, Vec2, Vec3};
 use solidcraft_kernel::*;
 use solidcraft_math::prelude::*;
 
-use crate::lip::{raise_band, rim_band};
+use crate::lip::{raise_band, rim, rim_band};
 
 fn rel(a: f64, b: f64) -> f64 {
     (a - b).abs() / b.abs().max(1e-12)
@@ -31,6 +31,29 @@ fn raise_band_on_a_rounded_rim() {
         let band = if outside { ar(80.0, 60.0, 6.0) - ar(78.0, 58.0, 5.0) } else { ar(78.0, 58.0, 5.0) - ar(76.0, 56.0, 4.0) };
         let v = measure(&lip).unwrap().volume;
         assert!((v - (v0 + band * 1.5)).abs() < 1e-5 * v, "outside {outside}: {v} vs {}", v0 + band * 1.5);
+    }
+}
+
+/// The room of a rim is that of its narrowest place, wherever it is picked, and no band is raised
+/// past what goes round its corners (#41267): a block of 80 × 50 with a pocket whose walls are 5
+/// mm but for one of 1.5 mm; and one with corners of R6 and a sharp pocket 8 mm inside them, where
+/// a band along the outer edge closes the corner's arc at 6 mm.
+#[test]
+fn a_rim_has_the_room_of_its_narrowest_place() {
+    let block = box_solid(Vec3::ZERO, Vec3::new(80.0, 50.0, 30.0)).unwrap();
+    let pocket = |b: &Body, lo: [f64; 2], hi: [f64; 2]| {
+        let tool = box_solid(Vec3::new(lo[0], lo[1], 5.0), Vec3::new(hi[0], hi[1], 40.0)).unwrap();
+        boolean(b, &tool, BoolOp::Cut).unwrap().unwrap()
+    };
+    let corners = [(0.0, 0.0), (80.0, 0.0), (80.0, 50.0), (0.0, 50.0)].map(|(x, y)| Vec3::new(x, y, 15.0));
+    let uneven = pocket(&block, [5.0, 5.0], [78.5, 45.0]);
+    let round = pocket(&fillet(&block, &corners, 6.0).unwrap(), [8.0, 8.0], [72.0, 42.0]);
+    for (body, outside, want) in [(&uneven, true, 1.5), (&uneven, false, 1.5), (&round, true, 6.0)] {
+        let at = Vec3::new(2.0, 25.0, 30.0);
+        let (_, room) = rim(body, at, outside).unwrap();
+        assert!((room - want).abs() < 1e-2, "{room} for {want}, outside: {outside}");
+        assert!(raise_band(body, at, room - 0.02, 2.0, outside).is_ok(), "{want}, outside: {outside}");
+        assert!(raise_band(body, at, want, 2.0, outside).is_err(), "{want}, outside: {outside}");
     }
 }
 

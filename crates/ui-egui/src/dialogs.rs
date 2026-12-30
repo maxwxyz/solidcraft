@@ -1348,7 +1348,6 @@ fn adopt_dialog(app: &mut SolveApp, mut prepared: solidcraft_engine::ComputedCom
     if app.file_load_holds() || app.file_picker_busy() {
         return Err("a file operation is in progress".into());
     }
-    let last = app.session.undo.last().map(|step| step.id);
     // Move/Copy with Capture All Positions runs `occurrence.move(..., capture: false)` followed by
     // `component.capture_position`: coalesce into one Undo step so one Undo restores the pre-move state.
     if matches!(d.kind, Kind::Move { .. }) {
@@ -1363,13 +1362,15 @@ fn adopt_dialog(app: &mut SolveApp, mut prepared: solidcraft_engine::ComputedCom
     {
         // One command for each To point (#36933), one Undo for all the copies.
         prepared.coalesce_undo("Move/Copy Sketch Entities");
+    } else if crate::hole_params::any(&d.kind)
+        && let Some(label) = prepared.undo_label().map(str::to_owned)
+    {
+        // A parameter changed with the hole that is named by it (#41261) goes back with it. One step
+        // before the history takes it: a full one would drop a step for each of the commands.
+        prepared.coalesce_undo(&label);
     }
     let revision = app.session.revision;
     let replies = app.session.accept_commands(prepared).map_err(|e| e.to_string())?;
-    // A parameter changed with the hole that is named by it (#41261) goes back with it.
-    if crate::hole_params::any(&d.kind) {
-        crate::hole_params::one_step(&mut app.session.undo, last);
-    }
     // Before the replies, so a notice one of them raises keeps its own Undo.
     app.drop_stale_undo(revision);
     app.big_operation = true;

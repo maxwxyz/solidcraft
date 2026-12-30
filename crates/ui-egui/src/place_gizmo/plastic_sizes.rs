@@ -28,8 +28,8 @@ pub(crate) struct Handle {
 }
 
 /// A plastic feature's length: above zero, and no shorter than the evaluator takes.
-fn lengths() -> Range {
-    Range::ABOVE_ZERO.short(PLASTIC_MIN_SIZE)
+pub(super) fn lengths() -> Range {
+    Range::ABOVE_ZERO.at_least(PLASTIC_MIN_SIZE).short(PLASTIC_MIN_SIZE)
 }
 
 /// The window's fields as numbers, the parameters as the pulls so far leave them.
@@ -80,8 +80,41 @@ impl<'a> Read<'a> {
 pub(crate) struct Seen<'a> {
     /// The way the arrow of a round size goes, for the point it stands at.
     pub side: &'a dyn Fn(Vec3) -> Option<Vec3>,
-    /// The place on a lip's edge that its Width arrow starts at.
-    pub rim: Option<RimPlace>,
+    /// The place on a lip's edge that its Width arrow starts at, and how wide a band the rim has
+    /// room for all the way round.
+    pub rim: Option<(RimPlace, f64)>,
+}
+
+/// Whether the plastic feature of the open window can be made of the sizes in its fields, as far as
+/// they tell: each arrow's is in its range, and so are the lengths that have none. What is asked of
+/// the other sizes that read a parameter while an arrow pulls it.
+pub(crate) fn fits(app: &SolveApp, d: &Dialog, foot: Vec3, out: Vec3, seen: Seen<'_>) -> bool {
+    let Kind::Plastic(pl) = &d.kind else { return false };
+    let handles = handles(app, d, foot, out, seen);
+    !handles.is_empty() && handles.iter().all(|h| h.size.fits()) && rest_fits(&Read::new(app, d), pl) == Some(true)
+}
+
+/// Whether the lengths without an arrow of their own are ones the evaluator takes. None for a
+/// field that holds no number.
+fn rest_fits(read: &Read, pl: &Pl) -> Option<bool> {
+    let long = |text: &str| Some(read.value(text, ValueKind::Length)? >= PLASTIC_MIN_SIZE);
+    let long_or_empty = |text: &str| if text.trim().is_empty() { Some(true) } else { long(text) };
+    Some(match pl {
+        Pl::Boss { height, fillet, ribs, rib_thickness, rib_length, rib_offset, .. } => {
+            let (high, offset) = (read.value(height, ValueKind::Length)?, read.value(rib_offset, ValueKind::Length)?);
+            let ribbed = read.value(ribs, ValueKind::Unitless)?.round() > 0.0;
+            let round = fillet.trim().is_empty() || matches!(read.value(fillet, ValueKind::Length)?, r if r == 0.0 || r >= PLASTIC_MIN_SIZE);
+            long(height)? && round && (!ribbed || long(rib_thickness)? && long(rib_length)? && high - offset >= PLASTIC_MIN_SIZE)
+        }
+        Pl::Lip { height, gap, .. } => long(height)? && (gap.trim().is_empty() || read.value(gap, ValueKind::Length)? >= 0.0),
+        // Its wall is thicker than what its draft takes off both of its sides.
+        Pl::Rest { height, draft, thickness, .. } => {
+            let narrows = Stud::new(Vec3::ZERO, Vec3::Z, read.length(height)?, read.draft(draft)?)?.narrows(0.0);
+            long(height)? && long_or_empty(thickness)? && (thickness.trim().is_empty() || read.length(thickness)? > narrows)
+        }
+        Pl::SnapFit { length, base_height, .. } => long(length)? && long_or_empty(base_height)?,
+        Pl::Rules { .. } | Pl::Assign { .. } => false,
+    })
 }
 
 /// The sizes of the open plastic window for their arrows, of a feature at `foot` on a face that
@@ -124,10 +157,11 @@ fn boss(read: &Read, pl: &Pl, foot: Vec3, out: Vec3, seen: Seen<'_>) -> Option<V
     Some(handles)
 }
 
-/// The width, across the rim from the edge it starts at. The other edge is as far as it goes.
+/// The width, across the rim from the edge it starts at. It goes no further than the rim has room
+/// for where it is narrowest.
 fn lip(read: &Read, pl: &Pl, seen: Seen<'_>) -> Option<Vec<Handle>> {
     let Pl::Lip { groove, width, gap, .. } = pl else { return None };
-    let RimPlace { at, into, wide } = seen.rim?;
+    let (RimPlace { at, into }, wide) = seen.rim?;
     // A groove is its clearance wider than the lip that goes in it.
     let gap = match (*groove, gap.trim().is_empty()) {
         (false, _) => 0.0,

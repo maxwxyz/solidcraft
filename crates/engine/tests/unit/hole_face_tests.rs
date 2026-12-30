@@ -4113,3 +4113,56 @@ fn a_plastic_feature_made_after_its_face_moved_finds_it_by_name() {
         }
     }
 }
+
+/// An edit sends a direction back as `timeline.inspect` prints it, in the part's coordinates, and
+/// it is read so on a turned part (#41267): the named place goes along the feature's own axis to
+/// where the face is now, not along those numbers in the world. An expression goes the way its
+/// number does. The part's (x, y, z) are the world's (x, -z, y).
+#[test]
+fn a_named_place_follows_its_face_along_the_direction_as_the_command_reads_it() {
+    let start = |s: &Session| match &s.doc.find_feature("Added").unwrap().kind {
+        solidcraft_doc::FeatureKind::Hole { position, .. } | solidcraft_doc::FeatureKind::Boss { position, .. } => position.0,
+        other => panic!("{other:?}"),
+    };
+    let plate = |s: &mut Session| {
+        run(s, "parameters.add", json!({"name": "high", "expression": "10 mm"}));
+        run(s, "parameters.add", json!({"name": "lean", "expression": "1 mm"}));
+        run(s, "component.create", json!({"name": "Part", "grounded": false}));
+        run(s, "solid.box", json!({"length": 40, "width": 40, "height": "high", "body_name": "Plate"}));
+    };
+    let (hole, boss) = (json!({"diameter": 6, "depth": 5}), json!({"diameter": 6, "height": 5}));
+    for (cmd, sizes, saved, world, at) in [
+        ("solid.hole", &hole, json!([0, 0, -1]), json!([0, 1, 0]), Vec3::new(20.0, 20.0, 14.0)),
+        ("solid.hole", &hole, json!([1, 0, -1]), json!([1, 1, 0]), Vec3::new(16.0, 20.0, 14.0)),
+        ("solid.hole", &hole, json!(["lean / 1 mm", 0, "-1"]), json!(["lean / 1 mm", 1, 0]), Vec3::new(16.0, 20.0, 14.0)),
+        ("plastic.boss", &boss, json!([0, 0, 1]), json!([0, -1, 0]), Vec3::new(20.0, 20.0, 14.0)),
+    ] {
+        let mut s = crate::session();
+        plate(&mut s);
+        let mut made = sizes.clone();
+        (made["position"], made["direction"], made["name"]) = (json!([20, 20, 10]), saved, json!("Added"));
+        run(&mut s, cmd, made);
+        let printed = serde_json::to_value(&s.doc.find_feature("Added").unwrap().kind).unwrap()["direction"].clone();
+        run(&mut s, "occurrence.move", json!({"occurrence": "Part:1", "matrix": [[1, 0, 0, 0], [0, 0, -1, 0], [0, 1, 0, 0]]}));
+        let picked = Vec3::new(5.0, -10.0, 5.0);
+        let top = naming::face_name_at_body(s.world_state().unwrap().body("Plate").unwrap(), picked).unwrap();
+        change(&mut s, "high", "14 mm");
+        let mut params = sizes.clone();
+        params["position"] = json!({"point": [20, -10, 20], "face": top, "body": "Plate"});
+        for (direction, in_the_world) in [(&printed, false), (&world, true)] {
+            params["direction"] = direction.clone();
+            let edit = json!({"feature": "Added", "command": cmd, "params": params, "world": in_the_world});
+            run(&mut s, "timeline.redefine", edit);
+            assert!(start(&s).dist(at) < 1e-9, "{cmd} {direction}, world: {in_the_world}: {:?}", start(&s));
+        }
+    }
+
+    // New, a tilted direction of expressions is not taken for the face's normal.
+    let mut s = crate::session();
+    plate(&mut s);
+    let top = naming::face_name_at_body(s.model.state().body("Plate").unwrap(), Vec3::new(20.0, 20.0, 10.0)).unwrap();
+    change(&mut s, "high", "14 mm");
+    let position = json!({"point": [20, 20, 10], "face": top, "body": "Plate"});
+    run(&mut s, "solid.hole", json!({"position": position, "direction": ["lean / 1 mm", 0, "-1"], "diameter": 6, "depth": 5, "name": "Added"}));
+    assert!(start(&s).dist(Vec3::new(16.0, 20.0, 14.0)) < 1e-9, "{:?}", start(&s));
+}

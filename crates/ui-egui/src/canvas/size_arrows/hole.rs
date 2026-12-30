@@ -9,7 +9,7 @@
 //! other, only the value that has the keyboard keeps its grip, or else Diameter and Depth: the
 //! others are typed, or come back with the zoom.
 
-use cad_geom::size_walls::Cone;
+use cad_geom::size_walls::{Cone, reach};
 use cad_values::{Plane, Vec3};
 use egui::{Id, Pos2, Stroke};
 use solidcraft_engine::doc::expr::Kind as ValueKind;
@@ -154,7 +154,10 @@ pub(in crate::canvas) fn show(
     let Some(way) = side(app, proj, centre, Some(out)) else { return drawn };
     let (_, up, back) = app.cam.basis();
     let sight = proj.to_screen(centre).map_or(-back, |p| proj.ray(p).1);
-    let sizes = sizes(app, d, centre, out, Seen { side: way, sight, up });
+    let seen = Seen { side: way, sight, up };
+    let sizes = sizes(app, d, centre, out, seen);
+    let turns = sizes.sides.is_some();
+    let fits = |d: &Dialog| crate::place_gizmo::hole::sizes::sizes(app, d, centre, out, seen).fits(turns);
     let ctx = ui.ctx().clone();
     let stands: Vec<_> = sizes.walls.iter().map(|size| stand(app, &ctx, proj, d, size, size.key == CB_DEPTH)).collect();
     let grip = sizes.sides.and_then(|sides| Grip::new(app, proj, sides));
@@ -176,6 +179,7 @@ pub(in crate::canvas) fn show(
     for (size, stand) in sizes.walls.iter().zip(stands) {
         let line = stand.filter(|_| shown(size.key)).and_then(|(stand, _)| {
             let ink = if size.key == DIAMETER { first_inks() } else { second_inks() };
+            let size = &within_parameter(app, &ctx, d, size, &fits);
             keep_parameter(app, d, size.key, ValueKind::Length, |d| pull(app, ui, painter, proj, d, size, stand, ink, grid_ctx))
         });
         drawn.covered.extend(line.map(|(tail, tip)| arrow_grab(tail, tip)));
@@ -186,6 +190,13 @@ pub(in crate::canvas) fn show(
     }
     if let Some(mut grip) = grip {
         if shown(CS_ANGLE) {
+            // Degrees, and no nearer to an end than a hundredth of one.
+            let degrees = |v: f64| format!("{v} deg");
+            let now = (2.0 * grip.sides.cone.half).to_degrees();
+            if let Some([low, high]) = parameter_ends(app, &ctx, d, (CS_ANGLE, ValueKind::Angle), now, &degrees, &fits) {
+                let (sharpest, flattest) = grip.sides.range;
+                grip.sides.range = (sharpest.max((low + 0.01).to_radians()), flattest.min((high - 0.01).to_radians()));
+            }
             keep_parameter(app, d, CS_ANGLE, ValueKind::Angle, |d| grip.turn(ui, painter, proj, d));
             drawn.covered.push(egui::Rect::from_center_size(grip.tip, egui::Vec2::splat(ARROW_TIP)));
         }
@@ -204,6 +215,41 @@ pub(in crate::canvas) fn show(
 /// drawn; and whether its field is a plain value.
 pub(super) fn hangs(proj: &Proj, size: &Size, line: Option<(Pos2, Pos2)>) -> Option<(bool, (Pos2, Pos2))> {
     line.or_else(|| proj.to_screen(wall(size, size.mm)).map(|at| (at, at))).map(|line| (size.plain, line))
+}
+
+/// `size` with how far the parameter its field names may go, as every size of the window that reads
+/// that parameter goes with it: as far as they all still fit (`fits`). As it is while nothing is
+/// pressed, for a field that is no parameter's, and where the sizes do not fit as they are.
+pub(super) fn within_parameter(app: &SolveApp, ctx: &egui::Context, d: &Dialog, size: &Size, fits: &dyn Fn(&Dialog) -> bool) -> Size {
+    let write = |mm: f64| crate::canvas::format_len(&app.session.doc, mm);
+    let ends = size.mm.and_then(|now| parameter_ends(app, ctx, d, (size.key, ValueKind::Length), now, &write, fits));
+    ends.map_or(*size, |[low, high]| Size { range: size.range.between(low, high), ..*size })
+}
+
+/// The first values below and above `now` that the parameter named by the field `key`, of the kind
+/// `kind`, cannot have, as [`within_parameter`] says. `write` puts a value as the field has it.
+fn parameter_ends(
+    app: &SolveApp,
+    ctx: &egui::Context,
+    d: &Dialog,
+    (key, kind): (&str, ValueKind),
+    now: f64,
+    write: &dyn Fn(f64) -> String,
+    fits: &dyn Fn(&Dialog) -> bool,
+) -> Option<[f64; 2]> {
+    let name = crate::hole_params::parameter(&app.session.doc, &d.kind, text(&d.kind, key)?, kind)?;
+    if !ctx.input(|i| i.pointer.primary_down()) || !fits(d) {
+        return None;
+    }
+    let mut trial = d.clone();
+    let mut holds = |v: f64| {
+        if let Some(text) = text_mut(&mut trial.kind, key) {
+            *text = write(v);
+        }
+        crate::hole_params::write(&mut trial.kind, key, name);
+        fits(&trial)
+    };
+    Some([false, true].map(|up| reach(now, up, &mut holds)))
 }
 
 /// Draws the handle of the size `key` with `pull`, which may write a number to its field, of the

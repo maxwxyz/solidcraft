@@ -16,8 +16,9 @@ use crate::{DocError, Document, Result};
 pub const PLASTIC_MIN_SIZE: f64 = 0.01;
 
 /// The rim of `body` a lip or a groove picked at `at` goes on, from its `outside` edge or its inside
-/// one. `None` where there is no rim that takes one.
-pub fn lip_rim(body: &solidcraft_kernel::Body, at: Vec3, outside: bool) -> Option<Rim> {
+/// one, and how wide a lip has room on it all the way round. `None` where there is no rim that takes
+/// one.
+pub fn lip_rim(body: &solidcraft_kernel::Body, at: Vec3, outside: bool) -> Option<(Rim, f64)> {
     solidcraft_feature_plastic::lip::rim(body, at, outside).ok()
 }
 

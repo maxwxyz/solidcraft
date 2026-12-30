@@ -240,3 +240,27 @@ fn pulling_a_boss_sized_by_a_parameter_changes_the_parameter() {
         edit(&mut h);
     }
 }
+
+/// The other sizes that read the parameter a pull changes go with it, so it stops where one of them
+/// would no longer fit (#41267): a hole 3 mm less deep than the post is wide has no depth at 3 mm.
+#[test]
+fn pulling_a_boss_sized_by_a_parameter_stops_where_a_size_that_reads_it_would_not_fit() {
+    let mut h = Harness::new();
+    h.app.set_origin_shown(false);
+    h.app.run("parameters.add", json!({"name": "post", "expression": "8 mm"})).unwrap();
+    h.app.run("solid.box", json!({"length": 80, "width": 50, "height": 10})).unwrap();
+    open(&mut h, "post", "2 mm");
+    sizes::set(&mut h, "hole_depth", "post - 3 mm");
+    let into = right(&h) * -1.0;
+    sizes::pull(&mut h, "diameter", MIDDLE, into * 3.0);
+    let wide = |h: &Harness| -> f64 { sizes::text(h, "diameter").trim_start_matches("post = ").trim_end_matches(" mm").parse().unwrap() };
+    // A step of 1 mm short of where the hole has the least depth there is.
+    assert!((wide(&h) - 4.01).abs() < 1e-6, "{}", wide(&h));
+    assert_eq!(h.app.preview.error, None);
+    // And out again.
+    sizes::pull(&mut h, "diameter", MIDDLE, into * -1.0);
+    let wide = wide(&h);
+    assert!(wide > 5.0, "{wide}");
+    ok(&mut h);
+    expect_volume(&mut h, 40_000.0 + 2.5 * PI * wide * wide - PI * (wide - 3.0));
+}

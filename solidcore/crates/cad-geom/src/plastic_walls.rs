@@ -3,7 +3,7 @@
 //! says, the sides of an arm and of the catch at its tip, and the edge a lip's width is measured
 //! from. What a size may be is the application's choice; how much a draft takes off it is here.
 
-use cad_values::{Loop2, Plane, Vec2, Vec3};
+use cad_values::{Loop2, Plane, Seg2, Vec2, Vec3};
 
 use crate::det::DetMath;
 use crate::plane_geom::PlaneGeom;
@@ -168,11 +168,45 @@ pub struct RimPlace {
     pub at: Vec3,
     /// Square to the edge into the rim (unit).
     pub into: Vec3,
-    /// How wide the rim is there: how far away its other edge is.
-    pub wide: f64,
+}
+
+/// How near two lines or arcs that do not cross come to each other: at an end of one of them, or
+/// where one is nearest to the other's centre or to its line's foot from there.
+fn apart(a: &Seg2, b: &Seg2) -> f64 {
+    let toward = |of: &Seg2, other: &Seg2| {
+        let foot = match *of {
+            Seg2::Arc { center, .. } => match *other {
+                Seg2::Arc { center, .. } => Some(center),
+                Seg2::Line { a, b } => (b - a)
+                    .normalized()
+                    .map(|along| a + along * (center - a).dot(along)),
+                _ => None,
+            },
+            _ => None,
+        };
+        let points = [of.start(), of.end()]
+            .into_iter()
+            .chain(foot.map(|p| of.point_at(of.closest_param(p))));
+        points
+            .map(|p| other.distance_to(p))
+            .fold(f64::INFINITY, f64::min)
+    };
+    toward(a, b).min(toward(b, a))
 }
 
 impl Rim {
+    /// How wide the rim is where it is narrowest: how near its two edges, of lines and arcs, come
+    /// to each other.
+    #[must_use]
+    pub fn narrowest(&self) -> f64 {
+        let pairs = self
+            .edge
+            .segs
+            .iter()
+            .flat_map(|a| self.other.segs.iter().map(move |b| apart(a, b)));
+        pairs.fold(f64::INFINITY, f64::min)
+    }
+
     /// The place on the edge `beside` along it from the point nearest `near`. An edge shorter than
     /// that is gone round. `None` for an edge without a length.
     #[must_use]
@@ -200,17 +234,10 @@ impl Rim {
                 let t = left / length;
                 let at = seg.point_at(t);
                 let into: Vec2 = seg.derivative(t).normalized()?.perp();
-                let wide = self
-                    .other
-                    .segs
-                    .iter()
-                    .map(|s| s.distance_to(at))
-                    .min_by(f64::total_cmp)?;
                 let world = self.plane.to_world(at);
                 return Some(RimPlace {
                     at: world,
                     into: (self.plane.to_world(at + into) - world).normalized()?,
-                    wide,
                 });
             }
             left -= length;
@@ -222,8 +249,6 @@ impl Rim {
 
 #[cfg(test)]
 mod tests {
-    use cad_values::Seg2;
-
     use super::*;
 
     fn v(x: f64, y: f64, z: f64) -> Vec3 {
@@ -314,7 +339,6 @@ mod tests {
         let outer = rim(true).place(pick, 0.0).expect("a place");
         assert!(near(outer.at, v(0.0, 25.0, 30.0)), "{outer:?}");
         assert!(near(outer.into, Vec3::X), "{outer:?}");
-        assert!((outer.wide - 2.0).abs() < 1e-9, "{outer:?}");
         let inner = rim(false).place(pick, 0.0).expect("a place");
         assert!(near(inner.at, v(2.0, 25.0, 30.0)), "{inner:?}");
         assert!(near(inner.into, -Vec3::X), "{inner:?}");
@@ -329,6 +353,41 @@ mod tests {
         // Twice round is the same place.
         let again = rim(true).place(pick, 10.0 + 520.0).expect("a place");
         assert!(near(again.at, beside.at), "{again:?}");
+    }
+
+    #[test]
+    fn a_rim_is_as_wide_as_where_its_edges_come_nearest() {
+        for outside in [true, false] {
+            assert!((rim(outside).narrowest() - 2.0).abs() < 1e-9);
+        }
+        let circle = |x: f64, y: f64, radius: f64| Loop2 {
+            segs: vec![Seg2::Arc {
+                center: Vec2::new(x, y),
+                radius,
+                start: 1.0,
+                sweep: std::f64::consts::TAU,
+            }],
+        };
+        let narrowest = |edge: Loop2, other: Loop2| {
+            let plane = Plane::new(Vec3::ZERO, Vec3::X, Vec3::Y).expect("a plane");
+            Rim { plane, edge, other }.narrowest()
+        };
+        let square = [(0.0, 0.0), (80.0, 0.0), (80.0, 50.0), (0.0, 50.0)];
+        let square = Loop2::polygon(&square.map(|(x, y)| Vec2::new(x, y)));
+        // A bore 1.5 from the side X = 80, whose corners are far from there; and one circle in
+        // another, 3 beside its middle: 10 - 3 - 5.
+        for (outer, inner, wide) in [
+            (square.clone(), circle(60.0, 20.0, 18.5), 1.5),
+            (circle(4.0, 4.0, 10.0), circle(4.0, 7.0, 5.0), 2.0),
+        ] {
+            let both = [
+                narrowest(outer.clone(), inner.clone()),
+                narrowest(inner, outer),
+            ];
+            for got in both {
+                assert!((got - wide).abs() < 1e-9, "{got} for {wide}");
+            }
+        }
     }
 
     #[test]
@@ -350,7 +409,7 @@ mod tests {
         let place = rim.place(v(0.0, 11.0, 0.0), 0.0).expect("a place");
         assert!(near(place.at, v(0.0, 10.0, 0.0)), "{place:?}");
         assert!(near(place.into, Vec3::Y), "{place:?}");
-        assert!((place.wide - 2.0).abs() < 1e-9, "{place:?}");
+        assert!((rim.narrowest() - 2.0).abs() < 1e-9);
         let empty = Rim {
             edge: Loop2 { segs: Vec::new() },
             ..rim

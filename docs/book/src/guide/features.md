@@ -437,7 +437,11 @@ arrow. With several holes the handles are at the first one, and a pull changes t
 
 A size that is a parameter's name keeps the name: the pull gives the parameter a new value, with
 everything else that reads it, once you click OK. The field shows both until then, such as
-`bore = 10 mm`. A formula has no handle, so a pull never replaces it.
+`bore = 10 mm`. With it go the other sizes in the window that read the parameter, so the pull also
+stops where one of those would no longer fit. A formula in one of these fields has no handle, so a
+pull never replaces it. The Depth arrow of a hole, the Height arrow of a boss, a lip or a rest and
+the Length arrow of a snap fit are there for a formula too: a pull of one writes a plain number over
+whatever its field holds, be it a formula or a parameter's name.
 
 Seen from so far away that two grips would lie on each other, only the size whose box has the
 keyboard shows its grip, or else Diameter and Depth. Zoom in and all are back.

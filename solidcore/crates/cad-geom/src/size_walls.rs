@@ -31,6 +31,35 @@ impl SizeWall {
     }
 }
 
+/// How far a value goes up from `from`, or down (`up` is false), while `fits` holds: the first value
+/// on the way that does not fit, to a millionth. It is looked for in steps that grow, so what does
+/// not fit has to be one stretch from there on. Infinite where everything up to a million fits.
+pub fn reach(from: f64, up: bool, mut fits: impl FnMut(f64) -> bool) -> f64 {
+    /// Far past any size a shape has.
+    const FAR: f64 = 1e6;
+    /// What the answer is a multiple of.
+    const GRAIN: f64 = 1e-6;
+    let way = if up { 1.0 } else { -1.0 };
+    let mut good = 0.0;
+    let mut bad = (from.abs() * 0.125).max(1e-3);
+    while fits(from + way * bad) {
+        good = bad;
+        bad *= 2.0;
+        if bad >= FAR {
+            return way * f64::INFINITY;
+        }
+    }
+    while bad - good > 0.1 * GRAIN {
+        let middle = f64::midpoint(good, bad);
+        if fits(from + way * middle) {
+            good = middle;
+        } else {
+            bad = middle;
+        }
+    }
+    ((from + way * bad) / GRAIN).round() * GRAIN
+}
+
 /// A box, or the box a wedge is made in: the point that places it, the unit axes its length, width
 /// and height run along, and how much of each lies behind that point (0 for a corner, 0.5 for the
 /// centre, 1 for a side that faces the other way).
@@ -379,6 +408,21 @@ impl Cone {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_value_reaches_to_the_first_that_does_not_fit() {
+        // Between 3 and 11, neither of which fits.
+        let between = |v: f64| v > 3.0 && v < 11.0;
+        for from in [3.5, 8.0, 10.999] {
+            assert!((reach(from, true, between) - 11.0).abs() < 1e-9, "{from}");
+            assert!((reach(from, false, between) - 3.0).abs() < 1e-9, "{from}");
+        }
+        assert_eq!(reach(8.0, true, |v| v > 0.0), f64::INFINITY);
+        assert_eq!(reach(8.0, false, |v| v < 9.0), f64::NEG_INFINITY);
+        // Nothing but the value itself.
+        assert!((reach(5.0, true, |v| v <= 5.0) - 5.0).abs() < 1e-6);
+        assert!(reach(f64::NAN, true, |v| v > 0.0).is_nan());
+    }
 
     const WORLD: [Vec3; 3] = [Vec3::X, Vec3::Y, Vec3::Z];
 

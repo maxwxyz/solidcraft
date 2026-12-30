@@ -168,11 +168,9 @@ fn pulling_an_arrow_of_a_snap_fit_changes_its_size_alone() {
             h.settle();
             let to = catch(h);
             assert!(to.dist(hook_dirs(Vec3::Z)[turn].1) < 1e-9);
+            assert_eq!(sizes::shown(h), ["catch_depth", "catch_length", "thickness", "width"], "with the catch {to:?}");
             // Towards the catch it is the depth that grows, away from it the thickness.
             for (key, by, now) in [("catch_depth", to, "2 mm"), ("thickness", to * -1.0, "3 mm")] {
-                if !sizes::shown(h).contains(&key.to_string()) {
-                    continue; // It points at the viewer.
-                }
                 let at = SIZES.iter().position(|x| *x == key).unwrap();
                 sizes::pull_and_escape(h, key, MIDDLE, by);
                 sizes::pull(h, key, MIDDLE, by);
@@ -238,4 +236,17 @@ fn the_width_and_the_catch_length_of_a_snap_fit_give_way_from_afar() {
     assert!(wanted.contains(&"width".into()) && wanted.len() == 2, "the one it would lie on gives way: {wanted:?}");
     diagonal(&mut h, 45.0);
     assert_eq!(sizes::shown(&mut h).len(), 4);
+}
+
+/// The least a length may be is a bound, and no pull goes below it (#41267), however little room a
+/// short arm leaves its catch; nor does it keep a pull away from it.
+#[test]
+fn a_length_is_pulled_no_shorter_than_the_least_there_is() {
+    let lengths = super::super::plastic_sizes::lengths;
+    let catch = lengths().to(0.015, false);
+    for (pulled, step) in [(-5.0, 0.5), (0.0, 1e-3), (0.008, 1e-3)] {
+        assert_eq!(catch.hold(pulled, step), (0.01, true), "{pulled} by {step}");
+    }
+    assert_eq!(lengths().hold(0.012, 1e-3), (0.012, false));
+    assert_eq!(lengths().hold(-1.0, 0.5), (0.5, true), "a step of the view above zero");
 }
