@@ -129,13 +129,6 @@ pub struct HoleParams {
     /// unless `head` sizes it.
     #[serde(default)]
     pub cb_depth: Option<LengthExpr>,
-    /// Counterbore only: how far its wall leans out from the hole's axis, from 0 to 89° (e.g. 2 deg,
-    /// so that a moulded part comes out of its mould). `cb_diameter` is then the seat's at the floor,
-    /// which stays flat, and the mouth is 2 · `cb_depth` · tan(`cb_angle`) wider. Default: 0, a
-    /// straight wall. Blank text is the same as left out.
-    #[serde(default, deserialize_with = "blank_or_angle")]
-    #[schemars(schema_with = "blank_or_angle_schema")]
-    pub cb_angle: Option<AngleExpr>,
     /// Counterbore only: two 3D-printing bridge layers this thick below its floor, a slot along X
     /// then a square (e.g. 0.2 mm).
     #[serde(default)]
@@ -344,7 +337,7 @@ fn hole_type<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error
 
 fn hole_type_schema(_: &mut SchemaGenerator) -> Schema {
     json_schema!({
-        "description": "simple; drilled (with a drill point, `tip_angle`); counterbore (`cb_diameter`, `cb_depth`, `cb_angle`, `bridge`); countersink (`cs_diameter`, `cs_angle`, `head_clearance`). Default: counterbore or countersink as `head` needs, else simple.",
+        "description": "simple; drilled (with a drill point, `tip_angle`); counterbore (`cb_diameter`, `cb_depth`, `bridge`); countersink (`cs_diameter`, `cs_angle`, `head_clearance`). Default: counterbore or countersink as `head` needs, else simple.",
         "type": ["string", "null"],
         "enum": ["simple", "drilled", "counterbore", "countersink", null]
     })
@@ -393,7 +386,7 @@ fn far_seat<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Value>, D::Error> 
         Value::Null => Ok(None),
         v @ Value::Object(_) => Ok(Some(v)),
         Value::String(s) if s == "same" => Ok(Some(Value::String(s))),
-        _ => Err(D::Error::custom(whole("`far` must be \"same\" or {type: counterbore|countersink|recess, …}"))),
+        _ => Err(D::Error::custom(whole("`far` must be \"same\" or {type: counterbore|countersink, …}"))),
     }
 }
 
@@ -401,18 +394,15 @@ fn far_seat_schema(generator: &mut SchemaGenerator) -> Schema {
     let length = generator.subschema_for::<LengthExpr>();
     let angle = generator.subschema_for::<AngleExpr>();
     json_schema!({
-        "description": "A seat on the far side, cut into the face where the hole comes out of the part for the last time along its axis: {type: counterbore, cb_diameter, cb_depth, cb_angle? (its wall's, default 0; blank text is the same as left out)}, {type: countersink, cs_diameter, cs_angle? (default 90 deg)}, or \"same\" for the hole's own counterbore or countersink. Needs through all, or a `depth` or `to` that ends on that face. Behind a blind hole, {type: recess, diameter, wall}: a flat-bottomed recess cut from the opposite face, as deep as leaves `wall` of material behind the hole's deepest point (its flat bottom, or the tip of its drill point).",
+        "description": "A seat on the far side, cut into the face where the hole comes out of the part for the last time along its axis: {type: counterbore, cb_diameter, cb_depth}, {type: countersink, cs_diameter, cs_angle? (default 90 deg)}, or \"same\" for the hole's own counterbore or countersink. Needs through all, or a `depth` or `to` that ends on that face.",
         "anyOf": [
             {"type": "string", "enum": ["same"]},
             {"type": "object", "properties": {
-                "type": {"type": "string", "enum": ["counterbore", "countersink", "recess"]},
+                "type": {"type": "string", "enum": ["counterbore", "countersink"]},
                 "cb_diameter": length.clone(),
                 "cb_depth": length.clone(),
-                "cb_angle": blank_or_angle_schema(generator),
-                "cs_diameter": length.clone(),
-                "cs_angle": {"anyOf": [angle, {"type": "null"}]},
-                "diameter": length.clone(),
-                "wall": length
+                "cs_diameter": length,
+                "cs_angle": angle
             }, "required": ["type"]},
             {"type": "null"}
         ]

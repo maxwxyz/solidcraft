@@ -449,13 +449,6 @@ With **Hole Type** Countersink and Clearance, **Screw head** offers a countersun
 own. Scripts use `head: "ISO 10642"` with `clearance` on `solid.hole`: the hole type then
 defaults to countersink.
 
-A counterbore's wall can lean out, as a moulded or cast screw seat's does. **Wall angle** is measured
-from the hole's axis, from 0° to 89°, and empty is a straight wall. **Counterbore ⌀** is then the
-diameter at the flat floor, where the screw's head sits, and **⌀ at the face** shows what it opens to:
-an 8 mm counterbore 4 mm deep at 2° opens to 8.28 mm. The hole below it stays a cylinder. Hole tables
-and drawing callouts give the seat's diameter, the depth, the angle and the diameter at the face.
-Scripts use `cb_angle: "2 deg"` on `solid.hole`, and in `far` for a counterbore on the far side.
-
 **To Object** also takes an origin or construction plane, or a construction point. A plane
 drills to where the hole's axis meets it, and a point drills level with it, along the axis. The
 hole follows the plane or the point when a parameter moves it, and Edit Feature shows it again.
@@ -470,19 +463,8 @@ section picture shows the seat at the bottom of the hole, with its **Far counter
 back into the part from the face where the hole comes out of the bodies it cuts for the last time:
 through two plates with a gap, it is on the second plate's far face. Each copy of a patterned hole
 has its seat on its own far face, and a copy that misses the part is only a miss. Scripts use
-`far: {type: "countersink", cs_diameter, cs_angle}`, `far: {type: "counterbore", cb_diameter, cb_depth, cb_angle}`
+`far: {type: "countersink", cs_diameter, cs_angle}`, `far: {type: "counterbore", cb_diameter, cb_depth}`
 or `far: "same"` (the hole's own counterbore or countersink) on `solid.hole`.
-
-A blind hole can have a flat-bottomed recess cut from the opposite face, with a set thickness of
-material between the two. Set **Far Side** to Recess, and give its **Recess ⌀** and the **Material
-left**. The recess is as deep as leaves that much, so it follows the part: behind a 6 mm deep hole
-with a flat bottom, 2 mm of material leave room for a 4 mm deep recess in a 12 mm block, and for a
-6 mm deep one when the block grows to 14 mm. With a drill point, the material counts from its tip, so
-no place between the hole and the recess is thinner than you asked for. The window says how deep the
-recess comes out. The hole is refused, with the sizes, when it breaks through, when no room is left
-for the recess, and when the opposite face slants, curves or steps nearer to the hole's bottom than
-the material left. Where the hole faces a cavity in the part, the recess is cut from the cavity's near
-side. Scripts use `far: {type: "recess", diameter, wall}` with a `depth` or `to` on `solid.hole`.
 
 The **Thread** feature's **Hand** is **Right** (the default), **Left**, or **Both** (a right- and
 a left-handed groove crossing, as on a reversing screw). Scripts use `hand: "left"` (or `"right"`,
@@ -783,6 +765,28 @@ when you make one. An arrow in the view shows which way the plane faces or the a
 The plane or axis stays the same feature, so you don't need to fix what is built on it one by
 one. From a script, give `reverse: true` to any `construct.plane.*` or `construct.axis.*` command.
 
+## Dragging the surface tools in the view
+
+The surface tools of the **SURFACE** tab have handles in the view, in a new surface and in Edit
+Feature. The number in the window changes with them, and the preview follows.
+
+| Tool | Handles |
+|---|---|
+| Extend | An arrow for **Distance** at the middle of the first picked edge. With an angle, a round handle past the arrow turns the new strip about the edge. To Object and Each Other have no arrow. |
+| Ruled Surface | An arrow for **Distance** at the middle of the first edge. With the type **Angle**, a round handle turns the strip; **Flip** turns the arrow round. |
+| Offset Curve | An arrow across the curve, on the face, towards the side the offset goes to. |
+| Surface Revolve | Revolve's round handle at the end of the turn. Symmetric and Two Sides have one at each end. |
+| Surface Extrude | Extrude's round handle beside the arrow leans the walls (**Taper angle**). |
+
+The distances of Extend and Offset Curve stop above zero. Esc while a handle is held brings the
+value back that it had, and keeps the window open.
+
+A handle also works where the field holds the name of a parameter: the field then shows both,
+such as `reach = 15 mm`, and OK gives the parameter that value. One Undo takes back the parameter
+and the surface. A field with a formula has no handle, so a formula is never replaced.
+
+On a curved face the arrow points along the face at the one point where it stands.
+
 ## Cell Grid
 
 `solid.cell_grid` fills the closed profiles of a sketch with cells and cuts them out of the bodies
@@ -1020,7 +1024,7 @@ still be added through `set`. The fields of the common features:
 | Chamfer | `distance`, `distance2` or `angle`, `flip`, `edges`, `body`, `corner` (mitre\|chamfer) |
 | Box | `length`, `width`, `height`, `corner`, `operation` |
 | Cylinder | `radius`, `height`, `base`, `axis`, `operation`, `references` (an `edge` point and a `distance` each, as a hole's) |
-| Hole | `diameter`, `depth`, `position`, `direction`, `hole` (simple, drilled, counterbore, countersink), `thread`, `to`, `references` (an `edge` point and a `distance` each), `far` (a counterbore or countersink on the far side, or a recess behind a blind hole) |
+| Hole | `diameter`, `depth`, `position`, `direction`, `hole` (simple, drilled, counterbore, countersink), `thread`, `to`, `references` (an `edge` point and a `distance` each), `far` (a counterbore or countersink on the far side) |
 | Shell | `thickness`, `faces`, `direction`, `body`, `tangent_chain` |
 | Draft | `angle`, `faces`, `neutral`, `pull`, `body`, `tangent` (fill undercuts from the reflect lines) |
 | Parting Draft | `plane`, `angle`, `angle2` (optional opposite angle), `method`: enlarge\|shrink, `split`, `body`, `exclude` (a point on each face to keep undrafted) |

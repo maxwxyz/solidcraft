@@ -176,9 +176,7 @@ pub struct Built {
     /// What the feature says about itself when it builds without failing (a warning of its
     /// reply): the sheet metal hardware dialog shows it.
     pub warning: Option<String>,
-    /// What a previewed blind hole says of its depth: that it goes right through
-    /// ([`solidcraft_engine::doc::FeatureResult::hole_past_body_note`]), or how deep its rear recess comes out
-    /// ([`solidcraft_engine::doc::FeatureResult::hole_recess_note`]):
+    /// What a previewed blind hole says when it goes right through ([`solidcraft_engine::doc::FeatureResult::hole_past_body_note`]):
     /// the Hole window shows it.
     pub hole_past_body: Option<String>,
     /// Extent of what the preview shows (the view's depth range must cover it).
@@ -1235,7 +1233,7 @@ fn stream_key(cmds: &[(String, Value)], revision: u64, colors: Colors) -> Option
             // The sizes of a feature dragged (#37089): what it is made on, its path, axis, type,
             // side, thread and operation are its setup.
             "solid.revolve" => &["angle", "angle2"],
-            "solid.hole" => &["diameter", "depth", "cb_diameter", "cb_depth", "cb_angle", "cs_diameter", "cs_angle", "tip_angle", "thread_depth"],
+            "solid.hole" => &["diameter", "depth", "cb_diameter", "cb_depth", "cs_diameter", "cs_angle", "tip_angle", "thread_depth"],
             "solid.thread" => &["length", "offset", "clearance", "chamfer_depth", "chamfer_angle"],
             "solid.pipe" => &["diameter", "wall"],
             "solid.sweep" => &["twist", "scale"],
@@ -1870,6 +1868,13 @@ fn compute_outcome(s: &Session, cmds: &[(String, Value)], colors: Colors) -> Wor
     }
 }
 
+/// Why the feature `cmds` make or edit no longer builds after the parameters they change next.
+fn broken_later(cmds: &[(String, Value)], p: &solidcraft_engine::Preview) -> Option<String> {
+    let [.., (last, _)] = cmds else { return None };
+    let made = p.replies.first()?.get("feature").and_then(Value::as_u64)?;
+    (last == "parameters.change").then(|| p.model.result(made)?.error.clone()).flatten()
+}
+
 /// The whole result of `cmds`, drawn in place of the bodies it changes (a Join as the joined body,
 /// not only its tool). A body the view lights (`lit`) is drawn lit where it is drawn changed, as
 /// the view draws it unchanged. It is drawn where the view shows it, placed through its
@@ -1905,6 +1910,10 @@ fn compute_whole_outcome(s: &Session, cmds: &[(String, Value)], colors: Colors, 
         }
         Err(e) => return WorkerResult::err(e),
     };
+    // A feature that a parameter changed after it breaks is refused, as OK refuses it (#41263).
+    if let Some(why) = broken_later(cmds, &p) {
+        return WorkerResult::settled(Err(why));
+    }
     let mut combine = combine_of(s, &p.before, cmds);
     // A placed tool's ghost is drawn where the placement puts its copy, not where the
     // tool body is (#23542).
@@ -1949,12 +1958,7 @@ fn compute_whole_outcome(s: &Session, cmds: &[(String, Value)], colors: Colors, 
     let warnings: Vec<&str> = p.replies.iter().filter_map(|r| r.get("warning").and_then(Value::as_str)).filter(|w| !w.is_empty()).collect();
     b.warning = (!warnings.is_empty()).then(|| warnings.join(" "));
     // Read from the result, as a timeline edit's reply carries no warning.
-    let past: Vec<&str> = features()
-        .filter_map(|id| {
-            let result = p.model.result(id)?;
-            result.hole_past_body_note().or_else(|| result.hole_recess_note())
-        })
-        .collect();
+    let past: Vec<&str> = features().filter_map(|id| p.model.result(id)?.hole_past_body_note()).collect();
     b.hole_past_body = (!past.is_empty()).then(|| past.join(" "));
     b.tapered = features()
         .find_map(|id| Some((id, result(id)?.tapered(id)?)))

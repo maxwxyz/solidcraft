@@ -422,67 +422,6 @@ fn a_counterbore_is_a_cut_out_and_a_ring_pocket() {
     assert!((exact_volume(&s) - want).abs() < 1e-6 * want, "{} vs {want}", exact_volume(&s));
 }
 
-/// A counterbore whose wall leans out (#37694) is a cut-out and a ring-shaped pocket round it too,
-/// its wall a cone that ends on the pocket's floor. Built again from the sheet, the cone ran on
-/// below a floor with a bore through it, half way to the other face, and only a session checking
-/// each step refused it. A conical pocket drilled through is the same solid, made in two steps.
-#[test]
-fn a_counterbore_whose_wall_leans_out_ends_on_its_floor() {
-    // Ø10 at the floor, 1 mm down, and 10 + 2 tan 10° at the face: the frustum takes
-    // π/3 (25 + 5 R + R²) with R = 5.176327, 81.342113 mm³, and the Ø6 below it 9π.
-    let mouth = 5.0 + 10f64.to_radians().det_tan();
-    let taken = 81.342112708686 + 9.0 * PI;
-    let hole = (
-        "solid.hole",
-        json!({"position": [50, 30, T], "type": "counterbore", "diameter": 6, "cb_diameter": 10, "cb_depth": 1, "cb_angle": "10 deg"}),
-    );
-    let cone = ("solid.cone", json!({"radius": 5, "top_radius": mouth, "height": 1, "base": [50, 30, 1], "operation": "cut"}));
-    let bore = ("solid.hole", json!({"position": [50, 30, 1], "diameter": 6}));
-    for check in [solidcraft_kernel::Validation::EachStep, solidcraft_kernel::Validation::default()] {
-        for cuts in [vec![hole.clone()], vec![cone.clone(), bore.clone()]] {
-            let mut s = plate();
-            s.set_validation(check);
-            run(&mut s, "sheet.flange", json!({"edges": [[100, 30, T]], "height": 20}));
-            let want = exact_volume(&s) - taken;
-            for (command, p) in &cuts {
-                run(&mut s, command, p.clone());
-            }
-            let what = format!("{check:?}, {} cuts", cuts.len());
-            assert!((exact_volume(&s) - want).abs() < 1e-6 * want, "{what}: {} vs {want}", exact_volume(&s));
-            let circles = flat_circles(&mut s);
-            assert!(circles.len() == 1 && (circles[0].0 - 3.0).abs() < 1e-6, "{what}: {circles:?}");
-            let p = pockets(&mut s);
-            assert!(
-                p.len() == 1 && p[0]["cutouts"].as_array().map(Vec::len) == Some(1) && (p[0]["depth_mm"].as_f64().unwrap_or(0.0) - 1.0).abs() < 1e-9,
-                "{what}: {p:?}"
-            );
-            run(&mut s, "sheet.unfold", json!({}));
-            run(&mut s, "sheet.refold", json!({}));
-            assert!((exact_volume(&s) - want).abs() < 1e-6 * want, "{what}, refolded: {} vs {want}", exact_volume(&s));
-        }
-    }
-}
-
-/// A blind hole and the recess behind it (#37693) are two pockets of the sheet, one from each face,
-/// and no cut-out of its flat. In the 2 mm sheet a ⌀6 hole 0.8 deep with 0.5 left behind it has a ⌀10
-/// recess 0.7 deep. Unfolded and folded again, the part is the same.
-#[test]
-fn a_blind_hole_and_its_rear_recess_are_a_pocket_from_each_face() {
-    let mut s = plate();
-    run(&mut s, "sheet.flange", json!({"edges": [[100, 30, T]], "height": 20}));
-    let want = exact_volume(&s) - PI * 9.0 * 0.8 - PI * 25.0 * 0.7;
-    let far = json!({"type": "recess", "diameter": 10, "wall": 0.5});
-    run(&mut s, "solid.hole", json!({"position": [50, 30, T], "diameter": 6, "depth": 0.8, "far": far}));
-    assert!((exact_volume(&s) - want).abs() < 1e-6 * want, "{} vs {want}", exact_volume(&s));
-    assert_eq!(flat_circles(&mut s).len(), 0, "no cut-out");
-    let mut p: Vec<(f64, bool)> = pockets(&mut s).iter().map(|p| (p["depth_mm"].as_f64().unwrap_or(0.0), p["side"] == "bottom")).collect();
-    p.sort_by(|a, b| a.0.total_cmp(&b.0));
-    assert!(p.len() == 2 && (p[0].0 - 0.7).abs() < 1e-9 && (p[1].0 - 0.8).abs() < 1e-9 && p[0].1 != p[1].1, "{p:?}");
-    run(&mut s, "sheet.unfold", json!({}));
-    run(&mut s, "sheet.refold", json!({}));
-    assert!((exact_volume(&s) - want).abs() < 1e-6 * want, "refolded: {} vs {want}", exact_volume(&s));
-}
-
 /// A corner rounded through the thickness is an arc of the flat's outline.
 #[test]
 fn a_corner_rounded_through_the_sheet_is_an_arc_of_its_outline() {

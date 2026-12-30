@@ -3,4 +3,16 @@
 - **41533 und 41532 (Clippy):** fertig, `pr-text/41533-bericht.md`.
 - **44056 (sechs Bot-Hinweise und bherbrucks Kommentar):** fertig, zwei Commits, `pr-text/44056-bericht.md`.
 - **44292 (sieben Bot-Hinweise, dazu der Inhalt von 44056):** fertig, drei Commits, `pr-text/44292-bericht.md`.
-- **41263 (PR 44506, Griffe der Flächenwerkzeuge):** in Arbeit, zwischengesichert als `efa0f5cd6bc6eb6aad5b6e7115bd80957bce8398`, nicht zum Übernehmen.
+- **41263 (PR 44506, Griffe der Flächenwerkzeuge):** fertig, zwei Commits direkt auf `a27ed90aa7f5481a3a04de4efb195896331726fe`:
+  1. `fd9f4806d7092fd2d1cd02fb94e2119676240f46` (Kernel, Doc, Engine: wo die Griffe stehen)
+  2. `021b5bbf12952df47962392eb1abfe11358a5529` (Oberfläche, Tests, Handbuch)
+
+  Text `pr-text/41263.md`, zehn Bilder `pr-text/bilder/41263-*.png`, alle angesehen. `efa0f5cd6bc6eb6aad5b6e7115bd80957bce8398` war ein Zwischenstand und ist nicht zu übernehmen.
+
+## Offen bei 41263
+
+- Vorher-Bilder: Schritte stehen im PR-Text unter `BEFORE-PICTURE`.
+- Der vorhandene Pfeil für Distance bei Surface Extrude ersetzt einen Parameternamen weiter durch die Zahl. Er war nicht Teil des Auftrags, steht aber im PR-Text.
+- Zusammen mit 43483 ist nichts geprüft, auch nicht auf Konflikte.
+- Nicht gelaufen: volle Testsuite, Web-Bau, Windows, macOS.
+- Kein fremder Fehler aufgefallen, der einen eigenen Issue-Text braucht.

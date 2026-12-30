@@ -29,7 +29,6 @@ fn schemas_and_the_key_check_agree() {
             "body_name",
             "body_names",
             "bridge",
-            "cb_angle",
             "cb_depth",
             "cb_diameter",
             "clearance",
@@ -148,10 +147,7 @@ fn every_key_drills_and_replies_with_feature_result() {
         json!({"position": [50, 30, 20], "diameter": 3, "type": "countersink", "cs_diameter": 6, "cs_angle": "", "head_clearance": 1,
                "depth": 8, "body_names": ["Plate"]}),
         json!({"position": [20, 30, 20], "diameter": 4, "type": "counterbore", "cb_diameter": 7, "cb_depth": 2, "far": "same"}),
-        json!({"position": [20, 30, 20], "diameter": 4, "type": "counterbore", "cb_diameter": 7, "cb_depth": 2, "cb_angle": "2 deg",
-               "far": {"type": "counterbore", "cb_diameter": 7, "cb_depth": 2, "cb_angle": 3}}),
         json!({"position": [40, 30, 20], "diameter": 4, "far": {"type": "countersink", "cs_diameter": 7, "cs_angle": "90 deg"}}),
-        json!({"position": [40, 10, 20], "diameter": 4, "depth": 8, "far": {"type": "recess", "diameter": "7 mm", "wall": 3}}),
         json!({"position": [15, 25, 20], "thread": "M6", "series": "iso_metric_coarse", "hand": "left", "thread_class": "6H",
                "thread_depth": 5, "depth": 8}),
         json!({"position": [45, 20, 20], "thread": "M10", "modeled": true, "ease_out": "short", "depth": 15, "thread_depth": 10}),
@@ -170,35 +166,6 @@ fn every_key_drills_and_replies_with_feature_result() {
     check(&spots, &json!({"sketch": "Spots", "diameter": 3}));
     check(&spots, &json!({"sketch": "Spots", "points": ids.clone(), "flip": false, "diameter": 3, "depth": 4}));
     check(&spots, &json!({"sketch": "Spots", "points": [ids[0].clone()], "single": true, "diameter": 3, "depth": 3}));
-}
-
-/// The far seat's angles may be left out as `null`, and its wall angle as blank text too, as the
-/// command takes them and as the near seat's schema says (#37694): the schema allows each, and strict
-/// drills it as the seat without the key.
-#[test]
-fn a_far_seats_angle_may_be_null_or_blank_as_the_command_takes_it() {
-    let input = input_schema_for::<HoleParams>();
-    let input = input.as_value();
-    let drilled = |far: Value| {
-        let mut s = plate(ParamCheck::Strict);
-        let p = json!({"position": [20, 30, 20], "diameter": 4, "far": far});
-        assert!(conforms(input, input, &p), "the schema refuses {p}");
-        s.execute("solid.hole", &p).unwrap_or_else(|e| panic!("{p}: {e}"));
-        plate_volume(&s)
-    };
-    let seat = |angle: Option<Value>, bore: bool| {
-        let mut far =
-            if bore { json!({"type": "counterbore", "cb_diameter": 7, "cb_depth": 2}) } else { json!({"type": "countersink", "cs_diameter": 7}) };
-        if let Some(angle) = angle {
-            far[if bore { "cb_angle" } else { "cs_angle" }] = angle;
-        }
-        far
-    };
-    let (straight, sunk) = (drilled(seat(None, true)), drilled(seat(None, false)));
-    for left_out in [Value::Null, json!(""), json!(" ")] {
-        assert_eq!(drilled(seat(Some(left_out.clone()), true)), straight, "{left_out}");
-    }
-    assert_eq!(drilled(seat(Some(Value::Null), false)), sunk);
 }
 
 /// A design saved by 0.62.0 with a hole (`hole-run-on-every-body-0.62.0.sc`) opens in a strict
