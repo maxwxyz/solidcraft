@@ -29,7 +29,11 @@ Linux, `--profile ci`, auf genau diesem Stand:
 - Engine: 679 Tests zu Anmerkungen am Modell, Notizen, Rückgängig und Übernahme gerechneter Entwürfe bestehen, 2 übersprungen.
 - Clippy mit Warnungen als Fehler ist für `solidcraft-engine` und `solidcraft-ui-egui` mit allen Zielen sauber.
 - `cargo fmt` für die geänderten Dateien und `cargo xtask` lists, layers, app-geometry, mesh-decisions, ui-containers, ui-modules, maths-copies und skills bestehen.
-- Die Gegenprobe (Tests ohne die Korrekturen) läuft noch; das Ergebnis trage ich hier nach.
+- Gegenprobe: Drei der Korrekturen einzeln herausgenommen, die Tests gelassen. Jeder Test schlägt an seiner Stelle fehl:
+  - ohne den Vergleich in `holds` stehen die beiden Ebenen nach der Bearbeitung bei y = 70 mm und y = 0 mm, erwartet sind 70 und 70, also genau der gemeldete Fehler,
+  - ohne das Mitzählen ist die Zahl der behaltenen Teile 0, erwartet ist 1,
+  - ohne die Übernahme von `callout_edits` meldet der Engine-Test die Bearbeitung auf der Kopie.
+  Für den Test der verspäteten Lieferung gibt es keine Gegenprobe, dort ist nur der Test geändert.
 
 ## Was nicht lief
 
