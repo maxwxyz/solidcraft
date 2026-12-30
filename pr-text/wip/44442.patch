@@ -31,7 +31,7 @@ index 8a71712b5f..34e5befd95 100644
          let draft = RibDraft { top: RibTop { kept: kept.rounded, ..top }, ..draft };
          tools.push(if *normal {
 diff --git a/crates/engine/src/cmd/features_more_tests.rs b/crates/engine/src/cmd/features_more_tests.rs
-index b599ee3bad..32a610025c 100644
+index b599ee3bad..af1b76f555 100644
 --- a/crates/engine/src/cmd/features_more_tests.rs
 +++ b/crates/engine/src/cmd/features_more_tests.rs
 @@ -2488,6 +2488,66 @@ fn a_rib_along_an_arc_has_its_top_rounded_all_along() {
@@ -50,7 +50,7 @@ index b599ee3bad..32a610025c 100644
 +    run(&mut s, "sketch.finish", json!({}));
 +    run(&mut s, "solid.rib", json!({"sketch": "R", "curves": ["a1"], "thickness": 4, "direction": "normal"}));
 +    let wall = |radius: Option<f64>| {
-+        let mut doc = s.doc.clone();
++        let mut doc = solidcraft_doc::Document::clone(&s.doc);
 +        let rib = doc.features.iter_mut().find_map(|f| match &mut f.kind {
 +            solidcraft_doc::FeatureKind::Rib { whole_curves, top_radius, .. } => Some((whole_curves, top_radius)),
 +            _ => None,
@@ -192,19 +192,20 @@ index ef1e8f0a3e..f19276d4d7 100644
      ///
      /// # Errors
 diff --git a/crates/kernel/src/wall_top.rs b/crates/kernel/src/wall_top.rs
-index f0b329b305..83d29d08d8 100644
+index f0b329b305..4814a56cbf 100644
 --- a/crates/kernel/src/wall_top.rs
 +++ b/crates/kernel/src/wall_top.rs
-@@ -2,7 +2,7 @@
+@@ -2,7 +2,8 @@
  //! solids the wall is built against, and the radius that rounds the top from side to side
  //! ([`cad_geom::wall_top`]), asked of the kernel that holds each body.
  
 -use cad_geom::wall_top::{TopEdgeRun, TopLine, full_round_radii, top_edge_lie};
++use cad_geom::vec_geom::Vec3Geom;
 +use cad_geom::wall_top::{TopEdgeRun, TopLine, full_round_radii, stretches, top_edge_lie};
  use solidcraft_kernel_api::eval::{CurveEval, RecordEval};
  use solidcraft_kernel_api::record::Vec3;
  
-@@ -22,8 +22,8 @@ pub struct TopEdge {
+@@ -22,8 +23,8 @@ pub struct TopEdge {
      pub lie: TopEdgeLie,
  }
  
@@ -215,7 +216,7 @@ index f0b329b305..83d29d08d8 100644
  
  /// The points at the given places of `edge`, from 0 at its start to 1 at its end.
  fn points_on(wall: &Body, edge: usize, places: impl Iterator<Item = f64>) -> Result<Vec<Vec3>> {
-@@ -34,6 +34,27 @@ fn points_on(wall: &Body, edge: usize, places: impl Iterator<Item = f64>) -> Res
+@@ -34,6 +35,27 @@ fn points_on(wall: &Body, edge: usize, places: impl Iterator<Item = f64>) -> Res
      places.map(|at| curve.point(from + (to - from) * at).ok_or_else(unread)).collect()
  }
  
@@ -243,7 +244,7 @@ index f0b329b305..83d29d08d8 100644
  /// The edges of `wall` between its faces `sides` and `top`, each with how it lies to `solids`
  /// within `step` of it ([`TopEdgeLie`]). Mesh and surface bodies among `solids` are passed over.
  ///
-@@ -56,7 +77,7 @@ pub fn wall_top_edges(wall: &Body, sides: &[usize], top: &[usize], solids: &[&Bo
+@@ -56,7 +78,7 @@ pub fn wall_top_edges(wall: &Body, sides: &[usize], top: &[usize], solids: &[&Bo
              let [from, to] = ends.as_slice() else { continue };
              TopEdgeRun::Straight { ends: [*from, *to], normals: [up.value.into(), out.value.into()] }
          } else {
