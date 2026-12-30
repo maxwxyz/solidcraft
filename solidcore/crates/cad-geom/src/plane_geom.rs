@@ -497,8 +497,8 @@ pub enum PlanesLie {
 }
 
 /// How plane `b` lies to `a`. They are parallel within 1e-6 rad and one plane where the origin of
-/// `b` is within 1e-6 of `a`, relative to how far apart the origins are: a turn that small moves
-/// it so far.
+/// `b` is within 1e-6 of `a`, and as much further as the angle they do have moves it over the way
+/// from one origin to the other. How far apart the origins of parallel planes are doesn't matter.
 #[must_use]
 pub fn planes_lie(a: &Plane, b: &Plane) -> PlanesLie {
     let (m, n) = (a.normal(), b.normal());
@@ -507,7 +507,10 @@ pub fn planes_lie(a: &Plane, b: &Plane) -> PlanesLie {
         return PlanesLie::Tilted(angle);
     }
     let gap = a.height(b.origin).abs();
-    if gap > 1e-6 * (1.0 + (b.origin - a.origin).len()) {
+    let turned = angle * (b.origin - a.origin).len();
+    // What rounding moves a point that far from zero.
+    let rounded = 1e-15 * (a.origin.len() + b.origin.len());
+    if gap > 1e-6 + turned + rounded {
         PlanesLie::Apart(gap)
     } else {
         PlanesLie::Together
@@ -1798,6 +1801,17 @@ mod planes_lie_tests {
             };
             assert!((gap - f64::abs(d)).abs() < 1e-9, "{gap}");
         }
+        // Half a millimetre is as far apart a kilometre off, and there is one plane there still.
+        let far = Plane {
+            origin: plane.to_world(Vec2::new(6e5, -8e5)),
+            ..plane
+        };
+        assert_eq!(planes_lie(&plane, &far), PlanesLie::Together);
+        assert_eq!(planes_lie(&far, &plane.turned(1.0)), PlanesLie::Together);
+        let PlanesLie::Apart(gap) = planes_lie(&plane, &far.offset(0.5)) else {
+            panic!()
+        };
+        assert!((gap - 0.5).abs() < 1e-8, "{gap}");
         let (n, t) = (plane.normal(), 1e-3_f64);
         let tilted = Plane::new(
             plane.origin,

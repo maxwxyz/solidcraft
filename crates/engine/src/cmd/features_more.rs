@@ -330,8 +330,9 @@ fn curves_param(p: &Value, cmd: &str) -> Result<Vec<String>> {
 }
 
 /// The sketch and the curves of a Rib's or a Web's walls. A Web takes curves of further sketches too
-/// (#36495), each entry a `{sketch, curve}`. With none of the sketch it names, the first sketch an
-/// entry names is the Web's own: the one whose normal decides a side the part leaves open.
+/// (#36495), each entry a `{sketch, curve}`. The Web's own sketch, whose normal decides a side the
+/// part leaves open, is the one `sketch` names, or the first curve's where that gives no curve or is
+/// left out.
 fn wall_curves(s: &Session, p: &Value, cmd: &str, web: bool) -> Result<(u64, Vec<String>, Vec<WebSketch>)> {
     let Some(entries) = p.get("curves").and_then(Value::as_array).filter(|list| list.iter().any(Value::is_object)) else {
         return Ok((feature_sketch(s, p, cmd)?, curves_param(p, cmd)?, Vec::new()));
@@ -342,29 +343,28 @@ fn wall_curves(s: &Session, p: &Value, cmd: &str, web: bool) -> Result<(u64, Vec
     if !web {
         return Err(bad(cmd, "a rib is one wall along the curves of one sketch: give curve ids, or use solid.web for curves of several sketches"));
     }
-    let mut own = feature_sketch(s, p, cmd)?;
-    let mut curves = Vec::new();
+    let given = p.get("sketch").map(|_| feature_sketch(s, p, cmd)).transpose()?;
     let mut others: Vec<WebSketch> = Vec::new();
     for entry in entries {
         let (sketch, curve) = match entry {
-            Value::String(id) => (own, id.as_str()),
+            Value::String(id) => (given.map_or_else(|| feature_sketch(s, p, cmd), Ok)?, id.as_str()),
             _ => {
                 let curve = entry.get("curve").and_then(Value::as_str).ok_or_else(|| bad(cmd, crate::schema::features_more::WEB_CURVE_MESSAGE))?;
                 (super::features::sketch_id(s, entry.get("sketch"), cmd, "curve's sketch")?, curve)
             }
         };
-        if sketch == own {
-            curves.push(curve.to_string());
-        } else if let Some(other) = others.iter_mut().find(|o| o.sketch.0 == sketch) {
+        if let Some(other) = others.iter_mut().find(|o| o.sketch.0 == sketch) {
             other.curves.push(curve.to_string());
         } else {
             others.push(WebSketch { sketch: SketchId(sketch), curves: vec![curve.to_string()], number: 0 });
         }
     }
-    if curves.is_empty() && !others.is_empty() {
-        let first = others.remove(0);
-        (own, curves) = (first.sketch.0, first.curves);
+    // The list has an entry, so there is a first sketch.
+    let at = others.iter().position(|o| Some(o.sketch.0) == given).unwrap_or(0);
+    if others.is_empty() {
+        return Err(bad(cmd, "`curves` must list 1…1000 sketch curve ids"));
     }
+    let WebSketch { sketch: SketchId(own), curves, .. } = others.remove(at);
     for (other, number) in others.iter_mut().zip(1..) {
         other.number = number;
     }
@@ -490,6 +490,7 @@ fn rib_like(s: &mut Session, p: &Value, cmd: &str, web: bool) -> Result<Value> {
             sketch: SketchId(sketch),
             curves,
             other_sketches,
+            last_sketch_number: 0,
             thickness,
             depth,
             fillet,

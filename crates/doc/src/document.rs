@@ -3134,6 +3134,10 @@ pub enum FeatureKind {
         /// Web: curves of further sketches on the plane of `sketch` (#36495).
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         other_sketches: Vec<crate::WebSketch>,
+        /// The highest number a Web has given a further sketch, where `other_sketches` no longer has
+        /// it: the next one gets another, so no pick on a wall taken out finds a new one. Else 0.
+        #[serde(default, skip_serializing_if = "is_zero_u32")]
+        last_sketch_number: u32,
         #[walk(length = "Thickness")]
         thickness: Expr,
         /// Depth from the curves; `None` = to the next face of the body.

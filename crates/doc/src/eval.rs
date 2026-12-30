@@ -9036,13 +9036,18 @@ impl PlacementReads {
     }
 
     /// The sketches Web `f` takes walls from in components other than its own sketch's: each is moved
-    /// into that sketch's frame.
-    fn web_sketches(&mut self, doc: &Document, f: &Feature) {
+    /// into that sketch's frame, so where it lies there is hashed, also for a sketch in the component
+    /// of the feature that reads it.
+    fn web_sketches(&mut self, doc: &Document, f: &Feature, h: &mut impl Hasher) {
         let numbers = f.kind.web_sketch_numbers();
         let Some(((_, own), others)) = numbers.split_first() else { return };
         let of = |id: u64| doc.feature(id).map(|s| s.component);
+        let frame = |id: u64| doc.component_transform(of(id).unwrap_or(0));
         for (_, other) in others.iter().filter(|(_, other)| of(other.0) != of(own.0)) {
             self.sketch(doc, other.0);
+            if let Some(inverse) = crate::mat_inverse(&frame(own.0)) {
+                hash_placement(&crate::mat_mul(&inverse, &frame(other.0)), h);
+            }
         }
     }
 
@@ -12639,7 +12644,7 @@ fn stored_placement_digest(doc: &Document, f: &Feature, st: Option<&ModelState>,
                     }
                 }
                 let Some(frame) = tools_component(doc, src).map(|c| doc.component_transform(c)) else { continue };
-                reads.web_sketches(doc, src);
+                reads.web_sketches(doc, src, &mut h);
                 let mut each = PlacementReads::default();
                 match (st, crate::mat_inverse(&frame)) {
                     (Some(st), Some(inverse)) => {
@@ -12718,7 +12723,7 @@ fn stored_placement_digest(doc: &Document, f: &Feature, st: Option<&ModelState>,
         // And a rib, which is built against the bodies where its sketch is drawn (#17655).
         FeatureKind::Rib { sketch, .. } => {
             frame = doc.feature(sketch.0).map(|s| doc.component_transform(s.component));
-            reads.web_sketches(doc, f);
+            reads.web_sketches(doc, f, &mut h);
             reads.drawn_targets(st, f);
         }
         // And an emboss with no picked face, whose tools are built where its sketch is drawn. It

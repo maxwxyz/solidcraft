@@ -143,7 +143,8 @@ pub(super) fn rib_pull<'de, D: Deserializer<'de>>(d: D) -> Result<Option<AxisDir
 pub struct RibParams {
     #[serde(default, deserialize_with = "present")]
     pub operation: Option<RibOperationParam>,
-    /// The sketch, by id or name. Default: the active sketch, else the last one.
+    /// The sketch, by id or name. Default: the one the first of `curves` names, else the active
+    /// sketch, else the last one.
     #[serde(default, deserialize_with = "present")]
     #[schemars(with = "IdOrName")]
     pub sketch: Option<IdOrName>,

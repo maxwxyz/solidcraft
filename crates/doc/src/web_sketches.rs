@@ -194,18 +194,25 @@ impl FeatureKind {
 
     /// An edit of the Web `was` into this one, which counts its sketches anew: each sketch both have
     /// keeps its number, and the Web's own sketch stays its own while it still gives a curve. The
-    /// faces of a wall then keep their names, whichever curve was picked first or taken out.
+    /// faces of a wall then keep their names, whichever curve was picked first or taken out. Of a Web
+    /// of several sketches that loses its own, none takes over the names its walls had: the first left
+    /// gives the plane, and its curves stay listed under its number. A number is not given twice.
     pub fn keep_web_sketches(&mut self, was: &FeatureKind) {
-        let FeatureKind::Rib { sketch: old, other_sketches: before, web: true, .. } = was else { return };
-        let FeatureKind::Rib { sketch, curves, other_sketches, web: true, .. } = self else { return };
+        let FeatureKind::Rib { sketch: old, other_sketches: before, last_sketch_number: last, web: true, .. } = was else { return };
+        let FeatureKind::Rib { sketch, curves, other_sketches, last_sketch_number, web: true, .. } = self else { return };
         if sketch != old
             && let Some(own) = other_sketches.iter_mut().find(|o| o.sketch == *old)
         {
             std::mem::swap(sketch, &mut own.sketch);
             std::mem::swap(curves, &mut own.curves);
         }
-        let mut next = before.iter().map(|o| o.number).max().unwrap_or(0);
-        for other in other_sketches {
+        // The walls of `old` are named without a number, unless it lost that place before.
+        let unnumbered = !before.iter().any(|o| o.sketch == *old);
+        if !before.is_empty() && !(unnumbered && sketch == old) && !curves.is_empty() {
+            other_sketches.insert(0, WebSketch { sketch: *sketch, curves: std::mem::take(curves), number: 0 });
+        }
+        let mut next = before.iter().map(|o| o.number).max().unwrap_or(0).max(*last);
+        for other in other_sketches.iter_mut() {
             other.number = match before.iter().find(|o| o.sketch == other.sketch) {
                 Some(kept) => kept.number,
                 None => {
@@ -214,6 +221,8 @@ impl FeatureKind {
                 }
             };
         }
+        // Saved only where the numbers left don't show it.
+        *last_sketch_number = if other_sketches.iter().any(|o| o.number == next) { 0 } else { next };
     }
 }
 
@@ -244,6 +253,27 @@ mod tests {
         let mut now = web(5, &["l2"], &[(7, &["l1"], 1), (2, &["l1"], 2)]);
         now.keep_web_sketches(&was);
         assert_eq!(now, web(2, &["l1"], &[(7, &["l1"], 3), (5, &["l2"], 2)]));
+    }
+
+    /// Sketch 2 is taken out: 3 keeps its number and 2 the names its walls had, also when it comes back
+    /// and when 3 is all there is. The number of a sketch taken out is not given to the next one.
+    #[test]
+    fn no_sketch_of_an_edited_web_takes_the_names_of_one_taken_out() {
+        let edited = |was: &FeatureKind, mut now: FeatureKind| {
+            now.keep_web_sketches(was);
+            now
+        };
+        let alone = edited(&web(2, &["l1"], &[(3, &["l1"], 1)]), web(3, &["l1"], &[]));
+        assert_eq!(alone, web(3, &[], &[(3, &["l1"], 1)]));
+        assert_eq!(edited(&alone, web(3, &["l1", "l2"], &[])), web(3, &[], &[(3, &["l1", "l2"], 1)]));
+        assert_eq!(edited(&alone, web(2, &["l1"], &[(3, &["l1"], 1)])), web(3, &[], &[(3, &["l1"], 1), (2, &["l1"], 2)]));
+
+        let own = edited(&web(2, &["l1"], &[(3, &["l1"], 1)]), web(2, &["l1"], &[]));
+        let FeatureKind::Rib { other_sketches, last_sketch_number, .. } = &own else { panic!() };
+        assert_eq!((other_sketches.len(), *last_sketch_number), (0, 1));
+        assert_eq!(edited(&own, web(2, &["l1"], &[(5, &["l1"], 1)])), web(2, &["l1"], &[(5, &["l1"], 2)]));
+        // A Web of one sketch given another keeps its names, as it always has.
+        assert_eq!(edited(&web(2, &["l1"], &[]), web(3, &["l1"], &[])), web(3, &["l1"], &[]));
     }
 
     #[test]

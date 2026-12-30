@@ -2344,6 +2344,81 @@ fn a_web_follows_a_sketch_of_another_component() {
     assert!(web_error(&s).contains("lies 5 mm away"), "{}", web_error(&s));
 }
 
+/// `Inner` and a plate are in a component 15 mm up, `Long` is in the root, as the Web is. The component
+/// moved 10 along x takes the plate and `Inner`'s wall, to x = 60, and leaves `Long`'s from x = 10 to
+/// 90: the plate then starts at x = 10, so both walls still stand on it and cross.
+#[test]
+fn a_web_whose_first_sketch_moves_leaves_the_walls_of_the_others() {
+    use solidcraft_kernel::PointClass::{Inside, Outside};
+    let mut s = dividers(turned_plane());
+    let plate = s.doc.features[0].id;
+    run(&mut s, "timeline.delete", json!({"feature":plate}));
+    let part = run(&mut s, "component.create", json!({"name":"Part","grounded":false}));
+    run(&mut s, "solid.box", json!({"length":100,"width":60,"height":5,"corner":[0,0,-15],"body_name":"Base"}));
+    run(&mut s, "sketch.create", json!({"plane":"XY","name":"Inner"}));
+    run(&mut s, "sketch.line", json!({"points":[[50,10],[50,50]],"ids":["l1"]}));
+    run(&mut s, "sketch.finish", json!({}));
+    run(&mut s, "component.activate", json!({"component":0}));
+    run(&mut s, "occurrence.move", json!({"occurrence":part["occurrence"],"translate":[0,0,15]}));
+    run(
+        &mut s,
+        "solid.web",
+        json!({"sketch":"Inner","curves":["l1",{"sketch":"Long","curve":"l1"}],"direction":"normal","thickness":2,"participants":["Base"],"name":"Dividers"}),
+    );
+    let probes = [[50., 15.], [60., 15.], [11., 30.], [89., 30.], [95., 30.]].map(|[x, y]| Vec3::new(x, y, 10.));
+    let at = |s: &Session| s.world_state().unwrap().body("Base").unwrap().body.classify_points(&probes).unwrap();
+    assert_eq!(at(&s), [Inside, Outside, Inside, Inside, Outside]);
+    run(&mut s, "occurrence.move", json!({"occurrence":part["occurrence"],"translate":[10,0,0]}));
+    assert_eq!(web_error(&s), "");
+    assert_eq!(at(&s), [Outside, Inside, Inside, Inside, Outside]);
+    assert!(rel(body_volume(&s, "Base"), 30_000. + 2360.) < 1e-8);
+}
+
+/// A plane on the wall along `Long`, at y = 31, has nothing to lie on once the Web takes the curve of
+/// `Cross` alone: that wall, along x = 50, keeps the names it had and takes none of `Long`'s.
+#[test]
+fn a_pick_on_a_wall_taken_out_of_a_web_finds_none_of_the_others() {
+    let mut s = dividers(turned_plane());
+    run(&mut s, "solid.web", dividing_web());
+    for (name, face) in [("OnLong", [20, 31, 10]), ("OnCross", [51, 15, 10])] {
+        run(&mut s, "construct.plane.offset", json!({"base":{"face":face},"offset":0,"name":name}));
+    }
+    let failed = |s: &Session, name: &str| {
+        let id = s.doc.find_feature(name).unwrap().id;
+        s.model.results.iter().find(|r| r.id == id).is_some_and(|r| r.error.is_some())
+    };
+    assert!(!failed(&s, "OnLong") && !failed(&s, "OnCross"));
+    let mut rest = dividing_web();
+    rest["sketch"] = json!("Cross");
+    rest["curves"] = json!(["l1"]);
+    run(&mut s, "timeline.redefine", json!({"feature":"Dividers","command":"solid.web","params":rest}));
+    assert!(rel(body_volume(&s, "Walls"), 800.) < 1e-8);
+    assert!(failed(&s, "OnLong") && !failed(&s, "OnCross"));
+    // The same after `Long` is given back: its walls are new ones.
+    run(&mut s, "timeline.redefine", json!({"feature":"Dividers","command":"solid.web","params":dividing_web()}));
+    assert!(rel(body_volume(&s, "Walls"), 2360.) < 1e-8);
+    assert!(failed(&s, "OnLong") && !failed(&s, "OnCross"));
+}
+
+/// Without `sketch` the first curve's decides, not the sketch made last: `Long` faces up, `Cross` down.
+#[test]
+fn a_web_without_a_sketch_named_goes_by_its_first_curve() {
+    use solidcraft_kernel::PointClass::{Inside, Outside};
+    for (first, second, up) in [("Long", "Cross", true), ("Cross", "Long", false)] {
+        let mut s = dividers(facing_plane());
+        let plate = s.doc.features[0].id;
+        run(&mut s, "timeline.delete", json!({"feature":plate}));
+        let mut web = dividing_web();
+        web.as_object_mut().unwrap().remove("sketch");
+        web["curves"] = json!([{"sketch":first,"curve":"l1"},{"sketch":second,"curve":"l1"}]);
+        web["depth"] = json!(10);
+        run(&mut s, "solid.web", web);
+        let state = s.model.state();
+        let at = state.body("Walls").unwrap().body.classify_points(&[Vec3::new(20., 30., 20.), Vec3::new(20., 30., 10.)]).unwrap();
+        assert_eq!(at, if up { [Inside, Outside] } else { [Outside, Inside] }, "{first}");
+    }
+}
+
 /// An older build keeps the further sketches in the file and builds only the first one's walls: a model
 /// it saved is evaluated again. A Web of one sketch saves nothing new.
 #[test]
@@ -2358,6 +2433,9 @@ fn a_web_of_several_sketches_is_marked_in_the_saved_model() {
     assert!(solidcraft_doc::Model::adopt_from_another_build(&s.doc, &saved).is_ok());
     saved.records.as_object_mut().unwrap().remove("web_sketch_records");
     assert!(solidcraft_doc::Model::adopt_from_another_build(&s.doc, &saved).is_err());
+    // Opening such a design says that its bodies were built again and not compared.
+    let said = crate::cmd::open_saved_model::keep_saved_model(&mut Session::new((*s.doc).clone()), &saved);
+    assert!(said.iter().any(|line| line.contains("Webs of several sketches")), "{said:?}");
     let mut one = dividing_web();
     one["curves"] = json!(["l1"]);
     run(&mut s, "timeline.redefine", json!({"feature":"Dividers","command":"solid.web","params":one}));

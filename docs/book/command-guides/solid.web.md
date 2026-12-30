@@ -28,7 +28,7 @@ Add a grid of thin walls from several open sketch lines at once, each filled out
 
 Pick lines from as many sketches as you need, as long as the sketches lie on the same plane. Their axes may be turned and they may face opposite ways. Each wall follows its own sketch, and one Thickness and Depth covers them all. A sketch on another plane is refused, and the message says how far off or how tilted it is.
 
-Each wall grows toward the part. Where there is a part on both sides or on neither, the first sketch you picked from decides for all walls: Normal grows along that sketch's normal, and In plane grows to the left of each line as seen from the side that sketch faces.
+Each wall grows toward the part, whichever way its sketch faces. With a part on both sides, Normal takes the side where more of the line faces the part, and In plane the side where the part is nearer. Only where both sides are equal, or there is no part on either and you give a Depth, does the first sketch you picked from decide: Normal then grows along that sketch's normal, and In plane to the left of the line as seen from the side that sketch faces.
 
 If you delete one of the sketches, the Web stays and names the walls that lost their lines. Edit it and click OK to go on with the rest, or pick other lines.
 
