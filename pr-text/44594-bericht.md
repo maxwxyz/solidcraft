@@ -51,3 +51,66 @@ Er steht schon in `pr-text/36659-2.md` unter „Change“.
 - **Beiwerte kommen vom Anwender:** x und y, Tragzahl, beide Lebensdauerbeiwerte, Ausdehnung, Viskosität und E-Modul haben keine Vorgabe.
 - **PMI:** Maße aus einer STEP-Datei kommen heute nicht als Anmerkungen in den Entwurf zurück; der Import nennt sie in `pmi.not_read`. Der Test liest die Maße deshalb direkt aus der Datei und vergleicht sie mit den gemessenen Flächen. Der Rundlauf selbst ergibt dieselbe `basis` wie vor dem Export.
 - `basis` zählt jetzt auch gewählte Optionen. Ein `previous` aus 44429 gilt deshalb einmal als veraltet.
+
+# Nachtrag: fünf Hinweise des Bots zu Kopf `7765b3bafb`
+
+## Stand
+
+Ein Commit direkt auf `7765b3bafb28b052a73118ce446fac17c7d551d3`: `9007f5a5186701277ee27ad496779b1a2acd6c2b`
+
+Er ist über den Sitzungszweig `claude/trusting-keller-y506ht` erreichbar. Auf den PR-Zweig habe ich nicht gepusht, main ist nicht hineingemergt, auf GitHub ist nichts geschrieben. Alle fünf Hinweise treffen zu.
+
+## Die Hinweise
+
+1. **5096629446, Schmierfilm:** Trifft zu; der Film war zu dick angesetzt, weil die Grenze 0,7 für die Exzentrizität des kurzen Modells gilt, die volle Gleichung die Welle dort aber schon bei 0,752 sieht. Er wird jetzt durch 1,25 statt durch 1,2 geteilt.
+2. **5096629416, leeres `bushing`:** Trifft zu; `basis` zählt jetzt auch, ob `bushing`, `clearance` und `film` verlangt sind. Gleiche getippte und gemessene Maße gelten weiter gleich.
+3. **5096629435, verschwindende Länge:** Trifft zu; ein Abschnitt, dessen Ende nicht hinter seinem Anfang liegt, wird mit Namen des Feldes abgelehnt.
+4. **5096629421, unendliche angepasste Lebensdauer:** Trifft zu; sie wird mit `too_large` abgelehnt, ebenso eine, die auf 0 abrundet.
+5. **5096629426, Überlauf der Stunden:** Trifft zu; die Million wird erst zuletzt multipliziert. Das Beispiel ergibt jetzt 1,67e298 h.
+
+## Herleitung zu Hinweis 1
+
+Bei gleicher Last sieht das kurze Modell die Welle bei `s`, die volle Gleichung bei `e`. Der Film kommt um `(1 − s)/(1 − e) − 1` zu dick heraus. Der Wert wächst mit der Länge der Buchse und mit der Last. Er ist deshalb dort am größten, wo beide Grenzen erreicht sind, bei halber Durchmesserlänge und `s` = 0,7. Die volle Gleichung ergibt dort:
+
+| Gitter | Verhältnis der Filme |
+|---|---|
+| 120 × 12 | 1,2129 |
+| 240 × 24 | 1,2117 |
+| 480 × 48 | 1,2115 |
+| 720 × 72 | 1,2115 |
+
+1,25 deckt das mit Abstand ab. Dass der Wert mit Länge und Last wächst, ist an vier Längen und je vier Stellen gerechnet, nicht allgemein bewiesen. Den Bereich enger zu fassen hätte Fälle abgelehnt, die sich mit dem größeren Abzug sicher beantworten lassen.
+
+Im Beispiel des Bots nennt die Antwort jetzt 0,01209 mm statt 0,0126 mm; die geforderten 0,01255 mm bestehen nicht mehr (`under_required`). Das prüft ein Test, dazu einer bis zur letzten Last, für die ein Film genannt wird. `docs/shaft-and-bushing.md`, `scope.rs` und das Schema sagen dasselbe.
+
+## Was lief
+
+- solidcore, `cad-geom`, `machine_elements`: 27 bestanden, 0 fehlgeschlagen.
+- Engine, Integrationstests `shaft_and_bushing` und `unit::schema::coverage_tests`: 44 bestanden, 0 fehlgeschlagen.
+- Engine, Bibliothekstests (`hostile_params_never_panic`, `params::`, `cmd::tests::`, `schema::`, `control_pending`): 472 bestanden, 0 fehlgeschlagen.
+- Clippy mit `-D warnings`: ohne Befund für `cad-geom` (alle Ziele) und für `solidcraft-engine` (Bibliothek und Integrationstests).
+- `cargo xtask` lists, layers, app-geometry, mesh-decisions, maths-copies und skills, die Formatierung der geänderten Dateien und `git diff --check`: ohne Befund.
+
+Nach diesen Läufen kam nur noch ein Satz in `docs/shaft-and-bushing.md` dazu (wann `basis` eine andere ist).
+
+## Was offen ist
+
+- Nicht gelaufen: das volle `cargo xtask ci`, `cargo fmt --check` über den ganzen Arbeitsbereich, die Tests der Oberfläche und des MCP-Servers, wasm und die Tabelle in der CLI. Den Wert 0,02 mm in der Tabelle hat der Integrationstest gemessen, nicht die CLI.
+- Der Commit liegt nicht auf dem PR-Zweig. Solange er dort fehlt, gilt Hinweis 1 für den PR weiter: Er lässt einen Film bestehen, den es nicht gibt.
+
+## Sätze der PR-Beschreibung, die sich mit dem Commit ändern
+
+1. Bisher: "This closed solution comes out up to a fifth too thick against a solution of the whole flow equation (a test does that comparison), so the value is given on the safe side."
+   Neu: "This closed solution comes out up to about 21 % too thick against a solution of the whole flow equation (a test does that comparison up to the last load a film is named for), so a fifth is taken off."
+2. Bisher: "and `basis` now covers choices such as `hypothesis` and `kind`."
+   Neu: "and `basis` now covers choices such as `hypothesis` and `kind`, and whether `bushing`, `clearance` and `film` were asked for."
+3. Bisher: "| half off centre: 0.05·(1 - 0.5)/1.2 | 0.020833 mm | the same |"
+   Neu: "| half off centre: 0.05·(1 - 0.5)/1.25 | 0.02 mm | the same |"
+4. Bisher: "14 new tests, and the bad-input test has 28 more calls."
+   Neu: "14 new tests, and the bad-input test has 30 more calls."
+5. Bisher: "26 tests of the formulas pass, 16 of them new here."
+   Neu: "27 tests of the formulas pass, 17 of them new here."
+
+In der Zeile zu den Testläufen werden aus 468 Tests 472. Der „head commit“ dort ist dann `9007f5a518`; nicht wiederholt wurden darauf die Tests des MCP-Servers und der Oberfläche, Clippy für `solidcraft-ui-egui` und wasm.
+
+`pr-text/36659-2.md` habe ich nicht geändert, damit der Text zum Stand des PR-Zweigs passt.
