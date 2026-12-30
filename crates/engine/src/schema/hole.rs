@@ -18,8 +18,7 @@ use serde_json::Value;
 
 use super::check::whole;
 use super::features::{ThreadRunoutParam, thread_series};
-use super::types::{AngleExpr, FeatureCommon, HoleToObject, IdOrName, LengthExpr, Point3, StringList, feature_common, present, whitespace_class};
-use crate::cmd::named_picks::{On, named_pick};
+use super::types::{AngleExpr, FeatureCommon, HoleToObject, IdOrName, LengthExpr, StringList, feature_common, present, whitespace_class};
 use crate::params;
 
 /// Drill holes: one at a point on a face of a body (`position`), or one at each point of a sketch
@@ -53,10 +52,7 @@ pub struct HoleParams {
     #[serde(default)]
     pub flip: Option<bool>,
     /// With one sketch point and no `flip`: a Single hole that follows the point, drilled into the
-    /// face there rather than square to the sketch. With a `position` on a face too, the point may
-    /// lie off that face (a sketch on another plane, a projected circle centre): the hole goes
-    /// where the point, moved along the face's normal (or `direction`), meets the face, and
-    /// follows both the point and the face. Default: false.
+    /// face there rather than square to the sketch. Default: false.
     #[serde(default)]
     pub single: Option<bool>,
     #[serde(default)]
@@ -103,8 +99,8 @@ pub struct HoleParams {
     #[schemars(schema_with = "blank_or_length_schema")]
     pub depth: Option<LengthExpr>,
     #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
-    #[schemars(with = "HoleTo")]
-    pub to: Option<HoleTo>,
+    #[schemars(with = "HoleToObject")]
+    pub to: Option<HoleToObject>,
     #[serde(default, deserialize_with = "measure_from")]
     #[schemars(schema_with = "measure_from_schema")]
     pub measure_from: Option<String>,
@@ -113,8 +109,7 @@ pub struct HoleParams {
     /// circle or arc edge, `{circle: [x, y, z], offset?: [x, y]}` (lengths): the centre goes on
     /// the circle's centre, put on the hole's face, moved by the offset square to the circle's
     /// axis (X along world X projected, else world Y), and follows the edge. With a numeric
-    /// `position` only, not with `measure_from: "position"`. An edge or circle picked before a
-    /// change that moved it goes by its name: `{point: [x, y, z], edge: name, body: name}`.
+    /// `position` only, not with `measure_from: "position"`.
     #[serde(default)]
     #[schemars(with = "Option<Vec<serde_json::Value>>")]
     pub references: Option<Value>,
@@ -134,6 +129,13 @@ pub struct HoleParams {
     /// unless `head` sizes it.
     #[serde(default)]
     pub cb_depth: Option<LengthExpr>,
+    /// Counterbore only: how far its wall leans out from the hole's axis, from 0 to 89° (e.g. 2 deg,
+    /// so that a moulded part comes out of its mould). `cb_diameter` is then the seat's at the floor,
+    /// which stays flat, and the mouth is 2 · `cb_depth` · tan(`cb_angle`) wider. Default: 0, a
+    /// straight wall. Blank text is the same as left out.
+    #[serde(default, deserialize_with = "blank_or_angle")]
+    #[schemars(schema_with = "blank_or_angle_schema")]
+    pub cb_angle: Option<AngleExpr>,
     /// Counterbore only: two 3D-printing bridge layers this thick below its floor, a slot along X
     /// then a square (e.g. 0.2 mm).
     #[serde(default)]
@@ -233,11 +235,6 @@ impl<'de> Deserialize<'de> for HolePosition {
                 }
             }
             _ if params::vec3(&v).is_some() => Ok(HolePosition(v)),
-            _ if let Some(pick) = named_pick(&v) => match pick {
-                Ok(pick) if pick.on == On::Face => Ok(HolePosition(v)),
-                Ok(_) => Err(D::Error::custom(whole("`position` must be a place on a face"))),
-                Err(why) => Err(D::Error::custom(whole(format!("`position`: {why}")))),
-            },
             _ => Err(D::Error::custom(whole("`position` must be [x, y, z], numbers or length expressions (or give `sketch` and `points`)"))),
         }
     }
@@ -251,56 +248,12 @@ impl JsonSchema for HolePosition {
         let length = generator.subschema_for::<LengthExpr>();
         let c = json_schema!({"type": "number", "exclusiveMinimum": -1e9, "exclusiveMaximum": 1e9});
         json_schema!({
-            "description": "Where the hole starts, in mm: a point on a face of a body, as [x, y, z] of numbers or length expressions the hole follows (or {\"x\", \"y\", \"z\"} of numbers). The hole starts at that face and its depths are measured from it; material above it is left standing. A point off the part with a `direction` and a `depth` or `to` moves along the direction to the first face it meets (the reply's `note` says how far); a point on no face is otherwise refused. A place picked before a change of the design that moved its face goes by the face's name, {\"point\", \"face\", \"body\"}: the hole starts straight across from it on the face as it is now. Required unless `sketch` gives the points.",
+            "description": "Where the hole starts, in mm: a point on a face of a body, as [x, y, z] of numbers or length expressions the hole follows (or {\"x\", \"y\", \"z\"} of numbers). The hole starts at that face and its depths are measured from it; material above it is left standing. A point off the part with a `direction` and a `depth` or `to` moves along the direction to the first face it meets (the reply's `note` says how far); a point on no face is otherwise refused. Required unless `sketch` gives the points.",
             "anyOf": [
                 {"type": "array", "items": length, "minItems": 3, "maxItems": 3},
-                {"type": "object", "properties": {"x": c, "y": c, "z": c}, "required": ["x", "y", "z"]},
-                named_schema(generator, "face")
+                {"type": "object", "properties": {"x": c, "y": c, "z": c}, "required": ["x", "y", "z"]}
             ]
         })
-    }
-}
-
-/// A place on the face, edge or vertex that `key` names, as [`named_pick`] reads it.
-fn named_schema(generator: &mut SchemaGenerator, key: &str) -> Schema {
-    let point = generator.subschema_for::<Point3>();
-    let name = json_schema!({"type": "string", "minLength": 1, "maxLength": 512});
-    json_schema!({
-        "type": "object",
-        "properties": {"point": point, key: name, "body": name},
-        "required": ["point", key, "body"],
-        "additionalProperties": false,
-        "description": "A place picked before a change of the design that moved what it lies on, by that one's name (as `model.faces` lists a face) and its body's: the place goes with it."
-    })
-}
-
-/// Hole's `to`: a [`HoleToObject`], or a place on a named face, edge or vertex, as [`named_pick`]
-/// reads it. Kept as given, for the handler.
-#[derive(Clone, Debug, PartialEq)]
-pub struct HoleTo(pub Value);
-
-impl<'de> Deserialize<'de> for HoleTo {
-    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        let v = Value::deserialize(d)?;
-        match named_pick(&v) {
-            Some(Ok(_)) => Ok(HoleTo(v)),
-            Some(Err(why)) => Err(D::Error::custom(whole(format!("`to`: {why}")))),
-            None => HoleToObject::deserialize(v).map(|HoleToObject(v)| HoleTo(v)).map_err(D::Error::custom),
-        }
-    }
-}
-
-impl JsonSchema for HoleTo {
-    fn schema_name() -> Cow<'static, str> {
-        "HoleTo".into()
-    }
-    fn inline_schema() -> bool {
-        true
-    }
-    fn json_schema(generator: &mut SchemaGenerator) -> Schema {
-        let object = generator.subschema_for::<HoleToObject>();
-        let [face, edge, vertex] = ["face", "edge", "vertex"].map(|key| named_schema(generator, key));
-        json_schema!({"anyOf": [object, face, edge, vertex]})
     }
 }
 
@@ -391,7 +344,7 @@ fn hole_type<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error
 
 fn hole_type_schema(_: &mut SchemaGenerator) -> Schema {
     json_schema!({
-        "description": "simple; drilled (with a drill point, `tip_angle`); counterbore (`cb_diameter`, `cb_depth`, `bridge`); countersink (`cs_diameter`, `cs_angle`, `head_clearance`). Default: counterbore or countersink as `head` needs, else simple.",
+        "description": "simple; drilled (with a drill point, `tip_angle`); counterbore (`cb_diameter`, `cb_depth`, `cb_angle`, `bridge`); countersink (`cs_diameter`, `cs_angle`, `head_clearance`). Default: counterbore or countersink as `head` needs, else simple.",
         "type": ["string", "null"],
         "enum": ["simple", "drilled", "counterbore", "countersink", null]
     })
@@ -448,13 +401,14 @@ fn far_seat_schema(generator: &mut SchemaGenerator) -> Schema {
     let length = generator.subschema_for::<LengthExpr>();
     let angle = generator.subschema_for::<AngleExpr>();
     json_schema!({
-        "description": "A seat on the far side, cut into the face where the hole comes out of the part for the last time along its axis: {type: counterbore, cb_diameter, cb_depth}, {type: countersink, cs_diameter, cs_angle? (default 90 deg)}, or \"same\" for the hole's own counterbore or countersink. Needs through all, or a `depth` or `to` that ends on that face.",
+        "description": "A seat on the far side, cut into the face where the hole comes out of the part for the last time along its axis: {type: counterbore, cb_diameter, cb_depth, cb_angle? (its wall's, default 0)}, {type: countersink, cs_diameter, cs_angle? (default 90 deg)}, or \"same\" for the hole's own counterbore or countersink. Needs through all, or a `depth` or `to` that ends on that face.",
         "anyOf": [
             {"type": "string", "enum": ["same"]},
             {"type": "object", "properties": {
                 "type": {"type": "string", "enum": ["counterbore", "countersink"]},
                 "cb_diameter": length.clone(),
                 "cb_depth": length.clone(),
+                "cb_angle": angle.clone(),
                 "cs_diameter": length,
                 "cs_angle": angle
             }, "required": ["type"]},

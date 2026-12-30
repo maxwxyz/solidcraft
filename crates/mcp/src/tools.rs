@@ -1525,10 +1525,8 @@ impl Backend for DocumentScopedBackend<'_> {
         self.inner.set_cancel_flag(cancel);
     }
 
-    /// The design this call names, not the one the app shows: a checkpoint's bookmark, a rollback
-    /// and a picture's restore go by its id and revision.
     fn design_state(&mut self) -> Option<crate::backend::DesignState> {
-        self.inner.design_state_of(&self.document)
+        self.inner.design_state()
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -1540,12 +1538,8 @@ impl Backend for DocumentScopedBackend<'_> {
         self.inner.disconnect();
     }
 
-    /// In the design this call names, whose checkpoint ids and revision the restore goes by.
     fn take_internal_checkpoint(&mut self) -> Option<u64> {
-        if self.inner.in_process() {
-            return self.inner.take_internal_checkpoint();
-        }
-        crate::backend::held_checkpoint_by(|request| self.call("engine.execute", request))
+        self.inner.take_internal_checkpoint()
     }
 
     fn save_camera(&mut self) -> Option<Value> {
@@ -3656,7 +3650,6 @@ pub(crate) fn dry_run_refusal(id: &str, params: Option<&Value>) -> Option<String
             | "file.export_step"
             | "file.export_stl"
             | "file.export_3mf"
-            | "file.export_parts"
             | "file.export_obj"
             | "file.export_urdf"
             | "file.export_urdf_options"

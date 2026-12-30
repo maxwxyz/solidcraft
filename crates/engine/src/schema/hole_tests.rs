@@ -1,7 +1,5 @@
-use cad_values::Vec3;
 use serde_json::Value;
 use solidcraft_derive::json;
-use solidcraft_doc::naming;
 
 use super::HoleParams;
 use crate::Session;
@@ -31,6 +29,7 @@ fn schemas_and_the_key_check_agree() {
             "body_name",
             "body_names",
             "bridge",
+            "cb_angle",
             "cb_depth",
             "cb_diameter",
             "clearance",
@@ -137,13 +136,6 @@ fn every_key_drills_and_replies_with_feature_result() {
             assert!(plate_volume(&s) < before - 1e-6, "{p} drilled nothing");
         }
     };
-    let (face, edge) = {
-        let s = plate(ParamCheck::Off);
-        let st = s.model.state();
-        let b = st.body("Plate").unwrap_or_else(|| panic!("no Plate"));
-        let (edge, _) = b.body.nearest_edge(Vec3::new(30.0, 0.0, 0.0), 1e-6).ok().flatten().unwrap_or_else(|| panic!("no edge"));
-        (naming::face_names_at(&st, &[Vec3::new(20.0, 20.0, 20.0)]), naming::edge_names(b)[edge].clone())
-    };
     let calls = [
         json!({"position": [10, 10, 20], "diameter": 4, "depth": 5, "type": "drilled", "tip_angle": "118 deg", "name": "H",
                "targets": ["Plate"], "body": "Plate", "old_surface_start": false, "mirror_outward": false}),
@@ -156,6 +148,8 @@ fn every_key_drills_and_replies_with_feature_result() {
         json!({"position": [50, 30, 20], "diameter": 3, "type": "countersink", "cs_diameter": 6, "cs_angle": "", "head_clearance": 1,
                "depth": 8, "body_names": ["Plate"]}),
         json!({"position": [20, 30, 20], "diameter": 4, "type": "counterbore", "cb_diameter": 7, "cb_depth": 2, "far": "same"}),
+        json!({"position": [20, 30, 20], "diameter": 4, "type": "counterbore", "cb_diameter": 7, "cb_depth": 2, "cb_angle": "2 deg",
+               "far": {"type": "counterbore", "cb_diameter": 7, "cb_depth": 2, "cb_angle": 3}}),
         json!({"position": [40, 30, 20], "diameter": 4, "far": {"type": "countersink", "cs_diameter": 7, "cs_angle": "90 deg"}}),
         json!({"position": [15, 25, 20], "thread": "M6", "series": "iso_metric_coarse", "hand": "left", "thread_class": "6H",
                "thread_depth": 5, "depth": 8}),
@@ -164,8 +158,6 @@ fn every_key_drills_and_replies_with_feature_result() {
         json!({"position": [30, 10, 20], "diameter": 5, "depth": 4,
                "references": [{"edge": [0, 20, 20], "distance": 25}, {"edge": [25, 0, 20], "distance": 20}]}),
         json!({"position": [20, 20, 26], "direction": [0, 0, -1], "from_position": true, "diameter": 4, "depth": 11}),
-        json!({"position": {"point": [20, 20, 20], "face": face[0], "body": "Plate"}, "diameter": 4,
-               "to": {"point": [30, 0, 0], "edge": edge, "body": "Plate"}}),
     ];
     for p in &calls {
         check(&|| plate(ParamCheck::Off), p);

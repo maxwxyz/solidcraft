@@ -5,7 +5,6 @@
 
 use solidcore::heal::narrow_sides as kernel;
 use solidcore::math::Point3;
-use solidcore::topology::EdgeId;
 use solidcore_record::brep::Brep as Record;
 
 use crate::body::Body;
@@ -48,7 +47,7 @@ pub fn widened(
         return Ok(None);
     }
     let found = read_body("narrow_sides::widened", body, |k, b| {
-        let named = |e: EdgeId| refused.contains(&e.index());
+        let named = |e: solidcore::topology::EdgeId| refused.contains(&e.index());
         kernel::narrow_sides(k, b, &named, most).map(Some)
     })?;
     let Some(found) = found.filter(|sides| !sides.is_empty()) else {
@@ -57,7 +56,16 @@ pub fn widened(
     let mut out = record.clone();
     let mut sides = Vec::new();
     for side in found {
-        raise(&mut out, order, &side.edges);
+        for &(id, tolerance) in &side.edges {
+            for (e, _) in (out.edges.iter_mut().zip(&order.edges)).filter(|(_, i)| **i == id) {
+                e.tolerance = e.tolerance.max(kernel::stated(tolerance));
+                for v in e.vertices {
+                    if let Some(v) = out.vertices.get_mut(v as usize) {
+                        v.tolerance = v.tolerance.max(e.tolerance);
+                    }
+                }
+            }
+        }
         let Some(face) = order.faces.iter().position(|f| *f == side.face) else {
             return Ok(None);
         };
@@ -73,21 +81,6 @@ pub fn widened(
     Ok(Some((out, sides)))
 }
 
-/// Gives each of `edges` at least that tolerance in `record`, whose order is `order`, and its vertices
-/// at least the edge's.
-pub(crate) fn raise(record: &mut Record, order: &Order, edges: &[(EdgeId, f64)]) {
-    for &(id, tolerance) in edges {
-        for (e, _) in (record.edges.iter_mut().zip(&order.edges)).filter(|(_, i)| **i == id) {
-            e.tolerance = e.tolerance.max(kernel::stated(tolerance));
-            for v in e.vertices {
-                if let Some(v) = record.vertices.get_mut(v as usize) {
-                    v.tolerance = v.tolerance.max(e.tolerance);
-                }
-            }
-        }
-    }
-}
-
 /// Whether what the edges and vertices at each of `sides` hold in the healed `body` is proved clear of
 /// everything they do not bound (`solidcore::heal::narrow_sides::stay_clear`), on a copy of it.
 ///
@@ -95,19 +88,14 @@ pub(crate) fn raise(record: &mut Record, order: &Order, edges: &[(EdgeId, f64)])
 /// The kernel's (a cancel, no fuel).
 pub fn stay_clear(body: &Body, sides: &[NarrowSide]) -> Result<bool> {
     let places: Vec<_> = sides.iter().map(|s| (s.corners, s.tolerance)).collect();
-    clear_at(body, &places)
-}
-
-/// [`stay_clear`] at these places: where the corners were, and the tolerance the kernel holds there.
-pub(crate) fn clear_at(body: &Body, places: &[([Point3; 4], f64)]) -> Result<bool> {
     measure_body("narrow_sides::stay_clear", body, |k, b| {
-        kernel::stay_clear(k, b, places).map(Some)
+        kernel::stay_clear(k, b, &places).map(Some)
     })
     .map(|clear| clear == Some(true))
 }
 
 #[cfg(test)]
-pub(crate) mod tests {
+mod tests {
     use solidcore_record::brep::Surface;
     use solidcore_record::{Loop2, Plane, Region2, Vec2, Vec3};
 
@@ -117,27 +105,20 @@ pub(crate) mod tests {
     /// plane is then put `off` below its edges, their tolerances three times that; and the side's top
     /// and bottom edge.
     fn block(leg: f64, off: f64) -> (Record, usize, usize) {
-        let cut = [(20.0 - leg, 0.0), (20.0, leg)];
-        prism(
-            &[&[(0.0, 0.0)], &cut[..], &[(20.0, 10.0), (0.0, 10.0)]].concat(),
-            off,
-        )
-    }
-
-    /// [`block`] over any `outline` with a short side at (20, 0).
-    pub(crate) fn prism(outline: &[(f64, f64)], off: f64) -> (Record, usize, usize) {
+        let outline = [
+            (0.0, 0.0),
+            (20.0 - leg, 0.0),
+            (20.0, leg),
+            (20.0, 10.0),
+            (0.0, 10.0),
+        ];
         let plane = Plane {
             origin: Vec3::ZERO,
             x: Vec3::X,
             y: Vec3::Y,
         };
         let region = Region2 {
-            outer: Loop2::polygon(
-                &outline
-                    .iter()
-                    .map(|&(x, y)| Vec2::new(x, y))
-                    .collect::<Vec<_>>(),
-            ),
+            outer: Loop2::polygon(&outline.map(|(x, y)| Vec2::new(x, y))),
             holes: Vec::new(),
         };
         let made = crate::prism::extrude_planar_regions(&plane, &[region], 0.0, 5.0).unwrap();
@@ -150,14 +131,13 @@ pub(crate) mod tests {
                 v_axis,
             } = &mut f.surface
             {
-                let level = |a: &[f64; 3]| a[2].abs() < 1e-9;
-                if level(u_axis) && level(v_axis) && origin[2] > 4.0 {
+                if u_axis[2] == 0.0 && v_axis[2] == 0.0 && origin[2] > 4.0 {
                     origin[2] -= off;
                     top = Some(i);
                 }
             }
         }
-        let top = top.unwrap_or_else(|| panic!("no top plane: {:?}", record.faces));
+        let top = top.expect("a top plane");
         // as a file that states 0.001 mm: an edge may hold 990 times what its body does
         record.tolerance = 1e-3;
         for t in (record.edges.iter_mut().map(|e| &mut e.tolerance))

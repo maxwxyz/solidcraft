@@ -55,9 +55,6 @@ pub(super) enum OpenSplits {
     Joined,
     /// Takes them as they were picked.
     Apart,
-    /// As [`Self::Joined`], the body completed first past the open faces its hollow does not reach
-    /// ([`super::closed_short`]).
-    Completed,
 }
 
 /// An edge between two open faces on one surface, and the two faces.

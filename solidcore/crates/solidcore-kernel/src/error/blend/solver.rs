@@ -669,8 +669,6 @@ impl SolverFailure {
 }
 
 impl core::fmt::Display for SolverFailure {
-    #[cold]
-    #[inline(never)]
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         let end = |at_end: bool| if at_end { "end" } else { "start" };
         match self {

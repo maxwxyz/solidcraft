@@ -391,7 +391,7 @@ pub static COMMANDS: &[CommandSpec] = &[
         .contract(&HOLE_CONTRACT)
         .output(output_schema_for::<FeatureResult>)
         .params(concat!(
-            "position: [x,y,z] (numbers, or length expressions the hole follows) on a face of a body: the hole starts at that face, its depths are measured from it, and material above it (a body over it, a taller wall beside it) is left standing; an outside position with a direction and a depth or to moves along the direction to the first face hit, and depths including cb_depth are measured from that face (the reply says how far it moved); a position on no face is otherwise refused; or {point: [x,y,z], face: name, body: name}, a place picked on a named face before a change that moved it: the hole starts straight across from it on the face as it is now; from_position?: bool (default false; start at position itself, measuring depths from there, with no run-on above it; give a direction, and omit to; refused when position is already on a face) | sketch + points: [sketch point ids] (one hole each, perpendicular to the sketch, into the material on whichever side of the sketch plane it is) | sketch alone (every sketch point: standalone points and circle centres); ",
+            "position: [x,y,z] (numbers, or length expressions the hole follows) on a face of a body: the hole starts at that face, its depths are measured from it, and material above it (a body over it, a taller wall beside it) is left standing; an outside position with a direction and a depth or to moves along the direction to the first face hit, and depths including cb_depth are measured from that face (the reply says how far it moved); a position on no face is otherwise refused; from_position?: bool (default false; start at position itself, measuring depths from there, with no run-on above it; give a direction, and omit to; refused when position is already on a face) | sketch + points: [sketch point ids] (one hole each, perpendicular to the sketch, into the material on whichever side of the sketch plane it is) | sketch alone (every sketch point: standalone points and circle centres); ",
             "flip?: bool (sketch points: drill to the other side); ",
             "single?: bool (with one sketch point: a Single hole that follows the point, drilled into the face there); ",
             "direction?: [x,y,z], each a number or an expression with no unit (\"-sin(t)\") the hole follows as the parameters change (default: into the face, against its outward normal; where faces of several bodies meet there, the face of a body in `targets`; one that leaves the face is kept: the hole removes nothing and says so; ignored with sketch points unless single); ",
@@ -399,14 +399,14 @@ pub static COMMANDS: &[CommandSpec] = &[
             "allowance?: length expr (default none; may be negative: added to the diameter the hole has without it, the given one, the clearance's or the thread's drill, so one parameter can make every hole a printer's allowance larger while it stays an M3 clearance or tapped hole; a recess `head` sizes grows by it too, one given keeps its size; not with modeled); ",
             "head?: \"ISO 4762\" (socket head) | \"ISO 7380-1\" (button head) | \"ISO 10642\" (countersunk head) (with clearance: the recess the screw's head sits in. A cap screw's: a counterbore, so type defaults to counterbore; its diameter is the head's dk plus head_gap each side, its depth the head's k plus head_gap; a cb_diameter or cb_depth given keeps its value. A countersunk head's: a countersink, so type defaults to countersink; 90° unless cs_angle is given, its diameter the head's dk plus head_gap each side, so the head sits head_gap below the face; a cs_diameter given keeps its value; not with a clearance given as a text parameter, which the recess would not follow); ",
             "head_gap?: length (default 0.5 mm; an expression with parameters is kept, so the recess follows them); ",
-            "depth? (default through all; measured from the snapped entry face by default, not from `position`: the face it enters, or for a sketch point inside a body the sketch plane; with measure_from: \"position\", from `position` itself along the hole's axis) | to?: [x,y,z] (To Object: drill to that face or point; or {point: [x,y,z], face|edge|vertex: name, body: name}, a place picked there before a change that moved it), or a plane or point the hole follows when it moves: {plane: XY|name} or a plane's name (drills to where the hole's axis meets it; a plane the hole runs along is refused), {construct_point: name} or a sketch point {sketch, point} (drills level with it, along the axis); ",
+            "depth? (default through all; measured from the snapped entry face by default, not from `position`: the face it enters, or for a sketch point inside a body the sketch plane; with measure_from: \"position\", from `position` itself along the hole's axis) | to?: [x,y,z] (To Object: drill to that face or point), or a plane or point the hole follows when it moves: {plane: XY|name} or a plane's name (drills to where the hole's axis meets it; a plane the hole runs along is refused), {construct_point: name} or a sketch point {sketch, point} (drills level with it, along the axis); ",
             "measure_from?: \"entry_face\" (default) | \"position\" (where `depth`, `cb_depth` start: the face the hole enters, or the explicit `position` along the axis, which may then lie above the face (the depths reach that much less far into the material) or inside the body (that much further), with `direction` given for a position off every face; a depth that would end at or above the entry face is refused; `thread_depth` still counts from the wall's entry; with `to` the hole ends at the To Object and cb_depth is still measured from position; among several bodies the entry is the nearest face the axis meets from the position; not with `references`); ",
-            "references?: [{edge: [x,y,z] on a straight edge of the face, distance: expr}] (at most two; the centre goes that far from each edge's line, in the face's plane, and follows the edges; with a numeric position only), or [{circle: [x,y,z] on a circle or arc edge, offset?: [x,y] lengths}] (the only reference: the centre goes on the circle's centre, put on the hole's face (the circle may lie at another height), moved X and Y square to its axis (X along world X projected, else world Y), and follows the edge); edge and circle also take {point: [x,y,z], edge: name, body: name}; ",
+            "references?: [{edge: [x,y,z] on a straight edge of the face, distance: expr}] (at most two; the centre goes that far from each edge's line, in the face's plane, and follows the edges; with a numeric position only), or [{circle: [x,y,z] on a circle or arc edge, offset?: [x,y] lengths}] (the only reference: the centre goes on the circle's centre, put on the hole's face (the circle may lie at another height), moved X and Y square to its axis (X along world X projected, else world Y), and follows the edge); ",
             "type?: simple|drilled|counterbore|countersink; ",
             "tip_angle?; ",
-            "cb_diameter?, cb_depth? (measured from the same place as depth: the snapped entry face by default, `position` with measure_from), bridge?: length (counterbore: two 3D-printing bridge layers this thick below its floor, a slot along X then a square; e.g. 0.2 mm); ",
+            "cb_diameter?, cb_depth? (measured from the same place as depth: the snapped entry face by default, `position` with measure_from), cb_angle?: angle (counterbore: how far its wall leans out from the hole's axis, 0 to 89 deg, default 0: `cb_diameter` is then the seat's at the floor, which stays flat, and the mouth is 2 * cb_depth * tan(cb_angle) wider), bridge?: length (counterbore: two 3D-printing bridge layers this thick below its floor, a slot along X then a square; e.g. 0.2 mm); ",
             "cs_diameter?, cs_angle?, head_clearance?: length (countersink: cylindrical access pocket above the cone, from where the hole starts; e.g. 1 mm); ",
-            "far?: {type: counterbore, cb_diameter, cb_depth} | {type: countersink, cs_diameter, cs_angle? (default 90°)} | \"same\" (the type's own counterbore or countersink) (a seat on the far side, cut into the face where the hole comes out of the part for the last time along its axis; needs Through All, or a depth or `to` that ends on that face); ",
+            "far?: {type: counterbore, cb_diameter, cb_depth, cb_angle?} | {type: countersink, cs_diameter, cs_angle? (default 90°)} | \"same\" (the type's own counterbore or countersink) (a seat on the far side, cut into the face where the hole comes out of the part for the last time along its axis; needs Through All, or a depth or `to` that ends on that face); ",
             "thread?: the tapped thread's designation as the thread service reads it, of any of its series: \"M6\", \"M7x0.9\", \"1/4-20 UNC\", \"1/4-32 UNEF\", \"1/4-20 BSW\", \"G 1/4\", \"Rp 1/4\", \"Rc 1/4\", \"1/4-18 NPT\", \"Pg 9\", \"Tr20x4\", \"1/2-10 ACME\", or a custom thread off the standards' lists, \"Custom <d>x<P>x<angle>\" for a V (20 to 90 degrees) or \"Custom <symbol><d>x<P>\" for Tr, Acme, S, Butt or Square, in mm (\"Custom 10x1.5x60\", \"Custom Tr20x2.5\"), drilled to its basic minor diameter (cosmetic unless modeled; a designation without a class suffix: the class is `thread_class`); ",
             "series?: the series the thread is of, by its key (iso_metric_coarse, iso_metric_fine, mj, unc, unf, unef, un_constant_pitch, uns, unj, npt, nptf, npsm, npsl, npsh, bspp_g, bspt_r, pg, acme, stub_acme, trapezoidal, square, buttress_metric, buttress_inch, whitworth_bsw, whitworth_bsf, ba, knuckle, sti_inch, sti_metric, camera_filter, custom) or the catalogue's name for it (\"UNC\", \"Whitworth BSW\", \"Custom\"); with it the designation must name a thread of that series; needs thread; ",
             "hand?: right|left (the tapped thread's hand; default right; needs thread); ",
@@ -3500,7 +3500,6 @@ pub(super) fn extent_param(s: &Session, p: &Value, cmd: &str) -> Result<Extent> 
         to2_ref,
         extend_to_face: extend,
         to_snapped_face: false,
-        to_guessed_end: false,
         to_next: false,
     })
 }
@@ -5877,35 +5876,22 @@ fn move_bodies(s: &mut Session, p: &Value) -> Result<Value> {
     Ok(reply)
 }
 
-/// The bodies a `solid.move` or `solid.align` of `p` moves, by name: those `bodies` lists and
-/// those of its `body_features`. None where `body_features` can't be read, which the command
-/// refuses itself.
-pub(crate) fn moved_body_names(s: &Session, p: &Value) -> Option<Vec<String>> {
-    let given = crate::params::name_entries(p.get("bodies"));
-    let bodies: Vec<String> = given.iter().filter_map(Value::as_str).map(str::to_owned).collect();
-    let features = feature_body_refs(s, p, "body_features", "solid.move").ok()?;
-    Some(resolved_body_names(s, &bodies, &features))
-}
-
-/// `p` (a `solid.move` or `solid.align`) with the bodies welded to those it moves added, and the
+/// `p` (a `solid.move` or `solid.align`) with the bodies welded to its `bodies` added, and the
 /// note that says so (`done`: what happened to them); none when it copies or nothing is welded
 /// to them. Only bodies of the model as shown are added: a weld's lost part is not.
 pub(crate) fn with_welded(s: &Session, p: &Value, done: &str) -> Option<(Value, String)> {
     if s.doc.welds.is_empty() || p.get("copy").and_then(Value::as_bool) == Some(true) {
         return None;
     }
-    let given = crate::params::name_entries(p.get("bodies"));
-    let bodies = moved_body_names(s, p)?;
+    let bodies: Vec<String> = p.get("bodies")?.as_array()?.iter().filter_map(Value::as_str).map(str::to_owned).collect();
     let world = s.world_state().ok()?;
     let welded: Vec<(String, u64)> = s.doc.welded_to(&bodies).into_iter().filter(|(b, _)| world.body(b).is_some()).collect();
     if welded.is_empty() {
         return None;
     }
-    // The entries stay as given, so the command still refuses one that is no name.
-    let mut list = given.to_vec();
-    list.extend(welded.iter().map(|(b, _)| Value::from(b.as_str())));
     let mut p = p.clone();
-    p.as_object_mut()?.insert("bodies".into(), Value::Array(list));
+    let list = p.get_mut("bodies")?.as_array_mut()?;
+    list.extend(welded.iter().map(|(b, _)| Value::from(b.as_str())));
     let weld = |id: u64| s.doc.welds.iter().find(|w| w.id == id).map(|w| w.name()).unwrap_or_default();
     let named: Vec<String> = welded.iter().map(|(b, id)| format!("`{b}` ({})", weld(*id))).collect();
     Some((p, format!("welded parts {done} with them, as one: {}", named.join(", "))))
@@ -6248,7 +6234,7 @@ fn move_body_feature(s: &mut Session, p: &Value) -> Result<Value> {
         check_feature_body_frames(s, cmd, &bodies, &body_features, "moved")?;
     }
     let translate = point_param(s, p, "translate", cmd)?.unwrap_or_else(|| point_expr(Vec3::ZERO));
-    let mut origin = point_param(s, p, "origin", cmd)?;
+    let origin = point_param(s, p, "origin", cmd)?;
     let rotate_about = move_turn_about(s, p, cmd)?;
     let follows_bodies = move_follows(s, p, &bodies, &body_features, origin.as_ref())?;
     let copy = bool_(p, "copy").unwrap_or(false);
@@ -6267,13 +6253,6 @@ fn move_body_feature(s: &mut Session, p: &Value) -> Result<Value> {
         return Err(bad(cmd, "invalid copy placements"));
     }
     let sources = if copy { resolved_body_names(s, &bodies, &body_features) } else { Vec::new() };
-    // A turn about an edge keeps where that edge is, for when it is gone: without an `origin` it
-    // would turn about the design's origin (#17974).
-    if let (Some(about), None, Some(axis)) = (&rotate_about, &origin, p.get("axis").and_then(direction3)) {
-        s.flush_deferred_edits();
-        let names: Vec<BodyName> = resolved_body_names(s, &bodies, &body_features).into_iter().map(BodyName).collect();
-        origin = solidcraft_doc::move_turn_point(&s.doc, &s.model.state(), s.active_component, &names, about, axis).map(point_expr);
-    }
     // The joints on the parts whose bodies move keep them where they are moved (#26624): the
     // refresh that adds the feature solves them.
     if !copy && !s.doc.assembly.joints.is_empty() {
@@ -8134,15 +8113,6 @@ pub(super) fn copies_keep_looks(s: &mut Session, reply: &Value, sources: &[Strin
     Ok(())
 }
 
-/// How the picked bodies meet the mirror plane. A plane through a body can put the
-/// reflected material inside the original. A plane at its boundary cannot.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MirrorContact {
-    Apart,
-    Touching,
-    Crossing,
-}
-
 impl Session {
     /// Whether mirroring bodies (`solid.mirror`'s parameters, `bodies` and `plane`) leaves a
     /// copy overlapping or touching the body it was made from: the Mirror dialog then joins it
@@ -8155,12 +8125,6 @@ impl Session {
     /// is an axis unless it is one already. `None` when there is no body to mirror or it cannot be
     /// checked (a feature mirrored, a missing body, a mesh body).
     pub fn mirror_meets(&self, p: &Value) -> Result<Option<bool>> {
-        Ok(self.mirror_contact(p)?.map(|contact| contact != MirrorContact::Apart))
-    }
-
-    /// Distinguish a touching copy from one that can fill a cut in its source.
-    /// With several picks, a crossing takes precedence over a touch.
-    pub fn mirror_contact(&self, p: &Value) -> Result<Option<MirrorContact>> {
         let cmd = "solid.mirror";
         let sources = string_list(cmd, p, "bodies")?;
         if sources.is_empty() {
@@ -8204,27 +8168,25 @@ impl Session {
                 world
             }
         };
-        // Once one copy touches, a later body we cannot check must not undo Join.
-        let mut contact = None;
         for (k, name) in resolved.bodies.iter().enumerate() {
             let (b, mut body_world) = match resolved.placements.get(k) {
                 Some(path) => {
-                    let Some((comp, m)) = placed_doc.path_placement(path) else { return Ok(contact) };
+                    let Some((comp, m)) = placed_doc.path_placement(path) else { return Ok(None) };
                     let Some(b) =
                         state.bodies.iter().find(|b| b.name == *name && self.doc.model_body_component(b) == comp).or_else(|| state.body(name))
                     else {
-                        return Ok(contact);
+                        return Ok(None);
                     };
                     (b, m)
                 }
                 None => {
-                    let Some(b) = state.body(name) else { return Ok(contact) };
+                    let Some(b) = state.body(name) else { return Ok(None) };
                     let m = placed_doc.component_transform(self.doc.model_body_component(b));
                     (b, m)
                 }
             };
             if b.body.is_mesh() {
-                return Ok(contact);
+                return Ok(None);
             }
             if let Some(offset) = self.doc.model_body_offset(b) {
                 body_world = solidcraft_doc::mat_mul(&body_world, offset);
@@ -8232,11 +8194,11 @@ impl Session {
             let pl = if solidcraft_doc::is_identity(&body_world) {
                 pl_world
             } else {
-                let Some(inv) = solidcraft_doc::mat_inverse(&body_world) else { return Ok(contact) };
-                let Some(local) = solidcraft_doc::map_plane(&inv, &pl_world) else { return Ok(contact) };
+                let Some(inv) = solidcraft_doc::mat_inverse(&body_world) else { return Ok(None) };
+                let Some(local) = solidcraft_doc::map_plane(&inv, &pl_world) else { return Ok(None) };
                 local
             };
-            let Some(n) = pl.normal().normalized() else { return Ok(contact) };
+            let Some(n) = pl.normal().normalized() else { return Ok(None) };
             let level = pl.origin.dot(n);
             // The normal as an axis, when it is one: the exact box reads the reach along it as it is.
             let axis = [(0, n.x), (1, n.y), (2, n.z)].into_iter().find(|(_, c)| (c.abs() - 1.0).abs() < 1e-12).map(|(i, c)| (i, c.signum()));
@@ -8253,7 +8215,7 @@ impl Session {
                 None => {
                     // Otherwise a turn taking the normal to z, with two directions square to it.
                     let side = if n.x.abs() < 0.9 { Vec3::new(1.0, 0.0, 0.0) } else { Vec3::new(0.0, 1.0, 0.0) };
-                    let Some(u) = side.cross(n).normalized() else { return Ok(contact) };
+                    let Some(u) = side.cross(n).normalized() else { return Ok(None) };
                     let v = n.cross(u);
                     let onto = [[u.x, v.x, n.x, 0.0], [u.y, v.y, n.y, 0.0], [u.z, v.z, n.z, 0.0], [0.0, 0.0, 0.0, 1.0]];
                     let bb = solidcraft_kernel::transform_matrix(&b.body, onto)?.exact_bounds()?;
@@ -8261,14 +8223,11 @@ impl Session {
                 }
             };
             let tol = 2.0 * b.body.tolerance();
-            if low < level - tol && high > level + tol {
-                return Ok(Some(MirrorContact::Crossing));
-            }
             if low <= level + tol && high >= level - tol {
-                contact = Some(MirrorContact::Touching);
+                return Ok(Some(true));
             }
         }
-        Ok(Some(contact.unwrap_or(MirrorContact::Apart)))
+        Ok(Some(false))
     }
 }
 
@@ -9575,10 +9534,7 @@ pub(super) fn hole_with(s: &mut Session, p: &Value, cmd: &'static str, hardware:
             if single && (ids.len() != 1 || flip) {
                 return Err(bad(cmd, "a `single` hole takes one sketch point and no `flip`"));
             }
-            // With a `position` on a face as well, the point may lie off that face (#34771): the
-            // hole is drilled where the point, moved along the hole's axis, meets the face.
-            let onto_face = single && p.get("position").is_some_and(|v| !v.is_null());
-            Some((solidcraft_doc::SketchPoints { sketch: SketchId(sketch), ids, flip, single, onto_face, legacy_face_roles: false }, first, -n))
+            Some((solidcraft_doc::SketchPoints { sketch: SketchId(sketch), ids, flip, single, legacy_face_roles: false }, first, -n))
         }
         _ => None,
     };
@@ -9732,8 +9688,7 @@ pub(super) fn hole_with(s: &mut Session, p: &Value, cmd: &'static str, hardware:
     }
     // Read a pick before reference edges move it. A point that has no body frame can coincide
     // with an unrelated body's face in the definition state; look at placed geometry instead.
-    let onto_face = points.as_ref().is_some_and(|(sp, _, _)| sp.onto_face);
-    let picked = if points.is_none() || onto_face { picked_bodies(s, position) } else { None };
+    let picked = if points.is_none() { picked_bodies(s, position) } else { None };
     let can_snap = p.get("direction").is_some_and(|v| !v.is_null()) && (depth.is_some() || p.get("to").is_some());
     let world_position = || {
         if crate::frames::mapped() { solidcraft_doc::apply_point(&s.active_component_frame(), position) } else { position }
@@ -9767,10 +9722,6 @@ pub(super) fn hole_with(s: &mut Session, p: &Value, cmd: &'static str, hardware:
     // hole measured from its position (`measure_from`) may lie off the face, above it or inside
     // the body: it still starts at the face its axis meets, `direction` saying which way.
     if off_face && !can_snap && measure_from == solidcraft_doc::HoleMeasure::EntryFace {
-        return Err(no_face());
-    }
-    // A Single hole drilled onto its face (#34771): `position` picks that face.
-    if onto_face && !solidcraft_doc::on_a_face_exactly(&*s.world_state()?, crate::frames::picked_world(position, 0).unwrap_or_else(world_position)) {
         return Err(no_face());
     }
     // Ordinary sketch-point holes use the sketch normal and ignore this input.
@@ -9911,6 +9862,7 @@ pub(super) fn hole_with(s: &mut Session, p: &Value, cmd: &'static str, hardware:
         (None, None | Some(Value::Null)) => None,
         (None, v) => return Err(bad(cmd, format!("`bridge` {}", expr_problem(v)))),
     };
+    let cb_angle = counterbore_angle_param(s, p, cmd, "cb_angle")?;
     // Given but unreadable (`true`, a list, an empty text): refused, never a plain countersink.
     let head_clearance = match (expr(p, "head_clearance"), p.get("head_clearance")) {
         (Some(hc), _) => Some(hc),
@@ -9958,7 +9910,7 @@ pub(super) fn hole_with(s: &mut Session, p: &Value, cmd: &'static str, hardware:
                 }
                 _ => (get("cb_diameter")?, get("cb_depth")?),
             };
-            solidcraft_doc::HoleKind::Counterbore { cb_diameter, cb_depth, tip_angle, bridge: bridge.clone() }
+            solidcraft_doc::HoleKind::Counterbore { cb_diameter, cb_depth, tip_angle, bridge: bridge.clone(), cb_angle: cb_angle.clone() }
         }
         "countersink" => solidcraft_doc::HoleKind::Countersink {
             // Sized to the screw's head unless given; a value given, even a bad one, is checked.
@@ -9981,6 +9933,9 @@ pub(super) fn hole_with(s: &mut Session, p: &Value, cmd: &'static str, hardware:
         (solidcraft_doc::HoleKind::Counterbore { .. }, Some(b)) => check_expr(s, b, Kind::Length, cmd, "bridge")?,
         (_, Some(_)) => return Err(bad(cmd, "`bridge` needs `type: counterbore`")),
         _ => {}
+    }
+    if cb_angle.is_some() && !matches!(kind, solidcraft_doc::HoleKind::Counterbore { .. }) {
+        return Err(bad(cmd, "`cb_angle` needs `type: counterbore`"));
     }
     match (&kind, &head_clearance) {
         (solidcraft_doc::HoleKind::Countersink { .. }, Some(hc)) => {
@@ -10082,7 +10037,7 @@ pub(super) fn hole_with(s: &mut Session, p: &Value, cmd: &'static str, hardware:
                 // further along, past the face, doesn't take them. Stored, so recomputes and
                 // reopening keep the same scope.
                 p["participants"] = json!([body]);
-            } else if (points.is_none() || onto_face)
+            } else if points.is_none()
                 && !off_face
                 && !position_in_component
                 && let Some(body) = body_of_other_component_at(s, position, picked.as_deref())
@@ -10099,7 +10054,7 @@ pub(super) fn hole_with(s: &mut Session, p: &Value, cmd: &'static str, hardware:
                 // through Select Other, or hidden with the dialog open): it is the one the hole
                 // is for.
                 if !shown.is_empty()
-                    && (points.is_none() || onto_face)
+                    && points.is_none()
                     && !position_in_component
                     && let Some(body) = hidden_body_picked_at(s, position, &shown)
                 {
@@ -10162,6 +10117,22 @@ pub(super) fn hole_with(s: &mut Session, p: &Value, cmd: &'static str, hardware:
 
 const MIN_TIP_ANGLE_DEG: f64 = 0.115;
 
+/// A counterbore's wall angle on new input (#37694): none when left out, `null` or blank.
+fn counterbore_angle_param(s: &Session, p: &Value, cmd: &str, key: &str) -> Result<Option<Expr>> {
+    let angle = optional_expr(p, key, cmd)?;
+    if let Some(angle) = &angle {
+        check_counterbore_angle(s, angle, cmd, key)?;
+    }
+    Ok(angle)
+}
+
+/// Refuses a counterbore's wall angle the hole can't have, with the reason
+/// ([`solidcraft_doc::counterbore_angle_problem`]).
+fn check_counterbore_angle(s: &Session, angle: &Expr, cmd: &str, key: &str) -> Result<()> {
+    let rad = typed_value(&s.doc, angle, Kind::Angle).map_err(|err| bad(cmd, format!("{key}: {err}")))?;
+    solidcraft_doc::counterbore_angle_problem(rad).map_or(Ok(()), |why| Err(bad(cmd, format!("`{key}`: {why}"))))
+}
+
 /// Validate a drill tip angle on new input (`solid.hole` and hole edits, #9088).
 /// Accepted range is `(0.115°, 180°]`; `180°` produces a flat-bottomed hole.
 fn check_hole_tip_angle(s: &Session, angle: &Expr, cmd: &str) -> Result<()> {
@@ -10209,7 +10180,7 @@ fn hole_body(s: &Session, p: &Value, cmd: &str) -> Result<Option<String>> {
 }
 
 /// A hole's seat on its far side, where it comes out of the part (#17908): `far` as
-/// `{type: counterbore, cb_diameter, cb_depth}` or `{type: countersink, cs_diameter, cs_angle?}`
+/// `{type: counterbore, cb_diameter, cb_depth, cb_angle?}` or `{type: countersink, cs_diameter, cs_angle?}`
 /// (90° unless given), or `"same"` for the entry's own counterbore or countersink. None: no far
 /// seat.
 fn hole_far_seat(s: &Session, cmd: &str, p: &Value, near: &solidcraft_doc::HoleKind) -> Result<Option<solidcraft_doc::HoleSeat>> {
@@ -10217,8 +10188,8 @@ fn hole_far_seat(s: &Session, cmd: &str, p: &Value, near: &solidcraft_doc::HoleK
     let seat = match p.get("far") {
         None | Some(Value::Null) => return Ok(None),
         Some(Value::String(t)) if t == "same" => match near {
-            HoleKind::Counterbore { cb_diameter, cb_depth, .. } => {
-                HoleSeat::Counterbore { cb_diameter: cb_diameter.clone(), cb_depth: cb_depth.clone() }
+            HoleKind::Counterbore { cb_diameter, cb_depth, cb_angle, .. } => {
+                HoleSeat::Counterbore { cb_diameter: cb_diameter.clone(), cb_depth: cb_depth.clone(), cb_angle: cb_angle.clone() }
             }
             HoleKind::Countersink { cs_diameter, cs_angle, .. } => {
                 HoleSeat::Countersink { cs_diameter: cs_diameter.clone(), cs_angle: cs_angle.clone() }
@@ -10226,7 +10197,11 @@ fn hole_far_seat(s: &Session, cmd: &str, p: &Value, near: &solidcraft_doc::HoleK
             _ => return Err(bad(cmd, "`far: \"same\"` needs `type: counterbore` or `type: countersink`")),
         },
         Some(f @ Value::Object(_)) => match f.get("type").and_then(Value::as_str) {
-            Some("counterbore") => HoleSeat::Counterbore { cb_diameter: req_expr(cmd, f, "cb_diameter")?, cb_depth: req_expr(cmd, f, "cb_depth")? },
+            Some("counterbore") => HoleSeat::Counterbore {
+                cb_diameter: req_expr(cmd, f, "cb_diameter")?,
+                cb_depth: req_expr(cmd, f, "cb_depth")?,
+                cb_angle: optional_expr(f, "cb_angle", cmd)?,
+            },
             Some("countersink") => HoleSeat::Countersink {
                 cs_diameter: req_expr(cmd, f, "cs_diameter")?,
                 cs_angle: match f.get("cs_angle") {
@@ -10239,9 +10214,12 @@ fn hole_far_seat(s: &Session, cmd: &str, p: &Value, near: &solidcraft_doc::HoleK
         Some(_) => return Err(bad(cmd, "`far` must be \"same\" or {type: counterbore|countersink, …}")),
     };
     match &seat {
-        HoleSeat::Counterbore { cb_diameter, cb_depth } => {
+        HoleSeat::Counterbore { cb_diameter, cb_depth, cb_angle } => {
             check_expr(s, cb_diameter, Kind::Length, cmd, "far.cb_diameter")?;
             check_expr(s, cb_depth, Kind::Length, cmd, "far.cb_depth")?;
+            if let Some(angle) = cb_angle {
+                check_counterbore_angle(s, angle, cmd, "far.cb_angle")?;
+            }
         }
         HoleSeat::Countersink { cs_diameter, cs_angle } => {
             check_expr(s, cs_diameter, Kind::Length, cmd, "far.cs_diameter")?;
@@ -11837,17 +11815,7 @@ fn scale(s: &mut Session, p: &Value) -> Result<Value> {
     if !body_features.is_empty() {
         check_feature_body_frames(s, cmd, &bodies, &body_features, "scaled")?;
     }
-    let size = p.get("size").filter(|v| !v.is_null());
-    if size.is_some() && ["factor", "factors"].iter().any(|k| p.get(*k).is_some_and(|v| !v.is_null())) {
-        return Err(bad(cmd, "give `size`, `factor` or `factors`, not two of them"));
-    }
-    if size.is_some() {
-        // The bodies as every earlier step leaves them.
-        s.flush_deferred_edits();
-    }
-    let sized = size.map(|size| super::scale_size::factors(s, size, &bodies, &body_features)).transpose()?;
     let factors: Option<[Expr; 3]> = match p.get("factors").and_then(Value::as_array) {
-        _ if sized.is_some() => sized,
         Some(a) if a.len() == 3 => {
             let e: Vec<String> = a.iter().map(|v| v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string())).collect();
             for x in &e {
@@ -11861,7 +11829,7 @@ fn scale(s: &mut Session, p: &Value) -> Result<Value> {
     let factor = match (&factors, optional_expr(p, "factor", cmd)?) {
         (_, Some(f)) => f,
         (Some(_), None) => "1".into(),
-        (None, None) => return Err(bad(cmd, "give `factor`, `factors` or `size`")),
+        (None, None) => return Err(bad(cmd, "give `factor` or `factors`")),
     };
     check_expr(s, &factor, Kind::Unitless, cmd, "factor")?;
     // Both given: a `factor` beside `factors` was dropped without a word. A `factor` of 1 is the

@@ -592,8 +592,6 @@ impl BSplineFailure {
 }
 
 impl core::fmt::Display for BSplineFailure {
-    #[cold]
-    #[inline(never)]
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             Self::ArcCentresApart {
@@ -875,8 +873,6 @@ impl NurbsFailure {
 }
 
 impl core::fmt::Display for NurbsFailure {
-    #[cold]
-    #[inline(never)]
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             Self::BSpline(b) => b.fmt(f),
@@ -944,8 +940,6 @@ impl crate::SolidError {
     /// status its `Sm*` callers report for it is `SM_ERR` (NLib's `N_ErrSet` followed by
     /// an error return).
     #[must_use]
-    #[cold]
-    #[inline(never)]
     pub(crate) fn nurbs(operation: &'static str, failure: NurbsFailure) -> Self {
         Failure::new(operation, failure).into_error()
     }
@@ -976,8 +970,6 @@ impl crate::SolidError {
     /// with `failure`.
     #[must_use]
     #[track_caller]
-    #[cold]
-    #[inline(never)]
     pub(crate) fn b_spline(operation: &'static str, failure: BSplineFailure) -> Self {
         Failure::new(operation, NurbsFailure::BSpline(failure)).into_error()
     }
@@ -987,8 +979,6 @@ impl crate::SolidError {
     /// a [`BSplineFailure::NoNurbsForm`] where upstream's `NER` returns it).
     #[must_use]
     #[track_caller]
-    #[cold]
-    #[inline(never)]
     pub(crate) fn b_spline_with_status(
         operation: &'static str,
         failure: BSplineFailure,
@@ -999,11 +989,16 @@ impl crate::SolidError {
             .into_error()
     }
 
-    #[cold]
-    #[inline(never)]
-    #[track_caller]
-    fn nurbs_routine_map(operation: &'static str, e: Self) -> Self {
-        match e {
+    /// Maps the error of a failed NLib call inside a B-spline method (upstream
+    /// `if (NL_YES == N_...) SER(SM_ERR)`) to a [`BSplineFailure::RoutineFailed`] of
+    /// `operation` that keeps the call's error as its cause. [`crate::SolidError::Unported`],
+    /// [`crate::SolidError::Cancelled`], [`crate::SolidError::PreparationRequired`] and a
+    /// blend certificate past its budget pass through unchanged, as through
+    /// `SolidError::nl_ser`, which this replaces: no upstream status stands for
+    /// them, and callers match them at the top. Use as
+    /// `.map_err(SolidError::nurbs_routine(OP))`.
+    pub fn nurbs_routine(operation: &'static str) -> impl Fn(Self) -> Self {
+        move |e| match e {
             Self::Unported { .. }
             | Self::Cancelled { .. }
             | Self::OutOfFuel { .. }
@@ -1016,18 +1011,6 @@ impl crate::SolidError {
             .caused_by(e)
             .into_error(),
         }
-    }
-
-    /// Maps the error of a failed NLib call inside a B-spline method (upstream
-    /// `if (NL_YES == N_...) SER(SM_ERR)`) to a [`BSplineFailure::RoutineFailed`] of
-    /// `operation` that keeps the call's error as its cause. [`crate::SolidError::Unported`],
-    /// [`crate::SolidError::Cancelled`], [`crate::SolidError::PreparationRequired`] and a
-    /// blend certificate past its budget pass through unchanged, as through
-    /// `SolidError::nl_ser`, which this replaces: no upstream status stands for
-    /// them, and callers match them at the top. Use as
-    /// `.map_err(SolidError::nurbs_routine(OP))`.
-    pub fn nurbs_routine(operation: &'static str) -> impl Fn(Self) -> Self {
-        move |e| Self::nurbs_routine_map(operation, e)
     }
 }
 

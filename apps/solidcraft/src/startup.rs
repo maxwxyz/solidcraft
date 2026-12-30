@@ -1485,13 +1485,7 @@ mod tests {
             });
             let writers: Vec<_> = [&long, &short, &long, &short]
                 .into_iter()
-                .map(|kv| {
-                    s.spawn(|| {
-                        for _ in 0..40 {
-                            crate::settings_file::save(&path, kv);
-                        }
-                    })
-                })
+                .map(|kv| s.spawn(|| (0..40).for_each(|_| crate::settings_file::save(&path, kv))))
                 .collect();
             writers.into_iter().for_each(|w| w.join().unwrap());
             saving.store(false, std::sync::atomic::Ordering::Relaxed);
@@ -1512,8 +1506,7 @@ mod tests {
         let path = d.join("app.ron");
         // A folder with something in it can't be replaced by a file, so every rename fails.
         std::fs::create_dir_all(path.join("inside")).unwrap();
-        let saved = crate::settings_file::save(&path, &std::collections::HashMap::from([("k".to_string(), "v".to_string())]));
-        assert!(!saved, "the save says it failed");
+        crate::settings_file::save(&path, &std::collections::HashMap::from([("k".to_string(), "v".to_string())]));
         assert!(path.join("inside").is_dir(), "what was there stays");
         let names: Vec<_> = std::fs::read_dir(&d).unwrap().flatten().map(|e| e.file_name()).collect();
         assert_eq!(names, ["app.ron"], "no temporary files are left");

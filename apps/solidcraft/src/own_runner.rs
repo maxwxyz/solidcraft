@@ -4,18 +4,16 @@
 //! The app is an `eframe::App`, as in the browser: this adapter runs it on our runner's hooks, so
 //! pop-out windows present without waiting for vsync and the blur draws through our own painter,
 //! with egui-wgpu as it ships. What eframe does around the app, it does too: the settings file
-//! (`app.ron`, written beside the window, `settings_writer`), egui's memory in it, saving every
-//! `auto_save_interval` and at exit, the main window's size and place (`persist_window`), and the
-//! control channel's logic passes (#743). eframe's `Frame::storage_mut` is `None` here; the app is
-//! handed the settings file after each pass instead (`App::write_settings`).
+//! (`app.ron`, written the same way), egui's memory in it, saving every `auto_save_interval` and
+//! at exit, the main window's size and place (`persist_window`), and the control channel's logic
+//! passes (#743). eframe's `Frame::storage_mut` is `None` here; the app is handed the settings
+//! file after each pass instead (`App::write_settings`).
 
 use std::collections::HashMap;
 use std::path::PathBuf;
 
 use eframe::App as _;
 use solidcraft_window_gpu::runner::{self, Created, Frame, RunOptions};
-
-use crate::settings_writer::{self, Writer};
 
 /// What the window opens with.
 pub struct Options {
@@ -31,7 +29,7 @@ pub struct Options {
 
 /// The settings file, in eframe's format: a RON map of strings.
 struct Settings {
-    writer: Option<Writer>,
+    path: Option<PathBuf>,
     kv: HashMap<String, String>,
 }
 
@@ -42,14 +40,7 @@ impl Settings {
             .and_then(|p| crate::settings_file::read(p).ok())
             .and_then(|text| ron::from_str::<HashMap<String, String>>(&text).ok())
             .unwrap_or_default();
-        Self { writer: path.map(Writer::new), kv }
-    }
-
-    /// The window is closing: its last save is on disk before the next start reads it (#9044).
-    fn finish(&mut self) {
-        if let Some(writer) = &mut self.writer {
-            writer.finish(settings_writer::CLOSING_WAIT);
-        }
+        Self { path, kv }
     }
 
     /// egui's memory as the last run saved it; `None` when there is none or it doesn't read.
@@ -69,8 +60,8 @@ impl eframe::Storage for Settings {
         self.kv.remove(key);
     }
     fn flush(&mut self) {
-        if let Some(writer) = &mut self.writer {
-            writer.save(&self.kv);
+        if let Some(path) = &self.path {
+            crate::settings_file::save(path, &self.kv);
         }
     }
 }
@@ -146,9 +137,7 @@ impl runner::App for OnRunner<'_> {
         self.app.closing();
     }
     fn on_exit(&mut self) {
-        // The last save (`save`, just before) is written while the app ends its own work.
         self.app.on_exit();
-        self.settings.finish();
     }
     fn device_recreated(&mut self, _ctx: &egui::Context, render_state: Option<&eframe::egui_wgpu::RenderState>) {
         self.frame.wgpu_render_state = render_state.cloned();
@@ -244,7 +233,6 @@ mod tests {
         let mut settings = super::Settings::open(Some(path.clone()));
         eframe::Storage::set_string(&mut settings, "key", "value".into());
         eframe::Storage::flush(&mut settings);
-        settings.finish();
         let read = super::Settings::open(Some(path));
         assert_eq!(eframe::Storage::get_string(&read, "key").as_deref(), Some("value"));
         let _ = std::fs::remove_dir_all(&dir);
@@ -257,7 +245,7 @@ mod tests {
     fn egui_memory_is_read_from_the_settings_for_the_runner() {
         let mut memory = egui::Memory::default();
         memory.options.zoom_factor = 1.1;
-        let mut settings = super::Settings { writer: None, kv: Default::default() };
+        let mut settings = super::Settings { path: None, kv: Default::default() };
         assert!(settings.saved_memory().is_none(), "nothing saved");
         eframe::Storage::set_string(&mut settings, super::EGUI_MEMORY, "(not memory".into());
         assert!(settings.saved_memory().is_none(), "an entry that doesn't read");

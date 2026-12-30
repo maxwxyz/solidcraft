@@ -93,8 +93,6 @@ impl ThreadFailure {
 }
 
 impl core::fmt::Display for ThreadFailure {
-    #[cold]
-    #[inline(never)]
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             Self::NotFinite { what } => write!(f, "the {what} is not a finite number"),

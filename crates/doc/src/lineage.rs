@@ -591,27 +591,6 @@ impl Traced {
         Traced { body: result, lineage, recipe: None }
     }
 
-    /// `part`, the piece of this tool a cut at a surface left, such as an extrude ended on its To
-    /// face. The kernel's history is over the tool alone, and the faces in the surface come from no
-    /// body: they take the role `role`, as a cap does. Without one, a later step that has them meet
-    /// another face could not be told from the histories, and the whole result lost its own (#43436).
-    pub(crate) fn cut_at_surface(&self, part: Body, role: &str) -> Traced {
-        let mut made = Traced::step(part, &[self]);
-        if let Some(lineage) = &mut made.lineage {
-            let operand = lineage.history.operands;
-            let mut roles = Vec::new();
-            for face in lineage.history.faces.iter_mut().filter(|face| face.origins.is_empty()) {
-                face.origins.push(FaceOrigin::Face { operand, face: roles.len() });
-                roles.push(vec![role.to_string()]);
-            }
-            if !roles.is_empty() {
-                lineage.history.operands += 1;
-                lineage.operands.push(Arc::new(Operand::Made(roles)));
-            }
-        }
-        made
-    }
-
     /// This body with the pieces its feature split faces into named by their roles there (one per
     /// face, `None` for a face it did not split): `F<feature>:<role>` tells each piece apart.
     pub fn with_pieces(mut self, pieces: Vec<Option<String>>) -> Traced {
@@ -1066,6 +1045,22 @@ pub(crate) fn cone_roles(body: &Body) -> Option<Vec<Vec<String>>> {
 pub(crate) fn part_tool(body: Body, part: &str) -> Traced {
     let roles =
         body.history().filter(|h| h.operands == 0).map(|h| h.faces.iter().map(|f| part_role(&f.origins, part).into_iter().collect()).collect());
+    Traced::made(body, roles)
+}
+
+/// A round pocket's tool, revolved from its half section (its wall first, then its floor, the side
+/// on the axis, the top and what runs on over its mouth), its faces named as [`part_tool`] names
+/// the straight pocket's extruded one: `<part>:side:0` the wall, `<part>:base` the floor and
+/// `<part>:top`; `<part>:side:1` the cylinder over the mouth.
+pub(crate) fn pocket_tool(body: Body, part: &str) -> Traced {
+    let role = |origins: &[FaceOrigin]| match origins {
+        [FaceOrigin::Profile { segment: 0 }] => Some(format!("{part}:side:0")),
+        [FaceOrigin::Profile { segment: 1 }] => Some(format!("{part}:base")),
+        [FaceOrigin::Profile { segment: 3 }] => Some(format!("{part}:top")),
+        [FaceOrigin::Profile { segment: 4 }] => Some(format!("{part}:side:1")),
+        _ => None,
+    };
+    let roles = body.history().filter(|h| h.operands == 0).map(|h| h.faces.iter().map(|f| role(&f.origins).into_iter().collect()).collect());
     Traced::made(body, roles)
 }
 

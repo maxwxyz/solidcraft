@@ -86,8 +86,6 @@ mod continuity_order;
 mod coplanar_tests;
 mod corner_g2;
 mod crossing;
-#[cfg(test)]
-mod crossing_tests;
 mod curvature_comb;
 mod cylinder_clear;
 #[cfg(test)]
@@ -206,7 +204,6 @@ mod offset_curve_tests;
 pub mod ops;
 #[cfg(test)]
 mod outline_tests;
-mod own_order;
 mod par;
 mod pull_side;
 #[cfg(test)]
@@ -481,9 +478,6 @@ pub use distance::first_overlap;
 pub use distance::interiors_disjoint;
 pub use distance::overlap_out_of_bounds;
 pub use distance::overlap_witness;
-pub use distance::path_closest;
-pub use distance::path_point_closest;
-pub use distance::paths_closest;
 pub use distance::penetration_at;
 pub use distance::pieces_overlap;
 pub use distance::point_closest;
@@ -636,7 +630,6 @@ pub use point_path::SpaceBezier;
 pub use point_path::Turning;
 pub use point_path::along_path;
 pub use point_path::curve_path;
-pub use point_path::drop_path_onto_face;
 pub use point_path::edge_line;
 pub use point_path::edge_path;
 pub use point_path::face_section_along;
@@ -649,7 +642,6 @@ pub use point_path::point_path_points_at_planes;
 pub use point_path::project_onto_face;
 pub use point_path::project_onto_face_with_turns;
 pub use point_path::project_past_face;
-pub use point_path::project_path_onto_face;
 pub use point_path::projection_folds;
 pub use point_path::projection_hidden;
 pub use point_path::sketch_record_curve;
@@ -824,7 +816,6 @@ pub use step_in::step_import_shared_with_workers;
 pub use step_in::step_import_shared_with_workers_mode;
 pub use step_in::step_import_unchecked;
 pub use step_in::step_orientation_errors;
-pub use step_in::step_read_callout_text;
 pub use step_in::step_read_pmi;
 pub use step_in::step_validate;
 pub use step_in::wait_for_kept_imports;
@@ -916,7 +907,6 @@ pub use surface_ruled::RuledMode;
 pub use surface_ruled::ruled_far_handles;
 pub use surface_ruled::ruled_surface;
 pub use surface_ruled::ruled_surface_noted;
-pub use surface_trim::SecondTrim;
 pub use surface_trim::ToNextEnd;
 pub use surface_trim::TrimKeep;
 pub use surface_trim::cut_to_next;
@@ -925,7 +915,6 @@ pub use surface_trim::extrude_to_next;
 pub use surface_trim::further_ends;
 pub use surface_trim::kept_ends_to_meet;
 pub use surface_trim::mutual_trim;
-pub use surface_trim::mutual_trim_extending_first;
 pub use surface_trim::mutual_trim_noted;
 pub use surface_trim::mutual_trim_part;
 pub use surface_trim::split_sheet_where_it_cuts;
@@ -984,8 +973,7 @@ pub use surfaces::thicken_opposite_sides;
 pub use surfaces::unstitch;
 pub use surfaces::unstitch_edges;
 pub use surfaces::{
-    check_round_picks, faces_crossed_from, rounded_parts, rounded_parts_land_on_faces, sewn_along_whole_edges, sewn_beside_shared_edge, sewn_seams,
-    stitch_distance,
+    check_round_picks, faces_crossed_from, rounded_parts, sewn_along_whole_edges, sewn_beside_shared_edge, sewn_seams, stitch_distance,
 };
 pub use surfaces::{loft_space_paired, loft_space_shown};
 pub use sweep_path::RailFit;

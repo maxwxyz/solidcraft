@@ -583,16 +583,15 @@ pub(crate) fn take_picks(app: &mut SolveApp) -> BrowserPicks {
     }
 }
 
-/// Lets go of the canvases, joints, motion links, section and History folders picked. They are no
-/// part of the selection, so a click that replaces the selection calls this too: Delete then takes
-/// what was clicked last, and only that. A picked component is left to the caller: the History bar follows it.
+/// Lets go of the canvases, joints, motion links and section picked in the Browser. They are no part of the
+/// selection, so a click that replaces the selection calls this too: Delete then takes what was
+/// clicked last, and only that. A picked component is left to the caller: the History bar follows it.
 pub(crate) fn let_go_of_picks(app: &mut SolveApp) {
     let t = &mut app.tree;
     t.picked_canvases.clear();
     t.picked_joints.clear();
     t.picked_links.clear();
     t.picked_section = None;
-    t.picked_timeline_groups.clear();
 }
 
 /// Puts back the picks parked with the design now shown; picks parked with another session (the
@@ -3509,8 +3508,7 @@ fn occurrence_rows_inner(
         }
     }
     if rename_here {
-        let what = crate::context_menu::placement_rename(app, placement.component, placement.occurrence);
-        start_inline_rename(app, what, r.name_at());
+        start_inline_rename(app, crate::context_menu::RenameWhat::Component(placement.component), r.name_at());
     }
     inline_rename(app, rows.ui(), r.name_at(), &placement.label);
     if r.hovered {
@@ -3874,14 +3872,14 @@ fn origin_rows_at(app: &mut SolveApp, rows: &mut Rows<'_>, depth: usize, acts: &
             acts.hover_plane = Some(name.clone());
         }
         if r.hovered && app.preferences.browser_hover_shows_origin {
-            acts.hover_origin = Some(name.clone());
+            acts.hover_origin = Some(name);
         }
         if r.clicked {
             if app.dialog.is_some() {
                 if let Some(x) = sel {
                     pick_from_browser(app, x, r.how.as_ref());
                 }
-            } else if !(r.double && icon == "plane" && crate::dialogs::sketch_on_double_click(app, &name)) {
+            } else {
                 let _ = click_select(app, r.how.as_ref(), sel);
             }
         }
@@ -3889,13 +3887,11 @@ fn origin_rows_at(app: &mut SolveApp, rows: &mut Rows<'_>, depth: usize, acts: &
 }
 
 /// A named joint origin is selected by name, independently of any body or joint of the same name.
-pub(crate) fn joint_origin_rows(app: &mut SolveApp, rows: &mut Rows<'_>, depth: usize, names: Vec<String>) {
+pub(crate) fn joint_origin_rows(app: &mut SolveApp, rows: &mut Rows<'_>, depth: usize, names: Vec<String>, hidden: Option<&str>) {
     for name in names {
         let key = format!("joint-origin:{name}");
         app.tree.remember(&key);
         let visible = app.session.joint_origin_visible(&name);
-        // The Joints folder of the subassembly it sits on hides it too, not only the design's.
-        let hidden = crate::dialogs_assembly::joint_eye_note(app.session.joint_origin_folders_shown(&name));
         let sel = Sel::JointOrigin { name: name.clone() };
         let selected = app.session.selection.contains(&sel);
         let r = node_row(
@@ -3909,7 +3905,7 @@ pub(crate) fn joint_origin_rows(app: &mut SolveApp, rows: &mut Rows<'_>, depth: 
                 name: true,
                 selected,
                 dim: !visible || hidden.is_some(),
-                eye_note: hidden.as_deref().filter(|_| visible),
+                eye_note: hidden.filter(|_| visible),
                 emphasis: app.tree.search.hits().and_then(|h| h.span(&name)),
                 ..Default::default()
             },
@@ -4993,24 +4989,11 @@ fn analysis_rows(app: &mut SolveApp, rows: &mut Rows<'_>, depth: usize, acts: &m
     }
 }
 
-/// The eye is on only if every plane saved as visible cuts now or returns with
-/// the Analysis folder. A removed plane is absent from both live lists.
+/// Whether a saved section is on show: the section has its planes, and they cut (or come back
+/// with the hidden Analysis folder).
 pub fn saved_section_shown(app: &SolveApp, name: &str) -> bool {
-    let s = &app.session;
-    let Some(saved) = s.doc.saved_sections.iter().find(|x| x.name == name) else { return false };
-    let mut visible = saved.planes.iter().filter(|p| !p.hidden).peekable();
-    visible.peek().is_some()
-        && visible.all(|p| {
-            s.section.iter().chain(&s.section_hidden).any(|c| {
-                // A slot can be reused. Attached planes follow their source even when
-                // the view moves a part away from its position in the design.
-                let matches = match s.section_sources.get(&c.id) {
-                    Some(&source) => p.attachment.is_some() && source == (saved.id, p.id) && s.section_slices.get(&c.id).copied() == p.slice,
-                    None => p.attachment.is_none() && crate::dialogs::same_plane(app, c, p),
-                };
-                matches && section_plane_shown(app, c.id)
-            })
-        })
+    let planes = crate::dialogs::saved_section_planes(app, name);
+    !planes.is_empty() && planes.iter().all(|c| section_plane_shown(app, c.id))
 }
 
 /// Show a saved section beside the planes on show, or take its planes out of the section.
@@ -5448,9 +5431,9 @@ fn pick_from_browser(app: &mut SolveApp, x: Sel, how: Option<&How>) {
         app.dialog = Some(d);
         return;
     }
-    if let Sel::Axis { name, feature } = &x
+    if let Sel::Axis { name, .. } = &x
         && app.dialog.is_none()
-        && crate::tools::pick_axis_from_browser(app, name, *feature)
+        && crate::tools::pick_axis_from_browser(app, name)
     {
         return;
     }
@@ -6592,8 +6575,7 @@ fn apply_drop(app: &mut SolveApp, d: DropAction) {
 /// panels and the ribbon over the viewport cover them (#16846). A double-click on a value edits
 /// it in place without editing the sketch (`crate::dim_view::model_double_click`).
 pub fn dims_overlay(app: &SolveApp, painter: &egui::Painter, proj: &crate::viewport::Proj) {
-    let window = painter.ctx().viewport_id();
-    crate::dim_view::set_model_drawn_in(window, app.viewport.tile, Vec::new());
+    crate::dim_view::set_model_drawn(Vec::new());
     let shown = &app.session.visibility.shown_dimensions;
     // Edit Dimensions' sketch is usually one a feature used up, so hidden: its dimensions show anyway.
     let edit = app.viewport.edit_dimensions;
@@ -6626,7 +6608,7 @@ pub fn dims_overlay(app: &SolveApp, painter: &egui::Painter, proj: &crate::viewp
     if annotations {
         crate::model_annotations::draw_dims(app, painter, proj, &mut drawn);
     }
-    crate::dim_view::set_model_drawn_in(window, app.viewport.tile, drawn);
+    crate::dim_view::set_model_drawn(drawn);
 }
 
 /// A hidden sketch's lines (`sk`, on `plane`) under the dimensions Edit Dimensions shows for it
@@ -6705,9 +6687,7 @@ pub(crate) fn sketch_dims(
         // is boxed below.
         let reference = (c.driven && !annotation) || c.role == solidcraft_engine::sketch::DimensionRole::Auxiliary;
         let basic = c.role == solidcraft_engine::sketch::DimensionRole::Exact;
-        let col = if annotation && crate::model_gdt::dimension_picked(app, id, &c.id) {
-            tk.accent
-        } else if failing.contains(&c.id) {
+        let col = if failing.contains(&c.id) {
             crate::viewport::Conflict::glyph_colour(app, &tk)
         } else {
             crate::prefs::dimension_colour(&app.preferences, reference)

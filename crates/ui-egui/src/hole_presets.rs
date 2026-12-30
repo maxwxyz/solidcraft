@@ -107,6 +107,10 @@ struct Preset {
     /// and a preset without one, have none and save the same bytes.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     allowance: Option<String>,
+    /// A counterbore's wall angle, as the command's `cb_angle` (#37694). Older presets, and one
+    /// with a straight wall, have none and save the same bytes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    cb_angle: Option<String>,
 }
 
 fn valid_text(text: &str, max: usize) -> bool {
@@ -130,6 +134,10 @@ impl Preset {
         if expressions.into_iter().any(|text| !valid_text(text, MAX_EXPRESSION))
             || self.allowance.as_ref().is_some_and(|text| text.trim().is_empty() || !valid_text(text, MAX_EXPRESSION))
             || (self.allowance.is_some() && self.tapped && self.thread_options.modeled)
+            || self
+                .cb_angle
+                .as_ref()
+                .is_some_and(|text| self.style != Style::Counterbore || text.trim().is_empty() || !valid_text(text, MAX_EXPRESSION))
         {
             return Err("hole_presets.invalid_parameters");
         }
@@ -187,10 +195,7 @@ impl Preset {
     /// takes this design's unit), the thread or clearance options as the command takes them,
     /// and no geometry references.
     fn capture(d: &Dialog, name: &str, doc: &Document) -> Result<Self, &'static str> {
-        // A parameter pulled in the model (#41261) is saved by its name, not with its new value.
-        let mut named = d.kind.clone();
-        crate::hole_params::settle(&mut named);
-        let Kind::Hole { diameter, depth, kind, cb_diameter, cb_depth, cs_diameter, cs_angle, opts } = &named else {
+        let Kind::Hole { diameter, depth, kind, cb_diameter, cb_depth, cs_diameter, cs_angle, opts } = &d.kind else {
             return Err("hole_presets.invalid_parameters");
         };
         if opts.tapped && crate::dialogs_thread::hole_thread_error(opts).is_some() {
@@ -290,6 +295,7 @@ impl Preset {
                 .filter(|text| !text.is_empty() && !(opts.tapped && opts.modeled))
                 .map(|text| portable_length(text, true))
                 .transpose()?,
+            cb_angle: Some(opts.cb_angle.trim()).filter(|text| *kind == 1 && !text.is_empty()).map(Into::into),
         };
         preset.validate()?;
         Ok(preset)
@@ -341,6 +347,9 @@ impl Preset {
             || (self.tapped && !self.thread_options.full_length && self.thread_options.depth.as_deref().is_none_or(|text| !length(text)))
             // An allowance may be negative: any finite length.
             || self.allowance.as_deref().is_some_and(|text| !doc.eval(text, expr::Kind::Length).is_ok_and(f64::is_finite))
+            || self.cb_angle.as_deref().is_some_and(|text| {
+                !doc.eval(text, expr::Kind::Angle).is_ok_and(|v| solidcraft_engine::doc::counterbore_angle_problem(v).is_none())
+            })
         {
             return Err("hole_presets.invalid_parameters");
         }
@@ -383,11 +392,12 @@ impl Preset {
         // parameter is not sent for it (#36051).
         opts.clearance_follows = None;
         opts.allowance = self.allowance.clone().unwrap_or_default();
+        opts.cb_angle = self.cb_angle.clone().unwrap_or_default();
         opts.head = 0;
         opts.head_filled = None;
         opts.recess_record = None;
         opts.clearance_drafts.clear();
-        *opts.recess_drafts = Default::default();
+        opts.recess_drafts = Default::default();
         if let Some(clearance) = &self.clearance {
             opts.clearance_size.clone_from(&clearance.size);
             opts.clearance_fit =
@@ -550,28 +560,20 @@ pub(crate) fn remember_last(app: &mut crate::SolveApp, d: &Dialog) {
     }
 }
 
-/// The Hole dialog's Options, modes of the Hole tool kept for the next time: Remember the last
-/// hole's settings (`hole_remember`) for a new Hole only, as an edit, or Edit Holes on a folder,
-/// changes holes already made; and, with Single placement, Snap to sketch points off the face
-/// (`hole_off_face_points`), in an edit too, where a pick places the hole again.
+/// A new Hole dialog's Options: Remember the last hole's settings (`hole_remember`), a mode of
+/// the Hole tool kept for the next time. An edit, or Edit Holes on a folder, changes holes already
+/// made, so its dialog has no such option.
 pub(crate) fn options(app: &mut crate::SolveApp, host: &mut impl crate::dialogs::tool_body::ToolBody, d: &Dialog) {
-    let Kind::Hole { opts, .. } = &d.kind else { return };
+    if !matches!(d.kind, Kind::Hole { .. }) || d.editing.is_some() {
+        return;
+    }
     use crate::tool_form::Field;
-    let mut rows = Vec::new();
-    if !opts.multiple && !crate::hole_folder::active(d) {
-        rows.push(
-            Field::toggle("hole_off_face_points", tr!("hole.off_face_points"), &mut app.preferences.hole_off_face_points)
-                .with_help(tr!("hole.off_face_points_tip")),
-        );
-    }
-    if d.editing.is_none() {
-        rows.push(
-            Field::toggle("remember_hole", tr!("hole.remember_last"), &mut app.preferences.hole_remember).with_help(tr!("hole.remember_last_tip")),
-        );
-    }
-    if !rows.is_empty() {
-        host.show([Field::section("hole_options", "Options", true, rows)]);
-    }
+    host.show([Field::section(
+        "hole_options",
+        "Options",
+        true,
+        vec![Field::toggle("remember_hole", tr!("hole.remember_last"), &mut app.preferences.hole_remember).with_help(tr!("hole.remember_last_tip"))],
+    )]);
 }
 
 /// A new Hole dialog, with `hole_remember` on, starts from the last hole's settings: its picks
@@ -738,20 +740,43 @@ mod tests {
         assert_eq!(dialog.inputs, inputs);
     }
 
-    /// A parameter pulled in the model stands in the window as its name with its new value
-    /// (#41261). The preset keeps the name, as one saved before the pull does.
+    /// #37694: a counterbore's preset keeps its wall angle; recalled over a hole with another one it
+    /// brings its own back, a straight wall included. Without an angle, and on another hole type,
+    /// the preset saves the same bytes as before, and an angle no hole takes is refused.
     #[test]
-    fn hole_presets_keep_the_name_of_a_pulled_parameter() {
-        let mut harness = crate::scenario::Harness::new();
-        harness.app.run("parameters.add", serde_json::json!({"name": "bore", "expression": "6 mm"})).unwrap();
+    fn hole_presets_keep_a_counterbores_wall_angle() {
+        let harness = crate::scenario::Harness::new();
+        let doc = Document::default();
         let mut dialog = Dialog::for_command(&harness.app, "solid.hole").unwrap();
-        let Kind::Hole { diameter, .. } = &mut dialog.kind else { panic!("expected Hole") };
-        *diameter = "10 mm".into();
-        crate::hole_params::write(&mut dialog.kind, "diameter", "bore");
-        let Kind::Hole { diameter, .. } = &dialog.kind else { panic!("expected Hole") };
-        assert_eq!(diameter, "bore = 10 mm");
-        let preset = Preset::capture(&dialog, "Named", &harness.app.session.doc).unwrap();
-        assert_eq!(preset.diameter, "bore");
+        let set = |dialog: &mut Dialog, to: usize, angle: &str| {
+            let Kind::Hole { kind, opts, .. } = &mut dialog.kind else { panic!("expected Hole") };
+            (*kind, opts.cb_angle) = (to, angle.into());
+        };
+        let angle = |dialog: &Dialog| {
+            let Kind::Hole { opts, .. } = &dialog.kind else { panic!("expected Hole") };
+            opts.cb_angle.clone()
+        };
+        set(&mut dialog, 1, "");
+        let straight = Preset::capture(&dialog, "Straight", &doc).unwrap();
+        assert!(serde_json::to_value(&straight).unwrap().get("cb_angle").is_none());
+        set(&mut dialog, 1, " 2 deg ");
+        let leaning = Preset::capture(&dialog, "Leaning", &doc).unwrap();
+        let saved = serde_json::to_value(&leaning).unwrap();
+        assert_eq!(saved["cb_angle"], "2 deg", "{saved}");
+        let read: Preset = serde_json::from_value(saved).unwrap();
+        assert_eq!(read, leaning);
+        assert!(read.validate_active(&doc).is_ok() && !read.same_parameters(&straight));
+        straight.recall(&mut dialog).unwrap();
+        assert_eq!(angle(&dialog), "", "the straight one's own wall");
+        read.recall(&mut dialog).unwrap();
+        assert_eq!(angle(&dialog), "2 deg");
+        // Behind another hole type the text is not the hole's, and is not saved.
+        set(&mut dialog, 2, "2 deg");
+        assert!(serde_json::to_value(Preset::capture(&dialog, "Sunk", &doc).unwrap()).unwrap().get("cb_angle").is_none());
+        for bad in ["90 deg", "-1 deg", "3 mm"] {
+            set(&mut dialog, 1, bad);
+            assert!(Preset::capture(&dialog, "Bad", &doc).map_or(true, |p| p.validate_active(&doc).is_err()), "{bad}");
+        }
     }
 
     /// A clearance preset keeps the bolt size, the fit and a diameter typed over the table's;

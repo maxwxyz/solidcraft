@@ -71,10 +71,8 @@ pub struct ParallelFaces {
 /// bound the kernel proves on its measuring of the region as [`Regions::plane_section_regions`]
 /// reads it. A section curve within the tolerance of a line is read as that line, and what that
 /// moves is in no bound.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SectionRegion {
-    /// The region itself, in the plane's coordinates.
-    pub region: Region2,
     /// Its area, its holes taken away (mm²).
     pub area: f64,
     /// The bound on [`SectionRegion::area`].

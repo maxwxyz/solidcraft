@@ -171,23 +171,6 @@ pub fn locate_edge(b: &ModelBody, name: &str, near: Vec3) -> Result<EdgeHit, Str
     locate_edge_for(b, name, near, false)
 }
 
-/// The place among `named` (what the edges or corners of `b` are called with its faces' names as
-/// given) of the one called `name` by its faces' numbers alone, as a reference made while `b` was
-/// past the naming limit calls it (see [`naming::former_numbers`]).
-fn by_former_numbers(b: &ModelBody, name: &str, named: impl FnOnce(&[String]) -> Vec<String>) -> Option<usize> {
-    if !split_top_level_bars(strip_edge_number(name)).into_iter().all(|part| naming::is_own_number(b, part)) {
-        return None;
-    }
-    named(&naming::former_numbers(b)?).iter().position(|n| n == name)
-}
-
-/// The edge of `b` that a reference made past the naming limit calls `name`, by the numbers of its
-/// faces, when `near` lies on it. A number alone is no proof: a change can order the faces anew.
-fn formerly_numbered_edge(b: &ModelBody, name: &str, near: Vec3) -> Result<Option<usize>, String> {
-    let Some(edge) = by_former_numbers(b, name, |numbers| naming::edge_names_from(b, numbers)) else { return Ok(None) };
-    Ok(LookupEdges::of(b).near(edge, near).map_err(|e| e.to_string())?.then_some(edge))
-}
-
 /// [`locate_edge`] for a reference that uses the line a straight edge lies on, not which piece of
 /// it: a hole's reference edge, a construction plane or axis, a pattern's reference. A piece
 /// across a later cut lies on the same line, so it still does.
@@ -246,7 +229,6 @@ fn locate_edge_for(b: &ModelBody, name: &str, near: Vec3, line_only: bool) -> Re
         }
     };
     let numbered = wanted.len() != name.len();
-    let gone = || formerly_numbered_edge(b, name, near)?.map(at_pick).ok_or_else(|| format!("edge `{name}` no longer exists"));
     let Some((_, cands)) = best else {
         if let Some(hit) = recover_numbered_sphere_edge(b, &faces, wanted, near) {
             return hit;
@@ -261,13 +243,15 @@ fn locate_edge_for(b: &ModelBody, name: &str, near: Vec3, line_only: bool) -> Re
             return Ok(hit);
         }
         if loose {
-            return resuffixed_edge(b, lookup.faces(), &faces, wanted, near, !numbered, line_only).map(resuffixed).unwrap_or_else(gone);
+            return resuffixed_edge(b, lookup.faces(), &faces, wanted, near, !numbered, line_only)
+                .map(resuffixed)
+                .unwrap_or_else(|| Err(format!("edge `{name}` no longer exists")));
         }
         return renamed_edge(b, &faces, wanted, near)
             .map(at_pick)
             .map(Ok)
             .or_else(|| resuffixed_edge(b, lookup.faces(), &faces, wanted, near, false, line_only).map(resuffixed))
-            .unwrap_or_else(gone);
+            .unwrap_or_else(|| Err(format!("edge `{name}` no longer exists")));
     };
     // The pieces of a converted sheet's rim, by the names builds up to 0.51.2 gave them: an edit can
     // hand one piece's name to another.
@@ -1403,7 +1387,6 @@ pub fn locate_vertex(b: &ModelBody, name: &str, near: Vec3) -> Result<VertexHit,
         let point = pos(v)?;
         Some(VertexHit { vertex: v, point, verified: false, on_point: true })
     };
-    let vertex_near = |v: usize| pos(v).is_some_and(|p| near.is_finite() && p.dist(near) <= reach);
     let Some((_, cands)) = best else {
         if name.contains(":face:")
             && let Some(parts) = numbered_sphere_parts(&faces, &wanted)
@@ -1427,15 +1410,9 @@ pub fn locate_vertex(b: &ModelBody, name: &str, near: Vec3) -> Result<VertexHit,
         } else {
             renamed_vertex(&b.body, incident, &faces, &wanted, reach, near)
         };
-        if let Some(found) = picked.and_then(at_pick) {
-            return Ok(found);
-        }
-        // Last, by the numbers its faces had past the naming limit, when the pick is on it.
-        return by_former_numbers(b, name, |numbers| naming::vertex_names_of(&b.body, incident, numbers))
-            .filter(|v| vertex_near(*v))
-            .and_then(at_pick)
-            .ok_or_else(|| format!("vertex `{name}` no longer exists"));
+        return picked.and_then(at_pick).ok_or_else(|| format!("vertex `{name}` no longer exists"));
     };
+    let vertex_near = |v: usize| pos(v).is_some_and(|p| near.is_finite() && p.dist(near) <= reach);
     match cands.as_slice() {
         [v] if numbered && !vertex_near(*v) => Err(format!("vertex `{name}` was one of several between its faces, and the one left is elsewhere")),
         [v] => {
@@ -4402,20 +4379,6 @@ impl Drop for PlainFaceNames {
     }
 }
 
-/// The face a reference made while its body was past the naming limit calls by its number (see
-/// [`naming::former_numbers`]), when the reference's point is on it and on no other body's.
-fn formerly_numbered_face<'a>(
-    bodies: impl Iterator<Item = (usize, &'a ModelBody)>,
-    name: &str,
-    found: impl Fn((usize, &'a ModelBody, usize)) -> Option<FaceHit>,
-) -> Option<FaceHit> {
-    let mut hits = bodies.filter(|(_, b)| naming::is_own_number(b, name)).filter_map(|(bi, b)| {
-        let face = naming::former_numbers(b)?.iter().position(|n| n == name)?;
-        found((bi, b, face)).filter(|hit| hit.on_point)
-    });
-    hits.next().filter(|_| hits.next().is_none())
-}
-
 /// Whether `p` lies on a face of `b` other than `face` that answers to `name` as well, where `name`
 /// holds a rim of a converted sheet as builds up to 0.51.2 named it.
 fn on_another_old_rim(b: &ModelBody, name: &str, wanted: Option<&crate::persistent_name::FaceName>, face: usize, p: Vec3) -> bool {
@@ -4466,9 +4429,7 @@ fn locate_in<'a>(bodies: impl Iterator<Item = (usize, &'a ModelBody)> + Clone, n
         return resuffixed_face(&stem, name, pick, found).map_or_else(|| recover_numbered_sphere_face(bodies.clone(), name, pick), Ok).or_else(
             |miss| {
                 pick.zip(wanted.as_ref())
-                    .and_then(|(p, wanted)| reconverted_face(bodies.clone(), wanted, p, None, &[saved_point_tolerance, loose_point_tolerance]))
-                    // A number alone is no proof, so without a point it finds nothing.
-                    .or_else(|| pick.and_then(|_| formerly_numbered_face(bodies, name, found)))
+                    .and_then(|(p, wanted)| reconverted_face(bodies, wanted, p, None, &[saved_point_tolerance, loose_point_tolerance]))
                     .ok_or(miss)
             },
         );
@@ -5656,7 +5617,6 @@ mod tests {
             suppress_holes_below: None,
             stitch: true,
             faces_one_way: false,
-            bridge_root_fillets: false,
             remove_original: false,
             tolerance: None,
         };
