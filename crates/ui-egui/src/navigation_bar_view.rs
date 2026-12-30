@@ -182,7 +182,9 @@ pub(crate) fn behind(app: &SolveApp) -> [Color32; 3] {
     [view.viewport_top, view.viewport_middle.unwrap_or(view.viewport_top), view.viewport_bottom]
 }
 
-pub(crate) fn show(app: &mut SolveApp, ui: &mut egui::Ui, rect: Rect) {
+/// The bar over the canvas at `rect`, whose colours are `behind`: the view's ([`behind`]), or the
+/// stage and paper of the sheet drawn there.
+pub(crate) fn show(app: &mut SolveApp, ui: &mut egui::Ui, rect: Rect, behind: &[Color32; 3]) {
     if !app.ui.show_navigation_bar {
         return;
     }
@@ -210,7 +212,7 @@ pub(crate) fn show(app: &mut SolveApp, ui: &mut egui::Ui, rect: Rect) {
         size: prefs.size,
         edge: prefs.edge,
         idle: prefs.idle,
-        behind: behind(app),
+        behind: *behind,
         active,
         slots,
         overflow,

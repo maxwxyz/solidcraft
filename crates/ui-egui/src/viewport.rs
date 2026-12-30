@@ -18705,7 +18705,8 @@ pub(crate) fn show_host_controls(app: &mut SolveApp, ui: &mut egui::Ui, rect: Re
     }
     crate::review_pins::poll(app, ui.ctx());
     crate::review_pins::show(app, ui, rect);
-    crate::navigation_bar_view::show(app, ui, rect);
+    let behind = crate::navigation_bar_view::behind(app);
+    crate::navigation_bar_view::show(app, ui, rect, &behind);
 }
 
 /// Controls inside a tiled card, acting on the view the app is standing in for.
@@ -18714,7 +18715,8 @@ pub(crate) fn show_card_controls(app: &mut SolveApp, ui: &mut egui::Ui, rect: Re
     if crate::navigation_bar_view::canvas_caps(app).orbit {
         axis_view(app, ui, rect, false);
     }
-    crate::navigation_bar_view::show(app, ui, rect);
+    let behind = crate::navigation_bar_view::behind(app);
+    crate::navigation_bar_view::show(app, ui, rect, &behind);
 }
 
 /// Orientation controls share the layout reservation used by model fitting.

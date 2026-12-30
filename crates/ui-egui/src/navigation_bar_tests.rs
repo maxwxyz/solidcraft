@@ -653,6 +653,41 @@ fn an_idle_bar_fades_by_the_background_of_its_view() {
     assert_eq!(crate::navigation_bar_view::behind(&h.app), solidcraft_theme::PICTURE_GREYS);
 }
 
+/// On a drawing sheet the bar lies over the sheet's own stage and paper, not the 3D view's
+/// background: with the dark theme it is painted as strongly as its icons need on white paper.
+#[test]
+fn an_idle_bar_on_a_sheet_reads_on_the_sheets_paper() {
+    use crate::ui_kit::*;
+    let mut h = crate::scenario::Harness::new();
+    h.app.home.open = false;
+    h.app.ui.dark = true;
+    h.call("ui.resize", serde_json::json!({"width": 1280, "height": 720}));
+    h.app.run("solid.box", serde_json::json!({"length": 40, "width": 30, "height": 5})).unwrap();
+    h.app.run("drawing.create", serde_json::json!({})).unwrap();
+    crate::drawing_workspace::enter(&mut h.app, true).unwrap();
+    h.frames(4);
+    let t = solidcraft_theme::Tokens::dark();
+    let (stage, paper, _) = crate::drawing_sheet_page::sheet_colours(&h.app);
+    assert!(navigation_idle_contrast(&t, NAV_IDLE_OPACITY, paper) < 3.0, "the strength it has over the dark view is too little here");
+    // How strongly the bar's surface is painted, resting as `idle` says.
+    let mut painted = |idle: NavigationIdle| {
+        h.app.preferences.navigation_bar.idle = idle;
+        h.frames(3);
+        let bar = crate::scenario::rect_of("nav:outer").expect("the bar is drawn");
+        let surface = h.shapes.iter().find_map(|s| match &s.shape {
+            egui::Shape::Rect(r) if r.fill.a() > 0 && r.rect.contains_rect(bar.shrink(2.0)) && bar.expand(2.0).contains_rect(r.rect) => Some(r.fill),
+            _ => None,
+        });
+        f32::from(surface.expect("the bar's surface").a())
+    };
+    let opacity = painted(NavigationIdle::Fade) / painted(NavigationIdle::Always);
+    for colour in [stage, paper] {
+        let contrast = navigation_idle_contrast(&t, opacity, colour);
+        assert!(contrast >= 2.98, "on {colour:?} at {opacity}: {contrast}");
+    }
+    assert!(opacity < 1.0, "it still fades: {opacity}");
+}
+
 #[test]
 fn navigation_board_popup_width_includes_its_border_and_padding() {
     crate::navigation_slots::install();
