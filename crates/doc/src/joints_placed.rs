@@ -619,23 +619,24 @@ impl Document {
             .map(|side| {
                 let Ok(side) = side.sourced(self) else { return SolvedSide::NotFound };
                 match copies.on(&side) {
-                On::Outside => own(&side),
-                On::Elsewhere(_) => SolvedSide::Elsewhere,
-                On::Inside { top, body, inside, from } => {
-                    let Ok(on_part) = resolve_on_part(self, st, &side, &|comp| component_bodies(self, st, comp)) else {
-                        return SolvedSide::NotFound;
-                    };
-                    let from = if body == top.id { 0 } else { from };
-                    let Some(carried) = copies.index.down(copies.poses.as_ref(), top, &inside, from) else {
-                        return SolvedSide::NotFound;
-                    };
-                    let Some(path) = inside.get(..from) else {
-                        return SolvedSide::NotFound;
-                    };
-                    let snap = frame_snap(&mat_mul(&carried, &on_part));
-                    SolvedSide::Resolved(JointOrigin { occurrence: top.id, inside: path.to_vec(), published: None, snap })
+                    On::Outside => own(&side),
+                    On::Elsewhere(_) => SolvedSide::Elsewhere,
+                    On::Inside { top, body, inside, from } => {
+                        let Ok(on_part) = resolve_on_part(self, st, &side, &|comp| component_bodies(self, st, comp)) else {
+                            return SolvedSide::NotFound;
+                        };
+                        let from = if body == top.id { 0 } else { from };
+                        let Some(carried) = copies.index.down(copies.poses.as_ref(), top, &inside, from) else {
+                            return SolvedSide::NotFound;
+                        };
+                        let Some(path) = inside.get(..from) else {
+                            return SolvedSide::NotFound;
+                        };
+                        let snap = frame_snap(&mat_mul(&carried, &on_part));
+                        SolvedSide::Resolved(JointOrigin { occurrence: top.id, inside: path.to_vec(), published: None, snap })
+                    }
                 }
-            }})
+            })
             .collect()
     }
 
