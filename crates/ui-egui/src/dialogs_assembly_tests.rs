@@ -8013,6 +8013,116 @@ fn compare_bodies_lists_the_differences_and_ok_colors_them_when_asked() {
     }
 }
 
+/// Compare Bodies' form, while its window is open.
+fn compare_form(app: &mut SolveApp) -> Option<&mut super::compare::CompareForm> {
+    match app.dialog.as_mut().map(|d| &mut d.kind) {
+        Some(Kind::Assembly(Asm::Compare(f))) => Some(f.as_mut()),
+        _ => None,
+    }
+}
+
+/// The tolerance takes what every length takes: a parameter, a unit, a plain number. What it comes
+/// to is checked against the range the comparison takes.
+#[test]
+fn compare_bodies_takes_a_parameter_as_its_tolerance() {
+    let mut h = before_and_after(false);
+    h.app.run("parameters.add", json!({"name": "cmp_tol", "expression": "0.5 mm"})).unwrap();
+    h.app.run("parameters.add", json!({"name": "coarse", "expression": "20 mm"})).unwrap();
+    h.app.start("inspect.compare");
+    h.settle();
+    let mut compute = |typed: &str| {
+        compare_form(&mut h.app).unwrap().tolerance = typed.to_owned();
+        h.settle();
+        h.step(&json!({"widget": "Compute"})).unwrap();
+        h.settle();
+        compare_form(&mut h.app).unwrap().result.clone().unwrap()
+    };
+    // 0.05 in is 1.27 mm, and 20 mm and 1 in are past the 10 mm it takes at most.
+    for (typed, mm) in [("cmp_tol", 0.5), ("cmp_tol * 2", 1.0), ("0.05 in", 1.27), ("0.25", 0.25)] {
+        let r = compute(typed);
+        assert!((r["tolerance_mm"].as_f64().unwrap() - mm).abs() < 1e-9, "{typed}: {r}");
+    }
+    for typed in ["coarse", "1 in", "0"] {
+        let r = compute(typed);
+        assert!(r["error"].as_str().is_some_and(|e| e.contains("10")), "{typed}: {r}");
+    }
+    let unknown = compute("nothing_like_it");
+    assert!(unknown["error"].as_str().is_some_and(|e| e.contains("nothing_like_it")), "{unknown}");
+}
+
+/// An exploded view moves the components and leaves the design as it is: a comparison of the
+/// bodies where they were goes, whether it is shown or still computing.
+#[test]
+fn compare_bodies_drops_a_result_when_the_components_are_shown_elsewhere() {
+    let mut h = crate::scenario::Harness::new();
+    h.app.home.open = false;
+    crate::test_support::grounded_boxes(&[("A", 0), ("B", 10)], |id, p| h.app.run(id, p).unwrap());
+    let b = h.app.session.doc.occurrences.last().unwrap().id;
+    h.app.run("explode.create", json!({"name": "Apart", "moves": [{"occurrence": b, "translate": [0, 0, 50]}]})).unwrap();
+    h.app.run("explode.show", json!({"view": null})).unwrap();
+    h.app.session.selection.clear();
+    h.app.start("inspect.compare");
+    h.settle();
+    h.step(&json!({"widget": "Compute"})).unwrap();
+    h.settle();
+    let design = h.app.session.doc.clone();
+    assert!(compare_form(&mut h.app).unwrap().result.is_some(), "the comparison came back");
+    h.app.run("explode.show", json!({"view": "Apart"})).unwrap();
+    assert!(std::sync::Arc::ptr_eq(&design, &h.app.session.doc), "showing it leaves the design alone");
+    h.frames(2);
+    assert!(compare_form(&mut h.app).unwrap().result.is_none(), "the result was for the parts together");
+
+    let (_go, gate) = std::sync::mpsc::channel();
+    h.app.apply_gate = Some(std::sync::Arc::new(std::sync::Mutex::new(gate)));
+    h.app.apply_off_thread = Some(std::time::Duration::ZERO);
+    h.step(&json!({"widget": "Compute"})).unwrap();
+    h.frames(2);
+    assert!(compare_form(&mut h.app).unwrap().check.is_some(), "computing with the parts apart");
+    h.app.run("explode.show", json!({"view": null})).unwrap();
+    h.frames(2);
+    let form = compare_form(&mut h.app).unwrap();
+    assert!(form.check.is_none() && form.result.is_none(), "no longer waited for");
+}
+
+/// Cancel in the window and closing it stop the comparison itself, not only the wait for it: let go
+/// afterwards, it ends as canceled instead of comparing. The design goes on answering.
+#[test]
+fn a_comparison_nobody_waits_for_stops() {
+    for close in [false, true] {
+        let mut h = before_and_after(false);
+        let (go, gate) = std::sync::mpsc::channel();
+        h.app.apply_gate = Some(std::sync::Arc::new(std::sync::Mutex::new(gate)));
+        h.app.apply_off_thread = Some(std::time::Duration::ZERO);
+        h.app.start("inspect.compare");
+        h.settle();
+        h.step(&json!({"widget": "Compute"})).unwrap();
+        h.frames(2);
+        let reply = compare_form(&mut h.app).unwrap().check.as_ref().unwrap().reply.clone();
+        if close {
+            h.step(&json!({"click": {"handle": "dialog:cancel"}})).unwrap();
+            h.frames(2);
+            assert!(h.app.dialog.is_none(), "the window closed");
+        } else {
+            h.step(&json!({"widget": "Cancel"})).unwrap();
+            h.frames(2);
+            assert!(compare_form(&mut h.app).unwrap().check.is_none(), "Compute is offered again");
+        }
+        go.send(()).unwrap();
+        let mut answer = None;
+        for _ in 0..3000 {
+            answer = reply.lock().unwrap().take();
+            if answer.is_some() {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let (r, _) = answer.expect("its thread ends");
+        assert!(r.get("error").is_some() && r.get("identical").is_none(), "close {close}: stopped, not compared: {r}");
+        let r = h.app.run("inspect.compare", json!({"a": "Before", "b": "After"})).unwrap();
+        assert_eq!(r["identical"], false, "close {close}: the design still compares: {r}");
+    }
+}
+
 /// #39151: a script's or an agent's `inspect.compare` stays as it was: it answers, or refuses with
 /// its own message, and never opens the window.
 #[test]

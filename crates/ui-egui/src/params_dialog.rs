@@ -2466,6 +2466,35 @@ mod tests {
         std::fs::remove_file(&file).unwrap();
     }
 
+    /// Started while the window is open, they go on in it: what is typed and not applied yet stays,
+    /// and Cancel still puts back what was applied live.
+    #[test]
+    fn move_and_import_parameters_keep_the_open_window_s_drafts() {
+        let file = std::env::temp_dir().join(format!("solidcraft-params-39151-open-{}.csv", std::process::id()));
+        std::fs::write(&file, "name,expression\nwall,3 mm\n").unwrap();
+        for command in ["parameters.move", "parameters.import"] {
+            let mut h = crate::scenario::Harness::new();
+            h.app.home.open = false;
+            let path = file.to_string_lossy().into_owned();
+            h.app.services.pick_open = Some(Box::new(move |_| Box::pin(std::future::ready(Some(path.clone())))));
+            h.app.run("parameters.add", json!({"name": "width", "expression": "10 mm"})).unwrap();
+            h.app.start("parameters.change");
+            h.frames(3);
+            h.app.run("parameters.change", json!({"name": "width", "expression": "12 mm"})).unwrap();
+            let d = h.app.params.as_mut().unwrap();
+            d.applied.insert("width".into(), ("10 mm".into(), "12 mm".into()));
+            (d.adding, d.new_name, d.new_expr) = (true, "depth".into(), "7 mm".into());
+            let opening = d.opening;
+            h.app.start(command);
+            h.frames(3);
+            let d = h.app.params.as_ref().unwrap_or_else(|| panic!("{command}: the window stays open"));
+            assert_eq!((d.opening, d.new_name.as_str(), d.new_expr.as_str()), (opening, "depth", "7 mm"), "{command}: the same window");
+            assert_eq!(d.applied.get("width").map(|(before, _)| before.as_str()), Some("10 mm"), "{command}: what Cancel puts back");
+            assert_eq!(h.app.session.doc.param("wall").is_some(), command == "parameters.import", "{command}");
+        }
+        std::fs::remove_file(&file).unwrap();
+    }
+
     #[test]
     fn adding_a_parameter_in_the_window_clears_the_export_hint() {
         let mut h = crate::scenario::Harness::new();

@@ -2,6 +2,9 @@
 //! places where only one of them has material. OK colours the faces there when asked to, else it
 //! only closes.
 
+use std::collections::BTreeMap;
+use std::sync::{Arc, Weak};
+
 use super::{Asm, Check, finished};
 use crate::SolveApp;
 use crate::dialogs::tool_body::ToolBody;
@@ -9,11 +12,39 @@ use crate::selection::{BODIES, SelInput, SelectionExt as _};
 use crate::tool_form::{Control, Field};
 use serde_json::{Value, json};
 use solidcraft_engine::Sel;
+use solidcraft_engine::doc::expr::Kind;
+use solidcraft_engine::doc::progress::{Progress, watch};
 use solidcraft_ui_intent::form::{ResultGroup, ResultRow, ResultSeverity};
 
 /// The tolerance `inspect.compare` takes when none is given, and the range it takes (mm).
 const TOLERANCE: f64 = 0.01;
 const TOLERANCES: std::ops::RangeInclusive<f64> = 0.001..=10.0;
+
+/// Stops its comparison once nobody waits for it any more: Cancel, another Compute or the window
+/// closed. Each comparison has its own, so nothing else the design computes stops with it.
+#[derive(Debug, Default)]
+struct Running(Arc<Progress>);
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        self.0.cancel();
+    }
+}
+
+/// Where the components are shown beside the design's own positions: an exploded view and moves not
+/// captured yet, and what a motion or a drag shows. The comparison takes the bodies there, and none of
+/// it changes the design.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Shown {
+    moves: [BTreeMap<u64, solidcraft_engine::doc::Mat>; 2],
+    poses: Option<Vec<solidcraft_engine::doc::joints::PlacedPose>>,
+}
+
+impl Shown {
+    fn of(s: &solidcraft_engine::Session) -> Self {
+        Shown { moves: [s.pending_moves.clone(), s.drag_moves().clone()], poses: s.pending_poses.clone() }
+    }
+}
 
 #[derive(Clone, Debug)]
 pub struct CompareForm {
@@ -22,12 +53,15 @@ pub struct CompareForm {
     /// OK colours the faces that differ.
     pub color: bool,
     pub result: Option<Value>,
-    /// The bodies, the tolerance and the design the result, or the check under way, is for.
+    /// The bodies, the tolerance, the design and the positions the result, or the check under way,
+    /// is for.
     of: Vec<Sel>,
     asked: String,
-    design: std::sync::Weak<solidcraft_engine::doc::Document>,
-    /// Compute's check under way.
+    design: Weak<solidcraft_engine::doc::Document>,
+    shown: Shown,
+    /// Compute's check under way, and what stops it.
     pub check: Option<Check>,
+    running: Option<Arc<Running>>,
 }
 
 pub fn start(app: &SolveApp) -> (Asm, Vec<SelInput>) {
@@ -38,8 +72,10 @@ pub fn start(app: &SolveApp) -> (Asm, Vec<SelInput>) {
         result: None,
         of: Vec::new(),
         asked: String::new(),
-        design: std::sync::Weak::new(),
+        design: Weak::new(),
+        shown: Shown::of(s),
         check: None,
+        running: None,
     };
     let mut inputs = vec![SelInput::new("dialog.compare_body_1", BODIES, false), SelInput::new("dialog.compare_body_2", BODIES, false)];
     // With nothing selected the command takes the design's only two bodies: show them.
@@ -65,24 +101,31 @@ fn pair(inputs: &[SelInput]) -> Option<[String; 2]> {
 /// What `inspect.compare` is asked for, or what is missing.
 fn params(app: &SolveApp, f: &CompareForm, inputs: &[SelInput]) -> Result<Value, String> {
     let [a, b] = pair(inputs).ok_or_else(|| tr!("dialog.compare_pick").to_owned())?;
-    let (scale, _) = crate::prefs::unit_scale(&app.session.doc.units);
-    let tolerance = crate::prefs::parse_length_mm(&f.tolerance, scale).filter(|v| TOLERANCES.contains(v)).ok_or_else(|| {
+    let tolerance = crate::length_input::eval(&app.session.doc, &f.tolerance, Kind::Length).map_err(|e| e.to_string())?;
+    if !TOLERANCES.contains(&tolerance) {
         let [min, max] = [TOLERANCES.start(), TOLERANCES.end()].map(|v| crate::prefs::show_mm(app, *v, 1));
-        tr!("dialog.compare_tolerance_range", min = &min, max = &max)
-    })?;
+        return Err(tr!("dialog.compare_tolerance_range", min = &min, max = &max));
+    }
     Ok(json!({ "a": a, "b": b, "tolerance": tolerance }))
 }
 
 pub fn rows(app: &mut SolveApp, host: &mut impl ToolBody, f: &mut CompareForm, inputs: &[SelInput]) -> bool {
     let picked: Vec<Sel> = inputs.iter().flat_map(|i| i.items.clone()).collect();
+    // The components were moved (`explode.show`, a drag): what is computing is for where they were.
+    let shown = Shown::of(&app.session);
+    let moved = f.shown != shown;
+    if moved {
+        f.check = None;
+    }
     if let Some((result, _, of, design)) = finished(app, host, &mut f.check) {
         (f.result, f.of, f.design) = (Some(result), of, design);
     }
     let enter = host.show([Field::expr("tolerance", "Tolerance", &mut f.tolerance, "")]);
     host.show([Field::toggle("compare_color", tr!("dialog.compare_color"), &mut f.color)]);
-    // A result for other bodies, another tolerance or a design since changed is not this pair's.
-    let changed = !f.design.upgrade().is_some_and(|d| std::sync::Arc::ptr_eq(&d, &app.session.doc));
-    if changed || f.of != picked || f.asked != f.tolerance {
+    // A result for other bodies or positions, another tolerance or a design since changed is not
+    // this pair's.
+    let changed = !f.design.upgrade().is_some_and(|d| Arc::ptr_eq(&d, &app.session.doc));
+    if changed || moved || f.of != picked || f.asked != f.tolerance {
         f.result = None;
     }
     let mut action = false;
@@ -100,29 +143,41 @@ pub fn rows(app: &mut SolveApp, host: &mut impl ToolBody, f: &mut CompareForm, i
         } else {
             f.result = None;
             f.asked.clone_from(&f.tolerance);
-            f.check = Some(compare(app, picked, params(app, f, inputs)));
+            f.shown = shown;
+            let running = Arc::new(Running::default());
+            f.check = Some(compare(app, picked, params(app, f, inputs), &running.0));
+            f.running = Some(running);
         }
         host.request_frame_after(std::time::Duration::ZERO);
     }
-    if f.check.is_none()
-        && let Some(r) = f.result.as_ref()
-    {
-        result_rows(app, host, r);
+    if f.check.is_none() {
+        f.running = None;
+        if let Some(r) = f.result.as_ref() {
+            result_rows(app, host, r);
+        }
     }
     enter
 }
 
-/// Start the comparison, off the window thread where the app runs commands there.
-fn compare(app: &SolveApp, picked: Vec<Sel>, asked: Result<Value, String>) -> Check {
-    let check = Check { reply: Default::default(), design: std::sync::Arc::downgrade(&app.session.doc), of: picked, started: crate::now_ms() };
+/// Start the comparison, off the window thread where the app runs commands there. `progress`
+/// stops it.
+fn compare(app: &SolveApp, picked: Vec<Sel>, asked: Result<Value, String>, progress: &Arc<Progress>) -> Check {
+    let check = Check { reply: Default::default(), design: Arc::downgrade(&app.session.doc), of: picked, started: crate::now_ms() };
     let reply = match asked {
         Err(e) => json!({ "error": e }),
         Ok(p) => {
             #[cfg(not(target_arch = "wasm32"))]
             if app.apply_off_thread.is_some() {
-                let (ahead, out, params) = (app.session.ahead(), check.reply.clone(), p.clone());
+                let (ahead, out, params, progress) = (app.session.ahead(), check.reply.clone(), p.clone(), progress.clone());
+                // Tests hold the comparison until let go (`apply_gate`).
+                #[cfg(test)]
+                let gate = app.apply_gate.clone();
                 let spawned = solidcraft_engine::kernel::kernel_thread("compare bodies").spawn(move || {
-                    let r = compare_now(ahead, params);
+                    #[cfg(test)]
+                    if let Some(gate) = gate {
+                        let _ = gate.lock().unwrap().recv();
+                    }
+                    let r = watch(progress, || compare_now(ahead, params));
                     if let Ok(mut slot) = out.lock() {
                         *slot = Some((r, Vec::new()));
                     }
@@ -131,7 +186,7 @@ fn compare(app: &SolveApp, picked: Vec<Sel>, asked: Result<Value, String>) -> Ch
                     return check;
                 }
             }
-            compare_now(app.session.ahead(), p)
+            watch(progress.clone(), || compare_now(app.session.ahead(), p))
         }
     };
     if let Ok(mut slot) = check.reply.lock() {
