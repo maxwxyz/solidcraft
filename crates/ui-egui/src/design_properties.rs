@@ -605,7 +605,7 @@ fn point(v: &Value) -> Option<Vec3> {
 
 /// `x` with the length decimals, or with more where those would leave fewer than three
 /// significant digits; never a signed zero.
-fn number_text(app: &SolveApp, x: f64) -> String {
+pub(crate) fn number_text(app: &SolveApp, x: f64) -> String {
     let decimals = i32::from(app.preferences.length_decimals.min(8));
     let lead = if x == 0.0 || !x.is_finite() { 0 } else { x.abs().det_log10().floor() as i32 };
     let digits = decimals.max(2 - lead).clamp(0, 12);
@@ -654,11 +654,70 @@ fn inertia_rows(app: &SolveApp, total: &Value) -> Vec<(String, Vec<String>)> {
         let moments = moments.iter().map(|m| number_text(app, m.as_f64().unwrap_or(f64::NAN) * k * k)).collect();
         rows.push((tr!(app, "ui.properties.principal_moments").to_string(), moments));
     }
+    if let Some(radii) = total["radii_of_gyration_mm"].as_array() {
+        let unit = crate::prefs::unit_scale(&app.session.doc.units).1;
+        let radii = radii.iter().map(|r| number_text(app, r.as_f64().unwrap_or(f64::NAN) * k)).collect();
+        rows.push((tr!("ui.properties.radii_of_gyration", unit = unit), radii));
+    }
     for (n, axis) in total["principal_axes"].as_array().into_iter().flatten().enumerate() {
         let Some(e) = point(axis) else { continue };
         rows.push((axis_label(n), [e.x, e.y, e.z].map(|x| format!("{:.4}", if x.abs() < 5e-5 { 0.0 } else { x })).to_vec()));
     }
     rows
+}
+
+/// The rows that keep one row's numbers from Moment of inertia: the row's place in [`inertia_rows`]
+/// and what `measurement.add` calls them. The tensor is kept whole, beside Copy matrix.
+fn kept_row(total: &Value, n: usize) -> Option<&'static str> {
+    let radii = total["radii_of_gyration_mm"].is_array();
+    match n {
+        3 if total["principal_moments_g_mm2"].is_array() => Some("principal_moments"),
+        4 if radii => Some("radii_of_gyration"),
+        _ => None,
+    }
+}
+
+/// What the window measured, as the items of `measurement.add`. `None` for several placements
+/// measured together: a measurement is of one component, or of bodies.
+fn kept_items(asked: &Asked) -> Option<Value> {
+    let p = &asked.params;
+    match asked.command.as_str() {
+        "component.properties" => Some(json!([{"type": "component", "component": p.get("component")?}])),
+        "occurrence.properties" if p.get("with").is_none() => Some(json!([{"type": "component", "occurrence": p.get("path")?}])),
+        "inspect.measure" => {
+            let one = p.get("body").and_then(Value::as_str);
+            let all = p.get("bodies").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str);
+            let items: Vec<Value> = one.into_iter().chain(all).map(|body| json!({"type": "body", "body": body})).collect();
+            (!items.is_empty()).then_some(Value::Array(items))
+        }
+        _ => None,
+    }
+}
+
+/// `add`, with the Keep button of `value` at the end of the row where the value can be kept.
+fn with_keep<R>(ui: &mut egui::Ui, value: Option<&'static str>, asked: &mut Option<&'static str>, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    let Some(value) = value else { return add(ui) };
+    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        let button = ui_kit::button(ui, tr!("measure.keep"), ui_kit::Button::Small).backing_on_hover_text(tr!("measure.keep_help"));
+        crate::scenario::publish_handle(&format!("properties:keep_{value}"), button.rect.center());
+        if button.clicked() {
+            *asked = Some(value);
+        }
+        ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), add).inner
+    })
+    .inner
+}
+
+/// Keep `value` of what the window measured with the design (#44982), as Measure keeps a distance.
+fn keep(app: &mut SolveApp, value: &str) {
+    let Some(items) = app.menu.props_of.as_ref().and_then(kept_items) else { return };
+    if crate::kept_measurements::keep_value(app, json!({"value": value, "items": items})) {
+        // Nothing the window shows is another number now: it need not measure again.
+        let now = design(app);
+        if let Some(asked) = &mut app.menu.props_of {
+            asked.design = now;
+        }
+    }
 }
 
 /// The window's title: just Properties for the whole design (its name would only be the
@@ -788,45 +847,52 @@ pub fn show_object(app: &mut SolveApp, ctx: &egui::Context) {
     show_measuring(app, ctx);
     let Some((title, v)) = app.menu.props.clone() else { return };
     let number = |x: &Value, k: &str| x.get(k).and_then(Value::as_f64).unwrap_or(f64::NAN);
-    let mut rows: Vec<(&str, String)> = Vec::new();
+    // Each row's label and value, and what `measurement.add` calls it where it can be kept.
+    let mut rows: Vec<(&str, String, Option<&'static str>)> = Vec::new();
+    let keeps = app.menu.props_of.as_ref().and_then(kept_items).is_some();
     let total = &v["total"];
     let bodies = v["bodies"].as_array().cloned().unwrap_or_default();
     let skipped = total["open_bodies_skipped"].as_u64().unwrap_or(0);
     if let [b] = bodies.as_slice()
         && b["closed"] == true
     {
-        rows.push(("Material", b["material"].as_str().unwrap_or_default().to_string()));
-        rows.push(("Density", format!("{:.3} g/cm³", number(b, "density_g_cm3"))));
+        rows.push(("Material", b["material"].as_str().unwrap_or_default().to_string(), None));
+        rows.push(("Density", format!("{:.3} g/cm³", number(b, "density_g_cm3")), None));
     }
     if !bodies.is_empty() && skipped == bodies.len() as u64 {
-        rows.push(("", solidcraft_ui_text::tr_label("Open surface — no volume").to_string()));
+        rows.push(("", solidcraft_ui_text::tr_label("Open surface — no volume").to_string(), None));
     } else {
-        rows.push(("Mass", crate::prefs::show_mass(app, number(total, "mass_g"))));
+        rows.push(("Mass", crate::prefs::show_mass(app, number(total, "mass_g")), Some("mass")));
         if let Some(mass) = v["physical_override"]["mass"].as_f64() {
             // The override is in kilograms; it shows as the Mass row does.
-            rows.push(("Mass override", crate::prefs::show_mass(app, mass * 1000.0)));
+            rows.push(("Mass override", crate::prefs::show_mass(app, mass * 1000.0), None));
         }
-        rows.push(("Volume", crate::prefs::show_mm(app, number(total, "volume_mm3"), 3)));
+        rows.push(("Volume", crate::prefs::show_mm(app, number(total, "volume_mm3"), 3), Some("volume")));
     }
     if skipped > 0 && skipped < bodies.len() as u64 {
-        rows.push(("Open bodies (no volume)", skipped.to_string()));
+        rows.push(("Open bodies (no volume)", skipped.to_string(), None));
     }
-    rows.push(("Area", crate::prefs::show_mm(app, number(total, "area_mm2"), 2)));
+    rows.push(("Area", crate::prefs::show_mm(app, number(total, "area_mm2"), 2), Some("surface_area")));
     let geometry = if total.get("center_of_mass").is_some() { Some(total) } else { bodies.first().filter(|_| bodies.len() == 1) };
     if let Some(b) = geometry {
         let unit = crate::prefs::unit_scale(&app.session.doc.units).1;
-        if let Some(c) = b["center_of_mass"].as_array() {
+        // One body has one density: its centre of volume is its centre of mass.
+        let of_volume = b.get("center_of_volume").unwrap_or(&b["center_of_mass"]);
+        let centres =
+            [("Center of mass", &b["center_of_mass"], "center_of_mass"), (tr!("ui.properties.center_of_volume"), of_volume, "center_of_volume")];
+        for (label, centre, value) in centres {
+            let Some(c) = centre.as_array() else { continue };
             let c: Vec<String> = c.iter().map(|x| crate::prefs::show_mm_bare(app, x.as_f64().unwrap_or(f64::NAN))).collect();
-            rows.push(("Center of mass", format!("({}) {unit}", c.join(", "))));
+            rows.push((label, format!("({}) {unit}", c.join(", ")), Some(value)));
         }
         let (mn, mx) = (&b["bbox"]["min"], &b["bbox"]["max"]);
         if let (Some(a), Some(z)) = (mn.as_array(), mx.as_array()) {
             let d: Vec<String> =
                 a.iter().zip(z).map(|(a, z)| crate::prefs::show_mm_bare(app, z.as_f64().unwrap_or(0.0) - a.as_f64().unwrap_or(0.0))).collect();
-            rows.push(("Bounding box", format!("{} {unit}", d.join(" × "))));
+            rows.push(("Bounding box", format!("{} {unit}", d.join(" × ")), None));
         }
     }
-    rows.push(("Faces / edges / vertices", format!("{} / {} / {}", total["faces"], total["edges"], total["vertices"])));
+    rows.push(("Faces / edges / vertices", format!("{} / {} / {}", total["faces"], total["edges"], total["vertices"]), None));
     // Several placements measured together (#32005): a row for each, its mass and volume, and
     // no Position and Rotation, which are one placement's.
     let together: Vec<(String, String)> = v["placements"]
@@ -876,14 +942,17 @@ pub fn show_object(app: &mut SolveApp, ctx: &egui::Context) {
     let copy_label = tr!(app, "ui.properties.copy_matrix").to_string();
     let copy_hint = tr!(app, "ui.properties.copy_value").to_string();
     let mut copied = false;
+    let mut kept = None;
     let heading = window_title(&title, &v);
     let (closed, action) =
         ui_kit::Window::new(egui::Id::unique("sc_props"), "settings", &heading).actions("", "ui.close", None).show(ctx, true, |ui| {
             // Each value copies itself as shown, unit and all, when clicked (#12218).
-            for (label, value) in &rows {
+            for (label, value, as_kept) in &rows {
                 let label = solidcraft_ui_text::tr_label(label);
                 let name = format!("{label}: {value}");
-                ui_kit::row(ui, label, |ui| copied |= ui_kit::copy_cell(ui, value, &name, false, &copy_hint));
+                ui_kit::row(ui, label, |ui| {
+                    with_keep(ui, as_kept.filter(|_| keeps), &mut kept, |ui| copied |= ui_kit::copy_cell(ui, value, &name, false, &copy_hint));
+                });
             }
             if let Some(text) = &unmeasured_text {
                 ui_kit::text(ui, text, ui_kit::Text::Report("unmeasured_bodies", false));
@@ -918,23 +987,27 @@ pub fn show_object(app: &mut SolveApp, ctx: &egui::Context) {
                     ui_kit::text(ui, &note, ui_kit::Text::Note("inertia_note"));
                     for (n, (label, cells)) in inertia.iter().enumerate() {
                         ui_kit::row(ui, label, |ui| {
-                            ui.columns(cells.len(), |columns| {
-                                for (i, (column, cell)) in columns.iter_mut().zip(cells).enumerate() {
-                                    let name = cell_name(label, cells.len(), i, cell);
-                                    copied |= ui_kit::copy_cell(column, cell, &name, true, &copy_hint);
-                                }
-                            })
+                            with_keep(ui, kept_row(total, n).filter(|_| keeps), &mut kept, |ui| {
+                                ui.columns(cells.len(), |columns| {
+                                    for (i, (column, cell)) in columns.iter_mut().zip(cells).enumerate() {
+                                        let name = cell_name(label, cells.len(), i, cell);
+                                        copied |= ui_kit::copy_cell(column, cell, &name, true, &copy_hint);
+                                    }
+                                });
+                            });
                         });
                         // Under the tensor's last row: copy it whole.
                         if n == 2
                             && let Some(text) = &copy
                         {
                             ui_kit::row(ui, "", |ui| {
-                                let button = ui_kit::button(ui, &copy_label, ui_kit::Button::Small);
-                                crate::scenario::publish_handle("properties:copy_inertia", button.rect.center());
-                                if button.clicked() {
-                                    ui.ctx().copy_text(text.clone());
-                                }
+                                with_keep(ui, keeps.then_some("inertia"), &mut kept, |ui| {
+                                    let button = ui_kit::button(ui, &copy_label, ui_kit::Button::Small);
+                                    crate::scenario::publish_handle("properties:copy_inertia", button.rect.center());
+                                    if button.clicked() {
+                                        ui.ctx().copy_text(text.clone());
+                                    }
+                                });
                             });
                         }
                     }
@@ -943,6 +1016,9 @@ pub fn show_object(app: &mut SolveApp, ctx: &egui::Context) {
         });
     if copied {
         app.set_status(tr!("ui.properties.value_copied"), false);
+    }
+    if let Some(value) = kept {
+        keep(app, value);
     }
     if closed || action == ui_kit::Action::Cancel {
         close_object(app);
@@ -1263,6 +1339,65 @@ mod tests {
         for (axis, want) in axes.iter().zip([Vec3::Z, Vec3::X, Vec3::Y]) {
             assert!((*axis - want).len() < 1e-9, "a round pin's axes are the world axes: {axes:?}");
         }
+    }
+
+    /// Every value of the card a design can keep has a Keep button (#44982): it keeps the value of what
+    /// the card measured, by the name the status bar gives, and the card stays as it is.
+    #[test]
+    fn keep_saves_a_value_of_the_card_with_the_design() {
+        let mut h = Harness::new();
+        h.app.home.open = false;
+        for (z, name) in [(0, "Lower"), (10, "Upper")] {
+            let params = json!({"length": 40, "width": 20, "height": 10, "corner": [0, 0, z], "operation": "new_body", "body_name": name});
+            h.app.run("solid.box", params).unwrap();
+        }
+        h.app.run("material.create", json!({"name": "Heavy", "density_g_cm3": 7.85})).unwrap();
+        h.app.run("material.create", json!({"name": "Light", "density_g_cm3": 2.7})).unwrap();
+        h.app.run("material.assign", json!({"bodies": ["Lower"], "material": "Heavy"})).unwrap();
+        h.app.run("material.assign", json!({"bodies": ["Upper"], "material": "Light"})).unwrap();
+        h.step(&json!({"start": "component.properties"})).unwrap();
+        h.frames(5);
+        for label in ["Center of volume", "Radii of gyration (mm)"] {
+            assert!(h.widget(label).is_some(), "{label}");
+        }
+        let kept = [
+            ("mass", "Mass 1"),
+            ("volume", "Volume 1"),
+            ("surface_area", "Surface area 1"),
+            ("center_of_mass", "Centre of mass 1"),
+            ("center_of_volume", "Centre of volume 1"),
+            ("inertia", "Inertia 1"),
+            ("principal_moments", "Principal moments 1"),
+            ("radii_of_gyration", "Radii of gyration 1"),
+        ];
+        for (n, (value, name)) in kept.into_iter().enumerate() {
+            h.step(&json!({"click": {"handle": format!("properties:keep_{value}")}})).unwrap_or_else(|e| panic!("{value}: {e}"));
+            h.frames(30);
+            let last = h.app.session.doc.measurements.last().map(|m| (m.name.clone(), m.value.clone()));
+            assert_eq!(last, Some((name.to_owned(), value.to_owned())), "{:?}", h.app.status);
+            assert_eq!(h.app.session.doc.measurements.len(), n + 1);
+            assert_eq!(h.app.status.as_ref().map(|(text, ..)| text.clone()), Some(format!("Kept as {name}")));
+            assert!(h.app.menu.props.is_some() && h.app.menu.props_measuring.is_none(), "the card stays, measured once");
+        }
+        // Measure lists them with the others.
+        h.step(&json!({"widget": "Close"})).unwrap();
+        h.app.start("inspect.measure");
+        crate::kept_measurements::settle(&mut h);
+        let list = h.app.run("measurement.list", json!({})).unwrap();
+        let rows = list["measurements"].as_array().unwrap();
+        assert!((rows[0]["g"].as_f64().unwrap() - 84.4).abs() < 1e-9 && rows.iter().all(|r| r["state"] == "ok"), "{list}");
+        for value in ["(20.00, 10.00, 7.56) mm", "(20.00, 10.00, 10.00) mm"] {
+            assert!(h.widget(value).is_some(), "{value}");
+        }
+
+        // Of the picked bodies the same way, and nothing to keep for an open surface's mass.
+        h.app.dialog = None;
+        h.app.session.selection = ["Lower", "Upper"].map(|name| solidcraft_engine::Sel::Body { name: name.into() }).to_vec();
+        super::open_object(&mut h.app, "inspect.measure", &json!({"bodies": ["Lower", "Upper"]}), "2 bodies".into());
+        h.frames(5);
+        h.step(&json!({"click": {"handle": "properties:keep_mass"}})).unwrap();
+        let last = h.app.session.doc.measurements.last().unwrap();
+        assert_eq!(last.items.iter().map(|i| i.body.as_str()).collect::<Vec<_>>(), ["Lower", "Upper"]);
     }
 
     /// The open card follows the design: a parameter edited (or undo, a script, an agent) under it
