@@ -7215,7 +7215,7 @@ pub(crate) fn input_rows_range(d: &mut Dialog, ui: &mut egui::Ui, s: &Session, n
             }
         };
         let detail_at = |index: usize| {
-            if index < gone && !fillet {
+            if index < gone && !of_edges {
                 return Some(tr!("ui.object_gone").to_string());
             }
             item_at(index).and_then(|item| selection_row_parts(s, names, d, inp, item).1)

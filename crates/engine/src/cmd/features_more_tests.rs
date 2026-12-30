@@ -2362,7 +2362,8 @@ fn copies_of_a_wall_on_an_edge_are_the_wall() {
     ] {
         let mut s = Session::default();
         run(&mut s, "solid.box", json!({"length": 60, "width": 40, "height": 5, "corner": [0, 0, -5], "body_name": "Base"}));
-        let wall = json!({"name": "Wall", "curves": [{"edge": [30, 0, 0]}], "plane": "XY", "thickness": 2, "depth": 5, "direction": "normal", "flip": true});
+        let wall =
+            json!({"name": "Wall", "curves": [{"edge": [30, 0, 0]}], "plane": "XY", "thickness": 2, "depth": 5, "direction": "normal", "flip": true});
         run(&mut s, "solid.rib", wall);
         assert!(rel(volume(&mut s), 12600.0) < 1e-9, "{}", volume(&mut s));
         run(&mut s, command, p);
@@ -2391,7 +2392,11 @@ fn a_wall_on_edges_keeps_its_ids_over_an_edit_and_sketch_walls_save_as_before() 
     assert_eq!(ids(&s), ["e1", "e2"]);
     let web = s.doc.features.last().unwrap().name.clone();
     // The front edge gives way to the right one, and the back edge is picked at another point.
-    run(&mut s, "timeline.redefine", json!({"feature": web, "command": "solid.web", "params": p(json!([{"edge": [30, 10, 10]}, {"edge": [4, 20, 10]}]))}));
+    run(
+        &mut s,
+        "timeline.redefine",
+        json!({"feature": web, "command": "solid.web", "params": p(json!([{"edge": [30, 10, 10]}, {"edge": [4, 20, 10]}]))}),
+    );
     assert_eq!(ids(&s), ["e3", "e2"]);
     let mut plain = bracket();
     run(&mut plain, "solid.rib", json!({"sketch": "RibSketch", "curves": ["l1"], "thickness": 4}));

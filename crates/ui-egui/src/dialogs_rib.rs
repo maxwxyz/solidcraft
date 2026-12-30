@@ -2,13 +2,13 @@
 //! curves, with a reference plane where the picks lie in many planes (#36518).
 
 use serde_json::{Value, json};
-use solidcraft_engine::Session;
-use solidcraft_engine::doc::construct::GeoRef;
-use solidcraft_engine::doc::{Feature, FeatureKind, apply_point, named_edge_pick, naming};
+use solidcraft_engine::doc::construct::{GeoRef, named_edge_pick};
+use solidcraft_engine::doc::{Feature, FeatureKind, apply_point, naming};
+use solidcraft_engine::{Sel, Session};
 
 use crate::SolveApp;
 use crate::dialogs::{Dialog, construct_ref, feature_frame, picks_sketch, refill_plane_input};
-use crate::selection::{self, EDGES, PLANAR_FACES, PLANES, Sel, SelInput, SelectionExt as _};
+use crate::selection::{self, EDGES, PLANAR_FACES, PLANES, SelInput, SelectionExt as _};
 
 /// The label of the reference plane's input.
 pub(crate) const PLANE: &str = "Reference plane";
@@ -79,7 +79,7 @@ pub(crate) fn put_curves(app: &SolveApp, d: &Dialog, p: &mut Value) -> Result<()
     let plane = input_at(d, PLANE).and_then(|i| selection::items(&d.inputs, i).first());
     let saved = d.extra.get(SAVED_PLANE).filter(|v| !v.is_null());
     if plane.is_none() && saved.is_none() && one_line(s, picks) {
-        return Err(tr!("ui.rib_plane_needed"));
+        return Err(tr!("ui.rib_plane_needed").into());
     }
     p["curves"] = picks.iter().map(|pick| curve_ref(app, d, pick)).collect::<Result<Vec<_>, _>>()?.into();
     match (saved, plane) {
@@ -116,7 +116,7 @@ fn curve_ref(app: &SolveApp, d: &Dialog, pick: &Sel) -> Result<Value, String> {
         .filter(|b| !b.body.is_mesh())
         .and_then(|b| naming::edge_names(b).get(*index).cloned())
         .filter(|name| !name.is_empty())
-        .ok_or_else(|| tr!("ui.rib_solid_edge"))?;
+        .ok_or(tr!("ui.rib_solid_edge"))?;
     Ok(json!({"type": "edge", "at": at, "name": name}))
 }
 

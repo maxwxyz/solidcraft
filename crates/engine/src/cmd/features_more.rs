@@ -9,11 +9,11 @@ use solidcraft_doc::{Dir, DomeShape, FacePick, Position};
 use solidcraft_geom::prelude::*;
 
 use super::CommandSpec;
-use super::rib_curves::{RibCurves, rib_curves};
 use super::features::{
     add_face_feature, add_feature, axis_expr_param, built_length, check_expr, feature_sketch, length_operands, optional_expr, plane_param,
     point_param, typed_length_unit,
 };
+use super::rib_curves::{RibCurves, rib_curves};
 use crate::params::{bad, bool_, expr, expr_problem, req_expr, str_, string_list, vec3};
 use crate::schema::align::AlignParams;
 use crate::schema::features::FeatureResult;

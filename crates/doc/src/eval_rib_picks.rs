@@ -162,8 +162,7 @@ fn edge_spans(body: &ModelBody, edge: usize) -> Result<Vec<kernel::PathSeg>> {
     };
     let Some(curve) = body.body.edge_curve(edge) else { return Err(refused.into()) };
     let [from, to] = curve.interval();
-    let points: Option<Vec<Vec3>> =
-        (0..=EDGE_STEPS).map(|i| curve.point(from + (to - from) * f64::from(i) / f64::from(EDGE_STEPS))).collect();
+    let points: Option<Vec<Vec3>> = (0..=EDGE_STEPS).map(|i| curve.point(from + (to - from) * f64::from(i) / f64::from(EDGE_STEPS))).collect();
     points.map(|points| lines(&points)).ok_or_else(|| refused.into())
 }
 
