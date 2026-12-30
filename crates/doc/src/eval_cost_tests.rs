@@ -3348,7 +3348,6 @@ fn a_revolve_to_its_own_part_keeps_its_result_when_another_part_moves() {
         join_profile_curves: false,
         to: Some(serde_json::from_value(serde_json::json!([5.0, 5.0, 4.0])).unwrap()),
         to_ref: None,
-        thin: None,
     };
     let revolve = add_named(&mut doc, kind);
     let mut model = Model::new();
@@ -10539,7 +10538,6 @@ fn editing_external_sketch_line_axis_invalidates_revolve_and_pattern_cache() {
                 join_profile_curves: false,
                 to: None,
                 to_ref: None,
-                thin: None,
             },
             Some("RevB"),
         )
@@ -10612,7 +10610,6 @@ fn editing_external_sketch_line_axis_invalidates_revolve_and_pattern_cache() {
                 join_profile_curves: false,
                 to: None,
                 to_ref: None,
-                thin: None,
             },
             Some("RevC"),
         )
@@ -12968,7 +12965,6 @@ fn capture_position_flushes_joints_for_foreign_revolve_axis_in_adopt() {
                 join_profile_curves: false,
                 to: None,
                 to_ref: None,
-                thin: None,
             },
             Some("RevRoot"),
         )
@@ -14352,7 +14348,6 @@ fn planar_sweep_path_sketch_in_moved_component_recomputes_and_matches_fresh() {
                 operation: Operation::NewBody,
                 targets: Vec::new(),
                 whole_curves: false,
-                thin: None,
             },
             None,
         )
@@ -14397,7 +14392,6 @@ fn planar_sweep_of_sketch_path_entry_in_moved_component_recomputes_and_matches_f
                 operation: Operation::NewBody,
                 targets: Vec::new(),
                 whole_curves: false,
-                thin: None,
             },
             None,
         )
@@ -14442,7 +14436,6 @@ fn planar_sweep_rail_in_moved_component_recomputes_and_matches_fresh() {
                 operation: Operation::NewBody,
                 targets: Vec::new(),
                 whole_curves: false,
-                thin: None,
             },
             None,
         )
@@ -14693,7 +14686,6 @@ fn moving_unrelated_component_preserves_planar_sweep_cache() {
                 operation: Operation::NewBody,
                 targets: Vec::new(),
                 whole_curves: false,
-                thin: None,
             },
             None,
         )
@@ -14737,7 +14729,6 @@ fn moving_parent_assembly_containing_both_components_preserves_cache() {
                 operation: Operation::NewBody,
                 targets: Vec::new(),
                 whole_curves: false,
-                thin: None,
             },
             None,
         )
@@ -14777,7 +14768,6 @@ fn same_component_planar_path_sketch_has_zero_placement_digest_and_preserves_cac
                 operation: Operation::NewBody,
                 targets: Vec::new(),
                 whole_curves: false,
-                thin: None,
             },
             None,
         )
@@ -24194,7 +24184,6 @@ fn exact_face_lookup_salt_covers_object_limits_only_when_active() {
                 join_profile_curves: false,
                 to: Some(FacePick(Vec3::new(5.0, 5.0, 4.0))),
                 to_ref: None,
-                thin: None,
             };
         }
         for (suppressed, rolled_back) in [(false, false), (true, false), (false, true)] {

@@ -125,7 +125,6 @@ mod dialogs_thread;
 pub mod dialogs_tspline;
 pub mod dialogs_urdf;
 pub mod dialogs_view_dxf;
-pub mod dialogs_wall;
 pub mod dialogs_weld;
 pub mod dim_view;
 #[cfg(test)]
