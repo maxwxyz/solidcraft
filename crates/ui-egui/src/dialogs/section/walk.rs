@@ -119,7 +119,8 @@ pub(in crate::dialogs) fn rows(app: &SolveApp, d: &mut Dialog, host: &mut impl T
     let Kind::Section { offset, placement, .. } = &mut d.kind else { return false };
     let walk = &mut placement.walk;
     let positions = walk.positions(s).filter(|_| ready);
-    let now = crate::length_input::eval(&s.doc, offset, ValueKind::Length).ok().filter(|v| v.is_finite());
+    // A blank Distance is 0, as in the cut itself.
+    let now = crate::length_input::eval_or_zero(&s.doc, offset, ValueKind::Length).ok().filter(|v| v.is_finite());
     let time = host.time_seconds();
     let mut go = None;
     if let Some((due, set)) = walk.playing.clone() {

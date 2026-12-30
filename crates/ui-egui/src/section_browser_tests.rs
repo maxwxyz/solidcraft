@@ -3074,19 +3074,31 @@ fn walk_through_two_housings() -> Harness {
     h.frames(4);
     click(&mut h, "dialog:section:section.walk");
     h.frames(3);
-    for (field, text) in [("ui.start", "-20 mm"), ("ui.end", "-35 mm"), ("dialog.step", "5 mm")] {
+    type_walk(&mut h, &[("ui.start", "-20 mm"), ("ui.end", "-35 mm"), ("dialog.step", "5 mm")]);
+    h
+}
+
+/// Type into fields of the open Step Through section.
+fn type_walk(h: &mut Harness, fields: &[(&str, &str)]) {
+    for (field, text) in fields {
         h.step(&json!({"click":{"handle":format!("dialog:{field}")}})).unwrap();
         h.step(&json!({"key":"A","cmd":true})).unwrap();
         h.step(&json!({"text":text})).unwrap();
         h.frames(2);
     }
-    h
 }
 
-/// Where the cuts of the open window are along their planes' axes: the one that stays, and the one that moves.
-fn cuts_shown(h: &Harness) -> Vec<f64> {
+/// The Distance of the open window, in mm.
+fn distance(h: &Harness) -> f64 {
+    let at = crate::length_input::eval(&h.app.session.doc, &section_dialog(h).0, solidcraft_engine::doc::expr::Kind::Length).unwrap();
+    (at * 1e6).round() / 1e6
+}
+
+/// Where the open window shows the two cuts: the Z of the one that stays, and the X of the one that moves.
+fn cuts_shown(h: &Harness) -> [f64; 2] {
     let planes = crate::viewport::section_preview(&h.app, h.app.dialog.as_ref().expect("the window is open"));
-    planes.iter().map(|c| (c.normal.dot(c.origin).abs() * 1e6).round() / 1e6).collect()
+    let [stays, moves] = &planes[..] else { panic!("two cuts: {planes:?}") };
+    [stays.origin.z, moves.origin.x].map(|at| (at * 1e6).round() / 1e6)
 }
 
 /// #36650: Step on, Step back and the ends move the cut by its Distance. Nothing else changes: no undo step, no
@@ -3118,8 +3130,8 @@ fn a_cut_is_stepped_through_the_model_and_only_save_keeps_it() {
     h.frames(3);
     ok(&mut h);
     assert_eq!(h.app.session.undo.len(), undo + 1, "one step");
-    let cuts: Vec<f64> = h.app.session.section.iter().map(|c| c.normal.dot(c.origin).abs()).collect();
-    assert!(cuts.len() == 2 && (cuts[0] - 10.0).abs() < 1e-9 && (cuts[1] - 35.0).abs() < 1e-9, "{cuts:?}");
+    let [stays, moved] = &h.app.session.section[..] else { panic!("two cuts: {:?}", h.app.session.section) };
+    assert!((stays.origin.z - 10.0).abs() < 1e-9 && (moved.origin.x - 35.0).abs() < 1e-9, "{stays:?} {moved:?}");
 }
 
 /// #36650: playing shows each position once, in order, and stops at the end. A cut the user moves stops it too, and
@@ -3160,7 +3172,53 @@ fn a_cut_plays_through_the_model_once_and_stops() {
     h.app.session.selection = vec![solidcraft_engine::Sel::Plane { name: "XZ".into(), feature: None }];
     h.app.start("inspect.section");
     h.frames(3);
-    let first = cuts_shown(&h);
+    let first = distance(&h);
     h.frames(120);
-    assert_eq!(cuts_shown(&h), first);
+    assert_eq!(distance(&h), first);
+}
+
+/// #36650: Apply keeps the cut and the step for the next one, in the open window and in the values remembered for a
+/// new window. Where the last cut started and ended is gone.
+#[test]
+fn apply_keeps_the_step_for_the_next_cut() {
+    let mut h = walk_through_two_housings();
+    h.app.preferences.remember_dialog_values = true;
+    h.step(&json!({"widget":"Apply"})).unwrap();
+    h.frames(3);
+    let xz = solidcraft_engine::Sel::Plane { name: "XZ".into(), feature: None };
+    for new_window in [false, true] {
+        if new_window {
+            h.step(&json!({"key":"Escape"})).unwrap();
+            h.frames(3);
+            assert!(h.app.dialog.is_none());
+            h.app.session.selection = vec![xz.clone()];
+            h.app.start("inspect.section");
+        } else {
+            h.app.dialog.as_mut().expect("Apply leaves the window open").inputs[0].items = vec![xz.clone()];
+        }
+        h.frames(4);
+        let before = distance(&h);
+        click(&mut h, "dialog:button:To the end");
+        assert_eq!(distance(&h), before, "nowhere to go before the ends are typed");
+        type_walk(&mut h, &[("ui.start", "0 mm"), ("ui.end", "-20 mm")]);
+        click(&mut h, "dialog:button:To the start");
+        click(&mut h, "dialog:button:Step on");
+        assert_eq!(distance(&h), -5.0, "the step is still 5 mm, new window: {new_window}");
+    }
+}
+
+/// #36650: a blank Distance is 0, as in the cut: Step on and Play go on from there.
+#[test]
+fn stepping_goes_on_from_a_blank_distance() {
+    let mut h = walk_through_two_housings();
+    type_walk(&mut h, &[("ui.start", "0 mm"), ("ui.end", "-10 mm"), ("dialog.step", "4 mm")]);
+    set_offset(&mut h, "");
+    h.frames(3);
+    click(&mut h, "dialog:button:Step on");
+    assert_eq!(distance(&h), -4.0);
+    set_offset(&mut h, "");
+    h.frames(3);
+    click(&mut h, "dialog:button:Play");
+    h.frames(200);
+    assert_eq!(distance(&h), -10.0, "it played to the end");
 }

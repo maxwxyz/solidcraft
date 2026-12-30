@@ -54,6 +54,11 @@ impl Placement {
         self.walk = self.walk.step_only();
     }
 
+    /// Apply kept this cut: the next one starts afresh, but for the step.
+    pub(super) fn after_apply(&self) -> Self {
+        Self { walk: self.walk.step_only(), ..Self::default() }
+    }
+
     pub(super) fn for_edit(&self) -> Box<Self> {
         Box::new(Self {
             follow: self.follow.clone(),

@@ -10080,7 +10080,7 @@ fn complete_dialog(app: &mut SolveApp, ctx: &egui::Context, mut d: Dialog, compl
         }
         // The next section starts square to its plane, turning about the view's centre.
         if let Kind::Section { rx, ry, placement, .. } = &mut d.kind {
-            **placement = Default::default();
+            **placement = placement.after_apply();
             (*rx, *ry) = ("0 deg".into(), "0 deg".into());
             section::sync_list(&mut d);
             for key in ["turn0", "pivot", "pivot_grab"] {
