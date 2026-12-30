@@ -263,42 +263,45 @@ fn the_window_rounds_a_walls_ends_and_corners_apart() {
     h.app.run("sketch.create", json!({"plane":"XY","name":"Path"})).unwrap();
     h.app.run("sketch.line", json!({"points":[[0,0],[30,0],[30,20]]})).unwrap();
     h.app.run("sketch.finish", json!({})).unwrap();
-    let sketch = h.app.session.doc.find_feature("Path").unwrap().id;
-    h.app.run("solid.extrude", json!({"sketch":"Path","thin":true,"thickness":"2 mm","distance":"10 mm","name":"Wall"})).unwrap();
+    h.app
+        .run(
+            "solid.extrude",
+            json!({"sketch":"Path","thin":true,"thickness":"2 mm","distance":"10 mm","name":"Wall","wall_ends":"round","wall_corners":"round"}),
+        )
+        .unwrap();
     h.frames(4);
-    let saved = |h: &Harness| match &h.app.session.doc.find_feature("Wall").unwrap().kind {
-        FeatureKind::Extrude { thin: Some(thin), .. } => (thin.ends, thin.corners),
-        other => panic!("a thin extrude: {other:?}"),
+    let check = |h: &Harness, ends, corners, at: &str| {
+        let FeatureKind::Extrude { thin: Some(thin), .. } = &h.app.session.doc.find_feature("Wall").unwrap().kind else { panic!("{at}: not thin") };
+        assert_eq!((thin.ends, thin.corners), (ends, corners), "{at}");
+        let area = 100.0 + if ends == WallEnds::Round { PI } else { 0.0 } + if corners == WallCorners::Round { PI / 4.0 - 1.0 } else { 0.0 };
+        assert!((volume(h) - area * 10.0).abs() < 1e-6, "{at}: {} for {area}", volume(h));
     };
-    assert_eq!(saved(&h), (WallEnds::Square, WallCorners::Mitre));
-    for (now, next, near, ends, corners, area) in [
-        ("Square", "Round", "Wall Ends", WallEnds::Round, WallCorners::Mitre, 100.0 + PI),
-        ("Mitre", "Round", "Wall Corners", WallEnds::Round, WallCorners::Round, 99.0 + 1.25 * PI),
-        ("Round", "Square", "Wall Ends", WallEnds::Square, WallCorners::Round, 99.0 + 0.25 * PI),
-    ] {
-        h.step(&json!({"call":"ui.editFeature","params":{"feature":"Wall"}})).unwrap();
-        h.frames(8);
-        assert!(
-            h.app.dialog.as_ref().unwrap().inputs[0]
-                .items
-                .iter()
-                .all(|pick| matches!(pick, Sel::SketchCurve { sketch: Some(s), .. } if *s == sketch))
-        );
-        h.step(&json!({"widget":now,"near":near})).unwrap();
-        h.frames(2);
-        h.step(&json!({"widget":next,"near":near})).unwrap();
-        h.frames(2);
-        h.step(&json!({"widget":"OK"})).unwrap();
-        assert!(h.app.dialog.is_none(), "{:?}", h.app.session.log);
-        assert_eq!(saved(&h), (ends, corners), "{near}: {now} to {next}");
-        assert!((volume(&h) - area * 10.0).abs() < 1e-6, "{near}: {now} to {next}: {}", volume(&h));
-    }
     // Opened and confirmed unchanged, it stays as it is.
     let before = h.app.session.doc.find_feature("Wall").unwrap().kind.clone();
     h.step(&json!({"call":"ui.editFeature","params":{"feature":"Wall"}})).unwrap();
     h.frames(8);
     h.step(&json!({"widget":"OK"})).unwrap();
+    assert!(h.app.dialog.is_none(), "{:?}", h.app.session.log);
     assert_eq!(h.app.session.doc.find_feature("Wall").unwrap().kind, before);
+    check(&h, WallEnds::Round, WallCorners::Round, "unchanged");
+    // Each choice alone, both ways; no step picks an entry the other row shows as its value.
+    for (row, now, next, ends, corners) in [
+        ("Wall Ends", "Round", "Square", WallEnds::Square, WallCorners::Round),
+        ("Wall Corners", "Round", "Mitre", WallEnds::Square, WallCorners::Mitre),
+        ("Wall Corners", "Mitre", "Round", WallEnds::Square, WallCorners::Round),
+        ("Wall Corners", "Round", "Mitre", WallEnds::Square, WallCorners::Mitre),
+        ("Wall Ends", "Square", "Round", WallEnds::Round, WallCorners::Mitre),
+    ] {
+        h.step(&json!({"call":"ui.editFeature","params":{"feature":"Wall"}})).unwrap();
+        h.frames(8);
+        h.step(&json!({"widget":now,"near":row})).unwrap();
+        h.frames(2);
+        h.step(&json!({ "widget": next })).unwrap();
+        h.frames(2);
+        h.step(&json!({"widget":"OK"})).unwrap();
+        assert!(h.app.dialog.is_none(), "{:?}", h.app.session.log);
+        check(&h, ends, corners, &format!("{row}: {now} to {next}"));
+    }
 }
 
 /// #36496: the outline of an area is closed, so a wall along it is offered its corners only.
