@@ -2064,10 +2064,12 @@ fn patterns_digest(patterns: Option<&[solidcraft_doc::LinkedPattern]>) -> u64 {
     }
 }
 
-/// Keep the patterns a read of the design linked in `comp` found (#44337). Whether they changed.
+/// Keep the patterns a read of the design linked in `comp` found (#44337). Whether they changed: a link that had no
+/// record of them learns quietly that its design has none.
 fn keep_patterns(s: &mut Session, comp: u64, patterns: &[solidcraft_doc::LinkedPattern]) -> bool {
-    let changed = s.doc.links.get(&comp).is_some_and(|link| link.is_design() && link.patterns.as_deref() != Some(patterns));
-    if changed && let Some(link) = s.doc_mut().links.get_mut(&comp) {
+    let Some(had) = s.doc.links.get(&comp).filter(|link| link.is_design() && link.patterns.as_deref() != Some(patterns)) else { return false };
+    let changed = !(had.patterns.is_none() && patterns.is_empty());
+    if let Some(link) = s.doc_mut().links.get_mut(&comp) {
         link.patterns = Some(patterns.to_vec());
     }
     changed

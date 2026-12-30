@@ -278,7 +278,8 @@ pub(crate) fn follow_pattern_definition() -> Result<solidcraft_ui_intent::form::
                 parameters: &["components", "components[]", "occurrences[][]"],
             },
         },
-        Input { parameter: Some("pattern"), route: Route::Pick(id("tool/pick_1")?) },
+        // A pattern of a linked design is told from others of its name by the part.
+        Input { parameter: None, route: Route::PickGroup { field: id("tool/pick_1")?, role: id("holes")?, parameters: &["pattern", "part"] } },
         named("name"),
         no_body("body_name"),
         no_body("body_names"),
