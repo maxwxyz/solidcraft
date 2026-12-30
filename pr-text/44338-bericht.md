@@ -34,7 +34,7 @@ Alles lief auf `819d169834`, soweit nicht anders vermerkt.
 | `cad-geom` (im Workspace `solidcore/`), vollständig | 1075 bestanden, 0 fehlgeschlagen, 2 ignoriert |
 | `solidcraft-doc`, vollständig | 3436 bestanden, 0 fehlgeschlagen, 42 ignoriert |
 | `solidcraft-engine --lib`, Filter `follow patterns_tests component_clone parts link mirror_planes` | 2538 bestanden, 1 fehlgeschlagen, 9 ignoriert |
-| `solidcraft-ui-egui --lib`, Filter `pattern follow dialogs` | 2383 bestanden, 0 fehlgeschlagen, 3 ignoriert auf dem Stand davor (`8f38c00850`); der Lauf auf `819d169834` ist unterwegs |
+| `solidcraft-ui-egui --lib`, Filter `pattern follow dialogs` | 2383 bestanden, 0 fehlgeschlagen, 3 ignoriert |
 | Clippy `--all-targets -D warnings` für `cad-geom`, `solidcraft-doc`, `solidcraft-engine`, `solidcraft-ui-egui` | sauber |
 | `cargo xtask lists`, `app-geometry`, `mesh-decisions`, `layers`, `skills`, `ui-containers`, `scripts/test-format-pending.sh` | bestanden |
 
@@ -50,7 +50,9 @@ Der eine Fehlschlag ist `a_failed_save_keeps_a_drawing_files_link_and_what_it_ca
 3. Neu dahinter: "A part that no joint holds goes with its hole, also when the hole itself is moved in the plate."
 4. Unter "Scripts and agents" ergänzen: "Where a name is not unique in its part, `pattern` takes the list of ids that the refusal gives."
 5. Unter "Limits" ergänzen: "Paste New makes a copy of a linked part that is not linked. Screws that follow its holes are pasted where they stand, as separate placements without the pattern, and the reply says so."
-6. Die Prüftabelle und der Commit: siehe oben.
+6. Prüftabelle, Commit und Integrationsstand sind neu.
+
+`pr-text/44337.md` enthält diese Sätze schon.
 
 
 ## Grenzen, die bleiben
