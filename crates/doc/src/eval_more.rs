@@ -1205,7 +1205,7 @@ fn rib_path(st: &ModelState, ss: &SolvedSketch, ids: &[String], ends: RibEnds, i
     let mut reversed = Vec::new();
     let path = exact_rib_segments(ss, ids, 1e-5, track_sources.then_some(&mut reversed))
         .ok_or_else(|| DocError::Invalid("the rib curves are not connected end to end".into()))?;
-    let trims: [f64; 2] = [rib_end_trim(st, ss, &path, ends, in_plane, true)?, rib_end_trim(st, ss, &path, ends, in_plane, false)?];
+    let trims: [f64; 2] = [rib_end_trim(st, ss, ids, &path, ends, in_plane, true)?, rib_end_trim(st, ss, ids, &path, ends, in_plane, false)?];
     if auto_on_curve && trims == [0.0; 2] && stops.iter().all(|(mode, _)| matches!(mode, RibEndMode::Auto | RibEndMode::Sketch)) {
         // Both ends are straight, free or in the material already.
         let points = sample_chain(ss, ids, track_sources.then_some(&mut sources))?;
@@ -1248,6 +1248,14 @@ fn rib_path(st: &ModelState, ss: &SolvedSketch, ids: &[String], ends: RibEnds, i
     Ok(RibPath { points, sources, adjusted: Some(adjusted), turns_about, extend, fill })
 }
 
+/// Whether the path ends in a chord of a free-form curve that has no exact pieces: a rational spline
+/// that is no conic, say, which [`exact_rib_segments`] takes as lines.
+fn ends_in_chords(ss: &SolvedSketch, ids: &[String], path: &[(Seg2, usize)], start: bool) -> bool {
+    let end = if start { path.first() } else { path.last() };
+    let Some(ci) = end.and_then(|(_, k)| ids.get(*k)).and_then(|id| ss.sketch.curve_index(id)) else { return false };
+    ss.sketch.curves.get(ci).is_some_and(|c| c.kind.is_freeform()) && ss.sketch.exact_segs(ci).is_none()
+}
+
 fn end_word(start: bool) -> &'static str {
     if start { "start" } else { "end" }
 }
@@ -1255,7 +1263,15 @@ fn end_word(start: bool) -> &'static str {
 /// How much of the path one of its ends gives up, negative where the end goes on by that much: along
 /// its tangent, or along its own curve for a rib that continues it. Zero for an Automatic end that
 /// `extend_rib_ends` runs on.
-fn rib_end_trim(st: &ModelState, ss: &SolvedSketch, path: &[(Seg2, usize)], ends: RibEnds, in_plane: Option<f64>, start: bool) -> Result<f64> {
+fn rib_end_trim(
+    st: &ModelState,
+    ss: &SolvedSketch,
+    ids: &[String],
+    path: &[(Seg2, usize)],
+    ends: RibEnds,
+    in_plane: Option<f64>,
+    start: bool,
+) -> Result<f64> {
     use cad_geom::profile::{PathEndCurve, path_end_curve, path_end_ray};
     let open = || DocError::Invalid("a rib end needs an open path".into());
     let (mode, offset) = if start { ends.stops[0] } else { ends.stops[1] };
@@ -1270,10 +1286,17 @@ fn rib_end_trim(st: &ModelState, ss: &SolvedSketch, path: &[(Seg2, usize)], ends
             end_word(start)
         ))
     };
-    let curve = if ends.extension == RibExtension::Curve { path_end_curve(path, start).ok_or_else(open)? } else { PathEndCurve::Line };
+    let curve = match ends.extension {
+        RibExtension::Tangent => PathEndCurve::Line,
+        // Its last chord is a line, the curve it was drawn from is none.
+        RibExtension::Curve if ends_in_chords(ss, ids, path, start) => PathEndCurve::Free,
+        RibExtension::Curve => path_end_curve(path, start).ok_or_else(open)?,
+    };
     match (mode, curve) {
         (RibEndMode::Sketch, _) => Ok(0.),
         (RibEndMode::Distance, PathEndCurve::Free) if offset < 0. => Err(free()),
+        // A whole circle has no ends to run on.
+        (RibEndMode::Distance, PathEndCurve::Closed) if offset < 0. => Err(open()),
         (RibEndMode::Distance, _) => Ok(offset),
         (RibEndMode::Auto, _) if !(ends.extend && in_plane.is_some()) => Ok(0.),
         (RibEndMode::Auto, PathEndCurve::Line) => Ok(0.),
@@ -1286,8 +1309,7 @@ fn rib_end_trim(st: &ModelState, ss: &SolvedSketch, path: &[(Seg2, usize)], ends
             // An end already in contact is not lengthened.
             if tangent()? == Some(0.) { Ok(offset) } else { Err(free()) }
         }
-        // A whole circle has no ends to run on.
-        (_, PathEndCurve::Arc(rest)) if rest.length() <= 1e-3 * (1.0 + rest.start().dist(rest.point_at(0.5))) => Err(open()),
+        (_, PathEndCurve::Closed) => Err(open()),
         (_, PathEndCurve::Arc(rest)) => {
             // In the plane an end in contact goes on until both faces of the wall are in the
             // material, as one along the tangent does.
@@ -6588,6 +6610,85 @@ mod tests {
         let bounds = rib.0.body.exact_bounds().unwrap();
         assert!((bounds.min.y - (-7.5)).abs() < 1e-9, "{bounds:?}");
         assert_eq!(bounds.max.y, 3.0);
+    }
+
+    /// A solved sketch on the XY plane for the rib tests.
+    fn rib_sketch(mut sketch: solidcraft_sketch::Sketch) -> SolvedSketch {
+        let report = solidcraft_sketch::solve(&mut sketch);
+        SolvedSketch {
+            feature: 1,
+            name: "Rib".into(),
+            plane: Plane::XY,
+            sketch,
+            report,
+            profiles: Vec::new(),
+            profiles_3d: Vec::new(),
+            ends: Default::default(),
+            guessed_side_names: false,
+        }
+    }
+
+    /// The path of one arc of `radius` about `centre`, from the angle `from` on by `turn`, whose end
+    /// goes on along its circle to a support.
+    fn arc_run_on(body: Body, centre: Vec2, radius: f64, from: f64, turn: f64, wall: Option<f64>) -> RibPath {
+        let mut sketch = solidcraft_sketch::Sketch::new();
+        let at = |angle: f64| centre + Vec2::new(angle.det_cos(), angle.det_sin()) * radius;
+        let c = sketch.add_point(centre, None).unwrap();
+        let a = sketch.add_point(at(from), None).unwrap();
+        let b = sketch.add_point(at(from + turn), None).unwrap();
+        sketch.add_curve(solidcraft_sketch::CurveKind::Arc { c, a, b }, Some("arc")).unwrap();
+        let mut st = ModelState::default();
+        st.bodies.push(ModelBody::new("Support".into(), body, 2));
+        let ends = RibEnds { stops: [(RibEndMode::Sketch, 0.0), (RibEndMode::Support, 0.0)], extend: false, extension: RibExtension::Curve };
+        rib_path(&st, &rib_sketch(sketch), &["arc".into()], ends, wall, false).unwrap()
+    }
+
+    /// The arc's end (6, 8) is on the sphere's equator. At the wall's faces, 3 above and below, the
+    /// sphere's radius is sqrt(91): on the circle (6 + 5 cos a, 3 + 5 sin a) that is where
+    /// 60 cos a + 30 sin a = 21. The wall goes on by a twentieth of its thickness.
+    #[test]
+    fn a_rib_end_that_touches_a_support_at_its_middle_is_seated_along_the_arc() {
+        use std::f64::consts::FRAC_PI_2;
+        let ball = kernel::sphere(Vec3::ZERO, 10.0).unwrap();
+        let path = arc_run_on(ball, Vec2::new(6.0, 3.0), 5.0, 0.0, FRAC_PI_2, Some(6.0));
+        let angle = 0.5_f64.det_atan() + (21.0 / 4500.0_f64.sqrt()).det_acos();
+        let adjusted = path.adjusted.unwrap();
+        let [(Seg2::Arc { center, radius, sweep, .. }, 0)] = adjusted[..] else { panic!("one arc: {adjusted:?}") };
+        assert!(center.dist(Vec2::new(6.0, 3.0)) < 1e-12 && (radius - 5.0).abs() < 1e-12);
+        assert!((5.0 * (sweep - angle) - 0.3).abs() < 1e-5, "{sweep} for {angle}");
+    }
+
+    /// An arc of 0.1 mm on a circle of radius 1000 leaves nearly the whole circle to look for the
+    /// wall at x = 600, which is met at the angle acos(0.6).
+    #[test]
+    fn a_very_short_arc_of_a_large_radius_finds_its_support() {
+        let wall = kernel::box_solid(Vec3::new(500.0, 0.0, -5.0), Vec3::new(600.0, 900.0, 5.0)).unwrap();
+        let path = arc_run_on(wall, Vec2::ZERO, 1000.0, 0.0, 1e-4, None);
+        let adjusted = path.adjusted.unwrap();
+        let [(Seg2::Arc { sweep, .. }, 0)] = adjusted[..] else { panic!("one arc: {adjusted:?}") };
+        assert!((1000.0 * (sweep - 0.6_f64.det_acos())).abs() < 1e-5, "{sweep}");
+    }
+
+    /// A weighted cubic that is no conic has only chords. Curve refuses to lengthen it as it does
+    /// any other spline; Tangent runs it straight on, and Curve still trims it.
+    #[test]
+    fn a_curve_known_by_its_chords_is_not_continued_as_a_line() {
+        let mut sketch = solidcraft_sketch::Sketch::new();
+        let pts = [(0.0, 0.0), (10.0, 0.0), (20.0, 8.0), (30.0, 8.0)].map(|(x, y)| sketch.add_point(Vec2::new(x, y), None).unwrap()).to_vec();
+        let nurbs = solidcraft_sketch::Nurbs { knots: vec![0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0], weights: vec![1.0, 2.0, 0.5, 1.0] };
+        let kind = solidcraft_sketch::CurveKind::Spline { pts, control: true, degree: 3, periodic: false, nurbs: Some(nurbs), handles: Vec::new() };
+        sketch.add_curve(kind, Some("s")).unwrap();
+        let ss = rib_sketch(sketch);
+        let path = |offsets: [f64; 2], extension: RibExtension| {
+            let ends = RibEnds { stops: offsets.map(|d| (RibEndMode::Distance, d)), extend: false, extension };
+            rib_path(&ModelState::default(), &ss, &["s".into()], ends, None, false).map(|path| path.points)
+        };
+        for (offsets, end) in [([-2.0, 0.0], "start"), ([0.0, -2.0], "end")] {
+            let refused = path(offsets, RibExtension::Curve).unwrap_err().to_string();
+            assert!(refused.contains(&format!("the curve at the {end} of the rib path has no continuation of its own")), "{refused}");
+            assert!(path(offsets, RibExtension::Tangent).is_ok());
+        }
+        assert_eq!(path([2.0, 1.0], RibExtension::Curve).unwrap(), path([2.0, 1.0], RibExtension::Tangent).unwrap());
     }
 
     #[test]

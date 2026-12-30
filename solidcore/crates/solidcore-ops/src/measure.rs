@@ -5496,6 +5496,22 @@ pub(crate) mod tests {
                 10.0 * 1.266_103_672_779_499_2,
             ],
         );
+        // The rest of a circle after an arc of 1e-4 radians is no closed circle: radius 1000 is at
+        // x = 600 at the angle acos(0.6), and there again the same angle before a whole turn.
+        let far = make_box([600.0, -900.0, -1.0], [600.0, 1800.0, 2.0]).unwrap();
+        let rest = |turn: f64| solidcore_record::Seg2::Arc {
+            center: solidcore_record::Vec2::ZERO,
+            radius: 1000.0,
+            start: 0.0,
+            sweep: turn,
+        };
+        let (whole, side) = (2.0 * std::f64::consts::PI, 0.927_295_218_001_612_2);
+        for turn in [whole - 1e-4, 1e-4 - whole] {
+            close(
+                &far.arc_contacts(&Plane::XY, 0.0, &rest(turn)).unwrap(),
+                &[1000.0 * side, 1000.0 * (whole - side)],
+            );
+        }
         let line = solidcore_record::Seg2::Line {
             a: solidcore_record::Vec2::ZERO,
             b: solidcore_record::Vec2::new(1.0, 0.0),

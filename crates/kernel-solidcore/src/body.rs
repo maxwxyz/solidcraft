@@ -7868,8 +7868,8 @@ pub fn first_support_distance<'a>(solids: impl IntoIterator<Item = &'a Body>, or
 
 /// How far a path runs on along the circular arc `arc`, drawn on `plane`, to the first solid it
 /// meets: zero when it is already in contact, `None` where it meets none. With `wall`, the
-/// thickness of a wall standing to both sides of the plane, on from there until both of the wall's
-/// faces are in the material ([`solidcore_ops::measure::seated_run`]).
+/// thickness of a wall standing to both sides of the plane, on from there, or from the start in
+/// contact, until both of the wall's faces are in the material ([`solidcore_ops::measure::seated_run`]).
 ///
 /// # Errors
 /// A solid refused the classification or the arc query, or `arc` is no arc.
@@ -7881,29 +7881,12 @@ pub fn arc_to_support<'a>(solids: impl IntoIterator<Item = &'a Body>, plane: &Pl
         |body| body.classify_point(origin).map(|class| class == PointClass::Outside),
         |body| body.arc_contacts(plane, 0.0, arc),
     )?;
-    let (Some(first), Some(wall)) = (first.filter(|d| *d > 0.0), wall) else { return Ok(first) };
-    let mut contacts = Vec::new();
-    for body in &solids {
-        for level in [0.0, 0.5 * wall, -0.5 * wall] {
-            contacts.extend(body.arc_contacts(plane, level, arc)?);
-        }
-    }
-    let length = arc.length();
-    let seated = |along: f64| -> Result<bool> {
-        let at = plane.to_world(arc.point_at((along / length).min(1.0)));
-        for side in [0.5, -0.5] {
-            let q = at + plane.normal() * (side * wall);
-            let mut held = false;
-            for body in &solids {
-                held = held || body.classify_point(q)? != PointClass::Outside;
-            }
-            if !held {
-                return Ok(false);
-            }
-        }
-        Ok(true)
+    let (Some(first), Some(wall)) = (first, wall) else { return Ok(first) };
+    let holds = |body: &Body, along: f64, level: f64| {
+        let point = cad_geom::profile::wall_point_along(plane, arc, along, level);
+        body.classify_point(point).map(|class| class != PointClass::Outside)
     };
-    solidcore_ops::measure::seated_run(first, contacts, wall, seated).map(Some)
+    solidcore_ops::measure::seated_run(first, wall, &solids, |body, level| body.arc_contacts(plane, level, arc), holds).map(Some)
 }
 
 /// The length along the circular arc `arc` to the first place it meets one of `others`, segments

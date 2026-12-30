@@ -17,6 +17,7 @@ use crate::geom::vector3d::{Point3, Vec3};
 use crate::intersect::api_intersectors::{curve_crossings, curve_face_contacts};
 use crate::kernel::Kernel;
 use crate::math::det;
+use crate::nurbs::crv_common::DEFAULT_ANGLE_TOL;
 use crate::prism::profile::{axes, curve_on_frame, to_world, Seg2};
 use crate::query::face::calculate_bounding_box;
 use crate::topology::Brep;
@@ -80,6 +81,32 @@ impl PlacedArc {
     }
 }
 
+/// `arc` as pieces the kernel builds. One that falls short of a whole turn by less than the circle
+/// builder's window would be built as the closed circle, or refused ([`curve_on_frame`]), so it is
+/// cut in half; any other stays whole.
+fn buildable_pieces(arc: &Seg2) -> Vec<Seg2> {
+    let Seg2::Arc {
+        center,
+        radius,
+        start,
+        sweep,
+    } = *arc
+    else {
+        return vec![*arc];
+    };
+    let short = TAU - sweep.abs();
+    if !(short > 0.0 && short < (2.0 * DEFAULT_ANGLE_TOL).to_radians()) {
+        return vec![*arc];
+    }
+    let half = |start: f64| Seg2::Arc {
+        center,
+        radius,
+        start,
+        sweep: 0.5 * sweep,
+    };
+    vec![half(start), half(start + 0.5 * sweep)]
+}
+
 /// The lengths along `arc`, a [`Seg2::Arc`] on `frame` moved by `level` along its normal, where it
 /// meets a face of `b` within `tolerance`, in order. A stretch along a face gives its two ends. A
 /// meeting on an edge is given for each of its faces. Empty where the arc meets no face.
@@ -98,18 +125,27 @@ pub fn arc_face_contacts(
     arc: &Seg2,
     tolerance: f64,
 ) -> Result<Vec<f64>> {
-    let arc = PlacedArc::new(k, frame, level, arc)?;
-    let near = arc.bounds();
+    let pieces = buildable_pieces(arc)
+        .iter()
+        .map(|piece| PlacedArc::new(k, frame, level, piece))
+        .collect::<Result<Vec<_>>>()?;
+    let Some(near) = pieces.first().map(PlacedArc::bounds) else {
+        return Ok(Vec::new());
+    };
     let mut lengths = Vec::new();
     for f in b.face_list().to_vec() {
         k.check_cancelled(OP)?;
         if near.are_disjoint(&calculate_bounding_box(k, &mut *b, f, false)?, tolerance) {
             continue;
         }
-        for contact in curve_face_contacts(k, &arc.curve, b, f, tolerance)? {
-            for t in contact.t {
-                lengths.push(arc.length_to(arc.curve.evaluate_point(k, t)?, t));
+        let mut before = 0.0;
+        for arc in &pieces {
+            for contact in curve_face_contacts(k, &arc.curve, b, f, tolerance)? {
+                for t in contact.t {
+                    lengths.push(before + arc.length_to(arc.curve.evaluate_point(k, t)?, t));
+                }
             }
+            before += arc.turn * arc.radius;
         }
     }
     lengths.sort_by(f64::total_cmp);
@@ -149,61 +185,135 @@ pub fn first_arc_segment_contact(
     Ok(first)
 }
 
-/// How far a wall of `thickness` about its path runs on, from where the path first meets a
-/// support at `first`, until both of the wall's faces are in the material: a support that curves
-/// or leans across the thickness is met later at the faces than at the middle. `contacts` are the
-/// distances at which the path and its copies on the wall's two faces meet the supports.
-/// `seated` tells whether both faces are in the material at a distance. The wall goes on into the
-/// material by a twentieth of the thickness for a clear overlap, at most half way to the next
-/// contact, so it does not come out of a thin support. Where no contact within the thickness seats
-/// both faces (a support smaller than the wall), it stops the same overlap past `first`.
+/// How far apart along a path two meetings are still one place. Each is solved within a tolerance of
+/// 1e-6 across the path, however far along it is, so this does not grow with the distance.
+const SAME_PLACE: f64 = 1e-5;
+
+/// How far a wall of `thickness` about its path runs on, from where the path first meets one of
+/// `supports` at `first`, until both of the wall's faces are in the material: a support that curves
+/// or leans across the thickness is met later at the faces than at the middle.
+///
+/// `contacts` gives the distances at which the path, moved across the wall by a level, meets a
+/// support, and `holds` whether that support has the path's point at a distance and a level in or
+/// on it. The levels are 0 for the middle and half the thickness to each side for the faces.
+///
+/// The wall goes on into the material by a twentieth of the thickness for a clear overlap, at most
+/// half way to the next contact, so it does not come out of a thin support. Where no contact within
+/// the thickness seats both faces (a support smaller than the wall), it stops the same overlap past
+/// `first`.
+///
+/// A path that starts in contact (`first` is zero) stays where both faces are held there already.
+/// Otherwise it runs on through the support it starts on, no further than where the middle leaves
+/// it, and stays where that seats the faces nowhere.
 ///
 /// # Errors
-/// Propagates a failed `seated`.
-pub fn seated_run<E>(
+/// Propagates a failed `contacts` or `holds`.
+pub fn seated_run<B: Copy, E>(
     first: f64,
-    mut contacts: Vec<f64>,
     thickness: f64,
-    seated: impl Fn(f64) -> core::result::Result<bool, E>,
+    supports: &[B],
+    contacts: impl Fn(B, f64) -> core::result::Result<Vec<f64>, E>,
+    holds: impl Fn(B, f64, f64) -> core::result::Result<bool, E>,
 ) -> core::result::Result<f64, E> {
-    contacts.retain(|d| d.is_finite() && *d >= first);
-    contacts.sort_by(f64::total_cmp);
-    let overlap = thickness * 0.05;
+    let faces = [0.5 * thickness, -0.5 * thickness];
+    let overlap = 0.05 * thickness;
+    let seated = |along: f64| {
+        for level in faces {
+            let mut held = false;
+            for &support in supports {
+                held = held || holds(support, along, level)?;
+            }
+            if !held {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    };
+    let in_contact = first <= 0.0;
+    if in_contact && seated(0.0)? {
+        return Ok(0.0);
+    }
+    let mut all = Vec::new();
+    let mut limit = if in_contact { 0.0 } else { f64::INFINITY };
+    for &support in supports {
+        let middle = contacts(support, 0.0)?;
+        if in_contact && holds(support, 0.0, 0.0)? {
+            let leaves = middle.iter().copied().filter(|d| *d > SAME_PLACE);
+            let leaves = leaves.fold(f64::INFINITY, f64::min);
+            // Else it only touches the support, and runs off it.
+            if holds(support, overlap.min(0.5 * leaves), 0.0)? {
+                limit = f64::max(limit, leaves);
+            }
+        }
+        all.extend(middle);
+        for level in faces {
+            all.extend(contacts(support, level)?);
+        }
+    }
+    all.retain(|d| d.is_finite() && *d >= first);
+    all.sort_by(f64::total_cmp);
     let into = |from: f64| {
-        // Contacts of the wall's three lines on one square face are one place.
-        let same = 1e-6 * (1. + from.abs());
-        let next = contacts.iter().copied().find(|d| *d > from + same);
+        let next = all.iter().copied().find(|d| *d > from + SAME_PLACE);
         from + next.map_or(overlap, |next| overlap.min(0.5 * (next - from)))
     };
-    for &at in contacts.iter().take_while(|d| **d <= first + thickness) {
+    for &at in all.iter().take_while(|d| **d <= first + thickness) {
         let run = into(at);
-        if seated(run)? {
+        if run <= limit && seated(run)? {
             return Ok(run);
         }
     }
-    Ok(into(first))
+    Ok(if in_contact { 0.0 } else { into(first) })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// Supports met at 8 in the middle and 8.3 at both faces, and left again at 9 and 9.4: the
-    /// wall, 2 thick, goes on a twentieth of that past 8.3.
+    /// A support that holds the wall's middle over one stretch and both its faces over another.
+    type Stretches = [(f64, f64); 2];
+
+    /// The run of a wall 2 thick.
+    fn run(first: f64, supports: &[Stretches]) -> f64 {
+        let at = |s: Stretches, level: f64| if level == 0.0 { s[0] } else { s[1] };
+        seated_run(
+            first,
+            2.0,
+            supports,
+            |s, level| Ok::<_, ()>(vec![at(s, level).0, at(s, level).1]),
+            |s, along, level| Ok((at(s, level).0..=at(s, level).1).contains(&along)),
+        )
+        .unwrap()
+    }
+
+    /// Supports met at 8 in the middle and 8.3 at both faces: the wall goes on a twentieth of its
+    /// thickness past 8.3.
     #[test]
     fn seated_run_waits_for_both_faces_and_stays_in_a_thin_support() {
-        let run = |contacts: &[f64], from: f64, to: f64| {
-            seated_run(8.0, contacts.to_vec(), 2.0, |d| {
-                Ok::<_, ()>((from..=to).contains(&d))
-            })
-            .unwrap()
-        };
-        assert!((run(&[8.0, 8.3, 8.3, 9.0, 9.4], 8.3, 9.0) - 8.4).abs() < 1e-12);
+        let close = |got: f64, want: f64| assert!((got - want).abs() < 1e-9, "{got} for {want}");
+        close(run(8.0, &[[(8.0, 9.4), (8.3, 9.0)]]), 8.4);
         // Half way through a sheet 0.1 thick.
-        assert!((run(&[8.0, 8.0, 8.0, 8.1, 8.1, 8.1], 8.0, 8.1) - 8.05).abs() < 1e-12);
+        close(run(8.0, &[[(8.0, 8.1); 2]]), 8.05);
         // A support lower than the wall never holds both faces.
-        assert!((run(&[8.0, 12.0], 20.0, 21.0) - 8.1).abs() < 1e-12);
+        close(run(8.0, &[[(8.0, 12.0), (20.0, 21.0)]]), 8.1);
         // One that holds them only past the thickness is another support.
-        assert!((run(&[8.0, 10.5, 12.0], 10.5, 12.0) - 8.1).abs() < 1e-12);
+        close(run(8.0, &[[(8.0, 12.0), (10.5, 12.0)]]), 8.1);
+        // A sheet far along the path is as thick as one near by.
+        close(run(1e4, &[[(1e4, 1e4 + 0.005); 2]]), 1e4 + 0.0025);
+    }
+
+    #[test]
+    fn seated_run_goes_on_from_a_path_that_starts_in_contact() {
+        let close = |got: f64, want: f64| assert!((got - want).abs() < 1e-9, "{got} for {want}");
+        // Held at both faces: it stays.
+        close(run(0.0, &[[(0.0, 5.0); 2]]), 0.0);
+        // Its faces are met 0.7 on.
+        close(run(0.0, &[[(0.0, 5.0), (0.7, 4.0)]]), 0.8);
+        // Drawn inside the support already, no contact is at the start.
+        close(run(0.0, &[[(-1.0, 5.0), (0.7, 4.0)]]), 0.8);
+        // The middle leaves the support before the faces are met, there or by another support.
+        close(run(0.0, &[[(0.0, 0.5), (0.7, 4.0)]]), 0.0);
+        close(run(0.0, &[[(0.0, 0.5), (9.0, 9.5)], [(0.7, 4.0); 2]]), 0.0);
+        // It only touches at its start.
+        close(run(0.0, &[[(-1.0, 0.0), (0.7, 4.0)]]), 0.0);
     }
 }

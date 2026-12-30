@@ -2555,6 +2555,9 @@ pub enum PathEndCurve {
     /// The rest of the end's circle, running away from the end up to where the path itself first
     /// lies on that circle again.
     Arc(Seg2),
+    /// The path covers the end's whole circle already, to within [`CLOSED_GAP`] of its length, so
+    /// there is no end to run on.
+    Closed,
     /// A free-form or conic end, which no one curve continues.
     Free,
 }
@@ -2562,6 +2565,9 @@ pub enum PathEndCurve {
 /// The least turn, in radians, left open between the two ends of an arc that was run on. The
 /// kernel builds an arc within 0.01 degrees of a whole turn as a closed circle.
 const LEAST_ARC_GAP: f64 = 4e-4;
+
+/// The longest stretch of a circle, in mm, left open by a path that counts as going all round it.
+const CLOSED_GAP: f64 = 1e-3;
 
 /// How many pieces from one end of `path` lie on the end's own circle, run the same way round, and
 /// how far they turn together. The pieces are given from the end inwards.
@@ -2615,12 +2621,29 @@ pub fn path_end_curve(path: &[(Seg2, usize)], start: bool) -> Option<PathEndCurv
     } else {
         turn_on_end_circle(segments.rev())
     }?;
+    let room = (TAU - turn).max(0.);
+    if radius * room <= CLOSED_GAP {
+        return Some(PathEndCurve::Closed);
+    }
     Some(PathEndCurve::Arc(Seg2::Arc {
         center,
         radius,
         start: from + sweep,
-        sweep: (TAU - turn).max(0.).copysign(sweep),
+        sweep: room.copysign(sweep),
     }))
+}
+
+/// The point of a wall that stands on `plane` along the curve `arc`: at the length `along` the
+/// curve, at most its end, and moved by `level` along the plane's normal.
+pub fn wall_point_along(
+    plane: &cad_values::Plane,
+    arc: &Seg2,
+    along: f64,
+    level: f64,
+) -> cad_values::Vec3 {
+    let length = arc.length();
+    let share = if along < length { along / length } else { 1. };
+    plane.to_world(arc.point_at(share)) + plane.normal() * level
 }
 
 /// Runs the arcs at the two ends of `path` on along their own circles by `lengths`, each zero or
@@ -2632,9 +2655,10 @@ pub fn run_on_end_arcs(path: &[(Seg2, usize)], lengths: [f64; 2]) -> Option<Vec<
         if length == 0. {
             continue;
         }
-        let Some(PathEndCurve::Arc(Seg2::Arc { sweep: room, .. })) = path_end_curve(&out, at_start)
-        else {
-            continue;
+        let room = match path_end_curve(&out, at_start) {
+            Some(PathEndCurve::Arc(Seg2::Arc { sweep, .. })) => sweep,
+            Some(PathEndCurve::Closed) => return None,
+            _ => continue,
         };
         let piece = if at_start {
             out.first_mut()
@@ -2891,6 +2915,39 @@ mod tests {
             panic!("the end is an arc");
         };
         assert!((sweep - FRAC_PI_2).abs() < 1e-12);
+        // The fourth quarter closes the circle, but for a gap of 0.0009 mm. One of 0.01 mm is open.
+        let gap = |gap: f64| {
+            let last = Seg2::Arc {
+                center: Vec2::ZERO,
+                radius: 10.,
+                start: 3. * FRAC_PI_2,
+                sweep: FRAC_PI_2 - gap / 10.,
+            };
+            [path[1], (next, 2), (last, 3)]
+        };
+        for start in [true, false] {
+            assert_eq!(
+                path_end_curve(&gap(9e-4), start),
+                Some(PathEndCurve::Closed)
+            );
+            assert!(matches!(
+                path_end_curve(&gap(0.01), start),
+                Some(PathEndCurve::Arc(_))
+            ));
+        }
+        assert!(run_on_end_arcs(&gap(9e-4), [0., 1e-5]).is_none());
+    }
+
+    #[test]
+    fn a_wall_s_points_stand_over_its_arc() {
+        use cad_values::{Plane, Vec3};
+        let arc = line_and_quarter()[1].0;
+        let at = |along: f64, level: f64| wall_point_along(&Plane::XY, &arc, along, level);
+        let diagonal = 10. * std::f64::consts::FRAC_1_SQRT_2;
+        assert!((at(0., 3.) - Vec3::new(10., 0., 3.)).len() < 1e-12);
+        assert!((at(2.5 * PI, -2.) - Vec3::new(diagonal, diagonal, -2.)).len() < 1e-12);
+        // Past the end it stays there.
+        assert!((at(99., 0.) - Vec3::new(0., 10., 0.)).len() < 1e-12);
     }
 
     #[test]
