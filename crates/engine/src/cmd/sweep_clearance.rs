@@ -259,7 +259,7 @@ fn measure(t: &mut Session, pairs: &[(String, String)]) -> Result<HashMap<(Strin
 /// however far, among it.
 fn clearances(t: &mut Session, pairs: &[(String, String)]) -> Result<Value> {
     let list: Vec<Value> = pairs.iter().map(|(a, b)| json!([a, b])).collect();
-    super::clearance::clearance(t, &json!({"pairs": list, "clearance": MAX_CLEARANCE}))
+    super::clearance::check_clearance(t, &json!({"pairs": list, "clearance": MAX_CLEARANCE}))
 }
 
 /// The rows of a list in a reply of `inspect.clearance`.

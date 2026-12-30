@@ -4,7 +4,7 @@
 
 use cad_values::Vec3;
 
-use crate::blend_groups::root;
+use crate::disjoint::root;
 use crate::hash::BitsMap;
 use crate::values::Aabb3;
 
