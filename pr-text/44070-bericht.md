@@ -83,7 +83,7 @@ Commit: `e7edb66f935aa4f8051e628b7a82fd3015d7eec6`, direkt auf dem PR-Kopf `594f
 | UI-Szenarien: Auswahl, Menü, Browser | 10 bestanden |
 | Clippy mit `-D warnings --all-targets` für `solidcraft-ui-egui`, Formatierung | sauber |
 | `cargo xtask` `lists --check`, `ui-containers` | bestanden |
-| `cargo xtask i18n` | läuft noch |
+| `cargo xtask i18n` | bestanden |
 
 Nicht gelaufen: `cargo xtask ci` als Ganzes, der Web-Bau, macOS und Windows, der neue Test gegen den alten Stand.
 
