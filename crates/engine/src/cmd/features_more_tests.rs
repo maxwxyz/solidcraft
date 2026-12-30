@@ -2207,6 +2207,228 @@ fn drafted_and_separate_walls_are_saved_together() {
     }
 }
 
+/// A divider `len` long along X, 2 thick and 10 high, with its top edges at y = -1 and y = 1.
+fn divider() -> Session {
+    let mut s = Session::default();
+    run(&mut s, "parameters.add", json!({"name": "len", "expression": "30", "unit": "mm"}));
+    run(&mut s, "solid.box", json!({"length": "len", "width": 2, "height": 10, "corner": [0, -1, 0], "body_name": "Divider"}));
+    s
+}
+
+/// The last feature's error, which its rebuild left.
+fn last_error(s: &Session) -> Option<String> {
+    let id = s.doc.features.last()?.id;
+    s.model.results.iter().find(|r| r.id == id)?.error.clone()
+}
+
+/// #36518: a wall 5 tall and 2 wide along the top edge of a divider, with no sketch. It is the
+/// edge's length x 5 x 2, and follows the divider from 30 to 40 mm, back over undo, and after a save.
+#[test]
+fn a_wall_on_a_model_edge_follows_the_edge() {
+    for (command, direction) in [("solid.rib", "in_plane"), ("solid.web", "in_plane"), ("solid.rib", "normal"), ("solid.web", "normal")] {
+        let mut s = divider();
+        // Square to the plane, the wall grows along it: the top plane for a wall along the normal.
+        let plane = if direction == "normal" { "XY" } else { "XZ" };
+        let mut p = json!({"curves": [{"edge": [15, -1, 10]}], "plane": plane, "thickness": 2, "depth": 5, "direction": direction, "flip": true});
+        // The side away from the divider is the one with the material the wall adds.
+        let mut try_side = s.scratch();
+        run(&mut try_side, command, p.clone());
+        if rel(volume(&mut try_side), 900.0) > 1e-9 {
+            p["flip"] = json!(false);
+        }
+        run(&mut s, command, p);
+        assert!(s.doc.features.iter().all(|f| !matches!(f.kind, solidcraft_doc::FeatureKind::Sketch { .. })), "{command}");
+        let is = |s: &mut Session, length: f64| {
+            let expected = length * 2.0 * 10.0 + length * 5.0 * 2.0;
+            assert_eq!(s.model.state().bodies.len(), 1);
+            assert!(rel(volume(s), expected) < 1e-9, "{command} {direction}: {} vs {expected}", volume(s));
+            let state = s.model.state();
+            assert!(state.body("Divider").unwrap().body.validity().is_empty());
+        };
+        is(&mut s, 30.0);
+        run(&mut s, "parameters.change", json!({"name": "len", "expression": "40"}));
+        is(&mut s, 40.0);
+        run(&mut s, "edit.undo", json!({}));
+        is(&mut s, 30.0);
+        let mut reopened = Session::new(solidcraft_doc::Document::from_json(&s.doc.to_json()).unwrap());
+        is(&mut reopened, 30.0);
+        run(&mut reopened, "parameters.change", json!({"name": "len", "expression": "40"}));
+        is(&mut reopened, 40.0);
+        run(&mut s, "edit.undo", json!({}));
+        assert!(rel(volume(&mut s), 600.0) < 1e-9);
+    }
+}
+
+/// #36518: one straight edge lies in many planes, so the wall's plane is asked for. Edges that
+/// turn a corner lie in one, and a plane that does not hold them is refused.
+#[test]
+fn a_wall_on_edges_takes_its_plane_from_them_or_asks_for_one() {
+    let block = || {
+        let mut s = Session::default();
+        run(&mut s, "solid.box", json!({"length": 30, "width": 20, "height": 10, "body_name": "Block"}));
+        s
+    };
+    let corner = json!([{"edge": [15, 0, 10]}, {"edge": [30, 10, 10]}]);
+    let sides = json!([{"edge": [15, 0, 10]}, {"edge": [15, 20, 10]}]);
+    // The Rib is one wall 30 + 20 along its middle, mitred at the corner; the Web is two of 30.
+    // Both stand 5 high and 2 thick on the top.
+    for (command, curves, added) in [("solid.rib", &corner, 500.0), ("solid.web", &sides, 600.0)] {
+        let mut s = block();
+        let mut p = json!({"curves": curves, "thickness": 2, "depth": 5, "direction": "normal"});
+        let up = [false, true].into_iter().find(|flip| {
+            p["flip"] = json!(flip);
+            let mut side = s.scratch();
+            run(&mut side, command, p.clone());
+            measure(&mut side)["bbox"]["max"][2].as_f64().is_some_and(|z| (z - 15.0).abs() < 1e-9)
+        });
+        assert!(up.is_some(), "{command}: {}", measure(&mut s));
+        run(&mut s, command, p.clone());
+        assert!(rel(volume(&mut s), 6000.0 + added) < 1e-9, "{command}: {}", volume(&mut s));
+        // The same plane given, and one at an angle to the edges.
+        p["plane"] = json!("XY");
+        let mut given = block();
+        run(&mut given, command, p.clone());
+        assert!(rel(volume(&mut given), 6000.0 + added) < 1e-9, "{command}: {}", volume(&mut given));
+        p["plane"] = json!("XZ");
+        let error = block().execute(command, &p).unwrap_err().to_string();
+        assert!(error.contains("reference plane"), "{error}");
+    }
+    let mut s = block();
+    for (curves, says) in [
+        (json!([{"edge": [15, 0, 10]}]), solidcraft_doc::RIB_NEEDS_PLANE),
+        (json!([{"edge": [15, 0, 10]}, {"edge": [30, 10, 0]}]), "do not lie in one plane"),
+        (json!([{"edge": [15, 0, 10]}, {"edge": [5, 0, 10]}]), "already has"),
+        (json!([]), "1…1000"),
+        (json!([{"face": [15, 10, 10]}]), "must be a model edge or a sketch curve"),
+    ] {
+        let error = s.execute("solid.rib", &json!({"curves": curves, "thickness": 2, "depth": 5})).unwrap_err().to_string();
+        assert!(error.contains(says), "{curves}: {error}");
+    }
+    assert_eq!(s.doc.features.len(), 1);
+}
+
+/// #36518: a 3D sketch curve carries a wall as an edge does: 20 long, 2 thick and 5 down to the block.
+#[test]
+fn a_wall_on_a_3d_sketch_curve_reaches_the_block() {
+    for command in ["solid.rib", "solid.web"] {
+        let mut s = Session::default();
+        run(&mut s, "solid.box", json!({"length": 30, "width": 20, "height": 10, "body_name": "Block"}));
+        run(&mut s, "sketch.create3d", json!({"name": "Wire"}));
+        run(&mut s, "sketch.line3d", json!({"points": [[5, 10, 15], [25, 10, 15]], "ids": ["top"]}));
+        run(&mut s, "sketch.finish", json!({}));
+        let p = json!({"curves": [{"sketch": "Wire", "curve": "top"}], "thickness": 2, "depth": null});
+        let error = s.execute(command, &p).unwrap_err().to_string();
+        assert!(error.contains(solidcraft_doc::RIB_NEEDS_PLANE), "{error}");
+        let mut p = p;
+        p["plane"] = json!("XZ");
+        run(&mut s, command, p);
+        assert!(rel(volume(&mut s), 6200.0) < 1e-9, "{command}: {}", volume(&mut s));
+        let mut reopened = Session::new(solidcraft_doc::Document::from_json(&s.doc.to_json()).unwrap());
+        assert!(rel(volume(&mut reopened), 6200.0) < 1e-9);
+    }
+}
+
+/// #36518: an edge the model no longer has is named, the body keeps what it had, and the wall is
+/// back once the edge is.
+#[test]
+fn a_wall_names_the_edge_it_lost() {
+    for command in ["solid.rib", "solid.web"] {
+        let mut s = Session::default();
+        run(&mut s, "solid.box", json!({"length": 60, "width": 40, "height": 5, "corner": [0, 0, -5], "body_name": "Base", "name": "Plate"}));
+        run(&mut s, "solid.box", json!({"length": 30, "width": 2, "height": 10, "corner": [10, 9, 0], "operation": "join", "name": "Divider"}));
+        run(
+            &mut s,
+            command,
+            json!({"curves": [{"edge": [25, 9, 10]}, {"edge": [25, 11, 10]}], "thickness": 1, "depth": 5, "direction": "normal", "flip": true, "name": "Wall"}),
+        );
+        let made = volume(&mut s);
+        run(&mut s, "timeline.suppress", json!({"feature": "Divider", "suppressed": true}));
+        let error = last_error(&s).unwrap_or_default();
+        assert!(error.contains("edge") && error.contains("Divider"), "{command}: {error}");
+        assert!(rel(volume(&mut s), 12000.0) < 1e-9);
+        run(&mut s, "timeline.suppress", json!({"feature": "Divider", "suppressed": false}));
+        assert_eq!(last_error(&s), None);
+        assert!(rel(volume(&mut s), made) < 1e-12);
+    }
+}
+
+/// #36518: a mirrored and a patterned wall on an edge is the wall copied, not one on the edge
+/// nearest to the copy: 60 x 2 x 5 each.
+#[test]
+fn copies_of_a_wall_on_an_edge_are_the_wall() {
+    for (command, p) in [
+        ("solid.mirror", json!({"features": ["Wall"], "plane": {"origin": [0, 20, 0], "normal": [0, 1, 0]}})),
+        ("solid.pattern.rectangular", json!({"features": ["Wall"], "dir1": [0, 1, 0], "count1": 2, "spacing1": 20})),
+    ] {
+        let mut s = Session::default();
+        run(&mut s, "solid.box", json!({"length": 60, "width": 40, "height": 5, "corner": [0, 0, -5], "body_name": "Base"}));
+        let wall = json!({"name": "Wall", "curves": [{"edge": [30, 0, 0]}], "plane": "XY", "thickness": 2, "depth": 5, "direction": "normal", "flip": true});
+        run(&mut s, "solid.rib", wall);
+        assert!(rel(volume(&mut s), 12600.0) < 1e-9, "{}", volume(&mut s));
+        run(&mut s, command, p);
+        assert!(rel(volume(&mut s), 13200.0) < 1e-9, "{command}: {}", volume(&mut s));
+        let mut reopened = Session::new(solidcraft_doc::Document::from_json(&s.doc.to_json()).unwrap());
+        assert!(rel(volume(&mut reopened), 13200.0) < 1e-9, "{command}");
+    }
+}
+
+/// #36518: editing the wall keeps what each edge it still follows is called, so the names of the
+/// wall's faces stay; a design whose walls follow a sketch saves none of it.
+#[test]
+fn a_wall_on_edges_keeps_its_ids_over_an_edit_and_sketch_walls_save_as_before() {
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length": 30, "width": 20, "height": 10, "body_name": "Block"}));
+    let p = |curves: Value| json!({"curves": curves, "thickness": 2, "depth": 5, "direction": "normal", "flip": true});
+    let ids = |s: &Session| match &s.doc.features.last().unwrap().kind {
+        solidcraft_doc::FeatureKind::Rib { curves, along: Some(along), .. } => {
+            assert_eq!(*curves, along.curves.iter().map(|c| c.id.clone()).collect::<Vec<_>>());
+            curves.clone()
+        }
+        other => panic!("a wall on edges: {other:?}"),
+    };
+    let (front, back) = (json!({"edge": [15, 0, 10]}), json!({"edge": [15, 20, 10]}));
+    run(&mut s, "solid.web", p(json!([front, back])));
+    assert_eq!(ids(&s), ["e1", "e2"]);
+    let web = s.doc.features.last().unwrap().name.clone();
+    // The front edge gives way to the right one, and the back edge is picked at another point.
+    run(&mut s, "timeline.redefine", json!({"feature": web, "command": "solid.web", "params": p(json!([{"edge": [30, 10, 10]}, {"edge": [4, 20, 10]}]))}));
+    assert_eq!(ids(&s), ["e3", "e2"]);
+    let mut plain = bracket();
+    run(&mut plain, "solid.rib", json!({"sketch": "RibSketch", "curves": ["l1"], "thickness": 4}));
+    assert!(!plain.doc.to_json().contains("\"along\""));
+    assert!(plain.model.saved(&plain.doc).unwrap().records.get("rib_edge_records").is_none());
+    let error = plain.execute("solid.rib", &json!({"sketch": "RibSketch", "curves": ["l1"], "thickness": 4, "plane": "XZ"})).unwrap_err().to_string();
+    assert!(error.contains("`plane` is for model edges"), "{error}");
+}
+
+/// #36518: a model saved by a build that does not know walls on edges is rebuilt, never kept.
+#[test]
+fn a_saved_model_without_the_record_of_a_wall_on_edges_is_not_adopted() {
+    let mut s = divider();
+    run(&mut s, "solid.rib", json!({"curves": [{"edge": [15, -1, 10]}], "plane": "XZ", "thickness": 2, "depth": 5}));
+    let mut saved = s.model.saved(&s.doc).unwrap();
+    assert_eq!(saved.records["rib_edge_records"], 1);
+    assert!(solidcraft_doc::Model::adopt_from_another_build(&s.doc, &saved).is_ok());
+    saved.records.as_object_mut().unwrap().remove("rib_edge_records");
+    assert!(!saved.supports_wall_directions(&s.doc));
+    assert!(solidcraft_doc::Model::adopt_from_another_build(&s.doc, &saved).is_err());
+}
+
+/// #36518: in a moved component the edge is picked where it is seen, and the wall stands there.
+#[test]
+fn a_wall_on_an_edge_of_a_moved_component_stands_on_that_edge() {
+    let mut s = Session::default();
+    run(&mut s, "component.create", json!({"name": "Part"}));
+    run(&mut s, "solid.box", json!({"length": 30, "width": 20, "height": 10, "body_name": "Block"}));
+    let occurrence = s.doc.occurrences.last().unwrap().id;
+    run(&mut s, "occurrence.move", json!({"occurrence": occurrence, "translate": [100, 0, 0], "capture": true}));
+    let curves = json!([{"edge": [115, 0, 10]}, {"edge": [115, 20, 10]}]);
+    run(&mut s, "solid.web", json!({"curves": curves, "thickness": 2, "depth": 5, "direction": "normal", "flip": true}));
+    assert!(rel(volume(&mut s), 6600.0) < 1e-9, "{}", volume(&mut s));
+    let mut reopened = Session::new(solidcraft_doc::Document::from_json(&s.doc.to_json()).unwrap());
+    assert!(rel(volume(&mut reopened), 6600.0) < 1e-9);
+}
+
 #[test]
 fn rib_with_a_depth_and_web() {
     let mut s = bracket();

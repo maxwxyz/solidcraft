@@ -1,0 +1,42 @@
+{
+  "en": {
+    "ui.rib_plane_needed": "One straight line lies in many planes. Select a reference plane parallel to the wall.",
+    "ui.rib_plane_tip": "The wall's plane, where the selected edges do not give one: any plane or flat face parallel to it. It is moved to the edges.",
+    "ui.rib_solid_edge": "Select an edge of a solid or surface. A mesh has no exact edges."
+  },
+  "ar": {
+    "ui.rib_plane_needed": "يقع الخط المستقيم الواحد في مستويات كثيرة. حدّد مستوى مرجعيًا موازيًا للجدار.",
+    "ui.rib_plane_tip": "مستوى الجدار عندما لا تحدده الحواف المختارة: أي مستوى أو وجه مستوٍ موازٍ له. يُنقل إلى الحواف.",
+    "ui.rib_solid_edge": "حدّد حافة لمجسم أو سطح. لا تحتوي الشبكة على حواف دقيقة."
+  },
+  "de": {
+    "ui.rib_plane_needed": "Eine einzelne gerade Linie liegt in vielen Ebenen. Wählen Sie eine Referenzebene parallel zur Wand aus.",
+    "ui.rib_plane_tip": "Die Ebene der Wand, wenn die ausgewählten Kanten keine festlegen: eine beliebige dazu parallele Ebene oder ebene Fläche. Sie wird zu den Kanten verschoben.",
+    "ui.rib_solid_edge": "Wählen Sie eine Kante eines Volumen- oder Flächenkörpers aus. Ein Netz hat keine exakten Kanten."
+  },
+  "he": {
+    "ui.rib_plane_needed": "קו ישר אחד נמצא במישורים רבים. בחר מישור ייחוס מקביל לקיר.",
+    "ui.rib_plane_tip": "מישור הקיר, כאשר המקצועות שנבחרו אינם קובעים אותו: כל מישור או פאה מישורית המקבילים לו. הוא מוזז אל המקצועות.",
+    "ui.rib_solid_edge": "בחר מקצוע של גוף מוצק או משטח. לרשת אין מקצועות מדויקים."
+  },
+  "ja": {
+    "ui.rib_plane_needed": "1 本の直線を含む平面は無数にあります。壁に平行な参照平面を選択してください。",
+    "ui.rib_plane_tip": "選択したエッジから平面が決まらない場合の壁の平面です。壁に平行な任意の平面または平らな面を選択すると、エッジの位置へ移動します。",
+    "ui.rib_solid_edge": "ソリッドまたはサーフェスのエッジを選択してください。メッシュには正確なエッジがありません。"
+  },
+  "ko": {
+    "ui.rib_plane_needed": "직선 하나는 여러 평면에 놓입니다. 벽과 평행한 참조 평면을 선택하세요.",
+    "ui.rib_plane_tip": "선택한 모서리로 평면이 정해지지 않을 때 쓰는 벽의 평면입니다. 벽과 평행한 평면이나 평평한 면이면 되며, 모서리 위치로 옮겨집니다.",
+    "ui.rib_solid_edge": "솔리드 또는 곡면의 모서리를 선택하세요. 메시에는 정확한 모서리가 없습니다."
+  },
+  "vi": {
+    "ui.rib_plane_needed": "Một đường thẳng nằm trên nhiều mặt phẳng. Hãy chọn một mặt phẳng tham chiếu song song với vách.",
+    "ui.rib_plane_tip": "Mặt phẳng của vách khi các cạnh đã chọn không xác định được: bất kỳ mặt phẳng hoặc mặt phẳng của vật thể nào song song với nó. Mặt phẳng được dời đến các cạnh.",
+    "ui.rib_solid_edge": "Hãy chọn một cạnh của khối đặc hoặc bề mặt. Lưới không có cạnh chính xác."
+  },
+  "zh": {
+    "ui.rib_plane_needed": "一条直线位于许多平面上。请选择与壁平行的参考平面。",
+    "ui.rib_plane_tip": "所选边无法确定平面时壁所在的平面：任何与其平行的平面或平整面。该平面会移到边的位置。",
+    "ui.rib_solid_edge": "请选择实体或曲面的边。网格没有精确的边。"
+  }
+}

@@ -1969,6 +1969,90 @@ fn inclined_rib_dialog_keeps_the_direction_and_releases_a_hidden_pick() {
     }
 }
 
+/// #36518: Rib and Web take model edges in Curves. One straight edge asks for a reference plane,
+/// which goes again with the edge; edges that turn a corner need none. Edit Feature shows the
+/// edges and the plane and sends back the references saved.
+#[test]
+fn rib_and_web_take_model_edges_and_ask_one_line_for_its_plane() {
+    for command in ["solid.rib", "solid.web"] {
+        let mut h = Harness::new();
+        h.app.run("solid.box", json!({"length":30,"width":20,"height":10,"corner":[0,0,0]})).unwrap();
+        let edge = |h: &Harness, p: [f64; 3]| crate::dialogs::edge_sel_on(&h.app.session, None, Vec3::new(p[0], p[1], p[2])).unwrap();
+        let (front, right) = (edge(&h, [15., 0., 10.]), edge(&h, [30., 10., 10.]));
+        h.app.session.selection = vec![front.clone()];
+        h.app.start(command);
+        h.frames(3);
+        let labels = |h: &Harness| h.app.dialog.as_ref().unwrap().inputs.iter().map(|i| i.label).collect::<Vec<_>>();
+        assert_eq!(labels(&h), ["Curves", crate::dialogs_rib::PLANE], "{command}");
+        assert_eq!(h.app.dialog.as_ref().unwrap().inputs[0].items, vec![front.clone()]);
+        assert_eq!(h.app.dialog.as_ref().unwrap().active, 0, "the next click picks another edge");
+        if let Kind::Rib { thickness, depth, direction, flip, .. } = &mut h.app.dialog.as_mut().unwrap().kind {
+            (*thickness, *depth, *direction, *flip) = ("2".into(), "5".into(), 1, true);
+        }
+        let sent = |h: &Harness| apply_commands(&h.app, h.app.dialog.as_ref().unwrap());
+        assert_eq!(sent(&h).unwrap_err(), tr!("ui.rib_plane_needed"));
+        // The corner's two edges lie in one plane.
+        h.app.dialog.as_mut().unwrap().inputs[0].items.push(right);
+        h.frames(2);
+        let p = sent(&h).unwrap()[0].1.clone();
+        assert!(p.get("plane").is_none() && p.get("sketch").is_none(), "{p}");
+        assert_eq!(p["curves"].as_array().unwrap().len(), 2);
+        // One edge and its plane.
+        let d = h.app.dialog.as_mut().unwrap();
+        d.inputs[0].items.truncate(1);
+        d.inputs[1].items = vec![Sel::Plane { name: "XY".into(), feature: None }];
+        h.frames(2);
+        let (id, p) = sent(&h).unwrap().remove(0);
+        assert_eq!(p["plane"], "XY");
+        h.app.dialog = None;
+        let made = h.app.run(&id, p).unwrap()["feature"].as_u64().unwrap();
+        h.app.edit_feature(made);
+        h.frames(4);
+        assert_eq!(labels(&h), ["Curves", crate::dialogs_rib::PLANE], "{command}");
+        let d = h.app.dialog.as_ref().unwrap();
+        assert!(matches!(d.inputs[0].items.as_slice(), [Sel::Edge { .. }]) && d.missing_edges.is_empty());
+        assert!(matches!(d.inputs[1].items.as_slice(), [Sel::Plane { name, .. }] if name == "XY"));
+        let saved = |h: &Harness| match &h.app.session.doc.feature(made).unwrap().kind {
+            solidcraft_engine::doc::FeatureKind::Rib { along, .. } => along.clone().unwrap(),
+            _ => panic!("a rib or web"),
+        };
+        let before = saved(&h);
+        for (id, p) in sent(&h).unwrap() {
+            h.app.run(&id, p).unwrap();
+        }
+        assert_eq!(saved(&h), before, "{command}: an edit that changes nothing keeps the references");
+    }
+}
+
+/// #36518: an edge the part no longer has is listed apart in the edited window, which then waits
+/// for it to be removed; the window without edges has no reference plane.
+#[test]
+fn an_edited_rib_lists_the_edge_it_lost() {
+    let mut h = Harness::new();
+    h.app.run("solid.box", json!({"length":60,"width":40,"height":5,"corner":[0,0,-5]})).unwrap();
+    h.app.run("solid.box", json!({"length":30,"width":2,"height":10,"corner":[10,9,0],"operation":"join","name":"Divider"})).unwrap();
+    let made = h
+        .app
+        .run("solid.web", json!({"curves":[{"edge":[25,9,10]},{"edge":[30,0,0]}],"plane":"XZ","thickness":2,"depth":5,"flip":true}))
+        .map(|made| made["feature"].as_u64().unwrap())
+        .unwrap_err();
+    assert!(made.to_string().contains("plane"), "{made}");
+    let made = h
+        .app
+        .run("solid.web", json!({"curves":[{"edge":[25,9,10]},{"edge":[25,11,10]}],"thickness":1,"depth":5,"direction":"normal","flip":true}))
+        .unwrap()["feature"]
+        .as_u64()
+        .unwrap();
+    h.app.run("timeline.suppress", json!({"feature":"Divider","suppressed":true})).unwrap();
+    h.app.edit_feature(made);
+    h.frames(4);
+    let d = h.app.dialog.as_ref().unwrap();
+    assert!(d.inputs[0].items.is_empty());
+    assert_eq!(d.missing_edges.len(), 2);
+    let missing: Vec<f64> = d.missing_edges.iter().map(|p| p.y).collect();
+    assert_eq!(missing, [9., 11.]);
+}
+
 form_case!(web, "solid.web", ["Direction", "Thickness", "Depth", "ui.start", "ui.end", "ui.rib_root_fillet"]);
 form_case!(emboss, "solid.emboss", ["Depth", "Type", "Offset X", "Offset Y", "Angle"]);
 form_case!(

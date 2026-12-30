@@ -2,7 +2,7 @@ Add a grid of thin walls from several open sketch lines at once, each filled out
 
 #### Before you start
 
-- You need a body and a sketch of open lines, one for each wall. Lines can cross; each one makes its own wall.
+- You need a body and open lines, one for each wall: sketch lines, edges of the model or 3D sketch curves. Lines can cross; each one makes its own wall.
 - For walls standing in a pocket or tray, sketch the lines on the top face or a plane above the pocket and set Direction to Normal. The walls then grow down from the sketch to the floor, Thickness across each line.
 - With Direction on In plane, each wall fills inside the sketch plane instead, as {{#command solid.rib}} does, with half the Thickness each side of the plane.
 
@@ -10,7 +10,8 @@ Add a grid of thin walls from several open sketch lines at once, each filled out
 
 | Choice in the dialog | Meaning | Example or reason to choose it |
 | --- | --- | --- |
-| Curves | The open sketch lines, one wall per line. | Two crossing lines over a pocket. |
+| Curves | The open sketch lines, one wall per line. Model edges and 3D sketch curves work too, all in one plane. | Two crossing lines over a pocket. |
+| Reference plane | Shown when Curves holds model edges or 3D sketch curves. Any plane or flat face parallel to the one they lie in. One straight edge needs it. Two edges side by side set their own plane, so leave it empty. | The XY plane for a wall standing on one top edge. |
 | Direction | **In plane** fills in the sketch plane. **Normal** grows along its normal. **Axis or edge** and **Vector** set a common direction for straight lines. | Normal for walls standing in a pocket. |
 | Operation | Join adds the walls to the part. New Body trims them to the supporting solids and keeps the result separate. | Use New Body for a removable divider. |
 | Thickness | How thick each wall is. It starts at 2 mm. | 0.080 in for the ribs of a lightened pocket. |
@@ -23,6 +24,10 @@ Add a grid of thin walls from several open sketch lines at once, each filled out
 | Pull direction | Leave it empty to pull back toward the sketch. To set a direction parallel to the wall faces, enter X, Y, Z or a vector such as `[0, 0, -1]`. | Enter Z for a mold that opens upward. With Symmetric on, the same pull applies across the full wall. |
 | Flip | Fill toward the other side of the sketch. | Turn it on if the preview grows away from the part. |
 | Extend ends (In plane only) | Applies to Automatic ends. Off: each wall ends where its line ends. On: each line's open ends run on to the next face of the part, so a wall can reach the side even when its line stops short of it. A thin side can be skipped, so check the preview. It isn't shown when Direction is Normal. | Turn it on for In plane walls that meet a curved side. |
+
+#### Walls on model edges
+
+Click edges of the part, or 3D sketch curves, in place of sketch lines. Each one makes its own wall, and the wall follows the edge when the part changes. All of them must lie in one plane. If a later edit removes an edge, the web says which one it lost: edit the web, remove the edge listed in red under Curves and select another.
 
 #### Inclined walls
 
