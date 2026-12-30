@@ -38,9 +38,21 @@ impl Body {
         if let Some(sheet) = self.held_body().and_then(|h| h.is_sheet()) {
             return sheet;
         }
+        if let Some(counts) = self.stored_counts() {
+            return counts.surface;
+        }
         // Topology only: a placed copy answers from its part's record without moving its own.
         let topo = self.record.topology();
         !self.is_mesh() && (topo.edges.iter().any(|e| e.uses.len() == 1) || topo.material_regions().is_empty())
+    }
+
+    /// Whether an edge of this body has a face on one side only, or it has no edge at all.
+    pub fn has_open_edge(&self) -> bool {
+        if let Some(counts) = self.stored_counts() {
+            return counts.open_edge;
+        }
+        let topology = self.topology();
+        topology.edge_count() == 0 || (0..topology.edge_count()).any(|e| topology.edge_uses(e).is_some_and(|u| u.len() == 1))
     }
 
     /// A copy of a closed body whose non-infinite regions are marked void so STEP and IGES

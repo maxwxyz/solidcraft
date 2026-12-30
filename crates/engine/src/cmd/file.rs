@@ -13254,7 +13254,7 @@ Shape { geometry Box { size 2 2 2 } }",
         // Kept by an open, then marked as another build's.
         Session::default().execute("doc.open", &json!({"path": path})).unwrap();
         super::wait_for_kept_designs();
-        let mut file = super::read_design(&mut Session::default(), name, false, true).unwrap().0;
+        let mut file = super::read_design(&mut Session::default(), name, false, true, false).unwrap().0;
         let validation = solidcraft_kernel::Validation::default();
         let kept = super::OpenedEvaluation::find(name, file.content.as_deref(), false, true, &mut file.doc, validation).unwrap();
         assert!(kept.current && kept.model.is_some(), "this build kept its model");
@@ -15933,7 +15933,7 @@ Shape { geometry Box { size 2 2 2 } }",
             let (_, current) = cache.read_design(&key).unwrap();
             assert!(current, "the kept model is current by modelling source");
         }
-        let current = super::read_design(&mut Session::default(), path, false, false).unwrap().0.content.unwrap();
+        let current = super::read_design(&mut Session::default(), path, false, false, false).unwrap().0.content.unwrap();
         assert_eq!(current, format!("compared:{}:{content}", env!("SOLIDCRAFT_OPEN_COMPARISON")));
         let key = solidcraft_io::ImportCache::design_key(&current, path);
         assert!(cache.read_design(&key).is_none(), "the earlier comparison must not satisfy this one");

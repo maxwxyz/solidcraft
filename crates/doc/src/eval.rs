@@ -773,14 +773,7 @@ impl ModelBody {
 
     fn is_open(&self) -> bool {
         let open = |b: &Body| {
-            if b.is_mesh() {
-                !b.is_closed_mesh()
-            } else if !b.is_surface() {
-                false
-            } else {
-                let topo = b.topology();
-                topo.edge_count() == 0 || (0..topo.edge_count()).any(|e| topo.edge_uses(e).is_some_and(|u| u.len() == 1))
-            }
+            if b.is_mesh() { !b.is_closed_mesh() } else { b.is_surface() && b.has_open_edge() }
         };
         match self.surface.get_or_init(|| (self.body.clone(), open(&self.body))) {
             (measured, s) if measured.same(&self.body) => *s,
@@ -5404,6 +5397,7 @@ impl ModelState {
                 let _ = b.mesh();
             }
         });
+        kernel::forget_lent_records();
     }
 
     /// Prepare reference meshes and display plans at the current quality for ahead jobs.
@@ -5416,6 +5410,7 @@ impl ModelState {
             let _ = b.mesh();
             let _ = b.display_plan();
         });
+        kernel::forget_lent_records();
     }
 
     /// Prepare reference picking geometry and the GPU plan/highlight mesh at exactly the
@@ -5434,6 +5429,7 @@ impl ModelState {
                 let _ = body.plan_mesh_at(quality);
             }
         });
+        kernel::forget_lent_records();
     }
     pub fn sketch(&self, feature: u64) -> Option<&SolvedSketch> {
         self.sketches.iter().find(|s| s.feature == feature).map(|s| &**s)

@@ -322,6 +322,13 @@ impl Body {
         self.held.is_sheet().unwrap_or_else(|| unanswered("Body::is_surface", false))
     }
 
+    /// Whether an edge of it has a face on one side only, or it has no edge at all.
+    #[must_use]
+    pub fn has_open_edge(&self) -> bool {
+        let topology = self.topology();
+        topology.edge_count() == 0 || (0..topology.edge_count()).any(|e| topology.edge_uses(e).is_some_and(|u| u.len() == 1))
+    }
+
     /// A copy of a closed body whose non-infinite regions are marked void: refused in the stub
     /// build, or a shallow clone when already a surface.
     pub fn as_closed_surface(&self) -> Result<Body> {

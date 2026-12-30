@@ -43,7 +43,11 @@ pub(crate) struct Counts {
     pub(crate) faces: usize,
     pub(crate) edges: usize,
     pub(crate) vertices: usize,
+    pub(crate) shells: usize,
     pub(crate) tolerance: f64,
+    /// [`Body::is_surface`] and [`Body::has_open_edge`].
+    pub(crate) surface: bool,
+    pub(crate) open_edge: bool,
     /// [`crate::placement::near_origin`] of the record.
     pub(crate) near_origin: bool,
     /// [`Body::retained_bytes`] once it is loaded.
@@ -150,7 +154,10 @@ pub fn open_stored_body(all: &Arc<Vec<u8>>, range: std::ops::Range<usize>, resto
         faces: record.faces.len(),
         edges: record.edges.len(),
         vertices: record.vertices.len(),
+        shells: body.shell_count(),
         tolerance: record.tolerance,
+        surface: body.is_surface(),
+        open_edge: body.has_open_edge(),
         near_origin: crate::placement::near_origin(record),
         retained: body.retained_bytes(),
     };
@@ -222,5 +229,63 @@ impl Body {
             _ => return None,
         };
         Some(Body { record, smlib: Arc::default(), ops: Arc::default(), outline: Arc::default(), ..self.clone() })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use solidcore_record::{Loop2, Plane, Region2, Seg2, Vec2, Vec3};
+
+    use super::*;
+
+    /// Showing a stored body, asking what it is and placing it load nothing and answer as the body
+    /// itself does; its faces are read from the loaded record, and are the same.
+    #[test]
+    fn a_stored_body_is_shown_and_placed_without_loading_it() {
+        let at = |x: f64, y: f64| Vec2::new(x, y);
+        let arc = Seg2::Arc { center: at(0.0, 0.0), radius: 5.0, start: 0.0, sweep: 2.0 };
+        let square = Loop2::polygon(&[at(0.0, 0.0), at(4.0, 0.0), at(4.0, 4.0), at(0.0, 4.0)]);
+        let bodies = [
+            crate::box_solid(Vec3::new(0.0, 0.0, 0.0), Vec3::new(10.0, 20.0, 30.0)).unwrap(),
+            crate::extrude_sheet(&Plane::XY, &[vec![arc]], 0.0, 7.0).unwrap(),
+            crate::patch_region(&Plane::XY, &Region2 { outer: square, holes: vec![] }).unwrap(),
+        ];
+        // A quarter turn about Z, moved, by columns: exact in every coordinate.
+        let turned = [[0.0, 1.0, 0.0, 0.0], [-1.0, 0.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [100.0, 0.0, 5.0, 1.0]];
+        let fine = crate::MeshTolerance { chord: 0.01, angle: None };
+        for body in bodies {
+            let bytes = crate::encode_native_body(&body).unwrap();
+            // Between other bytes, as a design file keeps its bodies one after another.
+            let all = Arc::new([&[7; 3][..], &bytes, &[9; 5]].concat());
+            let stored = open_stored_body(&all, 3..3 + bytes.len(), &|_, _| None).unwrap();
+            for (stored, body) in
+                [(stored.clone(), body.clone()), (crate::transform_matrix(&stored, turned).unwrap(), crate::transform_matrix(&body, turned).unwrap())]
+            {
+                let asked =
+                    |b: &Body| (b.face_count(), b.edge_count(), b.vertex_count(), b.shell_count(), b.is_surface(), b.has_open_edge(), b.is_mesh());
+                assert_eq!(asked(&stored), asked(&body));
+                assert_eq!(stored.exact_bounds().unwrap(), body.exact_bounds().unwrap());
+                let (shown, own) = (stored.mesh(&fine).unwrap(), body.mesh(&fine).unwrap());
+                assert_eq!((shown.positions, shown.triangles), (own.positions, own.triangles));
+                assert!(stored.stored_geometry().is_some_and(|g| !g.loaded && g.stored_bytes == bytes.len()));
+            }
+            let placed = crate::transform_matrix(&stored, turned).unwrap();
+            assert_eq!(stored.record(), body.record());
+            assert!(stored.stored_geometry().is_some_and(|g| g.loaded));
+            assert!(placed.stored_geometry().is_some_and(|g| g.loaded), "a placement is its part");
+            assert!(body.stored_geometry().is_none());
+        }
+    }
+
+    /// Bytes that are not a body, or lie past the end, are refused when the design is opened.
+    #[test]
+    fn a_damaged_stored_body_is_refused_at_once() {
+        let bytes = crate::encode_native_body(&crate::box_solid(Vec3::new(0.0, 0.0, 0.0), Vec3::new(1.0, 1.0, 1.0)).unwrap()).unwrap();
+        let whole = bytes.len();
+        let open = |all: Vec<u8>, range| open_stored_body(&Arc::new(all), range, &|_, _| None);
+        assert!(open(bytes.clone(), 0..whole + 1).is_err());
+        assert!(open(bytes.clone(), 0..whole / 2).is_err());
+        assert!(open(Vec::new(), 0..0).is_err());
+        assert!(open(bytes, 0..whole).is_ok());
     }
 }

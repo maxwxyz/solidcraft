@@ -86,6 +86,12 @@ pub fn open_stored_body(all: &std::sync::Arc<Vec<u8>>, range: std::ops::Range<us
     }
 }
 
+/// Lets go the records of stored bodies read last for a display, once it is made.
+pub fn forget_lent_records() {
+    #[cfg(feature = "solidcore")]
+    solidcraft_kernel_solidcore::forget_lent_records();
+}
+
 /// The stub build has no kernel to write STEP.
 #[cfg(all(test, not(feature = "solidcore")))]
 mod stub_tests {

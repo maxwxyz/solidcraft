@@ -2674,8 +2674,6 @@ fn group(label: &str, icon: &str, children: Vec<Item>) -> Item {
     item
 }
 
-/// The everyday actions stay on the menu; the placement, what concerns the component itself,
-/// export and organising the browser tree open in category flyouts.
 /// Load for Editing and Back to Viewing on the row of component `id`, for a design open for
 /// viewing (#36919); nothing for any other design.
 fn stored_geometry_items(app: &SolveApp, id: u64) -> Vec<Item> {
@@ -2698,6 +2696,8 @@ fn stored_geometry_items(app: &SolveApp, id: u64) -> Vec<Item> {
     items
 }
 
+/// The everyday actions stay on the menu; the placement, what concerns the component itself,
+/// export and organising the browser tree open in category flyouts.
 fn component_items(app: &SolveApp, id: u64, occurrence: Option<u64>) -> Vec<Item> {
     let doc = &app.session.doc;
     let occ = doc.occurrence_of(id);
@@ -7605,5 +7605,61 @@ mod workspace_menu_tests {
         h.frames(2);
         assert_eq!(params(&component_items(&h.app, 0, None)).unwrap()["bodies"], json!([]));
         assert_eq!(params(&component_items(&h.app, part, None)).unwrap()["bodies"].as_array().map(Vec::len), Some(1));
+    }
+
+    /// A design open for viewing (#36919) offers Load for Editing on each component's row, and Back
+    /// to Viewing on the top row; one opened in full offers neither. The menus load that part
+    /// alone, and going back keeps the camera, the selection, the section and an unsaved edit.
+    #[test]
+    fn a_components_menu_loads_it_and_the_top_rows_goes_back_to_viewing() {
+        fn labels(items: &[Item]) -> Vec<String> {
+            items.iter().flat_map(|i| std::iter::once(i.label.clone()).chain(labels(&i.children))).collect()
+        }
+        fn pick(h: &mut crate::scenario::Harness, id: u64, command: &str) {
+            let item = component_items(&h.app, id, None).into_iter().find(|i| i.id == command).unwrap_or_else(|| panic!("no {command}"));
+            assert!(item.enabled, "{command}");
+            run_item(&mut h.app, &item, Pos2::ZERO);
+            h.settle();
+        }
+        let loaded = |h: &mut crate::scenario::Harness| h.app.session.execute("document.geometry", &json!({})).unwrap()["shapes_loaded"].clone();
+        let mut h = crate::scenario::Harness::new();
+        let mut parts = Vec::new();
+        for name in ["Base", "Cover"] {
+            parts.push(h.app.run("component.create", json!({"name": name})).unwrap()["component"].as_u64().unwrap());
+            h.app.run("solid.box", json!({"length": 10, "width": 10, "height": 10, "name": name})).unwrap();
+            h.app.run("component.activate", json!({"component": 0})).unwrap();
+        }
+        let path = h.dir.join("viewed.sc").to_string_lossy().into_owned();
+        h.app.run("file.save_as", json!({"path": path})).unwrap();
+        for id in [0, parts[0]] {
+            let menu = labels(&component_items(&h.app, id, None));
+            assert!(!menu.iter().any(|l| l == "Load for Editing" || l == "Back to Viewing"), "{menu:?}");
+        }
+        h.app.run("doc.open", json!({"path": path, "for_viewing": true, "discard_changes": true})).unwrap();
+        h.app.home.open = false;
+        h.settle();
+        assert_eq!(loaded(&mut h), json!(0), "drawing the design loads nothing");
+        assert!(!labels(&component_items(&h.app, parts[0], None)).contains(&"Back to Viewing".to_owned()));
+        pick(&mut h, parts[0], "document.load_geometry");
+        assert_eq!(loaded(&mut h), json!(1));
+
+        h.app.run("timeline.edit", json!({"feature": "Cover", "set": {"length": 25}})).unwrap();
+        h.app.run("select.set", json!({"items": [Sel::Body { name: h.app.session.model.state().bodies[0].name.clone() }]})).unwrap();
+        h.settle();
+        let (camera, selection, document) = (h.app.cam.clone(), h.app.session.selection.clone(), h.app.session.doc.clone());
+        pick(&mut h, 0, "document.release_geometry");
+        assert_eq!(loaded(&mut h), json!(0));
+        assert_eq!((h.app.cam.target, h.app.cam.distance), (camera.target, camera.distance));
+        assert_eq!(h.app.session.selection, selection);
+        assert_eq!(*h.app.session.doc, *document);
+        assert!(h.app.session.is_dirty());
+        h.app.run("inspect.section", json!({"plane": "XY"})).unwrap();
+        h.app.run("document.load_geometry", json!({"all": true})).unwrap();
+        let section = h.app.session.section.clone();
+        assert!(!section.is_empty());
+        pick(&mut h, 0, "document.release_geometry");
+        assert_eq!(h.app.session.section, section);
+        pick(&mut h, 0, "document.load_geometry");
+        assert_eq!(loaded(&mut h), json!(2));
     }
 }

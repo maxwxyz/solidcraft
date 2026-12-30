@@ -2667,7 +2667,10 @@ impl Body {
 
     /// The identity step over this body, shared by its unchanged and rigidly moved copies.
     fn kept_identity(&self) -> std::sync::Arc<crate::history::History> {
-        self.placing.identity.get_or_init(|| std::sync::Arc::new(<crate::history::History as crate::history::BodyHistory>::identity(self))).clone()
+        self.placing
+            .identity
+            .get_or_init(|| std::sync::Arc::new(self.reading(<crate::history::History as crate::history::BodyHistory>::identity)))
+            .clone()
     }
 
     /// A proved no-op: keep the geometry with identity history over this step's input.
@@ -7269,7 +7272,7 @@ impl Body {
     /// for a body another kernel holds that gives its topology.
     #[track_caller]
     pub fn shell_count(&self) -> usize {
-        if self.mesh.is_some() { 1 } else { self.topology().face_shell_count() }
+        if self.mesh.is_some() { 1 } else { self.stored_counts().map_or_else(|| self.topology().face_shell_count(), |c| c.shells) }
     }
 
     /// The separate pieces of a body: each material region with the voids inside it, read from
