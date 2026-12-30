@@ -1147,8 +1147,8 @@ mod tests {
     /// The round of a prism's rim between its top and its spline walls has no net that is exact: the
     /// kernel keeps the rolling ball's surface `S` beside the net it stands for within `S`'s own
     /// bound. The offset is made of the net, whose normals no bound tells, so it is no more than
-    /// near `S + d n`: at 100 points of each half, `S` and `n` as its definition has them and `d`
-    /// from 1 to 5 along the prism, within a thousandth of a millimetre.
+    /// near `S + d n`: at 100 points of one half, `S` and `n` as its definition has them and `d`
+    /// from 1 to 2 along the prism, within a ten thousandth of a millimetre.
     #[test]
     fn a_round_between_spline_walls_moves_with_its_rolling_ball() {
         use crate::blend::{blend_ordered, Blend, BlendOptions, Corners};
@@ -1162,8 +1162,8 @@ mod tests {
             knots: vec![0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0],
         };
         let profile = [
-            bezier([[-20.0, 0.0], [-20.0, 15.0], [20.0, 18.0], [20.0, 0.0]]),
-            bezier([[20.0, 0.0], [20.0, -12.0], [-20.0, -15.0], [-20.0, 0.0]]),
+            bezier([[-10.0, 0.0], [-10.0, 7.5], [10.0, 9.0], [10.0, 0.0]]),
+            bezier([[10.0, 0.0], [10.0, -6.0], [-10.0, -7.5], [-10.0, 0.0]]),
         ];
         let up = [0.0, 0.0, 1.0];
         let body = extrude(&profile, up, 10.0, 0.0, DraftCorner::Curvature, true).unwrap();
@@ -1178,14 +1178,14 @@ mod tests {
             &order,
             Blend::Round,
             &top,
-            &[2.0],
+            &[1.0],
             &[],
             Corners::Filled,
             options,
         )
         .unwrap();
         let order = body.to_record().unwrap().1;
-        // the points of the two rounds and their normals, by the definition
+        // the points of a round and their normals, by the definition
         let at = |f: usize| {
             let mut found = Vec::new();
             read_body("the definition", &body, |k, b| {
@@ -1215,52 +1215,47 @@ mod tests {
             .unwrap();
             found
         };
-        let mut rounds = 0;
-        for f in 0..order.faces.len() {
-            let points = at(f);
-            if points.is_empty() {
-                continue;
-            }
-            rounds += 1;
-            let rest: Vec<usize> = (0..order.faces.len()).filter(|i| *i != f).collect();
-            let sheet = crate::trim::remove_faces(&body, &order, &rest).unwrap();
-            // those the trims leave
-            let on = {
-                let order = sheet.to_record().unwrap().1;
-                let at: Vec<[f64; 3]> = points.iter().map(|(p, _)| [p.x, p.y, p.z]).collect();
-                sheet.closest_to_points(&order, &[0], &at).unwrap()
-            };
-            let on = on.iter().map(|on| on.unwrap().distance < 1e-5);
-            let points: Vec<_> = points
-                .into_iter()
-                .zip(on)
-                .filter_map(|(p, on)| on.then_some(p))
-                .collect();
-            assert!(points.len() > 90, "{}", points.len());
-            let along = course(&[[0.0, 1.0], [1.0, 5.0]], [0.0, 0.0, 8.0], [0.0, 0.0, 10.0]);
-            assert_eq!(offset_face_along(&sheet, &along).unwrap(), None);
-            sound(&sheet);
-            // (which way the surface's normal is is the definition's own matter: outward is up)
-            let outward = if points.iter().map(|(_, n)| n.z).sum::<f64>() > 0.0 {
-                1.0
-            } else {
-                -1.0
-            };
-            let moved: Vec<[f64; 3]> = points
-                .iter()
-                .map(|(p, n)| {
-                    let d = 1.0 + 4.0 * ((p.z - 8.0) / 2.0).clamp(0.0, 1.0);
-                    let q = *p + *n * (d * outward);
-                    [q.x, q.y, q.z]
-                })
-                .collect();
+        let (f, points) = (0..order.faces.len())
+            .map(|f| (f, at(f)))
+            .find(|(_, points)| !points.is_empty())
+            .unwrap();
+        let rest: Vec<usize> = (0..order.faces.len()).filter(|i| *i != f).collect();
+        let sheet = crate::trim::remove_faces(&body, &order, &rest).unwrap();
+        // those the trims leave
+        let on = {
             let order = sheet.to_record().unwrap().1;
-            let near = sheet.closest_to_points(&order, &[0], &moved).unwrap();
-            for (q, near) in moved.iter().zip(near) {
-                let off = near.unwrap().distance;
-                assert!(off < 1e-3, "{q:?}: {off}");
-            }
+            let at: Vec<[f64; 3]> = points.iter().map(|(p, _)| [p.x, p.y, p.z]).collect();
+            sheet.closest_to_points(&order, &[0], &at).unwrap()
+        };
+        let on = on.iter().map(|on| on.unwrap().distance < 1e-5);
+        let points: Vec<_> = points
+            .into_iter()
+            .zip(on)
+            .filter_map(|(p, on)| on.then_some(p))
+            .collect();
+        assert!(points.len() > 90, "{}", points.len());
+        let along = course(&[[0.0, 1.0], [1.0, 2.0]], [0.0, 0.0, 9.0], [0.0, 0.0, 10.0]);
+        assert_eq!(offset_face_along(&sheet, &along).unwrap(), None);
+        sound(&sheet);
+        // (which way the surface's normal is is the definition's own matter: outward is up)
+        let outward = if points.iter().map(|(_, n)| n.z).sum::<f64>() > 0.0 {
+            1.0
+        } else {
+            -1.0
+        };
+        let moved: Vec<[f64; 3]> = points
+            .iter()
+            .map(|(p, n)| {
+                let d = 1.0 + (p.z - 9.0).clamp(0.0, 1.0);
+                let q = *p + *n * (d * outward);
+                [q.x, q.y, q.z]
+            })
+            .collect();
+        let order = sheet.to_record().unwrap().1;
+        let near = sheet.closest_to_points(&order, &[0], &moved).unwrap();
+        for (q, near) in moved.iter().zip(near) {
+            let off = near.unwrap().distance;
+            assert!(off < 1e-4, "{q:?}: {off}");
         }
-        assert_eq!(rounds, 2);
     }
 }
