@@ -1191,10 +1191,10 @@ index 0000000000..4fb3209327
 +}
 diff --git a/crates/engine/tests/unit/cmd/timeline_rebuild_tests.rs b/crates/engine/tests/unit/cmd/timeline_rebuild_tests.rs
 new file mode 100644
-index 0000000000..e521c2c619
+index 0000000000..454ad84d4b
 --- /dev/null
 +++ b/crates/engine/tests/unit/cmd/timeline_rebuild_tests.rs
-@@ -0,0 +1,301 @@
+@@ -0,0 +1,302 @@
 +//! The stepped shaft of #37828, ⌀12 to 10 mm and ⌀8 to 18 mm with a ⌀4 bore through it: its volume
 +//! is π(36−4)·10 + π(16−4)·8 = 416π mm³, and with the ⌀8 land at ⌀10 π(36−4)·10 + π(25−4)·8 = 488π.
 +
@@ -1298,8 +1298,9 @@ index 0000000000..e521c2c619
 +    assert_eq!(s.revision, before);
 +    let kinds: Vec<String> = opened.doc.features.iter().map(|f| f.kind.type_name().to_owned()).collect();
 +    assert_eq!(kinds.len(), 2, "{kinds:?}");
-+    let sketch = run(&mut opened, "sketch.list", json!({}));
-+    assert!(sketch.to_string().contains("\"dof\":0"), "fully constrained: {sketch}");
++    let sketch = opened.doc.features[0].id;
++    let sketch = run(&mut opened, "sketch.inspect", json!({"sketch": sketch}));
++    assert_eq!(sketch["dof"], 0, "fully constrained: {sketch}");
 +    only_the_journal_changes(&mut opened);
 +}
 +
@@ -1594,7 +1595,7 @@ index 2055f2983c..dc8161a6c7 100644
              | "inspect.value_at"
              | "inspect.hole_stacks"
 diff --git a/crates/ui-egui/src/dialogs.rs b/crates/ui-egui/src/dialogs.rs
-index e32b36122e..25bf7b2af0 100644
+index e32b36122e..d147bc2af3 100644
 --- a/crates/ui-egui/src/dialogs.rs
 +++ b/crates/ui-egui/src/dialogs.rs
 @@ -598,6 +598,8 @@ crate::dialog_descriptor::dialog_descriptors! {
@@ -1614,6 +1615,15 @@ index e32b36122e..25bf7b2af0 100644
              "solid.remove" => Dialog::new(Kind::Remove, vec![SelInput::new("Bodies", selection::BODY_OR_FEATURE, true)]),
              "solid.pattern.path" => Dialog::new(
                  Kind::PathPattern {
+@@ -2803,7 +2806,7 @@ impl Dialog {
+         let count = self.visible_input_count();
+         let circled = (0..count).any(|index| crate::hole_refs::hidden_input(self, index));
+         let optional = |index: usize| {
+-            (index == 1 && matches!(self.kind, Kind::Primitive { cmd: "solid.coil", .. }))
++            (index == 1 && matches!(self.kind, Kind::Primitive { cmd: "solid.coil", .. } | Kind::RebuildTimeline(_)))
+                 || ((index == 0 || index >= 3) && matches!(self.kind, Kind::Align { .. }))
+                 || (index == 2 && matches!(self.kind, Kind::TangentPlane { .. }))
+                 || matches!(self.inputs[index].label, "joint.side_1_snap" | "joint.side_2_snap")
 @@ -5839,6 +5842,7 @@ fn title(k: &Kind) -> &'static str {
          Kind::DeleteFaces { .. } => "DELETE FACE",
          Kind::Align { .. } => "ALIGN",
@@ -1675,7 +1685,7 @@ index bcf96905c6..2dd2e3271f 100644
          && let Kind::Construct { other_side: Some(other_side), .. } = &mut d.kind
 diff --git a/crates/ui-egui/src/dialogs_rebuild_timeline.rs b/crates/ui-egui/src/dialogs_rebuild_timeline.rs
 new file mode 100644
-index 0000000000..cfbecda692
+index 0000000000..a4d19a6e14
 --- /dev/null
 +++ b/crates/ui-egui/src/dialogs_rebuild_timeline.rs
 @@ -0,0 +1,366 @@
@@ -1784,7 +1794,7 @@ index 0000000000..cfbecda692
 +    if let Some(Sel::Face { body: name, .. }) = s.selection.iter().find(|x| matches!(x, Sel::Face { .. })) {
 +        body.items = vec![Sel::Body { name: name.clone() }];
 +    }
-+    let axis = SelInput::new("Axis", AXES | EDGES | FACES, true).tip("rebuild_timeline.axis_help").optional();
++    let axis = SelInput::new("Axis", AXES | EDGES | FACES, true).tip("rebuild_timeline.axis_help");
 +    Dialog::new(Kind::RebuildTimeline(Box::default()), vec![body, axis])
 +}
 +
