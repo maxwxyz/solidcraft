@@ -8,7 +8,7 @@ use cad_values::{Plane, Seg2, Vec2, Vec3};
 pub use solidcore_record::brep::Curve;
 use solidcore_record::brep::Curve2;
 use solidcore_record::curve_query::{
-    Crossing, CubicPiece, CurvePoint, CurveRayPoint, EllipseClosest, EllipseTarget, FitSplineBounds, PlanarBsplineClosest, PlaneSection,
+    Crossing, CubicPiece, CurvePoint, CurveRayPoint, EllipseClosest, EllipseTarget, FitSplineBounds, Meets, PlanarBsplineClosest, PlaneSection,
 };
 use solidcore_record::projection::PlanarSpline;
 
@@ -88,8 +88,12 @@ pub enum CurveOrder {
     Point,
     /// The point and the first derivative along the curve's own parameter.
     Velocity,
-    /// The point, unit tangent and curvature vector ([`CurveAt::Jet`]).
+    /// The point, unit tangent and curvature vector ([`CurveAt::Jet`]); at a spline's knot, of
+    /// the knot span that starts there.
     Jet,
+    /// As [`CurveOrder::Jet`], but at a spline's knot of the knot span that ends there: the curve
+    /// arriving at the parameter, for a piece of it that ends there.
+    JetBelow,
 }
 
 /// A curve at one parameter ([`Curves::curve_at`]), as far as the [`CurveOrder`] asked.
@@ -168,6 +172,11 @@ pub trait Curves: Backend {
     fn plane_crossings(&self, curve: &Curve, interval: [f64; 2], plane: &Plane) -> Result<Vec<Vec2>, CurveRefused>;
     /// Where `a` and `b` cross within `tolerance`, in space or as seen `along` a direction.
     fn crossings(&self, a: &Curve, b: &Curve, along: Option<[f64; 3]>, tolerance: f64) -> Result<Vec<Crossing>, CurveRefused>;
+    /// Where the curve of the pieces `a`, end to end, crosses or touches that of `b`, with their
+    /// directions there and the stretches they share. One line over `[-inf, inf]` is the whole line.
+    fn curves_meet(&self, a: &[(&Curve, [f64; 2])], b: &[(&Curve, [f64; 2])]) -> Result<Meets, CurveRefused>;
+    /// [`Curves::curves_meet`] for a plane.
+    fn curve_meets_plane(&self, pieces: &[(&Curve, [f64; 2])], plane: &Plane) -> Result<Meets, CurveRefused>;
     /// `a` followed by `b` as one curve, their meeting ends within `tolerance`.
     fn join_curves(&self, a: &Curve, b: &Curve, tolerance: f64) -> Result<Curve, CurveRefused>;
     /// The cubic Bézier through `points` as pieces a model keeps, each with its standing.
@@ -196,9 +205,17 @@ pub trait Curves: Backend {
     /// `curve` at the parameter `t`, differentiated as far as `order` asks, exactly: closed form
     /// on a line or conic, the basis functions' own on a spline (weights divided out), the
     /// segment's on a polyline. `None` where it has no such value there: `t` not finite, a
-    /// vanishing tangent ([`CurveOrder::Jet`]), a traced intersection's derivative
+    /// vanishing tangent ([`CurveOrder::Jet`], [`CurveOrder::JetBelow`]), a traced intersection's derivative
     /// ([`CurveOrder::Velocity`]). Refused where the kernel cannot evaluate the record.
     fn curve_at(&self, curve: &Curve, t: f64, order: CurveOrder) -> Result<Option<CurveAt>, CurveRefused>;
+    /// `curve`'s point and its derivatives up to `order` (at most the fourth) at the parameter `t`,
+    /// in its own parameter (element `k` the `k`-th), exactly: closed form on a line or conic, the
+    /// basis functions' own on a spline (weights divided out), straight on a polyline's segment.
+    /// `None` where it has no such value: `t` not finite, an order above the fourth, a traced
+    /// intersection past its first derivative. Where `t` is a spline's knot, `below` takes the
+    /// knot span that ends there (the curve arriving at `t`: for a piece of it that ends at `t`),
+    /// else the one that starts there. Refused where the kernel cannot evaluate the record.
+    fn curve_derivatives(&self, curve: &Curve, t: f64, order: usize, below: bool) -> Result<Option<Vec<Vec3>>, CurveRefused>;
     /// What a fit spline of cubic `pieces` certifies against the points `near` its fit points.
     fn fit_spline_bounds(&self, pieces: &[[[f64; 3]; 4]], near: &[(usize, [f64; 3])]) -> Result<FitSplineBounds, CurveRefused>;
     /// How far apart the spline curves `a` and `b` are at the same parameter, at most, over their

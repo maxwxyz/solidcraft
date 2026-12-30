@@ -537,7 +537,7 @@ fn every_point_kind_reports_its_command_and_reference_parameters() {
         assert_eq!(found, command);
         let (keys, saved): (Vec<&str>, Vec<&GeoRef>) = match def {
             PointDef::At { point } => (vec!["point"], vec![point]),
-            PointDef::TwoEdges { a, b } => (vec!["a", "b"], vec![a, b]),
+            PointDef::TwoEdges { a, b, .. } => (vec!["a", "b"], vec![a, b]),
             PointDef::ThreePlanes { a, b, c } => (vec!["a", "b", "c"], vec![a, b, c]),
             PointDef::Center { of } => (vec!["of"], vec![of]),
             PointDef::EdgeAndPlane { edge, plane, .. } => (vec!["edge", "plane"], vec![edge, plane]),
@@ -571,6 +571,115 @@ fn point_edit_in_a_moved_component_names_the_edge_where_it_is_shown() {
     run(&mut s, "component.activate", json!({"component": 0}));
     run(&mut s, "timeline.redefine", json!({"feature": "Hub", "command": "construct.point.center", "params": {"of": {"edge": [115, 0, 10]}}}));
     assert!(near(point(&s, "Hub"), Vec3::new(110.0, 0.0, 10.0)), "edited: {:?}", point(&s, "Hub"));
+}
+
+/// tangency-labs/solidcore#3641: an edge pick beside another body names the nearest body's edge
+/// instead of the first body whose edge lies within 1% of its size, and honours an explicit `body`
+/// when edges meet.
+#[test]
+fn a_round_edge_beside_another_body_keeps_its_own_centre() {
+    // 1. Plate then cylinder: pick on the cylinder rim, 0.5 mm from the plate's straight edge.
+    //    Both body creation orders must name the cylinder rim and place the centre at base + height.
+    for cylinder_first in [false, true] {
+        let mut s = crate::session();
+        if cylinder_first {
+            run(&mut s, "solid.cylinder", json!({"radius": 5, "height": 10, "base": [105.5, 50, 0]}));
+            run(&mut s, "solid.box", json!({"length": 100, "width": 100, "height": 10, "corner": [0, 0, 0]}));
+        } else {
+            run(&mut s, "solid.box", json!({"length": 100, "width": 100, "height": 10, "corner": [0, 0, 0]}));
+            run(&mut s, "solid.cylinder", json!({"radius": 5, "height": 10, "base": [105.5, 50, 0]}));
+        }
+        let pick = json!({"edge": [100.5, 50, 10]});
+        run(&mut s, "construct.point.center", json!({"of": pick, "name": "Hub"}));
+        let want = Vec3::new(105.5, 50.0, 10.0);
+        assert!(near(point(&s, "Hub"), want), "cylinder_first={cylinder_first}: {:?}", point(&s, "Hub"));
+        let cyl_prefix = if cylinder_first { "\"name\":\"F1:" } else { "\"name\":\"F2:" };
+        let def = run(&mut s, "timeline.inspect", json!({"feature": "Hub"}))["definition"].to_string();
+        assert!(def.contains(cyl_prefix), "cylinder_first={cylinder_first}: {def}");
+
+        if !cylinder_first {
+            // Undo/redo actually removes and restores `Hub` itself, and save/reopen preserves it.
+            run(&mut s, "edit.undo", json!({}));
+            assert!(construction_points(&s).iter().all(|p| p.1 != "Hub"), "undo must remove Hub");
+            run(&mut s, "edit.redo", json!({}));
+            assert!(near(point(&s, "Hub"), want), "redo: {:?}", point(&s, "Hub"));
+            let saved = s.doc.to_json();
+            let mut reopened = crate::session();
+            reopened.doc = solidcraft_doc::Document::from_json(&saved).unwrap().into();
+            reopened.refresh();
+            assert!(near(point(&reopened, "Hub"), want), "reopened: {:?}", point(&reopened, "Hub"));
+        }
+
+        // Along-path on the same pick stays on the cylinder rim (radius 5 around `want`), and
+        // Axis Through Edge refuses the circular edge instead of taking the plate's straight edge.
+        run(&mut s, "construct.point.along_path", json!({"path": pick, "t": 0.5, "name": "OnRim"}));
+        let on_rim = point(&s, "OnRim");
+        assert!((on_rim.z - 10.0).abs() < 1e-3 && (on_rim.dist(want) - 5.0).abs() < 1e-3, "cylinder_first={cylinder_first}: {on_rim:?}");
+        let err = s.execute("construct.axis.edge", &json!({"edge": pick, "name": "NotStraight"})).unwrap_err().to_string();
+        assert!(err.contains("not straight"), "cylinder_first={cylinder_first}: {err}");
+    }
+
+    // 2. Two cylinders (r=40, then r=5): a pick on the smaller rim 0.5 mm from the larger rim
+    //    must not silently name the larger cylinder's rim and return (0, 0, 10).
+    for small_first in [false, true] {
+        let mut s = crate::session();
+        if small_first {
+            run(&mut s, "solid.cylinder", json!({"radius": 5, "height": 10, "base": [45.5, 0, 0]}));
+            run(&mut s, "solid.cylinder", json!({"radius": 40, "height": 10, "base": [0, 0, 0]}));
+        } else {
+            run(&mut s, "solid.cylinder", json!({"radius": 40, "height": 10, "base": [0, 0, 0]}));
+            run(&mut s, "solid.cylinder", json!({"radius": 5, "height": 10, "base": [45.5, 0, 0]}));
+        }
+        run(&mut s, "construct.point.center", json!({"of": {"edge": [40.5, 0, 10]}, "name": "SmallHub"}));
+        assert!(near(point(&s, "SmallHub"), Vec3::new(45.5, 0.0, 10.0)), "small_first={small_first}: {:?}", point(&s, "SmallHub"));
+    }
+
+    // 3. Coincident point on two tangent rims: `body` chooses which rim is named; an exact tie
+    //    with no `body` keeps the first body; a `body` with no edge there falls back to the nearest.
+    let mut s = crate::session();
+    run(&mut s, "solid.cylinder", json!({"radius": 5, "height": 10, "base": [0, 0, 0], "body_name": "Left"}));
+    run(&mut s, "solid.cylinder", json!({"radius": 5, "height": 10, "base": [10, 0, 0], "body_name": "Right"}));
+    run(&mut s, "solid.cylinder", json!({"radius": 5, "height": 10, "base": [100, 0, 0], "body_name": "Far"}));
+    run(&mut s, "construct.point.center", json!({"of": {"edge": [5, 0, 10], "body": "Left"}, "name": "OnLeft"}));
+    run(&mut s, "construct.point.center", json!({"of": {"edge": [5, 0, 10], "body": "Right"}, "name": "OnRight"}));
+    run(&mut s, "construct.point.center", json!({"of": {"edge": [5, 0, 10]}, "name": "Tie"}));
+    run(&mut s, "construct.point.center", json!({"of": {"edge": [15, 0, 10], "body": "Far"}, "name": "Fallback"}));
+    assert!(near(point(&s, "OnLeft"), Vec3::new(0.0, 0.0, 10.0)), "OnLeft: {:?}", point(&s, "OnLeft"));
+    assert!(near(point(&s, "OnRight"), Vec3::new(10.0, 0.0, 10.0)), "OnRight: {:?}", point(&s, "OnRight"));
+    assert!(near(point(&s, "Tie"), Vec3::new(0.0, 0.0, 10.0)), "Tie: {:?}", point(&s, "Tie"));
+    assert!(near(point(&s, "Fallback"), Vec3::new(10.0, 0.0, 10.0)), "Fallback: {:?}", point(&s, "Fallback"));
+
+    // 4. Curved rim very close to a straight edge: exact curve distance (0) beats a nearby straight
+    //    edge (0.145 mm) even when the cylinder's display polyline has a larger chord error.
+    let mut s = crate::session();
+    run(&mut s, "solid.box", json!({"length": 100, "width": 100, "height": 10, "corner": [0, 0, 0]}));
+    run(&mut s, "solid.cylinder", json!({"radius": 100, "height": 10, "base": [200.02, 50, 0]}));
+    let theta = std::f64::consts::PI + 0.05;
+    let at = [200.02 + 100.0 * theta.det_cos(), 50.0 + 100.0 * theta.det_sin(), 10.0];
+    run(&mut s, "construct.point.center", json!({"of": {"edge": at}, "name": "LargeRim"}));
+    assert!(near(point(&s, "LargeRim"), Vec3::new(200.02, 50.0, 10.0)), "LargeRim: {:?}", point(&s, "LargeRim"));
+
+    // 5. Editing an earlier feature moves the cylinder and the named centre follows it.
+    let mut s = crate::session();
+    run(&mut s, "parameters.add", json!({"name": "H", "expression": "10"}));
+    run(&mut s, "solid.box", json!({"length": 100, "width": 100, "height": 10, "corner": [0, 0, 0]}));
+    run(&mut s, "solid.cylinder", json!({"radius": 5, "height": "H", "base": [105.5, 50, 0]}));
+    run(&mut s, "construct.point.center", json!({"of": {"edge": [100.5, 50, 10]}, "name": "Follow"}));
+    assert!(near(point(&s, "Follow"), Vec3::new(105.5, 50.0, 10.0)), "before edit: {:?}", point(&s, "Follow"));
+    run(&mut s, "parameters.change", json!({"name": "H", "expression": "25"}));
+    assert!(near(point(&s, "Follow"), Vec3::new(105.5, 50.0, 25.0)), "after edit: {:?}", point(&s, "Follow"));
+
+    // 6. Three bodies: a farther earlier body (1.8 * tol) must not mask a second body (0.9 * tol)
+    //    that ties the global nearest (0) within body tolerance.
+    let mut s = crate::session();
+    run(&mut s, "solid.cylinder", json!({"radius": 5, "height": 10, "base": [0, 0, 0]}));
+    let tol = s.model.state().bodies[0].body.tolerance().max(1e-7);
+    let mut s = crate::session();
+    run(&mut s, "solid.cylinder", json!({"radius": 5, "height": 10, "base": [-5.0 - 1.8 * tol, 0, 0]}));
+    run(&mut s, "solid.cylinder", json!({"radius": 5, "height": 10, "base": [0, 5.0 + 0.9 * tol, 0]}));
+    run(&mut s, "solid.cylinder", json!({"radius": 5, "height": 10, "base": [5.0, 0, 0]}));
+    run(&mut s, "construct.point.center", json!({"of": {"edge": [0, 0, 10]}, "name": "GlobalTie"}));
+    assert!(near(point(&s, "GlobalTie"), Vec3::new(0.0, 5.0, 10.0)), "GlobalTie: {:?}", point(&s, "GlobalTie"));
 }
 
 /// In a moved component, an edit of a point along a path takes the new edge where it is shown.
@@ -695,6 +804,60 @@ fn planes_through_a_corner_in_a_moved_component_take_the_corner_where_it_is_show
     run(&mut s, "timeline.redefine", json!({"feature": "Wall", "command": "construct.plane.offset", "params": params}));
     let pl = plane(&s, "Wall");
     assert!(parallel(pl.normal(), Vec3::X) && on_plane(&pl, Vec3::new(100.0, 10.0, 10.0)), "{pl:?}");
+}
+
+/// #36438: a point added to a tangent plane where it already touches changes nothing, the way the
+/// plane faces included: in a hole as on a shaft, it faces as the surface without the point does
+/// (away from the axis), so a sketch on it extrudes to the same side.
+#[test]
+fn a_point_added_where_a_tangent_plane_touches_leaves_it_as_it_was() {
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length": 40, "width": 40, "height": 20, "center": [0, 0, 0]}));
+    run(&mut s, "solid.cylinder", json!({"radius": 10, "height": 40, "base": [0, 0, -20], "operation": "cut"}));
+    run(&mut s, "solid.cylinder", json!({"radius": 5, "height": 10, "base": [50, 0, 0], "operation": "new"}));
+    for (name, at) in [("Hole", [0.0, 10.0, 5.0]), ("Shaft", [50.0, 5.0, 5.0])] {
+        let params = json!({"face": {"face": at}, "at": at, "name": name});
+        run(&mut s, "construct.plane.tangent", params);
+        let before = plane(&s, name);
+        let with_point = json!({"face": {"face": at}, "at": at, "point": {"point": at}});
+        run(&mut s, "timeline.redefine", json!({"feature": name, "command": "construct.plane.tangent", "params": with_point}));
+        let after = plane(&s, name);
+        assert!(near(after.origin, before.origin) && after.normal().dot(before.normal()) > 0.999, "{name}: {before:?} became {after:?}");
+        assert!(after.normal().dot(Vec3::Y) > 0.999, "{name}: faces away from the axis: {after:?}");
+    }
+}
+
+/// #36438: a point that leaves a hole's wall for the round on its rim keeps the plane facing the
+/// way it faced on the wall (away from the axis), so the plane does not turn over at the seam.
+#[test]
+fn a_tangent_plane_at_a_point_keeps_its_side_round_a_hole_rim() {
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length": 40, "width": 40, "height": 20, "center": [0, 0, 0]}));
+    run(&mut s, "solid.cylinder", json!({"radius": 10, "height": 40, "base": [0, 0, -20], "operation": "cut"}));
+    run(&mut s, "solid.fillet", json!({"edges": [[0, 10, 10]], "radius": 2}));
+    // On the round 10 degrees from the wall: the round's tube is about (0, 12, 8), radius 2.
+    let t = 10.0_f64.to_radians();
+    let on_round = [0.0, 12.0 - 2.0 * t.det_cos(), 8.0 + 2.0 * t.det_sin()];
+    for (name, at) in [("Wall", [0.0, 10.0, 0.0]), ("Round", on_round)] {
+        run(&mut s, "construct.plane.tangent", json!({"face": {"face": [0, 10, 0]}, "point": {"point": at}, "name": name}));
+    }
+    let (wall, round) = (plane(&s, "Wall"), plane(&s, "Round"));
+    assert!(wall.normal().dot(Vec3::Y) > 0.999, "{wall:?}");
+    assert!(round.normal().dot(wall.normal()) > 0.9, "the plane turned over at the seam: {round:?}");
+}
+
+/// #26900: a tangent plane placed at a corner in a moved component touches at the corner where it is
+/// shown, not at the corner of the other box that would be there unmoved.
+#[test]
+fn a_tangent_plane_at_a_corner_in_a_moved_component_takes_the_corner_where_it_is_shown() {
+    let mut s = crate::session();
+    run(&mut s, "component.create", json!({"name": "Part", "grounded": false}));
+    run(&mut s, "occurrence.move", json!({"occurrence": "Part:1", "translate": [100, 0, 0]}));
+    run(&mut s, "solid.box", json!({"length": 10, "width": 10, "height": 10, "corner": [100, 0, 0]}));
+    run(&mut s, "solid.box", json!({"length": 10, "width": 10, "height": 10, "corner": [200, 0, 0]}));
+    run(&mut s, "construct.plane.tangent", json!({"face": {"face": [110, 5, 5]}, "point": {"vertex": [110, 10, 10]}, "name": "T"}));
+    let pl = plane(&s, "T");
+    assert!(parallel(pl.normal(), Vec3::X) && near(pl.origin, Vec3::new(110.0, 10.0, 10.0)), "{pl:?}");
 }
 
 #[test]
@@ -939,8 +1102,14 @@ fn point_where_a_sketch_curve_crosses_a_plane() {
     run(&mut s, "sketch.spline.control_point", json!({"points": [[0, -2.925], [10, 8.25], [20, -18.7416666666667], [30, 16.1]]}));
     run(&mut s, "sketch.finish", json!({}));
     let second = s.doc.features.last().unwrap().id;
-    let thrice = refused(&mut s, json!({"sketch": second, "curve": "s1"}), json!({"plane": {"origin": [0, 0, 0], "normal": [0, 1, 0]}}));
-    assert!(thrice.contains("more than twice"), "{thrice}");
+    // y is 100 (t - 0.195)(t - 0.2)(t - 0.75) at x = 30 t. The first is taken without a choice (#36620).
+    let (edge, plane) = (json!({"sketch": second, "curve": "s1"}), json!({"plane": {"origin": [0, 0, 0], "normal": [0, 1, 0]}}));
+    for (crossing, x) in [(Value::Null, 5.85), (json!(2), 6.0), (json!(3), 22.5)] {
+        let params = json!({"edge": edge, "plane": plane, "crossing": crossing, "name": format!("N{x}")});
+        run(&mut s, "construct.point.edge_plane", params);
+        let p = point(&s, &format!("N{x}"));
+        assert!(p.dist(Vec3::new(x, 0.0, 0.0)) < 1e-4, "{crossing}: {p:?}");
+    }
     // A circle touching the plane meets it at one point.
     run(&mut s, "construct.point.edge_plane", json!({"edge": curve("c1"), "plane": x(55.0), "name": "T"}));
     assert!(near(point(&s, "T"), Vec3::new(55.0, 0.0, 0.0)), "{:?}", point(&s, "T"));
@@ -982,6 +1151,40 @@ fn midplane_between_parallel_and_meeting_faces() {
     run(&mut s, "construct.plane.midplane", json!({"a": {"face": [40, 15, 10]}, "b": {"face": [20, 30, 10]}, "name": "Q"}));
     let q = plane(&s, "Q");
     assert!(on_plane(&q, Vec3::new(40.0, 30.0, 0.0)) && on_plane(&q, Vec3::new(41.0, 31.0, 5.0)), "{q:?}");
+}
+
+/// #36621: planes that meet have two bisectors. XY and a plane 60° to it: the usual midplane halves
+/// the 60°, the other one the 120°. Both hold the line the planes meet along, and the choice
+/// follows the angle, survives saving, and is refused where the planes are parallel.
+#[test]
+fn midplane_can_take_the_other_bisector_of_planes_that_meet() {
+    let mut s = crate::session();
+    run(&mut s, "parameters.add", json!({"name": "tilt", "expression": "60 deg"}));
+    run(&mut s, "construct.plane.at_angle", json!({"base": "XY", "axis": "X", "angle": "tilt", "name": "Slope"}));
+    let slope = plane(&s, "Slope").normal();
+    run(&mut s, "construct.plane.midplane", json!({"a": "XY", "b": "Slope", "name": "Near"}));
+    run(&mut s, "construct.plane.midplane", json!({"a": "XY", "b": "Slope", "other_bisector": true, "name": "Far"}));
+    let to_xy = |s: &Session, name: &str| {
+        let m = plane(s, name);
+        assert!(on_plane(&m, Vec3::ZERO) && on_plane(&m, Vec3::new(25.0, 0.0, 0.0)), "{name} holds the X axis: {m:?}");
+        m.normal().dot(Vec3::Z).abs().clamp(0.0, 1.0).det_acos().to_degrees()
+    };
+    assert!((slope.dot(Vec3::Z).abs() - 0.5).abs() < 1e-9, "60° apart: {slope:?}");
+    assert!((to_xy(&s, "Near") - 30.0).abs() < 1e-6 && (to_xy(&s, "Far") - 60.0).abs() < 1e-6);
+    assert!(parallel(plane(&s, "Near").x, Vec3::X) && plane(&s, "Near").normal().dot(plane(&s, "Far").normal()).abs() < 1e-9);
+
+    run(&mut s, "parameters.change", json!({"name": "tilt", "expression": "40 deg"}));
+    assert!((to_xy(&s, "Near") - 20.0).abs() < 1e-6 && (to_xy(&s, "Far") - 70.0).abs() < 1e-6);
+    let opened = solidcraft_doc::format::read(&s.doc.to_json()).unwrap();
+    assert_eq!(opened.find_feature("Far").unwrap().kind, s.doc.find_feature("Far").unwrap().kind, "saved with the feature");
+    assert!(!serde_json::to_string(&opened.find_feature("Near").unwrap().kind).unwrap().contains("other_bisector"), "the usual one, not written");
+
+    let before = s.doc.to_json();
+    run(&mut s, "construct.plane.offset", json!({"base": "XY", "offset": 10, "name": "Shelf"}));
+    let error = s.execute("construct.plane.midplane", &json!({"a": "XY", "b": "Shelf", "other_bisector": true})).unwrap_err().to_string();
+    assert!(error.contains("only one midplane"), "{error}");
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(s.doc.to_json(), before, "the refusal left nothing behind");
 }
 
 #[test]
@@ -1044,6 +1247,101 @@ fn plane_tangent_to_the_cut_face_of_a_split() {
     run(&mut s, "construct.plane.tangent", json!({"face": {"face": [10, 17.5, 5.5]}, "name": "T"}));
     let t = plane(&s, "T");
     assert!(parallel(t.normal(), Vec3::X) && on_plane(&t, Vec3::new(10.0, 3.0, 2.0)) && on_plane(&t, Vec3::new(10.0, 30.0, 9.0)), "{t:?}");
+    // With a point on it too (#26900).
+    run(&mut s, "construct.plane.tangent", json!({"face": {"face": [10, 17.5, 5.5]}, "point": {"point": [10, 30, 9]}, "name": "P"}));
+    let t = plane(&s, "P");
+    assert!(parallel(t.normal(), Vec3::X) && near(t.origin, Vec3::new(10.0, 30.0, 9.0)), "{t:?}");
+}
+
+/// A box 30 x `W` x 10, `W` = 40, split at x = 10: both halves have side faces `F1:-y` and
+/// `F1:+y`. The halves' names: the one from x = 0 to 10, then the one from 10 to 30.
+fn split_with_a_width() -> (Session, [String; 2]) {
+    let mut s = crate::session();
+    run(&mut s, "parameters.add", json!({"name": "W", "expression": "40"}));
+    run(&mut s, "solid.box", json!({"length": 30, "width": "W", "height": 10, "operation": "new"}));
+    run(&mut s, "solid.split_body", json!({"body": "Body1", "plane": {"origin": [10, 0, 0], "normal": [1, 0, 0]}}));
+    let state = s.model.state();
+    let of = |volume: f64| state.bodies.iter().find(|b| (b.measure().unwrap().volume - volume).abs() < 1e-6).unwrap().name.clone();
+    let halves = [of(4000.0), of(8000.0)];
+    drop(state);
+    (s, halves)
+}
+
+/// #33219: a midplane between the side faces of one half of a split body was lost when a parameter
+/// moved a face, because both halves' faces have the same name. The plane is at half the width for
+/// either half, also when the pick gives no body, or gives the half that is not at the point.
+#[test]
+fn a_midplane_on_a_split_body_follows_its_width() {
+    let (mut s, [near_half, far_half]) = split_with_a_width();
+    let picks = [
+        (5, Some(&near_half), &near_half),
+        (20, Some(&far_half), &far_half),
+        (5, None, &near_half),
+        (20, None, &far_half),
+        (5, Some(&far_half), &near_half),
+    ];
+    for (i, (x, given, _)) in picks.iter().enumerate() {
+        let pick = |y: i32| match given {
+            Some(body) => json!({"body": body, "face": [x, y, 5]}),
+            None => json!({"face": [x, y, 5]}),
+        };
+        run(&mut s, "construct.plane.midplane", json!({"a": pick(0), "b": pick(40), "name": format!("M{i}")}));
+    }
+    // Each pick is saved with the half it lies on.
+    for (i, (_, _, held)) in picks.iter().enumerate() {
+        let name = format!("M{i}");
+        let feature = s.doc.features.iter().find(|f| f.name == name).unwrap();
+        let solidcraft_doc::FeatureKind::ConstructionPlane { plane: solidcraft_doc::PlaneRef::Midplane { a, b, .. } } = &feature.kind else {
+            panic!("{name}: a midplane")
+        };
+        for side in [a, b] {
+            assert!(
+                matches!(&**side, solidcraft_doc::construct::GeoRef::Face { body: Some(on), name: Some(_), .. } if *on == **held),
+                "{name}: {side:?}"
+            );
+        }
+    }
+    for width in [50.0, 30.0, 40.0] {
+        run(&mut s, "parameters.change", json!({"name": "W", "expression": width.to_string()}));
+        for i in 0..picks.len() {
+            let m = plane(&s, &format!("M{i}"));
+            assert!(parallel(m.normal(), Vec3::Y) && on_plane(&m, Vec3::new(3.0, width / 2.0, 7.0)), "width {width}, M{i}: {m:?}");
+        }
+    }
+}
+
+/// #33219: a design saved before the half was kept has only the face's name and the point. Both
+/// halves' side faces lie on one plane and face the same way, so the plane read from them follows
+/// the width. The cut faces face each other: a plane read from one is still refused, not guessed.
+#[test]
+fn a_plane_saved_without_its_half_follows_the_width() {
+    let (mut s, [near_half, _]) = split_with_a_width();
+    let side = |y: i32| json!({"body": near_half, "face": [5, y, 5]});
+    run(&mut s, "construct.plane.midplane", json!({"a": side(0), "b": side(40), "name": "M"}));
+    run(&mut s, "construct.plane.tangent", json!({"face": side(40), "name": "T"}));
+    let cut = json!({"body": near_half, "face": [10, 20, 5]});
+    run(&mut s, "construct.plane.midplane", json!({"a": cut, "b": {"body": near_half, "face": [0, 20, 5]}, "name": "Cut"}));
+    let mut doc: Value = serde_json::from_str(&s.doc.to_json()).unwrap();
+    fn forget_bodies(v: &mut Value) -> usize {
+        match v {
+            Value::Object(o) => {
+                let held = o.get("type") == Some(&json!("face")) && o.remove("body").is_some();
+                usize::from(held) + o.values_mut().map(forget_bodies).sum::<usize>()
+            }
+            Value::Array(a) => a.iter_mut().map(forget_bodies).sum(),
+            _ => 0,
+        }
+    }
+    assert_eq!(forget_bodies(&mut doc), 4, "both sides of M, T and the cut face");
+    let mut old = crate::session();
+    old.doc = solidcraft_doc::Document::from_json(&doc.to_string()).unwrap().into();
+    old.refresh();
+    run(&mut old, "parameters.change", json!({"name": "W", "expression": "50"}));
+    let m = plane(&old, "M");
+    assert!(parallel(m.normal(), Vec3::Y) && on_plane(&m, Vec3::new(3.0, 25.0, 7.0)), "{m:?}");
+    let t = plane(&old, "T");
+    assert!(parallel(t.normal(), Vec3::Y) && on_plane(&t, Vec3::new(3.0, 50.0, 7.0)), "{t:?}");
+    assert!(construction_planes(&old).iter().all(|p| p.1 != "Cut"), "a cut face is not guessed");
 }
 
 /// #26900: an `at` the command cannot read is refused, not dropped. `at` takes a point in
@@ -1124,6 +1422,124 @@ fn plane_tangent_lined_up_with_a_reference() {
         (json!({"face": {"face": [3, 0, 56]}, "reference": {"plane": "XY"}, "angle": "10 deg"}), "an angle on a sphere"),
         (json!({"face": {"face": pick}, "angle": "10 deg"}), "an angle without a reference"),
         (json!({"face": {"face": pick}, "reference": {"plane": "XZ"}, "angle": "2 mm"}), "a length for the angle"),
+    ] {
+        assert!(s.execute("construct.plane.tangent", &p).is_err(), "{why}");
+    }
+    assert_eq!(construction_planes(&s).len(), count);
+}
+
+/// #26900: a point places a tangent plane: it touches the picked face, or a face joined smoothly
+/// to it, where the point is, and follows the point. On a 40 × 30 × 20 box whose upright edges
+/// are rounded (radius 5), a point along the top rim's whole chain takes the plane round every
+/// side, flat and round, touching the wall where the point is and facing out of it.
+#[test]
+fn plane_tangent_at_a_point_follows_it_round_a_smooth_side() {
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length": 40, "width": 30, "height": 20, "body_name": "Box"}));
+    run(&mut s, "solid.fillet", json!({"edges": [[0, 0, 10], [40, 0, 10], [40, 30, 10], [0, 30, 10]], "radius": 5}));
+    run(&mut s, "parameters.add", json!({"name": "pos", "expression": "0.05", "unit": ""}));
+    run(&mut s, "construct.point.along_path", json!({"path": {"edge": [20, 0, 20]}, "t": "pos", "chain": true, "name": "P"}));
+    run(&mut s, "construct.plane.tangent", json!({"face": {"face": [20, 0, 10]}, "point": {"construct_point": "P"}, "name": "T"}));
+    // The wall's outward normal at a point of the rim: square to a flat side, else away from the
+    // round's axis.
+    let wall = |p: Vec3| (p - Vec3::new(p.x.clamp(5.0, 35.0), p.y.clamp(5.0, 25.0), p.z)).normalized();
+    for i in 1..20 {
+        let t = f64::from(i) / 20.0;
+        run(&mut s, "parameters.change", json!({"name": "pos", "expression": format!("{t}")}));
+        let (p, pl) = (point(&s, "P"), plane(&s, "T"));
+        let n = wall(p).unwrap_or_else(|| panic!("at {t}: {p:?} is not on the rim"));
+        assert!(on_plane(&pl, p) && parallel(pl.normal(), n) && pl.normal().dot(n) > 0.0, "at {t}: {p:?} {pl:?}");
+    }
+}
+
+/// #26900: the plane touches the face the point is on, not the picked one, however close to the
+/// seam between them it lies: here a round of 5 mm beside a flat wall, from a tenth of a degree
+/// round it. A wider search than the body's own fit would keep the wall there.
+#[test]
+fn a_tangent_plane_at_a_point_takes_the_face_the_point_is_on_not_the_picked_one() {
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length": 40, "width": 30, "height": 20, "body_name": "Box"}));
+    run(&mut s, "solid.fillet", json!({"edges": [[0, 0, 10], [40, 0, 10], [40, 30, 10], [0, 30, 10]], "radius": 5}));
+    // The x = 40, y = 0 corner is a quarter round of radius 5 about (35, 5). At `deg` round it
+    // from the front wall, the surface point and its outward normal are both exact, and the
+    // distance back to the front wall as trimmed is 10 * sin(deg / 2).
+    for deg in [0.1_f64, 0.3, 0.6, 1.5, 5.0] {
+        let a = deg.to_radians();
+        let p = Vec3::new(35.0 + 5.0 * a.det_sin(), 5.0 - 5.0 * a.det_cos(), 10.0);
+        let n = Vec3::new(a.det_sin(), -a.det_cos(), 0.0);
+        let name = format!("T{deg}");
+        run(&mut s, "construct.plane.tangent", json!({"face": {"face": [20, 0, 10]}, "point": {"point": [p.x, p.y, p.z]}, "name": name}));
+        let pl = plane(&s, &name);
+        assert!(near(pl.origin, p), "at {deg} deg: touches {:?}, not the point {p:?}", pl.origin);
+        assert!(parallel(pl.normal(), n) && pl.normal().dot(n) > 0.0, "at {deg} deg: {:?} is not the round's normal {n:?}", pl.normal());
+    }
+}
+
+/// #26900: a point on no face is refused, not moved to the nearest one: on a thin rib that could be
+/// the opposite wall, 180° off the picked one. The rib is long, so a search as wide as the chord it
+/// is drawn with (1.2 mm) would reach across it.
+#[test]
+fn a_tangent_plane_at_a_point_refuses_a_point_that_is_off_every_face() {
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length": 1200, "width": 2, "height": 100, "body_name": "Rib"}));
+    // Both top edges rounded, so the two walls are one tangent chain: wall, round, top, round, wall.
+    run(&mut s, "solid.fillet", json!({"edges": [[600, 0, 100], [600, 2, 100]], "radius": 0.9}));
+    for (p, why) in [
+        ([600.0, 1.0, 101.0], "a point 1 mm above the rib, nearest the rib's own top face"),
+        ([600.0, 1.6, 50.0], "a point inside the rib, nearest the opposite wall"),
+    ] {
+        let params = json!({"face": {"face": [600, 0, 50]}, "point": {"point": p}, "name": "T"});
+        let e = s.execute("construct.plane.tangent", &params).err().map(|e| e.to_string());
+        let e = e.unwrap_or_else(|| panic!("{why} should be refused"));
+        assert!(e.contains("not on the picked face"), "{why}: {e}");
+    }
+    // A point that really is on the picked wall still works, and takes that wall.
+    run(&mut s, "construct.plane.tangent", json!({"face": {"face": [600, 0, 50]}, "point": {"point": [600, 0, 50]}, "name": "W"}));
+    let w = plane(&s, "W");
+    assert!(near(w.origin, Vec3::new(600.0, 0.0, 50.0)), "on the wall: {:?}", w.origin);
+    assert!(parallel(w.normal(), Vec3::new(0.0, -1.0, 0.0)), "on the wall: {:?}", w.normal());
+}
+
+/// #26900: an edge where two curved surfaces cross is a fitted curve, so a point along it lies a
+/// hair off both faces. That is within the body's own fit, so the plane touches the picked face at
+/// the point, here all round a hole through the side of a post.
+#[test]
+fn a_tangent_plane_at_a_point_along_a_crossing_edge_touches_the_picked_face() {
+    let mut s = Session::default();
+    run(&mut s, "solid.cylinder", json!({"diameter": 20, "height": 40, "body_name": "Post"}));
+    run(&mut s, "sketch.create", json!({"plane": "YZ"}));
+    run(&mut s, "sketch.circle.center", json!({"center": [0, 20], "radius": 9}));
+    run(&mut s, "sketch.finish", json!({}));
+    run(&mut s, "solid.extrude", json!({"profiles": [0], "distance": 15, "operation": "cut", "targets": ["Post"]}));
+    for t in [0.0, 0.1, 0.31, 0.5, 0.75] {
+        let (at, name) = (format!("P{t}"), format!("T{t}"));
+        run(&mut s, "construct.point.along_path", json!({"path": {"edge": [10, 0, 29]}, "t": t, "name": at}));
+        run(&mut s, "construct.plane.tangent", json!({"face": {"face": [-10, 0, 20]}, "point": {"construct_point": at}, "name": name}));
+        let (p, pl) = (point(&s, &at), plane(&s, &name));
+        let out = Vec3::new(p.x, p.y, 0.0);
+        assert!(pl.origin.dist(p) < 1e-4 && pl.normal().cross(out).len() < 1e-4 && pl.normal().dot(out) > 0.0, "at {t}: {pl:?} for {p:?}");
+    }
+}
+
+/// #26900: a tangent plane placed by a point is refused, adding nothing, where the point has no
+/// face to touch (past a sharp edge of the picked face, off it, or gone), and with a reference.
+#[test]
+fn plane_tangent_at_a_point_off_its_faces_is_refused() {
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length": 40, "width": 30, "height": 20}));
+    // The front face (y = 0) meets the top and the sides at sharp edges.
+    run(&mut s, "construct.point.along_path", json!({"path": {"edge": [20, 0, 20]}, "t": 0.5, "name": "Front"}));
+    run(&mut s, "construct.point.along_path", json!({"path": {"edge": [40, 15, 20]}, "t": 0.5, "name": "Right"}));
+    run(&mut s, "construct.plane.tangent", json!({"face": {"face": [20, 0, 10]}, "point": {"construct_point": "Front"}, "name": "T"}));
+    let t = plane(&s, "T");
+    assert!(parallel(t.normal(), Vec3::Y) && on_plane(&t, Vec3::new(20.0, 0.0, 20.0)) && on_plane(&t, Vec3::new(0.0, 0.0, 0.0)), "{t:?}");
+    let count = construction_planes(&s).len();
+    let front = json!({"face": [20, 0, 10]});
+    for (p, why) in [
+        (json!({"face": front, "point": {"construct_point": "Right"}}), "a point past the front face's sharp edge"),
+        (json!({"face": front, "point": {"point": [20, -5, 10]}}), "a point off the face"),
+        (json!({"face": front, "point": {"construct_point": "Nowhere"}}), "a point that is not there"),
+        (json!({"face": front, "point": {"construct_point": "Front"}, "reference": {"plane": "XY"}}), "a point and a reference"),
     ] {
         assert!(s.execute("construct.plane.tangent", &p).is_err(), "{why}");
     }
@@ -3098,6 +3514,37 @@ fn an_inch_design_saved_by_0_62_with_a_plane_offset_beside_a_parameter_says_it_c
     assert!((plane(&scripted, "Shelf").origin.z - 20.32).abs() < 1e-9);
 }
 
+/// #34710: `scale-about-cap-face-before-34710.sc`, saved with its model by a build of main from
+/// before the change (da0f968e064). `Stock` is read from STEP (no make-family result before the
+/// Scale): a cylinder of radius 10 from z = 0 to 5 with a through bore of radius 2 at x = 3,
+/// scaled by 10 about a pick on its top cap. That build took the cap's centre from its mesh; the
+/// cap's area centroid is x = -(4 pi * 3) / (96 pi) = -0.125, z = 5, so the scaled body runs from
+/// x = -0.125 + 10 * (-10 + 0.125) = -98.875 to 101.125 and from z = -45 to 5. Only the salt in the
+/// Scale's fingerprint has it evaluated again: the design is shown as saved at first, the rebuild
+/// beside the window says `Stock` came out differently, and Undo shows it rebuilt there.
+#[test]
+fn a_scale_about_a_flat_face_saved_with_its_mesh_centre_says_it_came_out_differently() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/tests/fixtures/scale-about-cap-face-before-34710.sc");
+    let bounds = |s: &mut Session| {
+        let m = run(s, "inspect.measure", json!({"bodies": ["Stock"]}));
+        let at = |end: &str, i: usize| m["bodies"][0]["bbox"][end][i].as_f64().unwrap_or(f64::NAN);
+        [at("min", 0), at("max", 0), at("min", 2), at("max", 2)]
+    };
+    let mut opened = crate::session();
+    opened.open_stale = Some(Box::new(|_| panic!("nothing view-only is shown")));
+    run(&mut opened, "doc.open", json!({"path": path.to_string_lossy()}));
+    let saved = bounds(&mut opened);
+    assert!((saved[0] + 98.875).abs() > 1e-3, "shown as saved at first, scaled about the mesh's centre: {saved:?}");
+    let said = opened.settle_recheck(true).join(" ");
+    assert!(said.contains("Stock came out differently") && said.contains("Undo shows the rebuilt one"), "{said}");
+    assert!((bounds(&mut opened)[0] - saved[0]).abs() < 1e-9, "kept as saved");
+    run(&mut opened, "edit.undo", json!({}));
+    let rebuilt = bounds(&mut opened);
+    for (got, want) in rebuilt.into_iter().zip([-98.875, 101.125, -45.0, 5.0]) {
+        assert!((got - want).abs() < 1e-6, "rebuilt about the cap's area centroid: {rebuilt:?}");
+    }
+}
+
 /// A pick 0.01 mm below the rim is on the seam, whose endpoints are z=0 and z=20.
 #[test]
 fn seam_near_rim_keeps_its_path_and_straight_axis() {
@@ -3254,4 +3701,371 @@ fn reverse_must_be_true_or_false() {
         assert!(s.execute(command, &params).is_err(), "{command} {params}");
         assert_eq!(*s.doc, before);
     }
+}
+
+/// #36620: the side of the cylinder of radius 10 about z from 0 to 8, and the segment from
+/// (-15, y, 4) to (15, y, 4), with `y` a parameter.
+fn segment_through_a_cylinder(y: f64) -> (Session, Value, Value) {
+    let mut s = crate::session();
+    run(&mut s, "parameters.add", json!({"name": "y", "expression": format!("{y} mm")}));
+    run(&mut s, "solid.cylinder", json!({"base": [0, 0, 0], "radius": 10, "height": 8, "body_name": "Cyl"}));
+    // XZ looks along +y, with x to the right and z down.
+    run(&mut s, "construct.plane.offset", json!({"base": "XZ", "offset": "y", "name": "Level"}));
+    run(&mut s, "sketch.create", json!({"plane": "Level", "name": "Cut"}));
+    run(&mut s, "sketch.line", json!({"points": [[-15, -4], [15, -4]], "ids": ["l"]}));
+    run(&mut s, "sketch.finish", json!({}));
+    (s, json!({"sketch": "Cut", "curve": "l"}), json!({"face": [0, -10, 4]}))
+}
+
+/// The error feature `name` has now.
+fn error_of(s: &Session, name: &str) -> String {
+    let id = s.doc.find_feature(name).unwrap().id;
+    s.model.result(id).and_then(|r| r.error.clone()).unwrap_or_default()
+}
+
+/// #36620: a line through a cylinder has a way in and a way out, at `x = ±sqrt(100 - y²)`. The one
+/// chosen is kept as the line moves, through a touch, a miss and Undo, and in the saved design.
+#[test]
+fn point_where_a_segment_crosses_a_cylinder_keeps_the_side_chosen() {
+    let (mut s, line, side) = segment_through_a_cylinder(6.0);
+    let picks = json!({"edge": line, "plane": side});
+    let choices = |s: &Session| crate::cmd::point_crossings(s, "construct.point.edge_plane", &picks, 0).map(|c| (c.count, c.chosen));
+    assert_eq!(choices(&s), Some((2, Some(0))));
+    run(&mut s, "construct.point.edge_plane", json!({"edge": line, "plane": side, "name": "In"}));
+    run(&mut s, "construct.point.edge_plane", json!({"edge": line, "plane": side, "crossing": 2, "name": "Out"}));
+    let third = s.execute("construct.point.edge_plane", &json!({"edge": line, "plane": side, "crossing": 3})).unwrap_err().to_string();
+    assert!(third.contains("2 place"), "{third}");
+    let at = |s: &Session, x: f64, y: f64| {
+        assert!(near(point(s, "In"), Vec3::new(-x, y, 4.0)), "y = {y}: {:?}", point(s, "In"));
+        assert!(near(point(s, "Out"), Vec3::new(x, y, 4.0)), "y = {y}: {:?}", point(s, "Out"));
+    };
+    let level = |s: &mut Session, y: f64| run(s, "parameters.change", json!({"name": "y", "expression": format!("{y} mm")}));
+    at(&s, 8.0, 6.0);
+    level(&mut s, 8.0);
+    at(&s, 6.0, 8.0);
+    assert_eq!(choices(&s).map(|c| c.0), Some(2));
+    level(&mut s, 10.0);
+    at(&s, 0.0, 10.0);
+    assert_eq!(choices(&s).map(|c| c.0), Some(1), "one touch");
+    level(&mut s, 11.0);
+    assert_eq!(choices(&s), None);
+    for name in ["In", "Out"] {
+        let why = error_of(&s, name);
+        assert!(why.contains("does not cross or touch"), "{name}: {why}");
+    }
+    for (x, y) in [(0.0, 10.0), (6.0, 8.0), (8.0, 6.0)] {
+        run(&mut s, "edit.undo", json!({}));
+        at(&s, x, y);
+    }
+
+    // Saved and opened again, the choice is still followed.
+    let bytes = crate::io::write_design_container(&s.doc).unwrap();
+    let mut opened = crate::session_new(crate::io::read_design(&bytes).unwrap());
+    at(&opened, 8.0, 6.0);
+    level(&mut opened, -8.0);
+    at(&opened, 6.0, -8.0);
+    let json = s.doc.to_json();
+    assert_eq!(solidcraft_doc::Document::from_json(&json).unwrap().to_json(), json);
+}
+
+/// #36620: the way out stays the way out as the cylinder grows from radius 10 to 12 under the
+/// segment at y = 6, where it is at `x = sqrt(144 - 36)`, and in the saved design.
+#[test]
+fn point_where_a_segment_leaves_a_cylinder_follows_its_radius() {
+    let mut s = crate::session();
+    run(&mut s, "parameters.add", json!({"name": "r", "expression": "10 mm"}));
+    run(&mut s, "solid.cylinder", json!({"base": [0, 0, 0], "radius": "r", "height": 8, "body_name": "Cyl"}));
+    // XZ looks along +y, with x to the right and z down.
+    run(&mut s, "construct.plane.offset", json!({"base": "XZ", "offset": 6, "name": "Level"}));
+    run(&mut s, "sketch.create", json!({"plane": "Level", "name": "Cut"}));
+    run(&mut s, "sketch.line", json!({"points": [[-15, -4], [15, -4]], "ids": ["l"]}));
+    run(&mut s, "sketch.finish", json!({}));
+    let (line, side) = (json!({"sketch": "Cut", "curve": "l"}), json!({"face": [0, -10, 4]}));
+    run(&mut s, "construct.point.edge_plane", json!({"edge": line, "plane": side, "crossing": 1, "name": "In"}));
+    run(&mut s, "construct.point.edge_plane", json!({"edge": line, "plane": side, "crossing": 2, "name": "Out"}));
+    let at = |s: &Session, x: f64| {
+        for (name, x) in [("In", -x), ("Out", x)] {
+            let p = point(s, name);
+            assert!(p.dist(Vec3::new(x, 6.0, 4.0)) < 1e-5, "{name} at x = {x}: {p:?}");
+        }
+    };
+    let radius = |s: &mut Session, r: f64| run(s, "parameters.change", json!({"name": "r", "expression": format!("{r} mm")}));
+    let reopen = |s: &Session| crate::session_new(crate::io::read_design(&crate::io::write_design_container(&s.doc).unwrap()).unwrap());
+    at(&s, 8.0);
+    let mut opened = reopen(&s);
+    for s in [&mut s, &mut opened] {
+        radius(s, 12.0);
+        // sqrt(108), by hand
+        at(s, 10.392_304_845);
+    }
+    at(&reopen(&s), 10.392_304_845);
+    run(&mut s, "edit.undo", json!({}));
+    at(&s, 8.0);
+}
+
+/// #36620: a face ends at its edges and a segment at its ends, a stretch the two share is no point,
+/// and what only comes near is not crossed.
+#[test]
+fn point_on_a_curved_face_refuses_an_overlap_a_miss_and_what_lies_past_the_ends() {
+    let (mut s, ..) = segment_through_a_cylinder(6.0);
+    run(&mut s, "sketch.create", json!({"plane": "XZ", "name": "More"}));
+    for (id, points) in [
+        ("generator", json!([[10, -1], [10, -7]])),
+        ("above", json!([[-15, -9], [15, -9]])),
+        ("short", json!([[-15, -5], [-10.01, -5]])),
+        ("inside", json!([[-9.99, -5], [9.99, -5]])),
+    ] {
+        run(&mut s, "sketch.line", json!({"points": points, "ids": [id]}));
+    }
+    run(&mut s, "sketch.finish", json!({}));
+    let features = s.doc.features.len();
+    for (id, why) in
+        [("generator", "overlaps"), ("above", "does not cross or touch"), ("short", "does not cross or touch"), ("inside", "does not cross or touch")]
+    {
+        let params = json!({"edge": {"sketch": "More", "curve": id}, "plane": {"face": [0, -10, 4]}});
+        let e = s.execute("construct.point.edge_plane", &params).unwrap_err().to_string();
+        assert!(e.contains(why), "{id}: {e}");
+    }
+    assert_eq!(s.doc.features.len(), features);
+    // The z axis runs along the middle and never meets the side.
+    let z = s.execute("construct.point.edge_plane", &json!({"edge": {"axis": "Z"}, "plane": {"face": [0, -10, 4]}})).unwrap_err().to_string();
+    assert!(z.contains("does not cross or touch"), "{z}");
+}
+
+/// #36620: Point Through Two Edges takes curves, with every place they cross, and keeps the one
+/// chosen. Two lines are taken as they were, and where they themselves cross when that is asked for.
+#[test]
+fn point_where_two_curves_cross() {
+    let mut s = crate::session();
+    run(&mut s, "parameters.add", json!({"name": "r", "expression": "10 mm"}));
+    run(&mut s, "solid.cylinder", json!({"base": [0, 0, 0], "radius": "r", "height": 5, "body_name": "Cyl"}));
+    run(&mut s, "sketch.create", json!({"plane": "XY", "name": "S"}));
+    run(&mut s, "sketch.line", json!({"points": [[-20, 6], [20, 6]], "ids": ["l"]}));
+    run(&mut s, "sketch.line", json!({"points": [[-20, 11], [20, 11]], "ids": ["clear"]}));
+    run(&mut s, "sketch.line", json!({"points": [[0, 0], [5, 0]], "ids": ["short"]}));
+    run(&mut s, "sketch.circle.center", json!({"center": [0, 0], "radius": 10, "id": "c"}));
+    run(&mut s, "sketch.circle.center", json!({"center": [12, 0], "radius": 10, "id": "d"}));
+    run(&mut s, "sketch.finish", json!({}));
+    let curve = |id: &str| json!({"sketch": "S", "curve": id});
+    // x² + y² = 100 at y = 6, and at x = 6, half way between the two centres
+    for (a, b, first, second) in [("l", "c", [-8.0, 6.0], [8.0, 6.0]), ("c", "d", [6.0, 8.0], [6.0, -8.0])] {
+        let mut found = Vec::new();
+        for n in [1, 2] {
+            let name = format!("{a}{b}{n}");
+            run(&mut s, "construct.point.two_edges", json!({"a": curve(a), "b": curve(b), "crossing": n, "name": name}));
+            found.push(point(&s, &name));
+        }
+        assert_two_sides([found[0], found[1]], Vec3::new(first[0], first[1], 0.0), Vec3::new(second[0], second[1], 0.0));
+    }
+    let refused = |s: &mut Session, params: Value| s.execute("construct.point.two_edges", &params).unwrap_err().to_string();
+    let clear = refused(&mut s, json!({"a": curve("clear"), "b": curve("c")}));
+    assert!(clear.contains("do not cross or touch"), "{clear}");
+
+    // The model's own round edge on the sketch circle: the whole circle is shared.
+    let rim = json!({"edge": [10, 0, 0]});
+    let same = refused(&mut s, json!({"a": curve("c"), "b": rim}));
+    assert!(same.contains("overlap"), "{same}");
+    // A line and the round edge: as before the edge's axis, or with `crossing` the edge itself.
+    run(&mut s, "construct.point.two_edges", json!({"a": curve("l"), "b": rim, "name": "Axis"}));
+    assert!(near(point(&s, "Axis"), Vec3::new(0.0, 3.0, 0.0)), "{:?}", point(&s, "Axis"));
+    run(&mut s, "construct.point.two_edges", json!({"a": curve("l"), "b": rim, "crossing": 2, "name": "Rim"}));
+    assert!(near(point(&s, "Rim"), Vec3::new(8.0, 6.0, 0.0)), "{:?}", point(&s, "Rim"));
+    run(&mut s, "parameters.change", json!({"name": "r", "expression": "7.5 mm"}));
+    assert!(near(point(&s, "Rim"), Vec3::new(4.5, 6.0, 0.0)), "{:?}", point(&s, "Rim"));
+
+    // Two lines whose ends stop short of each other: their lines meet, they do not.
+    run(&mut s, "construct.point.two_edges", json!({"a": curve("short"), "b": {"axis": "Y"}, "name": "Corner"}));
+    assert!(near(point(&s, "Corner"), Vec3::ZERO), "{:?}", point(&s, "Corner"));
+    let apart = json!({"a": curve("short"), "b": {"edge": [20, 25, 0]}, "crossing": 1});
+    run(&mut s, "solid.box", json!({"corner": [20, 20, 0], "length": 10, "width": 10, "height": 10}));
+    let apart = refused(&mut s, apart);
+    assert!(apart.contains("do not cross or touch"), "{apart}");
+}
+
+/// A crossing is chosen where the point is made: in a moved component it is counted and kept in its
+/// frame, and an edit from the root that gives it back, or names another, finds the same places.
+#[test]
+fn point_on_a_curved_face_of_a_moved_component_keeps_its_crossing() {
+    let mut s = crate::session();
+    run(&mut s, "component.create", json!({"name": "Part", "grounded": false}));
+    run(&mut s, "occurrence.move", json!({"occurrence": "Part:1", "translate": [100, 0, 0]}));
+    run(&mut s, "solid.cylinder", json!({"base": [100, 0, -4], "radius": 10, "height": 8}));
+    let part = s.active_component;
+    let side = json!({"face": [100, -10, 0]});
+    let x = json!({"axis": "X"});
+    run(&mut s, "construct.point.edge_plane", json!({"edge": x, "plane": side, "crossing": 2, "name": "P"}));
+    let first = point(&s, "P");
+    assert!(near(first, Vec3::new(110.0, 0.0, 0.0)), "{first:?}");
+    run(&mut s, "component.activate", json!({"component": 0}));
+    let picks = json!({"edge": x, "plane": side});
+    let found = crate::cmd::point_crossings(&s, "construct.point.edge_plane", &picks, part);
+    assert_eq!(found.map(|c| c.count), Some(2));
+    run(&mut s, "occurrence.move", json!({"occurrence": "Part:1", "translate": [0, 50, 0]}));
+    assert!(near(point(&s, "P"), first + Vec3::new(0.0, 50.0, 0.0)), "it moves with its part: {:?}", point(&s, "P"));
+    // Given back as saved, in the world as the window gives it, and by its number.
+    let id = s.doc.find_feature("P").unwrap().id;
+    let mut kind = s.doc.feature(id).unwrap().kind.clone();
+    kind.transform_geometry(&s.placed_document().component_transform(part));
+    let solidcraft_doc::FeatureKind::ConstructionPoint { def } = &kind else { panic!("{kind:?}") };
+    let saved = serde_json::to_value(def).unwrap();
+    let before = point(&s, "P");
+    for (crossing, want) in [(saved["crossing"].clone(), 10.0), (json!(1), -10.0), (json!(2), 10.0)] {
+        let params = json!({"edge": saved["edge"], "plane": saved["plane"], "crossing": crossing});
+        run(&mut s, "timeline.redefine", json!({"feature": "P", "command": "construct.point.edge_plane", "params": params}));
+        assert!(near(point(&s, "P"), before + Vec3::new(want - 10.0, 0.0, 0.0)), "{crossing}: {:?}", point(&s, "P"));
+    }
+}
+
+/// Three crossings of a plane are chosen from; without a choice the first is taken and kept, and a
+/// design without `crossing` reads and writes as it did.
+#[test]
+fn point_where_a_curve_crosses_a_plane_three_times() {
+    let mut s = crate::session();
+    run(&mut s, "sketch.create", json!({"plane": "XY", "name": "S"}));
+    // The cubic with these poles is (t - 0.2)(t - 0.5)(t - 0.8) times 100 at x = 30 t:
+    // 100 t³ - 150 t² + 66 t - 8, so its poles are -8, 14, -14, 8.
+    run(&mut s, "sketch.spline.control_point", json!({"points": [[0, -8], [10, 14], [20, -14], [30, 8]]}));
+    run(&mut s, "sketch.finish", json!({}));
+    let curve = json!({"sketch": "S", "curve": "s1"});
+    run(&mut s, "construct.point.edge_plane", json!({"edge": curve, "plane": "XZ", "name": "First"}));
+    assert!(near(point(&s, "First"), Vec3::new(6.0, 0.0, 0.0)), "{:?}", point(&s, "First"));
+    for (n, x) in [(1, 6.0), (2, 15.0), (3, 24.0)] {
+        let name = format!("P{n}");
+        run(&mut s, "construct.point.edge_plane", json!({"edge": curve, "plane": "XZ", "crossing": n, "name": name}));
+        assert!(near(point(&s, &name), Vec3::new(x, 0.0, 0.0)), "{n}: {:?}", point(&s, &name));
+    }
+    for bad in [json!(0), json!(-1), json!(1.5), json!("1"), json!({"at": [0, 0, 0]})] {
+        assert!(s.execute("construct.point.edge_plane", &json!({"edge": curve, "plane": "XZ", "crossing": bad})).is_err(), "{bad}");
+    }
+    let old = r#"{"type":"edge_and_plane","edge":{"type":"world","axis":"X"},"plane":{"type":"plane","plane":{"type":"origin","name":"YZ"}}}"#;
+    let def: solidcraft_doc::construct::PointDef = serde_json::from_str(old).unwrap();
+    assert_eq!(serde_json::to_string(&def).unwrap(), old);
+}
+
+/// A sketch on a plane turned about the X axis by the parameter `turn`.
+fn sketch_on_a_turning_plane(s: &mut Session, name: &str) {
+    if s.doc.find_feature("Leaf").is_none() {
+        run(s, "parameters.add", json!({"name": "turn", "expression": "0 deg"}));
+        run(s, "construct.plane.at_angle", json!({"base": "XY", "axis": "X", "angle": "turn", "name": "Leaf"}));
+    }
+    run(s, "sketch.create", json!({"plane": "Leaf", "name": name}));
+}
+
+/// #36620: the crossing chosen is not taken for the other one where a sketch is turned over: it
+/// turns with the sketch both curves are in, stays where the circle alone is turned over a line, and
+/// is given up where one of two circles is.
+#[test]
+fn point_where_two_curves_cross_stays_as_their_sketch_is_turned_over() {
+    let turn = |s: &mut Session, angle: f64| run(s, "parameters.change", json!({"name": "turn", "expression": format!("{angle} deg")}));
+    let circle = |x: f64, id: &str| json!({"center": [x, 0], "radius": 10, "id": id});
+    let line = json!({"points": [[-20, 6], [20, 6]], "ids": ["l"]});
+    let mut s = crate::session();
+    sketch_on_a_turning_plane(&mut s, "S");
+    run(&mut s, "sketch.line", line.clone());
+    run(&mut s, "sketch.circle.center", circle(0.0, "c"));
+    run(&mut s, "sketch.finish", json!({}));
+    let curve = |sketch: &str, id: &str| json!({"sketch": sketch, "curve": id});
+    for (name, a, b) in [("LC", "l", "c"), ("CL", "c", "l")] {
+        for n in [1, 2] {
+            let params = json!({"a": curve("S", a), "b": curve("S", b), "crossing": n, "name": format!("{name}{n}")});
+            run(&mut s, "construct.point.two_edges", params);
+        }
+    }
+    let names = ["LC1", "LC2", "CL1", "CL2"];
+    let before = names.map(|name| point(&s, name));
+    assert!(near(before[1], Vec3::new(8.0, 6.0, 0.0)), "{before:?}");
+    // About x: (x, y, 0) goes to (x, y cos, y sin).
+    for (angle, [cos, sin]) in [(90.0, [0.0, 1.0]), (180.0, [-1.0, 0.0]), (270.0, [0.0, -1.0]), (0.0, [1.0, 0.0])] {
+        turn(&mut s, angle);
+        for (name, was) in names.into_iter().zip(before) {
+            let at = point(&s, name);
+            assert!(near(at, Vec3::new(was.x, was.y * cos, was.y * sin)), "{name} at {angle}: {at:?}");
+        }
+    }
+
+    // Each circle in its own sketch. Turned over, it is the circle it was.
+    let mut s = crate::session();
+    run(&mut s, "sketch.create", json!({"plane": "XY", "name": "Flat"}));
+    run(&mut s, "sketch.line", line);
+    run(&mut s, "sketch.circle.center", circle(12.0, "d"));
+    run(&mut s, "sketch.finish", json!({}));
+    sketch_on_a_turning_plane(&mut s, "Turned");
+    run(&mut s, "sketch.circle.center", circle(0.0, "c"));
+    run(&mut s, "sketch.finish", json!({}));
+    for (name, a, b) in [("LC", "l", "c"), ("DC", "d", "c")] {
+        let params = json!({"a": curve("Flat", a), "b": curve("Turned", b), "crossing": 2, "name": name});
+        run(&mut s, "construct.point.two_edges", params);
+    }
+    assert!(near(point(&s, "LC"), Vec3::new(8.0, 6.0, 0.0)), "{:?}", point(&s, "LC"));
+    turn(&mut s, 180.0);
+    assert!(near(point(&s, "LC"), Vec3::new(8.0, 6.0, 0.0)), "{:?}", point(&s, "LC"));
+    assert!(error_of(&s, "DC").contains("crossing is gone"), "{}", error_of(&s, "DC"));
+}
+
+/// #36620: Reverse, of an axis or a plane, changes neither, so the crossing chosen is where it was.
+#[test]
+fn point_at_a_crossing_stays_where_the_axis_or_the_plane_is_reversed() {
+    let (mut s, _, side) = segment_through_a_cylinder(6.0);
+    let axis = json!({"a": {"point": [-15, 6, 4]}, "b": {"point": [15, 6, 4]}, "name": "Through"});
+    let level = json!({"base": "XZ", "offset": 0, "name": "Middle"});
+    run(&mut s, "construct.axis.two_points", axis.clone());
+    run(&mut s, "construct.plane.offset", level.clone());
+    run(&mut s, "sketch.create", json!({"plane": "XY", "name": "Round"}));
+    run(&mut s, "sketch.circle.center", json!({"center": [0, 0], "radius": 5, "id": "c"}));
+    run(&mut s, "sketch.finish", json!({}));
+    let through = json!({"axis": "Through"});
+    let circle = json!({"sketch": "Round", "curve": "c"});
+    for (name, edge, plane, n) in
+        [("Out", &through, side, 2), ("Wall", &through, json!("YZ"), 1), ("One", &circle, json!("Middle"), 1), ("Two", &circle, json!("Middle"), 2)]
+    {
+        run(&mut s, "construct.point.edge_plane", json!({"edge": edge, "plane": plane, "crossing": n, "name": name}));
+    }
+    let names = ["Out", "Wall", "One", "Two"];
+    let before = names.map(|name| point(&s, name));
+    assert!(near(before[0], Vec3::new(8.0, 6.0, 4.0)) && near(before[1], Vec3::new(0.0, 6.0, 4.0)), "{before:?}");
+    assert!(near(before[2], -before[3]) && (before[2].x.abs() - 5.0).abs() < 1e-6, "{before:?}");
+    let facing = plane(&s, "Middle").normal();
+    for (command, mut params) in [("construct.axis.two_points", axis), ("construct.plane.offset", level)] {
+        params["reverse"] = json!(true);
+        let feature = params["name"].clone();
+        run(&mut s, "timeline.redefine", json!({"feature": feature, "command": command, "params": params}));
+    }
+    assert!(near(plane(&s, "Middle").normal(), -facing), "the plane was reversed");
+    for (name, was) in names.into_iter().zip(before) {
+        assert!(error_of(&s, name).is_empty() && near(point(&s, name), was), "{name}: {} {was:?}", error_of(&s, name));
+    }
+}
+
+/// #36620: a whole circle in the plane has no single point, its seam included.
+#[test]
+fn point_at_a_circle_in_the_plane_is_refused_as_an_overlap() {
+    let mut s = crate::session();
+    run(&mut s, "sketch.create", json!({"plane": "XY", "name": "S"}));
+    run(&mut s, "sketch.circle.center", json!({"center": [0, 0], "radius": 10, "id": "c"}));
+    run(&mut s, "sketch.finish", json!({}));
+    let params = json!({"edge": {"sketch": "S", "curve": "c"}, "plane": "XY", "crossing": 1});
+    let e = s.execute("construct.point.edge_plane", &params).unwrap_err().to_string();
+    assert!(e.contains("overlaps"), "{e}");
+}
+
+/// #36620: a saved crossing given back with a number no design file holds is refused, so the design
+/// can still be saved.
+#[test]
+fn a_saved_crossing_out_of_range_is_refused() {
+    let (mut s, line, side) = segment_through_a_cylinder(6.0);
+    let picks = |crossing: Value| json!({"edge": line, "plane": side, "crossing": crossing, "name": "P"});
+    run(&mut s, "construct.point.edge_plane", picks(json!(2)));
+    let kept = serde_json::to_value(&s.doc.find_feature("P").unwrap().kind).unwrap()["def"]["crossing"].clone();
+    let features = s.doc.features.len();
+    for key in ["at", "along", "across"] {
+        for axis in 0..3 {
+            let mut far = kept.clone();
+            far[key][axis] = json!(1.5e9);
+            let e = s.execute("construct.point.edge_plane", &picks(far)).unwrap_err().to_string();
+            assert!(e.contains("between -1e9 and 1e9"), "{key} {axis}: {e}");
+        }
+    }
+    assert_eq!(s.doc.features.len(), features);
+    run(&mut s, "construct.point.edge_plane", picks(kept));
+    crate::io::write_design_container(&s.doc).unwrap();
 }

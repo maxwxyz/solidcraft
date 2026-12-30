@@ -2,13 +2,13 @@
 //! made before the interface existed, its refusal's words kept whole.
 
 use solidcore_ops::eval_curve::ExactCurve;
-use solidcore_ops::{curve, curve_fit, curve_knots, fit_projection, pcurve, point_identity, rational_rim, spline, sweep};
+use solidcore_ops::{curve, curve_fit, curve_knots, curve_meet, fit_projection, pcurve, point_identity, rational_rim, spline, sweep};
 use solidcore_record::brep::{Curve, Curve2};
 use solidcore_record::curve_query::{
-    Crossing, CubicPiece, CurvePoint, CurveRayPoint, EllipseClosest, EllipseTarget, FitSplineBounds, PlanarBsplineClosest, PlaneSection,
+    Crossing, CubicPiece, CurvePoint, CurveRayPoint, EllipseClosest, EllipseTarget, FitSplineBounds, Meets, PlanarBsplineClosest, PlaneSection,
 };
 use solidcore_record::projection::PlanarSpline;
-use solidcore_record::{Plane, Seg2, Vec2};
+use solidcore_record::{Plane, Seg2, Vec2, Vec3};
 use solidcraft_kernel_api::curves::{BezierChain, EllipseArc, RationalCurveRef, RimError, RimPiece};
 use solidcraft_kernel_api::{CurveAt, CurveOrder, CurveRefused, CurveSample, Curves};
 
@@ -68,6 +68,14 @@ impl Curves for Solidcore {
 
     fn plane_section(&self, curve: &Curve, interval: [f64; 2], plane: &Plane) -> Result<PlaneSection, CurveRefused> {
         curve::plane_section(curve, interval, plane).map_err(refused)
+    }
+
+    fn curves_meet(&self, a: &[(&Curve, [f64; 2])], b: &[(&Curve, [f64; 2])]) -> Result<Meets, CurveRefused> {
+        curve_meet::curves_meet(a, b).map_err(refused)
+    }
+
+    fn curve_meets_plane(&self, pieces: &[(&Curve, [f64; 2])], plane: &Plane) -> Result<Meets, CurveRefused> {
+        curve_meet::curve_meets_plane(pieces, plane).map_err(refused)
     }
 
     fn closest_point(&self, curve: &Curve, p: [f64; 3], tolerance: f64) -> Result<Option<CurvePoint>, CurveRefused> {
@@ -132,11 +140,18 @@ impl Curves for Solidcore {
 
     fn curve_at(&self, curve: &Curve, t: f64, order: CurveOrder) -> Result<Option<CurveAt>, CurveRefused> {
         let eval = ExactCurve::read(curve).map_err(|e| CurveRefused(e.to_string()))?;
+        let jet = |below| eval.jet_from(t, below).map(|j| CurveAt::Jet { point: j.point, tangent: j.tangent, curvature: j.curvature });
         Ok(match order {
             CurveOrder::Point => eval.point(t).map(CurveAt::Point),
             CurveOrder::Velocity => eval.derivs(t).map(|(point, first)| CurveAt::Velocity { point, first }),
-            CurveOrder::Jet => eval.jet(t).map(|j| CurveAt::Jet { point: j.point, tangent: j.tangent, curvature: j.curvature }),
+            CurveOrder::Jet => jet(false),
+            CurveOrder::JetBelow => jet(true),
         })
+    }
+
+    fn curve_derivatives(&self, curve: &Curve, t: f64, order: usize, below: bool) -> Result<Option<Vec<Vec3>>, CurveRefused> {
+        let eval = ExactCurve::read(curve).map_err(|e| CurveRefused(e.to_string()))?;
+        Ok(eval.derivatives(t, order, below))
     }
 
     fn fit_spline_bounds(&self, pieces: &[[[f64; 3]; 4]], near: &[(usize, [f64; 3])]) -> Result<FitSplineBounds, CurveRefused> {
@@ -498,8 +513,10 @@ mod tests {
                 assert_eq!(Solidcore.curve_at(curve, t, CurveOrder::Point), Ok(eval.point(t).map(CurveAt::Point)));
                 let velocity = eval.derivs(t).map(|(point, first)| CurveAt::Velocity { point, first });
                 assert_eq!(Solidcore.curve_at(curve, t, CurveOrder::Velocity), Ok(velocity));
-                let jet = eval.jet(t).map(|j| CurveAt::Jet { point: j.point, tangent: j.tangent, curvature: j.curvature });
-                assert_eq!(Solidcore.curve_at(curve, t, CurveOrder::Jet), Ok(jet));
+                for (order, below) in [(CurveOrder::Jet, false), (CurveOrder::JetBelow, true)] {
+                    let jet = eval.jet_from(t, below).map(|j| CurveAt::Jet { point: j.point, tangent: j.tangent, curvature: j.curvature });
+                    assert_eq!(Solidcore.curve_at(curve, t, order), Ok(jet));
+                }
             }
         }
         let bad = Curve::Spline { knots: vec![0.0, 1.0], points: vec![[0.0; 3]; 3] };

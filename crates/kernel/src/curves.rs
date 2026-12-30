@@ -14,8 +14,8 @@ use solidcraft_kernel_api::record::{Plane, Seg2, Vec2};
 
 pub use solidcraft_kernel_api::curves::{BezierChain, CurveAt, CurveOrder, CurveRefused, CurveSample, EllipseArc, RimError};
 pub use solidcraft_kernel_api::record::curve_query::{
-    Crossing, CubicPiece, CubicStanding, CurvePoint, CurveRayPoint, EllipseClosest, EllipseTarget, FitSplineBounds, PlanarBsplineClosest, PlanePart,
-    PlaneSection,
+    Crossing, CubicPiece, CubicStanding, CurvePoint, CurveRayPoint, EllipseClosest, EllipseTarget, FitSplineBounds, KeptMeet, Meet, Meets,
+    PlanarBsplineClosest, PlanePart, PlaneSection,
 };
 
 #[cfg(not(feature = "solidcore"))]
@@ -74,6 +74,27 @@ pub fn plane_section(curve: &Curve, interval: [f64; 2], plane: &Plane) -> Result
     match which(OpKind::Curves) {
         #[cfg(feature = "solidcore")]
         Which::Solidcore => Solidcore.plane_section(curve, interval, plane),
+        #[cfg(not(feature = "solidcore"))]
+        Which::Stub => Err(CurveRefused(NO_KERNEL.into())),
+    }
+}
+
+/// Where the curve of the pieces `a`, end to end, crosses or touches that of `b`, with their
+/// directions there and the stretches they share. One line over `[-inf, inf]` is the whole line.
+pub fn curves_meet(a: &[(&Curve, [f64; 2])], b: &[(&Curve, [f64; 2])]) -> Result<Meets, CurveRefused> {
+    match which(OpKind::Curves) {
+        #[cfg(feature = "solidcore")]
+        Which::Solidcore => Solidcore.curves_meet(a, b),
+        #[cfg(not(feature = "solidcore"))]
+        Which::Stub => Err(CurveRefused(NO_KERNEL.into())),
+    }
+}
+
+/// [`curves_meet`] for a plane.
+pub fn curve_meets_plane(pieces: &[(&Curve, [f64; 2])], plane: &Plane) -> Result<Meets, CurveRefused> {
+    match which(OpKind::Curves) {
+        #[cfg(feature = "solidcore")]
+        Which::Solidcore => Solidcore.curve_meets_plane(pieces, plane),
         #[cfg(not(feature = "solidcore"))]
         Which::Stub => Err(CurveRefused(NO_KERNEL.into())),
     }
@@ -222,7 +243,7 @@ pub fn curve_interval(curve: &Curve, nurbs: Option<&Curve>, interval: [f64; 2]) 
 /// The interval of `edge` on its own curve ([`curve_interval`] of its curve, NURBS form and
 /// interval).
 pub fn edge_curve_interval(edge: &solidcraft_kernel_api::record::brep::Edge) -> Option<[f64; 2]> {
-    curve_interval(&edge.curve, edge.nurbs.as_ref(), edge.interval)
+    curve_interval(&edge.curve, edge.nurbs.as_deref(), edge.interval)
 }
 
 /// The point of `curve` at parameter `t` in its own parameter, for every kind of curve (a traced
@@ -287,6 +308,17 @@ pub fn curve_at(curve: &Curve, t: f64, order: CurveOrder) -> Result<Option<Curve
     match which(OpKind::Curves) {
         #[cfg(feature = "solidcore")]
         Which::Solidcore => Solidcore.curve_at(curve, t, order),
+        #[cfg(not(feature = "solidcore"))]
+        Which::Stub => Err(CurveRefused(NO_KERNEL.into())),
+    }
+}
+
+/// `curve`'s point and derivatives up to `order` at the parameter `t`; `None` where it has no
+/// such value there (see [`solidcraft_kernel_api::Curves::curve_derivatives`]).
+pub fn curve_derivatives(curve: &Curve, t: f64, order: usize, below: bool) -> Result<Option<Vec<solidcraft_kernel_api::record::Vec3>>, CurveRefused> {
+    match which(OpKind::Curves) {
+        #[cfg(feature = "solidcore")]
+        Which::Solidcore => Solidcore.curve_derivatives(curve, t, order, below),
         #[cfg(not(feature = "solidcore"))]
         Which::Stub => Err(CurveRefused(NO_KERNEL.into())),
     }
