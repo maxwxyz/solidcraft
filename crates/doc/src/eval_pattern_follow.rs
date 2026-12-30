@@ -476,7 +476,9 @@ fn grounded<'a>(doc: &'a Document, along: &BTreeSet<u64>, holder: &[u64]) -> Opt
 /// that is moved does not build the features after `f` again, but for a grounded one, which can't go along.
 pub(super) fn fingerprinted(doc: &Document, f: &Feature) -> Option<(Feature, Option<String>)> {
     let mut light = f.clone();
-    let FeatureKind::Pattern { pattern: PatternKind::Follow { pattern, seat, linked, placement, stood, .. }, .. } = &mut light.kind else { return None };
+    let FeatureKind::Pattern { pattern: PatternKind::Follow { pattern, seat, linked, placement, stood, .. }, .. } = &mut light.kind else {
+        return None;
+    };
     let stood = stood.take();
     let holes = followed_by(doc, None, *pattern, seat, linked.as_deref()).ok();
     let holder = holes.as_ref().map(|holes| holder(doc, holes, placement)).unwrap_or_default();
@@ -524,7 +526,7 @@ pub(super) fn follow(
     let was = stood.as_ref().filter(|was| !same(&hole, &was.hole));
     let moved = was.map(|was| Ok::<_, DocError>((crate::mat_mul(&hole, &inverse(&was.hole)?), was))).transpose()?;
     let moved = moved.map(|(by, was)| {
-        let holder = holder(doc, holes, placement);
+        let holder = holder(doc, &holes, placement);
         let mut along = BTreeSet::new();
         for (listing, (seed, at)) in placed.iter().enumerate().filter_map(|(listing, part)| Some((listing, part.as_ref()?))) {
             // One that is elsewhere already was taken along: by its joints, by another pattern that copies it, or
@@ -537,7 +539,8 @@ pub(super) fn follow(
         match grounded(doc, &along, &holder) {
             Some(held) => Err(refused(format!(
                 "`{}` is grounded, so it can't go with the hole of `{}` it sits in: unground it, or move it there",
-                held.name, holes.name
+                held.name,
+                holes.name()
             ))),
             None => Ok((by, along)),
         }

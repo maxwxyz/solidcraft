@@ -18587,7 +18587,9 @@ fn screws_follow_holes_along_an_arc() {
             for k in 0..count {
                 let a = (90.0 * k as f64 / (count - 1) as f64).to_radians();
                 let want = cad_values::Vec3::new(80.0 * a.det_cos(), 80.0 * a.det_sin(), 0.0);
-                let on_axis = |p: cad_values::Vec3, z: cad_values::Vec3| (p.x - want.x).hypot(p.y - want.y) < 1e-6 && z.x.hypot(z.y) < 1e-9;
+                let on_axis = |p: cad_values::Vec3, z: cad_values::Vec3| {
+                    cad_geom::det::hypot(p.x - want.x, p.y - want.y) < 1e-6 && cad_geom::det::hypot(z.x, z.y) < 1e-9
+                };
                 assert_eq!(axes.iter().filter(|(p, z)| on_axis(*p, *z)).count(), 1, "{label}, hole {k} at {want:?}: {axes:?}");
             }
             assert_eq!(screws_in_bom(&mut s), count as u64, "{label}");
@@ -18759,7 +18761,7 @@ fn screws_follow_a_linked_plate_that_is_moved_and_turned() {
             assert_eq!(axes.len(), count, "{label}");
             for k in 0..count {
                 let hole = cad_values::Vec3::new(dx - 30.0, dy + 10.0 + 30.0 * k as f64, dz + 10.0);
-                let there = axes.iter().filter(|(p, z)| p.dist(hole) < 1e-6 && z.x.hypot(z.y) < 1e-9).count();
+                let there = axes.iter().filter(|(p, z)| p.dist(hole) < 1e-6 && cad_geom::det::hypot(z.x, z.y) < 1e-9).count();
                 assert_eq!(there, 1, "{label}, hole {k} at {hole:?}: {axes:?}");
             }
             assert_fits(s, label);

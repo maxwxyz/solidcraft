@@ -8622,7 +8622,8 @@ fn hole_wall_pick(h: &Harness, x: f64) -> Sel {
     let world = h.app.session.world_state().unwrap();
     let body = world.bodies.first().unwrap();
     let on_it = |f: &usize| {
-        solidcraft_kernel::cylinder_between_rims(&body.body, *f).is_some_and(|c| (c.axis_point.x - x).hypot(c.axis_point.y - 10.0) < 1e-6)
+        solidcraft_kernel::cylinder_between_rims(&body.body, *f)
+            .is_some_and(|c| cad_geom::det::hypot(c.axis_point.x - x, c.axis_point.y - 10.0) < 1e-6)
     };
     let index = (0..body.body.face_count()).find(on_it).unwrap();
     Sel::Face { body: body.name.clone(), index, point: Vec3::new(x + 3.0, 10.0, 2.5) }

@@ -153,7 +153,7 @@ pub(crate) fn pattern_to_follow(doc: &solidcraft_engine::doc::Document, id: u64)
 /// A pattern of a linked design picked for components to follow (#44337): `solid.pattern.follow` takes it by its
 /// name there and the part, since this design has no feature for it.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct LinkedRow {
+pub struct LinkedRow {
     pub name: String,
     /// The component with its holes: the linked one, or one inside it.
     pub part: u64,
