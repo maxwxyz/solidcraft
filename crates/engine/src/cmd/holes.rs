@@ -10,7 +10,7 @@
 //! is open or closed by classifying points along the axis just past it (material within a
 //! radius or so means a floor, flat, rounded or pointed; a drill point's cone closes it too), a
 //! countersink is a coaxial cone found on the body's faces, a counterbore whose wall leans out is
-//! one that stands on a flat floor round the hole, and the host face's normal is the
+//! the kernel's to find ([`leaning_counterbore`]), and the host face's normal is the
 //! plane face the hole starts on. Dot products, offsets from a line, cone radii and the angle
 //! between directions come from the kernel ([`solidcraft_kernel::affine`] and the measure
 //! helpers `angle_between_deg`, `distance_to_line`, `cone_radius`); what stays here is
@@ -33,6 +33,7 @@ use solidcraft_feature_holes::hole_stacks_data::{Options, Stacks};
 use solidcraft_geom::Aabb3;
 use solidcraft_geom::prelude::*;
 use solidcraft_kernel::api::record::Vec3;
+use solidcraft_kernel::hole_walls::{ConeFace, LeaningCounterbore, leaning_counterbore};
 use solidcraft_kernel::{Body, FaceSurface, Members, PointClass, affine};
 
 use super::CommandSpec;
@@ -91,14 +92,6 @@ struct Bore {
     depth: f64,
     /// A surviving thread crest face. A midpoint probe can land in a groove.
     crest: Option<usize>,
-}
-
-/// A coaxial-capable cone face of a body.
-struct ConeFace {
-    face: usize,
-    apex: Vec3,
-    axis: Vec3,
-    half: f64,
 }
 
 /// The wide end and crest radius of a cone joined to a modelled bore.
@@ -632,45 +625,6 @@ struct Segment {
     bore: usize,
 }
 
-/// A counterbore at one end of a hole whose wall leans out from the axis (#37694): a cone that
-/// stands on the flat floor round the bore. Its radii at the floor and at the mouth, its depth and
-/// the angle between its wall and the axis, in radians.
-struct LeaningWall {
-    seat: f64,
-    mouth: f64,
-    depth: f64,
-    angle: f64,
-}
-
-/// The counterbore with a leaning wall that a bore of `radius` opens into at `end`, `out` the way
-/// out of the material: a coaxial cone, wider than the bore where it meets the floor's level,
-/// whose narrow rim lies on a flat face there that reaches round the bore.
-fn leaning_wall_at(b: &ModelBody, faces: &BodyFaces, end: Vec3, out: Vec3, radius: f64) -> Option<LeaningWall> {
-    let mut found = None;
-    for c in &faces.cones {
-        if cosine(c.axis, out).abs() < PARALLEL || off_line(end, out, c.apex) > COAXIAL_MM {
-            continue;
-        }
-        let below = along(c.apex, out, end);
-        let seat = solidcraft_kernel::cone_radius(below, c.half);
-        if below <= 0.0 || seat <= radius * (1.0 + WIDER) {
-            continue;
-        }
-        let Some((wall, _)) = solidcraft_kernel::cone_face(&b.body, c.face).filter(|(wall, _)| wall.internal) else { continue };
-        // Its narrow rim at the floor, from its apex, which is behind the floor.
-        if (wall.start - below).abs() > COAXIAL_MM {
-            continue;
-        }
-        let beside = end + out.any_perp() * ((radius + seat) * 0.5);
-        let floor = b.body.face_and_dist_at(beside, ON_FACE_MM).map(|(_, face)| face);
-        if faces.planes.iter().any(|p| Some(p.face) == floor && cosine(p.normal, out) > PARALLEL) {
-            found = Some(LeaningWall { seat, mouth: wall.radius, depth: wall.end - wall.start, angle: c.half });
-            break;
-        }
-    }
-    found.filter(|w| w.depth > COAXIAL_MM && w.mouth > w.seat)
-}
-
 /// The bores of one hole laid along its axis from the first one's entry: their runs, the
 /// narrowest, and the hole's two ends with the wall's radius at each.
 struct Run<'a> {
@@ -683,7 +637,7 @@ struct Run<'a> {
     r_lo: f64,
     r_hi: f64,
     /// The counterbores with a leaning wall at the low and the high end ([`Run::with_leaning_walls`]).
-    leaning: [Option<LeaningWall>; 2],
+    leaning: [Option<LeaningCounterbore>; 2],
 }
 
 impl<'a> Run<'a> {
@@ -713,7 +667,7 @@ impl<'a> Run<'a> {
     /// The hole with the counterbores whose walls lean out, which are no bores: each end that
     /// opens into one is at its mouth instead, as wide as it.
     fn with_leaning_walls(mut self, b: &ModelBody, faces: &BodyFaces) -> Self {
-        let [lo, hi] = self.ends().map(|(end, out, radius)| leaning_wall_at(b, faces, end, out, radius));
+        let [lo, hi] = self.ends().map(|(end, out, radius)| leaning_counterbore(&b.body, &faces.cones, end, out, radius));
         if let Some(w) = &lo {
             (self.lo, self.r_lo) = (self.lo - w.depth, w.mouth);
         }

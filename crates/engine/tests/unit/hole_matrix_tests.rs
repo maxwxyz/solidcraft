@@ -2233,3 +2233,106 @@ fn a_rear_recess_follows_the_thickness_at_every_copy() {
     let want = 2.0 * (cyl(2.0, 6.0) + cyl(1.5, 4.0));
     assert!((4800.0 - measure(&mut s).unwrap().0 - want).abs() < 1e-6 * 4800.0, "two on the block, one past it");
 }
+
+/// #37693: a 90° countersink deeper than its hole is cut to the hole's depth, so the hole ends in a flat
+/// floor wider than its bore: ⌀12 at the face and 3 deep, ⌀6 round a ⌀4 bore. The material is counted
+/// from the edge of that floor too. A pocket from below with a corner at (x, z) is hypot(x − 3, z + 3)
+/// from it and hypot(x − 2, z + 3) from the bore's rim.
+#[test]
+fn a_rear_recess_keeps_its_wall_behind_a_countersink_as_deep_as_its_hole() {
+    let drilled = |x: f64, z: f64| {
+        let mut s = hung_block(12.0);
+        run(&mut s, "solid.box", json!({"length": 3, "width": 12, "height": 12.0 + z, "corner": [x, -6, -12], "operation": "cut"})).unwrap();
+        let (before, _) = measure(&mut s).unwrap();
+        let sunk = json!({"type": "countersink", "cs_diameter": 12, "cs_angle": "90 deg", "depth": 3, "far": recess(json!({"diameter": 4}))});
+        blind(&mut s, sunk).map(|_| before - measure(&mut s).unwrap().0)
+    };
+    // 1.92 mm from the floor, 2.66 from the bore.
+    let e = drilled(4.2, -4.5).unwrap_err();
+    assert!(e.contains("less than 2 mm of material") && e.contains("3 mm deep"), "{e}");
+    // 2.26 mm from the floor.
+    let taken = drilled(4.6, -4.6).unwrap();
+    assert!((taken - frustum(6.0, 3.0, 3.0) - cyl(2.0, 7.0)).abs() < 1e-6 * 4800.0, "{taken}");
+}
+
+/// #37693: a block 40 × 20 × 20 under z = 0, with its top 5 lower from x = 0 on, and a ⌀4 hole 6 deep
+/// with a ⌀8 recess and 2 mm of material at each of `at`, points of one sketch 1 mm above it. A hole left
+/// of the step is 6 deep and its recess starts at z = −8, one right of it goes from −5 to −11, so the
+/// left recess stands beside the right hole.
+fn holes_beside_a_step(at: &[f64], more: Value) -> Result<f64, String> {
+    let mut s = stepped_top();
+    let spots: Vec<[f64; 2]> = at.iter().map(|x| [*x, 0.0]).collect();
+    for (id, p) in points(lifted(1.0), &spots) {
+        run(&mut s, id, p).unwrap();
+    }
+    let names: Vec<String> = (0..at.len()).map(|i| format!("q{i}")).collect();
+    let mut p = json!({"sketch": "P", "points": names, "diameter": 4, "depth": 6, "far": recess(json!({})), "name": "H"});
+    p.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+    let (before, _) = measure(&mut s).unwrap();
+    run(&mut s, "solid.hole", p).map(|_| before - measure(&mut s).unwrap().0)
+}
+
+fn stepped_top() -> Session {
+    let mut s = crate::session();
+    run(&mut s, "solid.box", json!({"length": 40, "width": 20, "height": 20, "corner": [-20, -10, -20], "body_name": "Block"})).unwrap();
+    run(&mut s, "solid.box", json!({"length": 20, "width": 20, "height": 5, "corner": [0, -10, -5], "operation": "cut"})).unwrap();
+    s
+}
+
+/// #37693: the holes of one feature are drilled together, so the recess of one also keeps its 2 mm
+/// from the bore and the seat of another. Nearer, or run into each other, they are refused with both
+/// points named; 2 mm apart, and side by side with recesses that run into each other, they are drilled.
+#[test]
+fn a_rear_recess_keeps_its_wall_beside_the_holes_drilled_with_it() {
+    let (left, right) = (cyl(2.0, 6.0) + cyl(4.0, 12.0), cyl(2.0, 6.0) + cyl(4.0, 7.0));
+    // Between the axes: 4 + 2 is the recess touching the bore, 4 + 2 + 2 leaves the 2 mm.
+    for spacing in [5.0, 6.0, 7.9] {
+        let e = holes_beside_a_step(&[-3.0, spacing - 3.0], json!({})).unwrap_err();
+        assert!(e.contains("less than 2 mm of material") && e.contains("recess of point 1") && e.contains("hole of point 2"), "{spacing}: {e}");
+        assert!(e.contains("8 mm wide and 12 mm deep") && e.contains(&format!("{spacing} mm from its axis")), "{spacing}: {e}");
+    }
+    // The recesses are 8 mm across: at 8 between the axes they just meet, farther off they are apart.
+    let taken = holes_beside_a_step(&[-3.0, 5.5], json!({})).unwrap();
+    assert!((taken - left - right).abs() < 1e-6 * 16000.0, "{taken}, want {}", left + right);
+
+    // ⌀6 counterbores 2 deep: the right one's floor is at z = −7, 1 mm over the left recess's. Its rim is
+    // hypot(1.5, 1) = 1.8 mm from that recess with 8.5 mm between the axes, and hypot(1.9, 1) = 2.15 with
+    // 8.9, though no farther than the two radii and the material together, 4 + 3 + 2.
+    let seated = json!({"type": "counterbore", "cb_diameter": 6, "cb_depth": 2});
+    let e = holes_beside_a_step(&[-3.0, 5.5], seated.clone()).unwrap_err();
+    assert!(e.contains("less than 2 mm of material") && e.contains("hole of point 2"), "{e}");
+    let taken = holes_beside_a_step(&[-4.0, 4.9], seated).unwrap();
+    let seats = 2.0 * (cyl(3.0, 2.0) - cyl(2.0, 2.0));
+    assert!((taken - left - right - seats).abs() < 1e-6 * 16000.0, "{taken}, want {}", left + right + seats);
+
+    // On one level the recesses may run into each other: each is 2 mm behind every bore.
+    let taken = holes_beside_a_step(&[-12.0, -7.0], json!({})).unwrap();
+    let lens = 2.0 * 16.0 * (2.5_f64 / 4.0).det_acos() - 2.5 * (64.0_f64 - 25.0).sqrt();
+    assert!((taken - 2.0 * left + 12.0 * lens).abs() < 1e-6 * 16000.0, "{taken}, want {}", 2.0 * left - 12.0 * lens);
+}
+
+/// #37693: so do the copies of a pattern, from each other and from the hole they are made of.
+#[test]
+fn a_patterns_rear_recesses_keep_their_wall_beside_its_other_holes() {
+    let row = |from: f64, spacing: f64, count: usize| {
+        let mut s = stepped_top();
+        blind(&mut s, json!({"position": [from, 0, 0]})).unwrap();
+        let (before, _) = measure(&mut s).unwrap();
+        let row = json!({"features": ["H"], "dir1": [1, 0, 0], "count1": count, "spacing1": spacing, "name": "Row"});
+        run(&mut s, "solid.pattern.rectangular", row).map(|_| before - measure(&mut s).unwrap().0)
+    };
+    let e = row(-3.0, 7.0, 2).unwrap_err();
+    assert!(e.contains("less than 2 mm of material") && e.contains("recess of the original hole") && e.contains("hole of instance 2"), "{e}");
+    // The other way over the step, the copy's recess comes near the hole itself.
+    let mut s = stepped_top();
+    blind(&mut s, json!({"position": [4, 0, -5]})).unwrap();
+    let back = json!({"features": ["H"], "dir1": [-1, 0, 0], "count1": 2, "spacing1": 7});
+    let e = run(&mut s, "solid.pattern.rectangular", back).unwrap_err();
+    assert!(e.contains("recess of instance 2") && e.contains("hole of the original hole"), "{e}");
+    // Two copies, with the hole itself out of the way.
+    let e = row(-10.0, 7.0, 3).unwrap_err();
+    assert!(e.contains("recess of instance 2") && e.contains("hole of instance 3"), "{e}");
+    let taken = row(-3.0, 8.5, 2).unwrap();
+    let want = cyl(2.0, 6.0) + cyl(4.0, 7.0);
+    assert!((taken - want).abs() < 1e-6 * 16000.0, "{taken}, want {want}");
+}

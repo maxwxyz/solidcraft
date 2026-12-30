@@ -1,8 +1,8 @@
 //! An axis (a line through a point along a direction) and what is seen about it: whether a
 //! direction is square to it, the way it runs in a plane, how far a run of points turns round it
 //! and reaches along it, whether a direction at a point points to it, how wide a cone about it is
-//! within a box, the section of a round pocket whose wall leans out from it, and that of the material
-//! about the bottom of a drilled hole.
+//! within a box or at a level, the section of a round pocket whose wall leans out from it, and that of
+//! the material about the bottom of a drilled hole.
 //!
 //! Each function writes its formula out operation for operation, so a caller that had the same
 //! formula inline gets the same bits.
@@ -12,7 +12,7 @@ use std::f64::consts::{PI, TAU};
 use cad_values::{Loop2, Plane, Seg2, Vec2, Vec3};
 
 use crate::det::DetMath;
-use crate::vec_geom::{Vec2Geom, Vec3Geom, span_along};
+use crate::vec_geom::{Vec2Geom, Vec3Geom, line_point_distance, span_along};
 
 /// Whether directions `a` and `b` are square to each other: their dot product is within `slack`
 /// of zero. For unit directions the dot product is the cosine of the angle between them, so
@@ -124,6 +124,34 @@ pub fn cone_radius_within(
     far.max(0.0) * half_angle.det_tan()
 }
 
+/// The cone with its apex at `apex`, about the unit `axis`, of half angle `half_angle` (radians),
+/// where it meets the level of the point `on` on a line along the unit `out`: how far that level lies
+/// from the apex along `out` (below 0 where the apex is past it), and the cone's radius there. `None`
+/// for a cone about another axis than that line: one turned from it by an angle whose cosine is more
+/// than `turned` short of 1, either way round, or with its apex farther than `aside` from it.
+#[must_use]
+pub fn coaxial_cone_at(
+    apex: Vec3,
+    axis: Vec3,
+    half_angle: f64,
+    [on, out]: [Vec3; 2],
+    turned: f64,
+    aside: f64,
+) -> Option<(f64, f64)> {
+    if axis.dot(out).abs() < 1.0 - turned || line_point_distance(on, out, apex) > aside {
+        return None;
+    }
+    let level = (on - apex).dot(out);
+    Some((level, level * half_angle.det_tan()))
+}
+
+/// The radius of the sphere about the middle of a cylinder, `radius` in radius and `length` long,
+/// that just holds it.
+#[must_use]
+pub fn cylinder_reach(radius: f64, length: f64) -> f64 {
+    Vec2::new(radius, length / 2.0).length()
+}
+
 /// The radius, `height` further along its axis, of a round wall that leans out from the axis by
 /// `angle` (radians) and is `radius` where the height is counted from.
 #[must_use]
@@ -208,6 +236,44 @@ pub fn hole_bottom_surroundings(radius: f64, tip: f64, wall: f64) -> Option<Loop
     segs.push(line(Vec2::new(0.0, -tip - wall), end));
     segs.push(line(end, rim));
     Some(Loop2 { segs })
+}
+
+/// A round pocket or bore.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RoundPocket {
+    /// The middle of its floor, or the tip of its drill point.
+    pub floor: Vec3,
+    /// The unit way out of it along its axis.
+    pub out: Vec3,
+    /// Its radius where it is widest.
+    pub radius: f64,
+    /// How deep it is, from its mouth to `floor`.
+    pub depth: f64,
+}
+
+/// Whether the round pockets `a` and `b` surely stay `wall` apart from each other, told from their
+/// sizes alone: `b` lies all behind the floor of `a`, beside it on an axis of the same direction, or
+/// farther off than the spheres that hold them reach. A distance short of `wall` by `slack` or less is
+/// `wall`. `false` is no answer: `b` may be narrower somewhere than its widest.
+#[must_use]
+pub fn pockets_clear(a: &RoundPocket, b: &RoundPocket, wall: f64, slack: f64) -> bool {
+    let wall = wall - slack;
+    let turned = a.out.cross(b.out).len();
+    let ends = [b.floor, b.floor + b.out * b.depth];
+    let nearest = ends
+        .map(|p| (p - a.floor).dot(a.out))
+        .into_iter()
+        .fold(f64::NEG_INFINITY, f64::max);
+    if nearest + b.radius * turned <= -wall {
+        return true;
+    }
+    if turned <= 1e-12 && line_point_distance(a.floor, a.out, b.floor) >= a.radius + b.radius + wall
+    {
+        return true;
+    }
+    let middle = |p: &RoundPocket| p.floor + p.out * (p.depth / 2.0);
+    let reach = cylinder_reach(a.radius, a.depth) + cylinder_reach(b.radius, b.depth);
+    middle(a).distance(middle(b)) >= reach + wall
 }
 
 #[cfg(test)]
@@ -472,5 +538,59 @@ mod tests {
         ] {
             assert_eq!(leaning_pocket_section(seat, depth, angle, 4.0, 1.0), None);
         }
+    }
+
+    /// A cone of half angle 45° with its apex at z = −1, seen from the origin up the z axis: 1 past the
+    /// apex and 1 wide there, whichever way its axis is written. Turned or shifted, it is no cone about
+    /// that line.
+    #[test]
+    fn a_cone_about_a_line_is_measured_at_a_level_of_it() {
+        let at = |apex: Vec3, axis: Vec3| {
+            coaxial_cone_at(apex, axis, PI / 4.0, [Vec3::ZERO, Vec3::Z], 1e-7, 1e-3)
+        };
+        let apex = Vec3::new(0.0, 0.0, -1.0);
+        for axis in [Vec3::Z, -Vec3::Z] {
+            let (level, radius) = at(apex, axis).unwrap();
+            assert!((level - 1.0).abs() < 1e-15 && (radius - 1.0).abs() < 1e-12);
+        }
+        assert!(at(Vec3::new(0.0, 0.0, 1.0), Vec3::Z).is_some_and(|(level, _)| level == -1.0));
+        assert!(at(apex + Vec3::X * 5e-4, Vec3::Z).is_some());
+        assert_eq!(at(apex + Vec3::X * 2e-3, Vec3::Z), None);
+        let turned = Vec3::new(1e-3, 0.0, 1.0).normalized().unwrap();
+        assert_eq!(at(apex, turned), None);
+    }
+
+    /// A 6 by 8 cylinder's corners are 5 from its middle.
+    #[test]
+    fn a_cylinder_reaches_its_corners() {
+        assert_eq!(cylinder_reach(3.0, 8.0), 5.0);
+    }
+
+    /// A pocket ⌀8 and 12 deep, opening downwards from z = −8, and a bore ⌀4 beside it: clear behind the
+    /// floor, beside the wall, or far off, to within the slack, whichever way the bore runs.
+    #[test]
+    fn round_pockets_are_clear_behind_beside_and_far_off() {
+        let pocket = RoundPocket {
+            floor: Vec3::new(0.0, 0.0, -8.0),
+            out: -Vec3::Z,
+            radius: 4.0,
+            depth: 12.0,
+        };
+        let bore = |x: f64, floor: f64, out: Vec3| RoundPocket {
+            floor: Vec3::new(x, 0.0, floor),
+            out,
+            radius: 2.0,
+            depth: 6.0,
+        };
+        let clear = |b: RoundPocket| pockets_clear(&pocket, &b, 2.0, 1e-6);
+        assert!(clear(bore(1.0, -6.0, Vec3::Z)), "2 behind the floor");
+        assert!(clear(bore(1.0, -6.0 - 5e-7, Vec3::Z)), "within the slack");
+        assert!(!clear(bore(1.0, -6.1, Vec3::Z)));
+        assert!(clear(bore(8.0, -11.0, Vec3::Z)), "2 beside the wall");
+        assert!(!clear(bore(7.9, -11.0, Vec3::Z)));
+        // Along x, 2 across: its side is that much nearer to the floor than its axis.
+        assert!(clear(bore(0.0, -4.0, Vec3::X)) && !clear(bore(0.0, -4.1, Vec3::X)));
+        // Square to the pocket's axis there is no beside, but from here on their spheres are apart.
+        assert!(!clear(bore(9.0, -14.0, Vec3::X)) && clear(bore(20.0, -14.0, Vec3::X)));
     }
 }

@@ -8,7 +8,7 @@
 //! The router's own parts live here: [`held_kernel`], the registration of the kernels compiled in;
 //! [`which`], the kernel that runs each operation; and the families whose dispatch moved up
 //! ([`affine`], [`assemble`], [`curves`], [`developables`], [`dxf`], exchange ([`step_string`],
-//! [`step_brep_with_forms`]), [`form_maths`], [`forms_view`], [`hatch`], [`mesh_edit`], [`midsurface`],
+//! [`step_brep_with_forms`]), [`form_maths`], [`forms_view`], [`hatch`], [`hole_walls`], [`mesh_edit`], [`midsurface`],
 //! [`morph`], [`nets`], [`planar`], [`points`], [`probe`], [`profiles`], [`projection`], [`query`],
 //! [`runtime`], [`sections`], [`tessellate`], [`threads`]; the primitives, [`box_solid`] and its kind; the
 //! extrusions and revolutions, [`extrude`], [`revolve`] and their kinds; the [`boolean`]; the
@@ -184,6 +184,7 @@ pub mod forms_view;
 pub mod hatch;
 pub mod held_kernel;
 pub mod history;
+pub mod hole_walls;
 pub mod measure;
 pub mod mesh_edit;
 #[cfg(feature = "solidcore")]

@@ -19479,7 +19479,8 @@ mod refused_ok_tests {
     }
 
     /// #37693: a blind hole's Far Side offers None and Recess, a hole through the part None and its
-    /// two seats, and To Object all of them; what the hole has is offered as well. The recess's two
+    /// two seats, and To Object all of them, as does a hole of a set depth that has one of the seats;
+    /// what the hole has is offered as well. The recess's two
     /// fields show with it only, and the window stays as wide as it was. It says how deep the recess
     /// comes out and what its wall counts from: in the 20 mm block an 8 mm deep ⌀4 hole with a flat
     /// bottom leaves 20 − 8 − 3 = 9, and one with a 118° drill point 2 / tan 59° = 1.201721 less. A
@@ -19500,7 +19501,9 @@ mod refused_ok_tests {
         let choices =
             |all: bool, to_object: bool, far: usize| crate::dialogs_hole::far_side_choices(&HoleOpts { all, far, ..HoleOpts::default() }, to_object);
         assert_eq!((choices(false, false, 0), choices(true, false, 0), choices(false, true, 0)), (vec![0, 3], vec![0, 1, 2], vec![0, 1, 2, 3]));
-        assert_eq!((choices(false, false, 1), choices(true, false, 3)), (vec![0, 1, 3], vec![0, 1, 2, 3]), "the one it has");
+        assert_eq!((choices(false, false, 1), choices(true, false, 3)), (vec![0, 1, 2, 3], vec![0, 1, 2, 3]), "the one it has");
+        // One of the seats says that a hole of a set depth ends on its far face, so it may have the other.
+        assert_eq!(choices(false, false, 2), vec![0, 1, 2, 3]);
 
         let mut h = hole_dialog();
         if let Kind::Hole { diameter, .. } = &mut h.app.dialog.as_mut().unwrap().kind {
@@ -20059,19 +20062,31 @@ mod refused_ok_tests {
         h.frames(2);
         assert_eq!(sent(&h)["cb_angle"], "2 deg", "typed in the row");
         assert_eq!(rows(), [true, true, false, false]);
-        let mouths = |h: &mut Harness| -> Vec<String> {
+        let texts = |h: &mut Harness| -> Vec<String> {
             let output = h.ctx.run_ui(egui::RawInput { screen_rect: Some(h.ctx.content_rect()), focused: true, ..Default::default() }, |ui| {
                 h.app.logic(ui.ctx());
                 h.app.ui(ui);
             });
-            crate::test_support::text_shapes(&output)
-                .map(|t| t.galley.text().to_string())
-                .filter(|t| t.starts_with("8.") && t.ends_with(" mm"))
-                .collect()
+            crate::test_support::text_shapes(&output).map(|t| t.galley.text().to_string()).collect()
         };
+        let mouths = |h: &mut Harness| -> Vec<String> { texts(h).into_iter().filter(|t| t.starts_with("8.") && t.ends_with(" mm")).collect() };
         let decimals = h.app.preferences.length_decimals;
         let near = crate::prefs::format_length(8.279_366_156, "mm", decimals);
         assert_eq!(mouths(&mut h), [near]);
+        // In an inch design bare numbers are inches, as the hole reads them: a seat 0.5 across and 0.25
+        // deep opens to 0.5 + 2 · 0.25 · tan 2° = 0.517 in.
+        let bare = |h: &mut Harness, units: &str, across: &str, deep: &str| {
+            std::sync::Arc::make_mut(&mut h.app.session.doc).units = units.into();
+            if let Kind::Hole { cb_diameter, cb_depth, .. } = &mut h.app.dialog.as_mut().unwrap().kind {
+                (*cb_diameter, *cb_depth) = (across.into(), deep.into());
+            }
+            h.frames(2);
+        };
+        bare(&mut h, "in", "0.5", "0.25");
+        let inches = crate::prefs::format_length(0.517_460_385 * 25.4, "in", decimals);
+        let now = texts(&mut h);
+        assert!(inches.starts_with("0.517") && now.contains(&inches), "{inches} in {now:?}");
+        bare(&mut h, "mm", "8 mm", "4 mm");
         // The far counterbore's own, 7 mm across and 5 deep: 7 + 2 · 5 · tan 10° = 8.763 mm. Under a
         // simple hole's rows it is in view.
         set(&mut h, &|kind, opts| {

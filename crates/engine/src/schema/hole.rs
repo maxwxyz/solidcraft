@@ -401,16 +401,16 @@ fn far_seat_schema(generator: &mut SchemaGenerator) -> Schema {
     let length = generator.subschema_for::<LengthExpr>();
     let angle = generator.subschema_for::<AngleExpr>();
     json_schema!({
-        "description": "A seat on the far side, cut into the face where the hole comes out of the part for the last time along its axis: {type: counterbore, cb_diameter, cb_depth, cb_angle? (its wall's, default 0)}, {type: countersink, cs_diameter, cs_angle? (default 90 deg)}, or \"same\" for the hole's own counterbore or countersink. Needs through all, or a `depth` or `to` that ends on that face. Behind a blind hole, {type: recess, diameter, wall}: a flat-bottomed recess cut from the opposite face, as deep as leaves `wall` of material behind the hole's deepest point (its flat bottom, or the tip of its drill point).",
+        "description": "A seat on the far side, cut into the face where the hole comes out of the part for the last time along its axis: {type: counterbore, cb_diameter, cb_depth, cb_angle? (its wall's, default 0; blank text is the same as left out)}, {type: countersink, cs_diameter, cs_angle? (default 90 deg)}, or \"same\" for the hole's own counterbore or countersink. Needs through all, or a `depth` or `to` that ends on that face. Behind a blind hole, {type: recess, diameter, wall}: a flat-bottomed recess cut from the opposite face, as deep as leaves `wall` of material behind the hole's deepest point (its flat bottom, or the tip of its drill point).",
         "anyOf": [
             {"type": "string", "enum": ["same"]},
             {"type": "object", "properties": {
                 "type": {"type": "string", "enum": ["counterbore", "countersink", "recess"]},
                 "cb_diameter": length.clone(),
                 "cb_depth": length.clone(),
-                "cb_angle": angle.clone(),
+                "cb_angle": blank_or_angle_schema(generator),
                 "cs_diameter": length.clone(),
-                "cs_angle": angle,
+                "cs_angle": {"anyOf": [angle, {"type": "null"}]},
                 "diameter": length.clone(),
                 "wall": length
             }, "required": ["type"]},
