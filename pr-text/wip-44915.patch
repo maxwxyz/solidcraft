@@ -1,0 +1,629 @@
+diff --git a/crates/doc/src/params.rs b/crates/doc/src/params.rs
+index 847c15d6e4..cbffa92db8 100644
+--- a/crates/doc/src/params.rs
++++ b/crates/doc/src/params.rs
+@@ -561,7 +561,8 @@ impl Document {
+             || self.is_driven_param(n)
+     }
+ 
+-    pub(crate) fn name_taken(&self, n: &str) -> bool {
++    /// Whether a new parameter cannot be called `n`: a parameter row or a namespace folder is.
++    pub fn name_taken(&self, n: &str) -> bool {
+         self.user_parameter_groups.roots().any(|name| name == n) || self.has_parameter(n)
+     }
+ 
+diff --git a/crates/engine/src/cmd/timeline_rebuild.rs b/crates/engine/src/cmd/timeline_rebuild.rs
+index cec32f932b..07852a17c6 100644
+--- a/crates/engine/src/cmd/timeline_rebuild.rs
++++ b/crates/engine/src/cmd/timeline_rebuild.rs
+@@ -233,12 +233,12 @@ fn rebuilt_here(s: &mut Session, p: &Value) -> Result<RebuiltTimeline> {
+     }
+     let (made, mut check) = matching(s, p)?;
+     cancelled(REBUILD)?;
+-    let active = (s.active_component, s.active_occurrence_path.clone());
+     let title = format!("{} rebuilt", check.proposal.body);
+-    let component = s.execute("component.create", &json!({"name": title, "parent": 0, "activate": true, "grounded": true}))?;
+-    let names = names_in(s, &check.proposal);
+-    let body = build(s, &made.source, &check.proposal, &names)?;
+-    (s.active_component, s.active_occurrence_path) = active;
++    let (component, (names, body)) = in_new_component(s, &title, |s| {
++        let names = names_in(s, &check.proposal);
++        let body = build(s, &made.source, &check.proposal, &names)?;
++        Ok((names, body))
++    })?;
+     let state = s.world_state()?;
+     let new = state.body(&body).ok_or_else(|| bad(REBUILD, "the rebuilt component has no body"))?;
+     let faces = faces_of(&new.body, REBUILD).map_err(|why| bad(REBUILD, why))?;
+@@ -248,7 +248,18 @@ fn rebuilt_here(s: &mut Session, p: &Value) -> Result<RebuiltTimeline> {
+     }
+     check.trials.clear();
+     let parameters = driving(&check.proposal).map(|d| names.of(&d.id)).collect();
+-    Ok(RebuiltTimeline { path: None, body, component: component["component"].as_u64(), parameters, check })
++    Ok(RebuiltTimeline { path: None, body, component, parameters, check })
++}
++
++/// `make` in a new grounded component called `title`, with the component that was active active
++/// again after it, whether or not it could be made; the new component's id with what was made.
++fn in_new_component<T>(s: &mut Session, title: &str, make: impl FnOnce(&mut Session) -> Result<T>) -> Result<(Option<u64>, T)> {
++    let active = (s.active_component, s.active_occurrence_path.clone());
++    let made = s
++        .execute("component.create", &json!({"name": title, "parent": 0, "activate": true, "grounded": true}))
++        .and_then(|component| Ok((component["component"].as_u64(), make(s)?)));
++    (s.active_component, s.active_occurrence_path) = active;
++    made
+ }
+ 
+ /// What comes of `import.rebuild_timeline` with `p`: the comparison, and, where it matches, what was
+@@ -731,7 +742,14 @@ impl Made {
+         let Some(after) = after else { return failed(out, "the edit leaves no such part".into()) };
+         let Some(values) = self.measured_in(&after) else { return failed(out, "the edit leaves other faces than there are".into()) };
+         for (id, now) in values {
+-            let before = self.dimensions.iter().find(|d| d.id == id).map_or(now, |d| d.value.unwrap_or(d.measured));
++            let own = self.dimensions.iter().find(|d| d.id == id);
++            let before = own.map_or(now, |d| d.value.unwrap_or(d.measured));
++            // A whole size holds the side that was outermost. Where the edit brings out another, or
++            // a round one bulges past the axis, the part is not the size its dimension says.
++            let says = trial.set.get(&id).copied().unwrap_or(before);
++            if own.is_some_and(|d| d.drives) && (now - says).abs() > EXACT.length {
++                return failed(out, format!("the edit cannot be made: with `{id}` at {says} mm the part would measure {now:.6} mm there"));
++            }
+             if keep.contains(&id) && (now - before).abs() > EXACT.length {
+                 out.broken.push(id.clone());
+             }
+@@ -847,7 +865,9 @@ fn names_in(s: &Session, proposal: &ProposedTimeline) -> Names {
+         std::iter::once(name.to_owned()).chain(next).find(|n| !taken(n)).unwrap_or_else(|| name.to_owned())
+     };
+     let sketch = if proposal.kind == TimelineKind::Turned { "Section" } else { "Profile" };
+-    let ids = proposal.dimensions.iter().map(|d| (d.id.clone(), free(&d.id, &|n| s.doc.param(n).is_some())));
++    // Neither a name of the design's nor one that another dimension here goes by.
++    let taken = |own: &str, n: &str| s.doc.name_taken(n) || proposal.dimensions.iter().any(|d| d.id == n && d.id != own);
++    let ids = proposal.dimensions.iter().map(|d| (d.id.clone(), free(&d.id, &|n| taken(&d.id, n))));
+     Names { sketch: free(sketch, &|n| s.doc.features.iter().any(|f| f.name == n)), parameters: ids.collect() }
+ }
+ 
+diff --git a/crates/engine/src/cmd/timeline_rebuild/straight.rs b/crates/engine/src/cmd/timeline_rebuild/straight.rs
+index a1ff07e022..11b3961c4c 100644
+--- a/crates/engine/src/cmd/timeline_rebuild/straight.rs
++++ b/crates/engine/src/cmd/timeline_rebuild/straight.rs
+@@ -216,7 +216,7 @@ impl Straight {
+         let p = &self.profile;
+         let one = |d: Option<&Dimension>| {
+             let size = d.map(|d| d.size);
+-            let (measured, drives) = d.map_or((p.reach[1] - p.reach[0], true), |d| (d.measured, d.drives));
++            let (measured, drives) = d.map_or((p.depth(), true), |d| (d.measured, d.drives));
+             ProposedDimension {
+                 id: id_of(p, size),
+                 kind: kind_of(p, size),
+@@ -291,8 +291,7 @@ impl Straight {
+     pub(super) fn measured_in(&self, names: &Straight, after: &Straight) -> Option<Vec<(String, f64)>> {
+         let one = |d: Option<&Dimension>| {
+             let Some(d) = d else {
+-                let [a, b] = after.profile.reach;
+-                return Some(("depth".to_owned(), b - a));
++                return Some(("depth".to_owned(), after.profile.depth()));
+             };
+             let on = self.profile.face_in(d.size.on, &after.profile)?;
+             Some((id_of(&names.profile, Some(d.size)), after.profile.measure(Size { on, ..d.size })?))
+diff --git a/crates/engine/src/control_pending.rs b/crates/engine/src/control_pending.rs
+index ac8e0903cc..fc39ad7c7e 100644
+--- a/crates/engine/src/control_pending.rs
++++ b/crates/engine/src/control_pending.rs
+@@ -94,9 +94,12 @@ pub fn command_effect(id: &str, params: &Value) -> Effect {
+     if id == "file.export_parts" {
+         return if params.get("dry_run").and_then(Value::as_bool) == Some(true) { Effect::ReadsOnly } else { Effect::WritesFile };
+     }
+-    // The rebuilt design is saved to `path`, or opens in a tab.
++    // The rebuilt design is saved to `path`, opens in a tab, or with `here` goes into this design.
++    // A blank `path` is none, as the command reads it.
+     if id == "import.rebuild_timeline" {
+-        return if params.get("path").is_some_and(|p| !p.is_null()) { Effect::WritesFile } else { Effect::Changes };
++        let saved = params.get("path").and_then(Value::as_str).is_some_and(|p| !p.trim().is_empty());
++        let here = params.get("here").and_then(Value::as_bool) == Some(true);
++        return if saved && !here { Effect::WritesFile } else { Effect::Changes };
+     }
+     let exports = id.split('.').skip(1).any(|part| part.starts_with("export"));
+     let given = |key: &str| params.get(key).is_some_and(|p| !p.is_null());
+@@ -157,6 +160,16 @@ mod tests {
+         assert_eq!(effect("control.joint_drive", &json!({"action": "finish"})), Effect::Changes);
+     }
+ 
++    /// As the command reads `path` and `here`: only a path that names a file, without `here`, saves one.
++    #[test]
++    fn a_rebuilt_timeline_writes_a_file_only_where_its_command_does() {
++        let of = |p: Value| command_effect("import.rebuild_timeline", &p);
++        assert_eq!(of(json!({"path": "part.solidcraft"})), Effect::WritesFile);
++        for p in [json!({}), json!({"path": null}), json!({"path": " "}), json!({"here": true}), json!({"here": true, "path": ""})] {
++            assert_eq!(of(p.clone()), Effect::Changes, "{p}");
++        }
++    }
++
+     #[test]
+     fn reads_are_told_from_changes() {
+         for (m, p) in [
+diff --git a/crates/engine/tests/unit/cmd/timeline_rebuild_tests.rs b/crates/engine/tests/unit/cmd/timeline_rebuild_tests.rs
+index f66fa40bf5..25f7b3b053 100644
+--- a/crates/engine/tests/unit/cmd/timeline_rebuild_tests.rs
++++ b/crates/engine/tests/unit/cmd/timeline_rebuild_tests.rs
+@@ -607,6 +607,47 @@ fn rebuilt_beside_the_reference_and_undone_at_once() {
+     assert_eq!((s.world_state().unwrap().bodies.len(), &s.doc), (bodies, &before));
+ }
+ 
++/// The names a design has are no names for the new parameters, whatever has them, nor are those the
++/// rebuild itself uses; and a component that is edited stays the active one, made or not.
++#[test]
++fn a_rebuild_beside_the_body_keeps_to_names_and_component() {
++    let dir = tempfile::tempdir().unwrap();
++    let mut made = Session::default();
++    plate(&mut made, 10.0);
++    let mut s = as_mesh(&mut made, dir.path());
++    run(&mut s, "parameters.add", json!({"name": "depth", "expression": "deep", "unit": "text"}));
++    let own = run(&mut s, "component.create", json!({"name": "Own", "activate": true}))["component"].as_u64().unwrap();
++    assert_eq!(s.active_component, own);
++    let reply = run(&mut s, "import.rebuild_timeline", json!({"here": true}));
++    assert!(reply["parameters"].as_array().unwrap().contains(&json!("depth_2")), "{reply}");
++    assert_eq!(s.active_component, own);
++    let failed = super::in_new_component(&mut s, "Never", |s| {
++        assert_ne!(s.active_component, own);
++        s.execute("solid.extrude", &json!({"sketch": "none", "distance": 1}))
++    });
++    assert!(failed.is_err() && s.active_component == own);
++}
++
++/// The half disc on (0, 0) to (10, 0), its round starting on the y axis: held by a width of 10 to
++/// its far edge and a height of 5. At a height of 6 the round through both, (10 − r)² + (6 − r)² =
++/// r², has r = 16 − √120 and passes the axis by 2r − 10 = 0.091: the part is no longer 10 wide.
++#[test]
++fn an_edit_the_whole_width_does_not_survive_is_refused() {
++    let dir = tempfile::tempdir().unwrap();
++    let mut made = Session::default();
++    run(&mut made, "sketch.create", json!({"name": "S", "plane": "xy"}));
++    run(&mut made, "sketch.line", json!({"points": [[0, 0], [10, 0]], "ids": ["a"]}));
++    run(&mut made, "sketch.arc.center_point", json!({"center": [5, 0], "start": "a.end", "end": "a.start"}));
++    run(&mut made, "sketch.finish", json!({}));
++    run(&mut made, "solid.extrude", json!({"sketch": "S", "distance": 6, "operation": "new"}));
++    let mut s = as_step(&mut made, dir.path());
++    let check = run(&mut s, "inspect.check_timeline", json!({"trials": [{"set": {"height": 6}}, {"set": {"width": 12, "height": 6}}]}));
++    let why = check["trials"][0]["why"].as_str().unwrap_or_default();
++    let wide = 2.0 * (16.0 - 120f64.sqrt());
++    assert!(why.contains("`width` at 10 mm") && why.contains(&format!("{wide:.6} mm")), "{check}");
++    assert!(check["trials"][1]["why"].is_null(), "the same shape, larger: {check}");
++}
++
+ /// Other profiles: a slot, a bracket with a notch and two holes, and a wedge no wall of which but
+ /// one is square to another.
+ #[test]
+diff --git a/crates/ui-egui/src/dialogs.rs b/crates/ui-egui/src/dialogs.rs
+index 825111b8d9..3adf2b877b 100644
+--- a/crates/ui-egui/src/dialogs.rs
++++ b/crates/ui-egui/src/dialogs.rs
+@@ -14516,7 +14516,7 @@ fn feature_commands(app: &SolveApp, d: &Dialog, preview: bool) -> Result<Vec<(St
+         }
+         Kind::Sketch | Kind::Measure { .. } => return Ok(Vec::new()),
+         // For a new design it changes nothing in this one: OK opens it (`dialogs_rebuild_timeline::run`).
+-        Kind::RebuildTimeline(f) => return Ok(f.here().into_iter().collect()),
++        Kind::RebuildTimeline(f) => return f.here(app).map(|c| c.into_iter().collect()),
+         Kind::Assembly(k) => return crate::dialogs_assembly::commands(app, k, &d.inputs),
+         Kind::Sheet(k) => return crate::dialogs_sheet::commands(app, k, &d.inputs, &d.extra),
+         Kind::Surface(k) => return crate::dialogs_surface::commands(app, k, &d.inputs, &d.extra),
+diff --git a/crates/ui-egui/src/dialogs_rebuild_timeline.rs b/crates/ui-egui/src/dialogs_rebuild_timeline.rs
+index 2263ae7826..c8752bcd21 100644
+--- a/crates/ui-egui/src/dialogs_rebuild_timeline.rs
++++ b/crates/ui-egui/src/dialogs_rebuild_timeline.rs
+@@ -8,11 +8,13 @@
+ use std::collections::{BTreeMap, BTreeSet};
+ use std::sync::{Arc, Mutex, Weak};
+ 
++use cad_geom::vec_geom::carried_past;
+ use cad_values::{Plane, Vec2, Vec3};
+ use egui::Stroke;
+ use serde_json::{Value, json};
+ use solidcraft_engine::cmd::timeline_rebuild::{self, Made};
+-use solidcraft_engine::doc::Document;
++use solidcraft_engine::doc::joints::PlacedPose;
++use solidcraft_engine::doc::{Document, Mat};
+ use solidcraft_engine::geom::prelude::*;
+ use solidcraft_engine::kernel::Stop;
+ use solidcraft_engine::schema::timeline_rebuild::{
+@@ -48,6 +50,7 @@ type Reply = Arc<Mutex<Option<Result<Arc<Answer>, String>>>>;
+ struct Job {
+     params: Value,
+     design: Weak<Document>,
++    placed: Placed,
+     reply: Reply,
+     stop: Stop,
+     started: f64,
+@@ -59,11 +62,26 @@ impl Drop for Job {
+     }
+ }
+ 
++/// Where the parts show while a joint is dragged, played or previewed, which is not in the design:
++/// a body is read where it shows.
++#[derive(Clone, Default, PartialEq)]
++struct Placed {
++    poses: Option<Vec<PlacedPose>>,
++    moves: BTreeMap<u64, Mat>,
++}
++
++impl Placed {
++    fn of(s: &Session) -> Placed {
++        Placed { poses: s.pending_poses.clone(), moves: s.drag_moves().clone() }
++    }
++}
++
+ /// What was read, and what from.
+ #[derive(Clone)]
+ struct Shown {
+     params: Value,
+     design: Weak<Document>,
++    placed: Placed,
+     answer: Result<Arc<Answer>, String>,
+ }
+ 
+@@ -138,7 +156,10 @@ impl RebuildForm {
+     pub(crate) fn ready(&self, app: &SolveApp) -> bool {
+         self.job.is_none()
+             && self.trial.is_none()
+-            && self.shown.as_ref().is_some_and(|s| same(&s.design, app) && s.answer.as_ref().is_ok_and(|a| a.check.status == TimelineMatch::Matches))
++            && self
++                .shown
++                .as_ref()
++                .is_some_and(|s| same(&s.design, &s.placed, app) && s.answer.as_ref().is_ok_and(|a| a.check.status == TimelineMatch::Matches))
+     }
+ }
+ 
+@@ -153,15 +174,21 @@ impl RebuildForm {
+     }
+ 
+     /// The command that puts the result in this design, where that is where it goes.
+-    pub(crate) fn here(&self) -> Option<(String, Value)> {
+-        let mut params = self.shown.as_ref().filter(|_| self.into == HERE)?.params.clone();
++    /// Not before what is typed has been read and matches: Enter comes with the change it ends.
++    pub(crate) fn here(&self, app: &SolveApp) -> Result<Option<(String, Value)>, String> {
++        if self.into != HERE {
++            return Ok(None);
++        }
++        let shown = self.shown.as_ref().filter(|_| self.ready(app)).ok_or_else(|| tr!("rebuild_timeline.wait").to_string())?;
++        let mut params = shown.params.clone();
+         params["here"] = json!(true);
+-        Some((COMMAND.to_owned(), params))
++        Ok(Some((COMMAND.to_owned(), params)))
+     }
+ }
+ 
+-fn same(design: &Weak<Document>, app: &SolveApp) -> bool {
+-    design.upgrade().is_some_and(|d| Arc::ptr_eq(&d, &app.session.doc))
++/// Whether the design shown is `design` with its parts as they were `placed`.
++fn same(design: &Weak<Document>, placed: &Placed, app: &SolveApp) -> bool {
++    design.upgrade().is_some_and(|d| Arc::ptr_eq(&d, &app.session.doc)) && *placed == Placed::of(&app.session)
+ }
+ 
+ pub(crate) fn start(s: &Session) -> Dialog {
+@@ -207,8 +234,14 @@ pub(crate) fn evidence(kind: &Kind) -> Option<Vec<Sel>> {
+ /// Start reading the body with `params`: beside the window when the app runs work there, else now.
+ fn read(app: &SolveApp, params: Value) -> Job {
+     let (stop, reply) = (Stop::new(), Reply::default());
+-    let job =
+-        Job { params: params.clone(), design: Arc::downgrade(&app.session.doc), reply: reply.clone(), stop: stop.clone(), started: crate::now_ms() };
++    let job = Job {
++        params: params.clone(),
++        design: Arc::downgrade(&app.session.doc),
++        placed: Placed::of(&app.session),
++        reply: reply.clone(),
++        stop: stop.clone(),
++        started: crate::now_ms(),
++    };
+     let mut copy = app.session.scratch();
+     // Where the part shows now, as the command reads it.
+     copy.pending_poses.clone_from(&app.session.pending_poses);
+@@ -384,7 +417,7 @@ pub(crate) fn fields(host: &mut impl ToolBody, app: &SolveApp, d: &mut Dialog) -
+             Err(_) => {}
+         }
+         form.rows_from = job.design.clone();
+-        form.shown = Some(Shown { params: job.params.clone(), design: job.design.clone(), answer });
++        form.shown = Some(Shown { params: job.params.clone(), design: job.design.clone(), placed: job.placed.clone(), answer });
+     }
+ 
+     let mut enter = false;
+@@ -409,11 +442,11 @@ pub(crate) fn fields(host: &mut impl ToolBody, app: &SolveApp, d: &mut Dialog) -
+ 
+     match asked(app, base, &form.rows, &form.drive) {
+         Ok(params) => {
+-            let current = |p: &Value, design: &Weak<Document>| *p == params && same(design, app);
+-            let reading = form.job.as_ref().is_some_and(|j| current(&j.params, &j.design));
++            let current = |p: &Value, design: &Weak<Document>, placed: &Placed| *p == params && same(design, placed, app);
++            let reading = form.job.as_ref().is_some_and(|j| current(&j.params, &j.design, &j.placed));
+             // A result that was taken but could not be opened is made again.
+             let taken = |a: &Answer| a.check.status == TimelineMatch::Matches && a.made.try_lock().is_ok_and(|m| m.is_none());
+-            let whole = |s: &Shown| current(&s.params, &s.design) && !s.answer.as_ref().is_ok_and(|a| taken(a));
++            let whole = |s: &Shown| current(&s.params, &s.design, &s.placed) && !s.answer.as_ref().is_ok_and(|a| taken(a));
+             let known = form.job.is_none() && form.shown.as_ref().is_some_and(whole);
+             if !reading && !known {
+                 form.trial = None;
+@@ -696,7 +729,8 @@ pub(crate) fn overlay(app: &SolveApp, painter: &egui::Painter, proj: &Proj, d: &
+     let straight = proposal.kind == TimelineKind::Straight;
+     // The axis, a little past the faces that show it, whether or not they close to a section.
+     if let Some([a, b]) = proposal.axis.as_ref().and_then(|a| a.ends).map(|e| e.map(|[x, y, z]| Vec3::new(x, y, z)))
+-        && let Some(l) = line(a - (b - a) * 0.15, b + (b - a) * 0.15)
++        && let [a, b] = carried_past(a, b, 0.15)
++        && let Some(l) = line(a, b)
+     {
+         painter.extend(ui_kit::dashed_line(&l, painter.clip_rect(), Stroke::new(1.5, t.accent), 9.0, 4.0));
+     }
+@@ -771,7 +805,7 @@ fn dimension_lines(
+             painter.circle_filled(end, 2.0, about);
+         }
+         let value = length(app, d.value.unwrap_or(d.measured));
+-        paint_dim_pill(painter, l[0] + (l[1] - l[0]) * 0.5, &value, egui::FontId::proportional(11.0), about, t);
++        paint_dim_pill(painter, l[0] + (l[1] - l[0]) * 0.5, &value, egui::FontId::proportional(t.font_small), about, t);
+     }
+ }
+ 
+diff --git a/crates/ui-egui/src/dialogs_rebuild_timeline_tests.rs b/crates/ui-egui/src/dialogs_rebuild_timeline_tests.rs
+index 73bf32eb9d..2560672ca9 100644
+--- a/crates/ui-egui/src/dialogs_rebuild_timeline_tests.rs
++++ b/crates/ui-egui/src/dialogs_rebuild_timeline_tests.rs
+@@ -312,6 +312,45 @@ fn rebuild_as_timeline_puts_the_result_beside_the_body() {
+     assert_eq!(h.app.session.doc, before);
+ }
+ 
++/// Enter in a value that has just changed waits for its reading: what was read before does not go
++/// into the design in its place.
++#[test]
++fn rebuild_as_timeline_waits_for_the_value_enter_ends() {
++    let mut h = Harness::new();
++    let body = plate(&mut h, 10.0, false);
++    opened(&mut h, &body);
++    assert!(form(&h).ready(&h.app));
++    let before = h.app.session.doc.clone();
++    // Typed and ended in one frame.
++    let Some(Kind::RebuildTimeline(f)) = h.app.dialog.as_mut().map(|d| &mut d.kind) else { panic!("no window") };
++    f.into = HERE;
++    f.rows.iter_mut().filter(|r| r.id == "corner_1").for_each(|r| r.text = "5 mm".into());
++    h.step(&json!({"key": "Enter"})).unwrap();
++    assert!(h.app.dialog.is_some() && h.app.session.doc == before, "the plate with its corner of 3 mm was put in");
++    read_through(&mut h);
++    assert!(!form(&h).ready(&h.app), "5 mm is not the body's");
++    assert!(form(&h).here(&h.app).is_err());
++}
++
++/// A joint that is played or dragged moves the part and changes no design: what was read where the
++/// part was is read again.
++#[test]
++fn rebuild_as_timeline_reads_a_moved_part_again() {
++    let mut h = Harness::new();
++    let body = plate(&mut h, 10.0, false);
++    opened(&mut h, &body);
++    assert!(form(&h).ready(&h.app));
++    let mut at = [[0.0; 4]; 4];
++    (0..4).for_each(|i| at[i][i] = 1.0);
++    at[3][0] = 25.0;
++    let design = h.app.session.doc.clone();
++    h.app.session.drag_preview = Some(solidcraft_engine::DragPreview { design, moves: [(1, at)].into() });
++    assert!(!form(&h).ready(&h.app), "read where it was");
++    h.frames(1);
++    read_through(&mut h);
++    assert!(form(&h).shown.as_ref().unwrap().placed == Placed::of(&h.app.session) && form(&h).ready(&h.app));
++}
++
+ /// A bore that stops at 6 mm is no hole through the part: OK waits, and the window offers the
+ /// section tool for the body, with the body picked in it.
+ #[test]
+diff --git a/solidcore/crates/cad-geom/src/prism.rs b/solidcore/crates/cad-geom/src/prism.rs
+index 679d8573e6..4571b562a5 100644
+--- a/solidcore/crates/cad-geom/src/prism.rs
++++ b/solidcore/crates/cad-geom/src/prism.rs
+@@ -350,10 +350,16 @@ impl Side {
+         }
+     }
+ 
+-    /// Whether both are the same side.
++    /// Whether both are the same side. Two arcs of one round between the same ends that turn the
++    /// other way are not: together they make up the whole round.
+     fn same(&self, o: &Side, tol: f64) -> bool {
+         let whole = |s: &Side| matches!(s.curve, Curve::Circle { .. });
++        let turn = |s: &Side| match s.curve {
++            Curve::Arc { turn, .. } => turn > 0.0,
++            _ => true,
++        };
+         whole(self) == whole(o)
++            && turn(self) == turn(o)
+             && self.on_one_with(o, tol)
+             && (whole(self) || (self.a.dist(o.a) <= tol && self.b.dist(o.b) <= tol))
+     }
+@@ -690,6 +696,13 @@ fn turned_area(sides: &[Side]) -> f64 {
+         .sum()
+ }
+ 
++/// A loop with its signed area and the middle of the box about it, in a column of such middles.
++struct Placed {
++    column: usize,
++    at: [f64; 2],
++    of: (f64, Vec<Side>),
++}
++
+ /// The largest loop first and counter-clockwise, the others clockwise and from the left; each from
+ /// its lower left corner on.
+ fn in_order(loops: Vec<Vec<Side>>) -> Option<Vec<Vec<Side>>> {
+@@ -708,16 +721,30 @@ fn in_order(loops: Vec<Vec<Side>>) -> Option<Vec<Vec<Side>>> {
+             of(reach(points().map(|p| p.y))),
+         ]
+     };
+-    all.sort_by(|(_, a), (_, b)| {
+-        let (a, b) = (place(a), place(b));
+-        let near = (a[0] - b[0]).abs() <= 1e-6;
+-        let by_x = if near {
+-            std::cmp::Ordering::Equal
+-        } else {
+-            a[0].total_cmp(&b[0])
+-        };
+-        by_x.then(a[1].total_cmp(&b[1]))
++    // From the left, then in columns: those within 1e-6 of a column's first are in it, and lie in
++    // it from below. A comparison that called two so near equal would not be an order of all.
++    let placed = all.into_iter().map(|of| Placed {
++        column: 0,
++        at: place(&of.1),
++        of,
++    });
++    let mut placed: Vec<Placed> = placed.collect();
++    placed.sort_by(|a, b| {
++        a.at[0]
++            .total_cmp(&b.at[0])
++            .then(a.at[1].total_cmp(&b.at[1]))
+     });
++    let (mut column, mut left) = (0, f64::NEG_INFINITY);
++    for l in &mut placed {
++        let with_it = l.at[0] - left <= 1e-6;
++        if !with_it {
++            column += 1;
++            left = l.at[0];
++        }
++        l.column = column;
++    }
++    placed.sort_by(|a, b| (a.column.cmp(&b.column)).then(a.at[1].total_cmp(&b.at[1])));
++    let all = placed.into_iter().map(|l| l.of);
+     let mut out = Vec::new();
+     for (i, (area, sides)) in std::iter::once(first).chain(all).enumerate() {
+         let mut sides = sides;
+@@ -797,8 +824,15 @@ fn short(
+         let through = rim.is_some_and(|[a, b]| {
+             (a - ends[0]).abs() <= tol.length && (b - ends[1]).abs() <= tol.length
+         });
+-        if !through || (covered - 1.0).abs() > tol.area {
+-            out.extend(group.iter().map(|&f| (f, Why::Short(covered.min(1.0)))));
++        // An area that is no number explains nothing.
++        let explained = through && (covered - 1.0).abs() <= tol.area;
++        if !explained {
++            let share = if covered.is_finite() {
++                covered.min(1.0)
++            } else {
++                0.0
++            };
++            out.extend(group.iter().map(|&f| (f, Why::Short(share))));
+         }
+         on.extend(group);
+     }
+@@ -841,6 +875,12 @@ impl Profile {
+         }
+     }
+ 
++    /// How far it is from its first end to the other.
++    #[must_use]
++    pub fn depth(&self) -> f64 {
++        self.reach[1] - self.reach[0]
++    }
++
+     /// Its size along x and y.
+     #[must_use]
+     pub fn size(&self) -> [f64; 2] {
+diff --git a/solidcore/crates/cad-geom/src/prism_tests.rs b/solidcore/crates/cad-geom/src/prism_tests.rs
+index a53bb7afd5..0134e5ac01 100644
+--- a/solidcore/crates/cad-geom/src/prism_tests.rs
++++ b/solidcore/crates/cad-geom/src/prism_tests.rs
+@@ -235,6 +235,57 @@ fn a_blind_bore_is_named_by_its_floor_and_its_wall() {
+     );
+ }
+ 
++/// A wall whose area is no number is not explained by the outline.
++#[test]
++fn a_wall_without_an_area_is_named() {
++    let mut p = part(&plate(3.0, 6.0), &[10.0, 10.0], &Plane::XY);
++    let wall = plate_profile(3.0, 6.0).faces(Part::Side((0, 2)))[0];
++    p.faces[wall].area = f64::NAN;
++    // The direction is the plate's: only the wall is in question.
++    let run = run_along(&p.faces, Vec3::new(0.0, 0.0, 1.0), &TOL).unwrap();
++    let found = profile(
++        &p.faces,
++        &|f| p.loops[f].clone(),
++        &run,
++        &Plane::XY,
++        None,
++        &TOL,
++    )
++    .unwrap();
++    assert_eq!(found.unresolved, [(wall, Why::Short(0.0))]);
++}
++
++/// Three bores nearly above each other: with "nearly" taken as "equal" they had no order, 15 before
++/// 15.0000015 by x, the one between them after either by y. In columns 1e-6 wide they have one,
++/// from whichever they are read first.
++#[test]
++fn bores_nearly_above_each_other_have_one_order() {
++    let bores = [[15.0, 3.0], [15.000_000_75, 2.0], [15.000_001_5, 1.0]];
++    let outer = vec![
++        line([0.0, 0.0], [40.0, 0.0]),
++        line([40.0, 0.0], [40.0, 24.0]),
++        line([40.0, 24.0], [0.0, 24.0]),
++        line([0.0, 24.0], [0.0, 0.0]),
++    ];
++    for read_as in [
++        [0, 1, 2],
++        [0, 2, 1],
++        [1, 0, 2],
++        [1, 2, 0],
++        [2, 0, 1],
++        [2, 1, 0],
++    ] {
++        let mut loops = vec![outer.clone()];
++        loops.extend(read_as.map(|i| vec![circle(bores[i], 0.25)]));
++        let ordered = in_order(loops).unwrap();
++        let heights: Vec<f64> = ordered[1..]
++            .iter()
++            .map(|l| l[0].curve.round().unwrap().0.y)
++            .collect();
++        assert_eq!(heights, [2.0, 3.0, 1.0], "read as {read_as:?}");
++    }
++}
++
+ #[test]
+ fn a_split_wall_and_a_split_bore_are_one_side_each() {
+     let mut loops = plate(3.0, 6.0);
+@@ -286,6 +337,14 @@ fn only_what_lies_elsewhere_has_moved() {
+     assert_eq!(before.unmatched(&before, 1e-6), [vec![], vec![]]);
+     let bore = plate_profile(3.0, 8.0);
+     assert_eq!(before.moved(&bore, 1e-6), [Part::Side((1, 0))]);
++    // The corner the other way round between the same ends: three quarters of its circle.
++    let mut other_way = before.clone();
++    if let Curve::Arc { turn, .. } = &mut other_way.loops[0][1].curve {
++        *turn = -*turn;
++    }
++    let corner = vec![Part::Side((0, 1))];
++    assert_eq!(before.unmatched(&other_way, 1e-6), [corner.clone(), corner]);
++    assert_eq!(before.moved(&other_way, 1e-6), []);
+ }
+ 
+ /// The walls of `loops` as triangles, each round in steps of `step` degrees.
+diff --git a/solidcore/crates/cad-geom/src/vec_geom.rs b/solidcore/crates/cad-geom/src/vec_geom.rs
+index 9c1f02090b..8c9e7f3f1a 100644
+--- a/solidcore/crates/cad-geom/src/vec_geom.rs
++++ b/solidcore/crates/cad-geom/src/vec_geom.rs
+@@ -540,6 +540,14 @@ pub fn point_toward(from: Vec2, to: Vec2, length: f64) -> Vec2 {
+     }
+ }
+ 
++/// The line from `a` to `b` carried on by `share` of its length at each end: how an axis is drawn
++/// past what lies on it.
++#[must_use]
++pub fn carried_past(a: Vec3, b: Vec3, share: f64) -> [Vec3; 2] {
++    let more = (b - a) * share;
++    [a - more, b + more]
++}
++
+ /// The unit directions leaving a run of points at its two ends, `(first, last)`, along its end
+ /// segments. `chord` (from the first point towards the last) stands in where an end segment has no
+ /// length or there is none.
+@@ -957,6 +965,15 @@ mod tests {
+         );
+     }
+ 
++    #[test]
++    fn a_line_is_carried_past_both_ends() {
++        let v = Vec3::new;
++        assert_eq!(
++            carried_past(v(1.0, 0.0, 2.0), v(5.0, 0.0, 10.0), 0.25),
++            [v(0.0, 0.0, 0.0), v(6.0, 0.0, 12.0)]
++        );
++    }
++
+     #[test]
+     fn nearest_point_takes_the_first_of_the_nearest_and_skips_what_is_not_finite() {
+         let pts = [
