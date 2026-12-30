@@ -42,7 +42,7 @@ Alles auf `c931669e6d`, Linux, Profil `ci`:
 
 - `solidcraft-kernel-solidcore`, Filter `boundary`, `stitch`, `join`, `sewn`: 225 bestanden, 0 gescheitert, 2 ignoriert.
 - `solidcraft-kernel` mit `backend-loopback`, Filter `boundary`, `stitch`, `join`, `routed`: 29 bestanden, 0 gescheitert, 0 ignoriert.
-- `solidcraft-engine`, Filter `surface_boundary`: **läuft noch** (das Testprogramm wird gebaut). Die neuen Tests zu Streifen, Bogen und Naht ohne `history()` liegen im Kern-Adapter und sind in den 225 enthalten.
+- `solidcraft-engine`, Filter `surface_boundary`: 41 bestanden, 0 gescheitert, 0 ignoriert, darunter die beiden Tests dieses PRs. Das volle Testprogramm der Engine passte nicht in den Speicher (Abbruch bei 12,4 GB). Deshalb waren für diesen Lauf 150 andere Testdateien der Engine vorübergehend ausgeblendet. Der geprüfte Code und die 41 Tests waren unverändert, die Ausblendung ist in keinem Commit.
 - Clippy mit `-D warnings`, alle Ziele, für `solidcraft-kernel-solidcore` und `solidcraft-kernel`: ohne Befund.
 - `cargo fmt` für die geänderten Dateien: ohne Befund.
 - `cargo xtask layers`, `app-geometry`, `mesh-decisions`: bestanden.
@@ -50,4 +50,5 @@ Alles auf `c931669e6d`, Linux, Profil `ci`:
 ## Nicht gelaufen
 
 - Clippy für `solidcraft-engine`: Der PR ändert dort nur Tests, sie sind gegenüber `325f7b3f1f` unverändert.
+- Die übrigen Tests von `solidcraft-engine`, das macht die CI.
 - `cargo xtask ci` als Ganzes und der wasm-Build.
