@@ -1872,6 +1872,41 @@ fn rib_path_ends_meet_a_round_wall_only_in_contact() {
     }
 }
 
+/// The ends that run on to a support are part of the drafted wall: it comes out as the wall whose
+/// line is drawn up to the support (#36131).
+#[test]
+fn normal_rib_and_web_draft_ends_that_run_to_a_support() {
+    for command in ["solid.rib", "solid.web"] {
+        let added = |from: i32, to: i32, ends: Value, draft: f64| {
+            let mut s = Session::default();
+            run(&mut s, "solid.box", json!({"length":60,"width":40,"height":25,"corner":[-30,-20,0],"body_name":"Tray"}));
+            run(&mut s, "solid.shell", json!({"thickness":2,"faces":[[0,0,25]]}));
+            run(&mut s, "sketch.create", json!({"plane":"XY","offset":20,"name":"R"}));
+            run(&mut s, "sketch.line", json!({"points":[[from,8],[to,8]],"ids":["l1"]}));
+            run(&mut s, "sketch.finish", json!({}));
+            let before = volume(&mut s);
+            let mut p = json!({"sketch":"R","curves":["l1"],"direction":"normal","thickness":1.5,"draft":draft});
+            p.as_object_mut().unwrap().extend(ends.as_object().unwrap().clone());
+            run(&mut s, command, p);
+            volume(&mut s) - before
+        };
+        let whole = added(-28, 28, json!({}), 2.0);
+        // Each side leans by 18 tan 2° over the wall's 18 mm.
+        let lean = 56.0 * 18.0 * 18.0 * 2.0_f64.to_radians().det_tan();
+        assert!(rel((whole - 56.0 * 1.5 * 18.0).abs(), lean) < 1e-6, "{command}: {whole}");
+        for (from, to, ends) in [
+            (-10, 10, json!({"start_mode":"support","end_mode":"support"})),
+            (10, -10, json!({"start_mode":"support","end_mode":"support"})),
+            (-28, 10, json!({"end_mode":"support"})),
+            (-10, 28, json!({"start_mode":"support"})),
+        ] {
+            let volume = added(from, to, ends.clone(), 2.0);
+            assert!(rel(volume, whole) < 1e-9, "{command} {from} to {to}, {ends}: {volume}, drawn whole {whole}");
+            assert!(rel(added(from, to, ends.clone(), 0.0), 56.0 * 1.5 * 18.0) < 1e-9, "{command} {from} to {to}, {ends}: without draft");
+        }
+    }
+}
+
 /// A rib meets a face that curves across its thickness along both of its faces, not only on its
 /// mid plane (#18261). A tube (outside radius 10, bore 7) stands on a plate; a rib 12 thick on
 /// XZ runs from a line at x = 25 to the tube. On the mid plane the tube is at x = 10, at the
