@@ -2,7 +2,8 @@
 //! solids the wall is built against, and the radius that rounds the top from side to side
 //! ([`cad_geom::wall_top`]), asked of the kernel that holds each body.
 
-use cad_geom::wall_top::{TopEdgeRun, TopLine, full_round_radii, top_edge_lie};
+use cad_geom::vec_geom::Vec3Geom;
+use cad_geom::wall_top::{TopEdgeRun, TopLine, full_round_radii, stretches, top_edge_lie};
 use solidcraft_kernel_api::eval::{CurveEval, RecordEval};
 use solidcraft_kernel_api::record::Vec3;
 
@@ -22,8 +23,8 @@ pub struct TopEdge {
     pub lie: TopEdgeLie,
 }
 
-/// Where a curved edge is looked at, evenly spread between its ends.
-const STATIONS: usize = 32;
+/// The fewest stretches a curved edge is looked at in.
+const STRETCHES: usize = 32;
 
 /// The points at the given places of `edge`, from 0 at its start to 1 at its end.
 fn points_on(wall: &Body, edge: usize, places: impl Iterator<Item = f64>) -> Result<Vec<Vec3>> {
@@ -32,6 +33,27 @@ fn points_on(wall: &Body, edge: usize, places: impl Iterator<Item = f64>) -> Res
     let curve = record_eval().curve(exact.parameters()).map_err(|_| unread())?;
     let [from, to] = exact.interval;
     places.map(|at| curve.point(from + (to - from) * at).ok_or_else(unread)).collect()
+}
+
+/// A point in the middle of each stretch of the curved edge `edge` of `wall` that lies one way to
+/// `solids`: between its ends and every place it meets a face of theirs or leaves one it lies on
+/// ([`Body::curve_meets`]; a solid the kernel cannot tell them of is judged in even stretches). A
+/// stretch no longer than `step` is left out, as on a straight edge.
+fn stations_on(wall: &Body, edge: usize, solids: &[&Body], step: f64) -> Result<Vec<Vec3>> {
+    let unread = || KernelError::Failed("a wall's top edge has no curve to read".into());
+    let exact = wall.edge_exact(edge).ok_or_else(unread)?;
+    let [from, to] = exact.interval;
+    let mut meets = Vec::new();
+    for solid in solids.iter().filter(|b| !b.is_mesh() && !b.is_surface()) {
+        match solid.curve_meets(exact.parameters(), exact.interval) {
+            Ok(met) => meets.extend(met.into_iter().map(|at| (at - from) / (to - from))),
+            Err(e @ KernelError::Stopped(_)) => return Err(e),
+            Err(_) => {}
+        }
+    }
+    let places = stretches(&meets, STRETCHES);
+    let points = points_on(wall, edge, places.iter().flat_map(|&[a, b]| [a, 0.5 * (a + b), b]))?;
+    Ok(points.as_chunks::<3>().0.iter().filter_map(|[a, middle, b]| (a.dist(*b) > step).then_some(*middle)).collect())
 }
 
 /// The edges of `wall` between its faces `sides` and `top`, each with how it lies to `solids`
@@ -56,7 +78,7 @@ pub fn wall_top_edges(wall: &Body, sides: &[usize], top: &[usize], solids: &[&Bo
             let [from, to] = ends.as_slice() else { continue };
             TopEdgeRun::Straight { ends: [*from, *to], normals: [up.value.into(), out.value.into()] }
         } else {
-            let points = points_on(wall, edge, (0..STATIONS).map(|i| (i as f64 + 0.5) / STATIONS as f64))?;
+            let points = stations_on(wall, edge, solids, step)?;
             let asked: Vec<_> = points.iter().flat_map(|&p| [(top, p), (side, p)]).collect();
             let normals = wall.face_normals_at(&asked)?;
             let stations = points.iter().zip(normals.chunks(2)).filter_map(|(&p, n)| match n {

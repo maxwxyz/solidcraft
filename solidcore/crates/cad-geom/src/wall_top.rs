@@ -18,7 +18,7 @@ pub enum TopEdgeRun {
         /// The normals of the top and the side.
         normals: [Vec3; 2],
     },
-    /// Points inside any other edge, each with the normals there.
+    /// A point inside each stretch ([`stretches`]) of any other edge, with the normals there.
     Stations(Vec<(Vec3, [Vec3; 2])>),
 }
 
@@ -33,6 +33,22 @@ pub enum TopEdgeLie {
     PartlyCovered,
     /// Inside a solid from end to end.
     Buried,
+}
+
+/// The stretches of an edge, each from one place to the next, from 0 at its start to 1 at its end:
+/// between the places it meets the solids at (`meets`, in any order), and at least `count`, so that
+/// one it only comes near is seen too.
+#[must_use]
+pub fn stretches(meets: &[f64], count: usize) -> Vec<[f64; 2]> {
+    let mut places: Vec<f64> = (0..=count).map(|i| i as f64 / count as f64).collect();
+    places.extend(meets.iter().copied().filter(|at| *at > 0.0 && *at < 1.0));
+    places.sort_by(f64::total_cmp);
+    places
+        .iter()
+        .zip(places.iter().skip(1))
+        .filter(|(a, b)| a < b)
+        .map(|(a, b)| [*a, *b])
+        .collect()
 }
 
 /// The points that tell how an edge lies at `at`: one in the wall, one over its top and one
@@ -238,6 +254,14 @@ mod tests {
             |p| Ok(p.z <= 0.0),
         );
         assert_eq!(stands, Ok(TopEdgeLie::Covered));
+    }
+
+    #[test]
+    fn an_edge_is_parted_where_it_meets_the_solids_and_evenly() {
+        assert_eq!(stretches(&[], 2), [[0.0, 0.5], [0.5, 1.0]]);
+        let met = [0.75, 0.5, 0.125, 0.75, 1.0, -0.5, 1.5, f64::NAN];
+        let parted = [[0.0, 0.125], [0.125, 0.5], [0.5, 0.75], [0.75, 1.0]];
+        assert_eq!(stretches(&met, 2), parted);
     }
 
     fn line(a: Vec3, b: Vec3, side: Vec3) -> TopLine {

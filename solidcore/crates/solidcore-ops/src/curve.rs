@@ -951,6 +951,64 @@ pub fn closest_point_over(
     })?
 }
 
+/// Where `curve` over `range` (an edge's curve and interval) meets the faces of `body`, as
+/// parameters of the record in order along it: each point it meets one at, and both ends of each
+/// stretch it lies on one, up to that face's own edges. Between two of them, or one of them and an
+/// end, the curve stays inside the body, outside it or on it. The kernel's
+/// [`solidcore::intersect::api_intersectors::curve_face_contacts`], on every kind of curve and
+/// surface; its solves may add UV trim curves to the body, as a ray's do. Empty where they do not
+/// meet.
+///
+/// # Errors
+/// [`Error::Argument`] for a curve the record or the kernel's constructors refuse, or a range that
+/// is not an edge interval of the record; the kernel's status otherwise.
+pub fn meets_body(
+    curve: &Curve,
+    range: [f64; 2],
+    body: &crate::Body,
+    order: &crate::Order,
+) -> Result<Vec<f64>> {
+    if check_curve(curve, &mut Budget::input()).is_err()
+        || check_interval(&range, curve.natural()).is_err()
+    {
+        return Err(Error::Argument);
+    }
+    let record = solidcore_convert::curve(curve).map_err(|_| Error::Argument)?;
+    let points = crate::session::with_body("curve::meets_body", body, |k, b| {
+        let made = match from_parameters(k, &record, range) {
+            Ok(made) => made,
+            Err(SolidError::InvalidInput { .. }) => return Ok(Err(Error::Argument)),
+            Err(e) => return Err(e),
+        };
+        let mut points = Vec::new();
+        for &face in &order.faces {
+            let met =
+                api_intersectors::curve_face_contacts(k, &made.curve, b, face, 0.5 * MEETS_WITHIN)?;
+            for t in met.into_iter().flat_map(|met| met.t) {
+                let p = made.curve.evaluate_point(k, t)?;
+                points.push([p.x, p.y, p.z]);
+            }
+        }
+        Ok(Ok(points))
+    })??;
+    let mut at = Vec::new();
+    for p in points {
+        // The kernel meets the whole curve: a place past the range is nearest one of its ends.
+        let near = closest_point_over(curve, range, p, MEETS_WITHIN)?;
+        at.extend(
+            near.filter(|c| c.distance <= MEETS_WITHIN)
+                .map(|c| c.parameter),
+        );
+    }
+    at.sort_by(f64::total_cmp);
+    at.dedup();
+    Ok(at)
+}
+
+/// How near the curve a place common to it and a body is, in mm: twice the tolerance the two are
+/// met within, that of the kernel's other curve intersectors.
+const MEETS_WITHIN: f64 = 0.002;
+
 /// The middle of `part` over `part_range` (an edge's curve and interval) where that edge runs along
 /// the edge `on` over `on_range`, `None` where it does not: the kernel's
 /// [`solidcore::query::deviation::runs_along`]. The edge's ends, middle and quarter points are
@@ -1618,6 +1676,53 @@ pub fn stretch_cvs(
 #[allow(clippy::disallowed_methods)]
 mod tests {
     use super::*;
+
+    /// A circle of radius 4 about the middle of a box's edge lies on the box's top over half its
+    /// turn, from one end of that edge's middle 8 to the other; its part from 0.25 to a half turn
+    /// comes onto it and ends there. 1 above the top it meets nothing. An upright one of radius 2 with its
+    /// centre 1 below the top crosses the top where sin t = 1 / 2.
+    #[test]
+    fn a_curve_meets_a_body_where_it_comes_onto_a_face_and_leaves_it() {
+        use std::f64::consts::{PI, TAU};
+        let body = crate::make_box([0.0, 0.0, -5.0], [10.0, 10.0, 5.0]).unwrap();
+        let (_, order) = body.to_record().unwrap();
+        let circle = |origin: [f64; 3], x_axis, y_axis, radius| Curve::Circle {
+            frame: solidcore_record::brep::Frame {
+                origin,
+                x_axis,
+                y_axis,
+            },
+            radius,
+        };
+        let (x, y, z) = ([1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]);
+        for (curve, range, wanted) in [
+            (
+                circle([10.0, 5.0, 0.0], x, y, 4.0),
+                [0.0, TAU],
+                vec![0.5 * PI, 1.5 * PI],
+            ),
+            (
+                circle([10.0, 5.0, 0.0], x, y, 4.0),
+                [0.25, PI],
+                vec![0.5 * PI, PI],
+            ),
+            (circle([10.0, 5.0, 1.0], x, y, 4.0), [0.0, TAU], vec![]),
+            (
+                circle([5.0, 5.0, -1.0], x, z, 2.0),
+                [0.0, PI],
+                vec![PI / 6.0, 5.0 * PI / 6.0],
+            ),
+        ] {
+            let mut found = meets_body(&curve, range, &body, &order).unwrap();
+            // (Each face there names the place, within the kernel's tolerance.)
+            found.dedup_by(|a, b| (*a - *b).abs() < 1e-3);
+            let near = |(a, b): (&f64, &f64)| (a - b).abs() < 1e-6;
+            assert!(
+                found.len() == wanted.len() && found.iter().zip(&wanted).all(near),
+                "{curve:?}: {found:?}, not {wanted:?}"
+            );
+        }
+    }
 
     #[test]
     fn iges_closed_direction_ignores_knot_spacing() {

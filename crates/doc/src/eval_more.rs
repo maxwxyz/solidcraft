@@ -876,7 +876,7 @@ fn walls_before_fitting(
     };
     let mut tools = Vec::new();
     for (i, g) in groups.iter().enumerate() {
-        let path = rib_path(st, &ss, g, ends, *extend, *normal && draft.angle != 0.0)?;
+        let path = rib_path(st, &ss, g, ends, *extend, *normal && (draft.angle != 0.0 || draft.top.round.is_some()))?;
         let kept = own.get(i).copied().unwrap_or_default();
         let draft = RibDraft { top: RibTop { kept: kept.rounded, ..top }, ..draft };
         tools.push(if *normal {

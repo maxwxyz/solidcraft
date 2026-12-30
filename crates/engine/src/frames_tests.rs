@@ -1240,6 +1240,42 @@ fn a_root_rib_joins_only_the_part_its_sketch_is_across() {
     assert!((body_volume(&s, "Base block") - 12400.0).abs() < 1e-6 && (body_volume(&s, "Cap block") - BLOCK).abs() < 1e-6);
 }
 
+/// #36671: a wall of its own stands on Cap, shown 40 to the side and 2 up, so its round runs along
+/// the far end of the wall, 10 above. Copies made after Cap is gone have it there too, not along
+/// the end Cap's own place would leave free.
+#[test]
+fn copies_of_a_rib_on_a_moved_part_that_is_gone_keep_its_round_top() {
+    for (copy, params) in [
+        ("solid.mirror", json!({"features": ["Wall"], "plane": {"origin": [0, 40, 0], "normal": [0, 1, 0]}})),
+        ("solid.pattern.rectangular", json!({"features": ["Wall"], "dir1": [0, 1, 0], "count1": 2, "spacing1": 50})),
+    ] {
+        let mut s = two_parts(0.0, [0.0; 3]);
+        run(&mut s, "component.activate", json!({"component": "root"}));
+        run(&mut s, "occurrence.move", json!({"occurrence": "Cap:1", "translate": [40, 0, 2]}));
+        run(&mut s, "sketch.create", json!({"plane": "XY", "offset": 12, "name": "RibSketch"}));
+        run(&mut s, "sketch.line", json!({"points": [[50, 15], [70, 15]], "ids": ["l1"]}));
+        run(&mut s, "sketch.finish", json!({}));
+        run(
+            &mut s,
+            "solid.rib",
+            json!({"sketch": "RibSketch", "curves": ["l1"], "thickness": 4, "direction": "normal", "depth": 10, "flip": true, "operation": "new", "top_radius": 1, "name": "Wall", "body_name": "Rib"}),
+        );
+        run(&mut s, "solid.remove", json!({"bodies": ["Cap block"]}));
+        run(&mut s, copy, params);
+        let state = s.model.state();
+        let walls: Vec<_> = state.bodies.iter().filter(|b| b.name != "Base block").collect();
+        assert_eq!(walls.len(), 2, "{copy}");
+        for wall in walls {
+            let bounds = wall.body.exact_bounds().unwrap();
+            let (y, x) = (bounds.min.y + 0.05, 60.0);
+            let holds = |z: f64| wall.body.classify_point(Vec3::new(x, y, z)).unwrap() != solidcraft_kernel::PointClass::Outside;
+            // A corner of the section 0.05 in from its side and its end: kept sharp below, rounded above.
+            assert!((bounds.min.z - 12.0).abs() < 1e-6 && (bounds.max.z - 22.0).abs() < 1e-6, "{copy} {}: {bounds:?}", wall.name);
+            assert!(holds(12.05) && !holds(21.95), "{copy}: the round of {} is at its other end", wall.name);
+        }
+    }
+}
+
 /// #17655: an open-ended rib stops at the face of a moved body that does not take part, where that
 /// body is shown: Cap, shown beside Base and 2 mm up, is the floor under the part of the wall
 /// that runs past Base's end, not Cap's unmoved place.

@@ -37917,9 +37917,12 @@ fn replay_planned(
             if *new_body {
                 tools_per_placement = 1;
             }
-            // The sides its walls took are the rib's own, as it was built.
+            // The sides its walls took are the rib's own, as it was built: against the bodies there
+            // were then, each where it is shown, one that is gone by now too.
             let own = if more::rib_copies_keep(src) {
-                more::rib_kept(doc, vals, &*targets_as_shown(inputs.before(sources, src)?, src, &["*".to_string()])?, src, direction)?
+                let before = inputs.before(sources, src)?;
+                let _frames = ToolFrames::install(doc, src, before);
+                more::rib_kept(doc, vals, &*targets_as_shown(before, src, &["*".to_string()])?, src, direction)?
             } else {
                 Vec::new()
             };

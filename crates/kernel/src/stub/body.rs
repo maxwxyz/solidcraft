@@ -1035,6 +1035,14 @@ impl Body {
         Box::new(QueriesOf { body: self })
     }
 
+    /// Where `curve` over `range` meets the faces of this body, as its parameters.
+    ///
+    /// # Errors
+    /// Always, in the stub build, which holds no exact faces.
+    pub fn curve_meets(&self, _curve: &solidcraft_kernel_api::record::brep::Curve, _range: [f64; 2]) -> Result<Vec<f64>> {
+        refused("where a curve meets a body")
+    }
+
     /// The faces the ray from `origin` along `direction` meets, nearest first.
     ///
     /// # Errors

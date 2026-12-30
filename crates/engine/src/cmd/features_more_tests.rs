@@ -2488,6 +2488,67 @@ fn a_rib_along_an_arc_has_its_top_rounded_all_along() {
     }
 }
 
+/// #36671: a rib of an older design follows an arc in straight pieces. Given a round, those are
+/// rounded too: the round takes the same share of the wall as of its section, but for the corners
+/// between the pieces, which turn less than 3 degrees.
+#[test]
+fn a_rib_along_an_arc_in_straight_pieces_has_its_top_rounded_too() {
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length": 60, "width": 40, "height": 5, "corner": [0, 0, 0], "body_name": "Plate"}));
+    run(&mut s, "sketch.create", json!({"plane": "XY", "offset": 15, "name": "R"}));
+    run(&mut s, "sketch.arc.center_point", json!({"center": [10, 10], "start": [30, 10], "end": [10, 30], "ids": ["a1"]}));
+    run(&mut s, "sketch.finish", json!({}));
+    run(&mut s, "solid.rib", json!({"sketch": "R", "curves": ["a1"], "thickness": 4, "direction": "normal"}));
+    let wall = |radius: Option<f64>| {
+        let mut doc = solidcraft_doc::Document::clone(&s.doc);
+        let rib = doc.features.iter_mut().find_map(|f| match &mut f.kind {
+            solidcraft_doc::FeatureKind::Rib { whole_curves, top_radius, .. } => Some((whole_curves, top_radius)),
+            _ => None,
+        });
+        let (whole_curves, top_radius) = rib.unwrap();
+        *whole_curves = false;
+        *top_radius = radius.map(|r| r.to_string().into());
+        let mut older = Session::new(doc);
+        assert!(older.model.state().body("Plate").unwrap().body.validity().is_empty());
+        volume(&mut older) - 12000.0
+    };
+    let (sharp, round) = (wall(None), wall(Some(1.0)));
+    // A few straight pieces, so a little less than along the arc itself.
+    let whole = 40.0 * 20.0 * std::f64::consts::FRAC_PI_2;
+    assert!(sharp < whole - 1e-3 && rel(sharp, whole) < 1e-3, "{sharp} beside {whole}");
+    assert!(rel(round, sharp * (1.0 - 2.0 * off(1.0) / 40.0)) < 1e-5, "{round} of {sharp}");
+}
+
+/// #36671: a pin of radius 0.1 that stands on the top of a wall along an arc, over its outer edge,
+/// is seen wherever along the edge it stands: at 11.25 of 32 equal steps, which is one of the places
+/// an edge is looked at anyway, and at 11 and 11.5 between them. One 1 mm higher leaves the edge
+/// free.
+#[test]
+fn a_thin_pin_on_the_top_edge_of_a_wall_along_an_arc_is_seen() {
+    for step in [11.0_f64, 11.25, 11.5] {
+        let (sin, cos) = (step / 32.0 * std::f64::consts::FRAC_PI_2).det_sin_cos();
+        for (gap, free) in [(0.0, false), (1.0, true)] {
+            let mut s = Session::default();
+            run(&mut s, "solid.box", json!({"length": 60, "width": 40, "height": 5, "corner": [0, 0, 0], "body_name": "Plate"}));
+            let base = [10.0 + 22.0 * cos, 10.0 + 22.0 * sin, 15.0 + gap];
+            run(&mut s, "solid.cylinder", json!({"radius": 0.1, "height": 5, "base": base, "operation": "new", "body_name": "Pin"}));
+            run(&mut s, "sketch.create", json!({"plane": "XY", "offset": 15, "name": "R"}));
+            run(&mut s, "sketch.arc.center_point", json!({"center": [10, 10], "start": [30, 10], "end": [10, 30], "ids": ["a1"]}));
+            run(&mut s, "sketch.finish", json!({}));
+            let wall = json!({"sketch": "R", "curves": ["a1"], "thickness": 4, "direction": "normal", "top_radius": 1, "participants": ["*"]});
+            let made = s.execute("solid.rib", &wall);
+            if free {
+                made.unwrap();
+                let expected = 12000.0 + 20.0 * std::f64::consts::FRAC_PI_2 * (40.0 - 2.0 * off(1.0));
+                assert!(rel(body_volume(&s, "Plate"), expected) < 1e-7, "{step}: {}", body_volume(&s, "Plate"));
+            } else {
+                let said = made.unwrap_err().to_string();
+                assert!(said.contains("part of the wall's top edges lies against the part"), "{step}: {said}");
+            }
+        }
+    }
+}
+
 /// #36671: a wall in a direction of its own is 12.5 long along it and 20 wide, and its top lies
 /// across that direction.
 #[test]

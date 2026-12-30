@@ -6159,6 +6159,19 @@ impl Body {
         QueriesOf::new(self).face_hits_by_ray(origin, direction)
     }
 
+    /// Where `curve` over `range` meets the faces of this body, as its parameters in order along
+    /// it: each point it meets one at, and both ends of each stretch it lies on one
+    /// ([`solidcore_ops::curve::meets_body`]).
+    ///
+    /// # Errors
+    /// [`KernelError::Invalid`] for a curve or a range the kernel refuses;
+    /// [`KernelError::Failed`] for a mesh body and the kernel's failure.
+    pub fn curve_meets(&self, curve: &solidcore_record::brep::Curve, range: [f64; 2]) -> Result<Vec<f64>> {
+        let form = self.exact_form("where a curve meets a body")?;
+        let (body, order) = &*form;
+        solidcore_ops::curve::meets_body(curve, range, body, order).map_err(|e| ops_failure("where a curve meets a body", e))
+    }
+
     /// Many rays and points asked of this body in a row, each as [`Body::face_hits_by_ray`] and
     /// [`Body::classify_point`] answer it.
     pub fn queries(&self) -> Box<dyn solidcraft_kernel_api::BodyQueries + '_> {
