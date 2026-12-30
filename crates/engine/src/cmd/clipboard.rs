@@ -674,6 +674,11 @@ fn paste(s: &mut Session, p: &Value) -> Result<Value> {
             }
             author.clone_from(&author_path);
         }
+        // How far a feature copied with this one went; one left behind did not move.
+        let copied_frame = |id: u64| {
+            let old = sketches.iter().find(|(_, mapped)| **mapped == id).map(|(old, _)| old);
+            old.and_then(|old| copied_frames.get(old)).copied().unwrap_or(solidcraft_doc::IDENTITY)
+        };
         if let FeatureKind::Sketch { plane, sketch } = &mut kind {
             if let Some(placement) = external_plane_placement(plane, |id| sketches.values().any(|&copy| copy == id)) {
                 if comp == 0 && f.component != 0 {
@@ -695,14 +700,10 @@ fn paste(s: &mut Session, p: &Value) -> Result<Value> {
             }
             // Construction planes copied earlier in the selection have already been remapped.
             // Their definitions move too, unlike the external sources of sketch links.
-            solidcraft_doc::reframe_plane_placements(plane, if plane_translation.is_some() { frame } else { &m }, |id| {
-                sketches
-                    .iter()
-                    .find(|(_, mapped)| **mapped == id)
-                    .and_then(|(old, _)| copied_frames.get(old))
-                    .copied()
-                    .unwrap_or(solidcraft_doc::IDENTITY)
-            })?;
+            solidcraft_doc::reframe_plane_placements(plane, if plane_translation.is_some() { frame } else { &m }, copied_frame)?;
+        }
+        if let FeatureKind::MeshCut { plane, .. } = &mut kind {
+            solidcraft_doc::reframe_plane_placements(plane, &m, copied_frame)?;
         }
         let anchors = AnchorPaste {
             cmd,

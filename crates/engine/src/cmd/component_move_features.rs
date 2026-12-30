@@ -251,16 +251,16 @@ pub(super) fn move_features(s: &mut Session, p: &Value) -> Result<Value> {
                 *author_path = dest_path.clone();
             }
         };
+        let delta = |id| {
+            s.doc
+                .feature(id)
+                .filter(|_| moving.contains(&id))
+                .map(|old| mat_mul(&to_dest, &s.doc.component_transform(old.component)))
+                .unwrap_or(solidcraft_doc::IDENTITY)
+        };
+        let author_delta = delta(f.id);
         match &mut f.kind {
             FeatureKind::Sketch { plane, sketch } => {
-                let delta = |id| {
-                    s.doc
-                        .feature(id)
-                        .filter(|_| moving.contains(&id))
-                        .map(|old| mat_mul(&to_dest, &s.doc.component_transform(old.component)))
-                        .unwrap_or(solidcraft_doc::IDENTITY)
-                };
-                let author_delta = delta(f.id);
                 if authored_here && dest == 0 {
                     // In the root the links read their sources live, so they follow the joints.
                     if let Some(placement) = external_plane_placement(plane, |id| moving.contains(&id)) {
@@ -276,23 +276,6 @@ pub(super) fn move_features(s: &mut Session, p: &Value) -> Result<Value> {
                     });
                 } else {
                     solidcraft_doc::project::reframe_link_sketch_placements(sketch, &author_delta, delta)?;
-                }
-                solidcraft_doc::reframe_plane_placements(plane, &author_delta, delta)?;
-                if let Some(anchor) = crate::cmd::sketch::face::anchor_mut(plane) {
-                    let moved_body = moved_bodies.contains(&anchor.target.body);
-                    let author_delta = if authored_here {
-                        let old = s.doc.feature(f.id).ok_or_else(|| bad(cmd, "attached sketch no longer exists"))?;
-                        mat_mul(&to_dest, &s.doc.component_transform(old.component))
-                    } else {
-                        solidcraft_doc::IDENTITY
-                    };
-                    let source_delta =
-                        if moved_body { mat_mul(&to_dest, &s.doc.component_transform(anchor.component)) } else { solidcraft_doc::IDENTITY };
-                    anchor.reframe_placement(&author_delta, &source_delta)?;
-                    rewrite(&anchor.target.body, &mut anchor.path, &mut anchor.author_path);
-                    if moved_body {
-                        anchor.component = dest;
-                    }
                 }
             }
             // A body pattern or mirror copies each body where the placement it was picked at
@@ -342,6 +325,21 @@ pub(super) fn move_features(s: &mut Session, p: &Value) -> Result<Value> {
                 }
             }
             _ => {}
+        }
+        // The plane of a sketch or a mesh cut: a construction plane's captured placement and a
+        // face's anchor.
+        if let FeatureKind::Sketch { plane, .. } | FeatureKind::MeshCut { plane, .. } = &mut f.kind {
+            solidcraft_doc::reframe_plane_placements(plane, &author_delta, delta)?;
+            if let Some(anchor) = crate::cmd::sketch::face::anchor_mut(plane) {
+                let moved_body = moved_bodies.contains(&anchor.target.body);
+                let source_delta =
+                    if moved_body { mat_mul(&to_dest, &s.doc.component_transform(anchor.component)) } else { solidcraft_doc::IDENTITY };
+                anchor.reframe_placement(&author_delta, &source_delta)?;
+                rewrite(&anchor.target.body, &mut anchor.path, &mut anchor.author_path);
+                if moved_body {
+                    anchor.component = dest;
+                }
+            }
         }
     }
     let sketches: Vec<_> = doc.features.iter().filter(|f| matches!(f.kind, FeatureKind::Sketch { .. })).map(|f| f.id).collect();

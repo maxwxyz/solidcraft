@@ -524,10 +524,11 @@ cut with flat triangles; a loop inside another one, such as a bore, stays open, 
 openings the mesh already had. The preview shows the loops, the triangles added and how many there
 are, and names the contours that cannot be filled, with why: they end at an opening of the mesh or
 where the cut branches, touch or cross a loop, or run along triangles that face opposite ways. Only
-the triangles the plane crosses are divided. The mesh body itself stays, and the cut is one feature
-in the history whose plane and sides can be edited. A plane that misses the mesh is refused. Scripts
-call `mesh.cut` with `body`, `plane`, and optionally `keep` (`positive`, `negative` or `both`),
-`flip` and `cap`. **Split Body** is for solids.
+the triangles the plane crosses are divided. Each side takes the material and the appearance of the
+mesh body. The mesh body itself stays, and the cut is one feature in the history whose plane and
+sides can be edited. A plane that misses the mesh, or only touches it, is refused. Scripts call
+`mesh.cut` with `body`, `plane`, and optionally `keep` (`positive`, `negative` or `both`), `flip` and
+`cap`. **Split Body** is for solids.
 
 The **Mesh** section also contains **Convert Mesh**, **Insert Mesh**, and **Save As Mesh**.
 To restore the previous Surface toolbar, enable **Use legacy Surface toolbar** in Layout preferences.

@@ -603,14 +603,15 @@ fn cut(s: &mut Session, p: &Value) -> Result<Value> {
         let frames = s.placed_document().body_frames_with_source(&state);
         frames.into_iter().find(|(name, ..)| *name == given).map(|(_, _, _, path, _)| path)
     };
-    // A lone kept negative side is the feature's second body: its name goes there.
+    // A lone kept negative side is the feature's second body: a single name goes there. A list of
+    // two names both sides, the positive one first, whichever is kept.
     let mut named = std::borrow::Cow::Borrowed(p);
     if keep == MeshCutKeep::Negative {
         let mut names = crate::params::string_list(cmd, p, "body_names")?;
         if names.is_empty() {
             names.extend(str_(p, "body_name").map(str::to_owned));
         }
-        if !names.is_empty() {
+        if let [_] = names.as_slice() {
             names.insert(0, String::new());
             let p = named.to_mut();
             p["body_names"] = json!(names);
@@ -630,7 +631,12 @@ fn cut(s: &mut Session, p: &Value) -> Result<Value> {
     } else {
         cut_there(s, p, &named, owner, placed, kind)?
     };
-    cut_reply(s, result)
+    let reply = cut_reply(s, result)?;
+    // Each side looks as the mesh body it was cut from and is made of the same.
+    let sides = ["positive", "negative"].into_iter().filter_map(|side| reply.get(side)?.get("body")?.as_str());
+    let sides: Vec<(String, String)> = sides.map(|side| (side.to_owned(), body.clone())).collect();
+    super::features::carry_looks(s, &sides);
+    Ok(reply)
 }
 
 /// Adds the cut made by `kind` to component `owner`, not the active one, or cuts as the mesh stands
@@ -650,21 +656,15 @@ fn cut_there(
     let active = s.active_component_frame();
     let from = if crate::frames::mapped() { active } else { solidcraft_doc::IDENTITY };
     let given = if on_face { None } else { Some(super::sketch::plane_ref(s, p, cmd)?) };
-    // An origin plane is the active component's, and a construction plane follows its component as
-    // that is placed first: neither says where the plane is for another placement of the mesh.
-    let by_name = match &given {
-        Some(plane @ PlaneRef::Origin { .. }) => Some(plane),
-        Some(plane @ PlaneRef::Construction { .. }) if !one_place => Some(plane),
-        _ => None,
-    };
-    let resolved = match by_name {
-        Some(plane) => {
+    // An origin plane is the active component's.
+    let resolved = match &given {
+        Some(plane @ PlaneRef::Origin { .. }) => {
             let vals = s.doc.evaluation_values();
             let state = s.model.state();
             let plane = s.doc.resolve_plane_in(&vals, plane, 0, s.active_component, Some(state.as_ref())).map_err(|e| bad(cmd, e.to_string()))?;
             Some(solidcraft_doc::map_plane(&active, &plane).ok_or_else(|| bad(cmd, "the active component's placement is singular"))?)
         }
-        None => None,
+        _ => None,
     };
     let saved = (s.active_component, s.active_occurrence_path.take());
     (s.active_component, s.active_occurrence_path) = (owner, path);
@@ -687,6 +687,20 @@ fn cut_there(
                     }
                 }
             }
+            // A construction plane follows its component as that is placed first, which is not where
+            // it is for another placement of the mesh: the place it has there is captured with it, and
+            // the plane stays live.
+            (Some(PlaneRef::Construction { feature, .. }), None) if !one_place => {
+                let source = s.doc.feature(feature.0).map(|f| f.component).ok_or_else(|| bad(cmd, "the construction plane no longer exists"))?;
+                let shown = if source == saved.0 { active } else { s.placed_document().component_transform(source) };
+                let there = solidcraft_doc::mat_mul(&to_owner, &shown);
+                let placement = if source == owner && solidcraft_doc::is_identity(&there) {
+                    None
+                } else {
+                    Some(solidcraft_doc::exact_placement(&there).ok_or_else(|| bad(cmd, "the plane can't be placed there"))?)
+                };
+                PlaneRef::Construction { feature, placement }
+            }
             (Some(plane), None) => plane,
         };
         let mut kind = kind(plane);
@@ -702,8 +716,12 @@ fn cut_there(
     result
 }
 
-/// `mesh.cut`'s reply: the feature's, with what the cut found.
+/// `mesh.cut`'s reply: the feature's, with what the cut found. A failed feature that is kept
+/// (#34504) says why it failed, and found nothing.
 fn cut_reply(s: &Session, mut result: Value) -> Result<Value> {
+    if result.get("error").is_some_and(|error| !error.is_null()) {
+        return Ok(result);
+    }
     let cmd = "mesh.cut";
     let state = s.model.state();
     let feature = result["feature"].as_u64();

@@ -2838,6 +2838,13 @@ fn map_local_with_input(
                     // A plane whose origin has length expressions (#8192) is mapped without
                     // evaluating them: the origin stays expressions, written in the frame.
                     let expressed = v.get("origin").and_then(Value::as_array).is_some_and(|a| a.iter().any(Value::is_string));
+                    // An explicit plane of a mesh cut without an origin is through the world's.
+                    let at_origin = (id == "mesh.cut" && v.get("x_dir").is_some() && v.get("origin").is_none_or(Value::is_null)).then(|| {
+                        let mut plane = v.clone();
+                        plane["origin"] = pt(Vec3::ZERO);
+                        plane
+                    });
+                    let v = at_origin.as_ref().unwrap_or(v);
                     let r = if *kind == HerePlane { if expressed { m.expressed_plane(v) } else { m.plane(v) } } else { m.picks(v, None) };
                     m.here = false;
                     m.f.sketch = keep;

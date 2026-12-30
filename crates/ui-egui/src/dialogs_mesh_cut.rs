@@ -246,7 +246,8 @@ pub(crate) fn body_of(kind: &FeatureKind) -> Option<Sel> {
 /// filled with their ends, and an arrow to the positive side.
 pub(crate) fn draw(app: &SolveApp, painter: &Painter, proj: &crate::viewport::Proj) {
     let Some(found) = app.preview.mesh_cut.as_ref() else { return };
-    if !app.preview.active || !matches!(app.dialog.as_ref().map(|d| &d.kind), Some(Kind::MeshCut { .. })) {
+    // Rolled back while other geometry is picked, the mesh body shows as it is, without the cut.
+    if !app.preview.active || app.preview.rolled_back || !matches!(app.dialog.as_ref().map(|d| &d.kind), Some(Kind::MeshCut { .. })) {
         return;
     }
     let t = solidcraft_theme::Tokens::get();

@@ -9092,6 +9092,11 @@ fn cut_mesh_previews_the_cut_and_makes_the_kept_sides() {
     assert_eq!((found.positive, found.negative), (Some(14), Some(14)));
     assert!(found.rims.iter().all(|rim| rim.closed && rim.points.iter().all(|p| (p.z - 10.0).abs() < 1e-9)));
     assert_eq!(found.facing, [(Vec3::new(5.0, 10.0, 10.0), Vec3::Z)]);
+    // Rolled back for a pick, the mesh body shows as it is: nothing of the cut is drawn over it.
+    assert!(drawn_shapes(&h.app) > 0);
+    h.app.preview.rolled_back = true;
+    assert_eq!(drawn_shapes(&h.app), 0);
+    h.app.preview.rolled_back = false;
     assert!(h.app.preview.replaced.contains(&"Mesh".to_string()), "the mesh body would cover its pieces");
     // Drawn with its summary, in a frame of the window.
     h.frames(2);
@@ -9145,6 +9150,26 @@ fn cut_mesh_previews_the_cut_and_makes_the_kept_sides() {
     assert_eq!(heights(&h).iter().map(|(_, z)| *z).collect::<Vec<_>>(), [30.0, 20.0]);
     let saved = &h.app.session.doc.feature(id).unwrap().kind;
     assert!(matches!(saved, FeatureKind::MeshCut { keep: MeshCutKeep::Negative, flip: true, cap: true, .. }), "{saved:?}");
+}
+
+/// How many shapes Cut Mesh draws over the model.
+fn drawn_shapes(app: &SolveApp) -> usize {
+    let layer = egui::LayerId::new(egui::Order::Middle, egui::Id::unique("cut-mesh-test"));
+    let mut drawn = 0;
+    let ctx = egui::Context::default();
+    ctx.run_ui(Default::default(), |ui| {
+        let painter = ui.ctx().layer_painter(layer);
+        let proj = crate::viewport::Proj {
+            cam: app.cam,
+            vp: app.cam.view_proj(1.0, 100.0),
+            rect: egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(720.0, 720.0)),
+            bounds: None,
+        };
+        crate::dialogs_mesh_cut::draw(app, &painter, &proj);
+        drawn = ui.ctx().graphics(|graphics| graphics.get(layer).map_or(0, |list| list.all_entries().count()));
+    })
+    .drop_without_applying_deltas();
+    drawn
 }
 
 /// The triangles that fill a cut can be thin as a hair: their edges stay on them, where an outline's

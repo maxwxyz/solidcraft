@@ -2360,10 +2360,28 @@ fn late_frame_pieces(
     pieces
 }
 
+/// The sides an edit made a Cut Mesh keep that it did not keep before, each with the mesh body cut.
+/// A side renamed was kept before.
+fn late_mesh_cut_sides(
+    state: &solidcraft_doc::ModelState,
+    before: &solidcraft_doc::ModelState,
+    doc: &solidcraft_doc::Document,
+) -> Vec<(String, String)> {
+    let mut sides = Vec::new();
+    for (id, cut) in state.mesh_cuts.iter().filter(|(id, _)| doc.feature(**id).is_some()) {
+        let was = before.mesh_cuts.get(id);
+        let had = [was.and_then(|was| was.positive.as_ref()), was.and_then(|was| was.negative.as_ref())];
+        for (side, _) in [&cut.positive, &cut.negative].into_iter().zip(had).filter(|(_, had)| had.is_none()) {
+            sides.extend(side.iter().map(|side| (side.clone(), cut.source.clone())));
+        }
+    }
+    sides
+}
+
 /// A piece an edit splits off later (a step moved, a value changed) is made of what its body was,
 /// as a piece of the step that first split it is: it takes the body's physical material and
 /// appearance, unless it has its own. So does a piece of a Frame Member's tube that another tube
-/// now cuts in two (#42976). `before` is the model and `doc` the design before the edit;
+/// now cuts in two (#42976), and a side a Cut Mesh keeps only now. `before` is the model and `doc` the design before the edit;
 /// a step the edit itself added has given its pieces theirs already. True when something was given.
 pub(crate) fn carry_looks_to_late_pieces(s: &mut Session, before: &solidcraft_doc::ModelState, doc: &solidcraft_doc::Document) -> bool {
     let state = s.model.state();
@@ -2385,6 +2403,7 @@ pub(crate) fn carry_looks_to_late_pieces(s: &mut Session, before: &solidcraft_do
     let had = count(before);
     let now = count(&state);
     let mut pieces = late_frame_pieces(s, &state, before, doc);
+    pieces.extend(late_mesh_cut_sides(&state, before, doc));
     if now.is_empty() && pieces.is_empty() {
         return false;
     }
@@ -2406,7 +2425,7 @@ pub(crate) fn carry_looks_to_late_pieces(s: &mut Session, before: &solidcraft_do
 /// Give each new piece a cut or intersect split off a body (`(piece, body)`) that body's
 /// physical material and appearance, so it is still made of what the body was. A piece that
 /// already has its own (kept under its name from before) keeps it.
-fn carry_looks(s: &mut Session, pieces: &[(String, String)]) {
+pub(super) fn carry_looks(s: &mut Session, pieces: &[(String, String)]) {
     let inherited_material = |doc: &solidcraft_doc::Document, from: &str| {
         doc.resolved_body_material(from).filter(|m| *m != solidcraft_doc::DEFAULT_MATERIAL).map(str::to_string)
     };
