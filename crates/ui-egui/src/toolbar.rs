@@ -1039,7 +1039,11 @@ pub(crate) fn run_file_row(app: &mut SolveApp, id: &str) {
         }
         "export_step_options" => {
             let pmi = step_pmi_default(app);
-            export_options(app, "step", crate::dialogs::Kind::StepExport { named_selections: false, pmi, edition: 0, sketch_curves: false });
+            export_options(
+                app,
+                "step",
+                crate::dialogs::Kind::StepExport { named_selections: false, pmi, pmi_form: 0, edition: 0, sketch_curves: false },
+            );
         }
         "export_iges_options" => export_options(app, "igs", crate::dialogs::Kind::IgesExport { sketch_curves: false }),
         "export_iges" => FileAction::Export("igs").run(app),
@@ -1350,6 +1354,10 @@ fn step_pmi_default(app: &SolveApp) -> bool {
 /// The AP242 editions STEP options offers, in its order: the first is what every other export writes.
 const STEP_EDITIONS: [u8; 4] = [1, 2, 3, 4];
 
+/// What STEP options offers to write of each annotation (`pmi_form`), in its order: the first is what
+/// a file has unless something else is chosen.
+const STEP_PMI_FORMS: [&str; 3] = ["both", "data", "drawings"];
+
 /// Opens the options dialog `kind` of an export with extension `ext`, unless a file operation is in
 /// progress.
 fn export_options(app: &mut SolveApp, ext: &'static str, kind: crate::dialogs::Kind) {
@@ -1362,11 +1370,12 @@ fn export_options(app: &mut SolveApp, ext: &'static str, kind: crate::dialogs::K
     app.dialog = Some(crate::dialogs::Dialog::new(kind, Vec::new()));
 }
 
-/// Only SolidCraft's STEP writer supports named faces and GD&T, both in a flat file, a later
+/// Only SolidCraft's STEP writer supports named faces and GD&T (`pmi`, the index into
+/// [`STEP_PMI_FORMS`] of what is written of it), both in a flat file, a later
 /// AP242 `edition` (an index into [`STEP_EDITIONS`]) and the curves of sketches. Leave the user's
 /// usual writer and assembly structure alone when the options are as they start.
-pub(crate) fn export_step(app: &mut SolveApp, named_selections: bool, pmi: bool, edition: usize, sketch_curves: bool) {
-    if !named_selections && !pmi && edition == 0 && !sketch_curves {
+pub(crate) fn export_step(app: &mut SolveApp, named_selections: bool, pmi: Option<usize>, edition: usize, sketch_curves: bool) {
+    if !named_selections && pmi.is_none() && edition == 0 && !sketch_curves {
         return export_as(app, "step", None);
     }
     let name = export_filename(app, "step");
@@ -1382,8 +1391,11 @@ pub(crate) fn export_step(app: &mut SolveApp, named_selections: bool, pmi: bool,
             if named_selections {
                 params["named_selections"] = json!(true);
             }
-            if pmi {
+            if let Some(form) = pmi {
                 params["pmi"] = json!(true);
+                if let Some(form) = STEP_PMI_FORMS.get(form).filter(|_| form > 0) {
+                    params["pmi_form"] = json!(form);
+                }
                 // A flat file of a design with components names the placed bodies it holds.
                 if !named_selections && !app.preferences.export_visible_only && !app.session.doc.occurrences.is_empty() {
                     let world = crate::open_meshing::session_world(&app.session);
@@ -1501,8 +1513,17 @@ pub(crate) fn exported_design(app: &mut SolveApp, path: &str, result: &Value, vi
     if let Some(pmi) = result.get("pmi") {
         let count = |key: &str| pmi.get(key).and_then(Value::as_u64).unwrap_or(0).to_string();
         let (datums, tolerances, dimensions) = (count("datums"), count("tolerances"), count("dimensions"));
+        let (drawings, linked) = (count("drawings"), count("linked"));
         line.push_str(" · ");
-        line.push_str(&tr!(language, "ui.exported_pmi", datums = &datums, tolerances = &tolerances, dimensions = &dimensions));
+        if pmi.get("drawings").is_some() && pmi.get("linked").is_none() {
+            line.push_str(&tr!(language, "ui.exported_pmi_drawings_only", drawings = &drawings));
+        } else {
+            line.push_str(&tr!(language, "ui.exported_pmi", datums = &datums, tolerances = &tolerances, dimensions = &dimensions));
+            if pmi.get("drawings").is_some() {
+                line.push(' ');
+                line.push_str(&tr!(language, "ui.exported_pmi_drawings", drawings = &drawings, linked = &linked));
+            }
+        }
         say_pmi_left_out(app, language, pmi.get("not_written"), &mut line, "ui.pmi_not_written");
     } else if solidcraft_engine::io::is_step_path(path) && has_pmi {
         // Written without it: say so, so nobody sends the file on thinking it is there.

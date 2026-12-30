@@ -11,8 +11,8 @@ use crate::{KernelError, Result};
 
 mod pmi;
 pub use pmi::{
-    PmiDatum, PmiDatumRef, PmiDimension, PmiEdge, PmiFace, PmiFit, PmiItem, PmiMaterial, PmiMeasured, PmiQualifier, PmiSize, PmiTolerance,
-    PmiToleranceKind, PmiVertex, PmiZone, StepPmi,
+    PmiCallout, PmiDatum, PmiDatumRef, PmiDimension, PmiEdge, PmiFace, PmiFit, PmiItem, PmiMarks, PmiMaterial, PmiMeasured, PmiQualifier, PmiShown,
+    PmiSize, PmiTolerance, PmiToleranceKind, PmiVertex, PmiZone, StepPmi,
 };
 
 /// A named, optionally coloured body to export (coordinates in its part's frame, mm).
@@ -170,7 +170,7 @@ pub fn step_export_bodies_with_curves(
     let kept = pmi::edges_named(&records, pmi);
     let written = export_part(bodies, curves, header, face_name, |body, edge| kept.contains(&(body, edge)))?;
     let _span = solidcraft_profile::span("kernel", "step_export_pmi");
-    let text = pmi::write_pmi(&written.text, &records, &written.face_ids, &written.edge_ids, &written.vertex_ids, pmi)?;
+    let text = pmi::write_pmi(&written.text, &records, &written.face_ids, &written.edge_ids, &written.vertex_ids, header.edition, pmi)?;
     Ok(StepExport { text, ..written })
 }
 
@@ -629,7 +629,7 @@ mod tests {
                 ),
                 tolerance(PmiToleranceKind::CircularRunout, "F4", 0.02, PmiZone::Width, None, vec![to("A", None)], vec![face(1, false)]),
             ],
-            dimensions: vec![],
+            ..StepPmi::default()
         }
     }
 
