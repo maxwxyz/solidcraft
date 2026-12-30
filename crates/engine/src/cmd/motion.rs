@@ -51,6 +51,8 @@ mod animation;
 pub(crate) mod associative;
 #[path = "contact_sweep.rs"]
 pub(crate) mod contact_sweep;
+#[path = "linkage.rs"]
+pub(in crate::cmd) mod linkage;
 #[path = "route_check.rs"]
 mod route_check;
 #[path = "routes.rs"]
@@ -2340,16 +2342,35 @@ fn path_world(t: &Session, path: &[u64], cmd: &str) -> Result<Mat> {
 /// the sample where the motion stops short. Returns the points and the answer without them.
 fn sample_trace(s: &Session, p: &Value, cmd: &str) -> Result<(Vec<Vec3>, TraceRun)> {
     let (path, local) = traced_point(s, p, cmd)?;
+    sample_path(s, &path, local, p, false, cmd).map(|sampled| (sampled.points, sampled.run))
+}
+
+/// A point's path as [`sample_path`] took it.
+struct SampledPath {
+    points: Vec<Vec3>,
+    run: TraceRun,
+    /// The values asked for at every sample taken, the last one where the motion stopped.
+    asked: Vec<Vec<(u64, Vec<f64>)>>,
+    /// The sample a driven value stopped at a limit, when asked to stop there.
+    limited_at: Option<usize>,
+    /// The copy, as the motion left it.
+    end: Session,
+}
+
+/// [`sample_trace`] of the point `local` in the occurrence `path`. `to_limit`: it also ends where a
+/// driven value stops at a limit of its joint; without it the point stands still from there on.
+fn sample_path(s: &Session, path: &[u64], local: Vec3, p: &Value, to_limit: bool, cmd: &str) -> Result<SampledPath> {
     let mut t = s.scratch();
     // Traced from where the parts are placed: moves only shown (an exploded view, a move not
     // captured yet) are not where the joints are solved.
     t.clear_pending_moves();
-    let world = |t: &Session| path_world(t, &path, cmd);
+    let world = |t: &Session| path_world(t, path, cmd);
     let (default, given, mut plan) = motion_plan(s, p, cmd)?;
     let n = sample_count(p, default.min(MAX_TRACE), MAX_TRACE, cmd)?;
     let mut points = Vec::new();
     let mut stop = (None, Value::Null, Value::Null);
     let mut unmoved = Vec::new();
+    let (mut asked, mut limited_at) = (Vec::new(), None);
     for k in 0..n {
         if s.stop.is_stopped() {
             return Err(EngineError::Other("the motion trace was stopped".into()));
@@ -2362,8 +2383,15 @@ fn sample_trace(s: &Session, p: &Value, cmd: &str) -> Result<(Vec<Vec3>, TraceRu
             unmoved = unmoved_joints(&t, &sol, &given);
         }
         points.push(solidcraft_doc::apply_point(&world(&t)?, local));
-        if r["stopped_by_loop"].is_object() || r["stopped_by_contact"].is_object() {
+        let stopped = r["stopped_by_loop"].is_object() || r["stopped_by_contact"].is_object();
+        let limited = to_limit && !stopped && linkage::held_short(&t, &want, &given);
+        asked.push(want);
+        if stopped {
             stop = (Some(k), r["stopped_by_loop"].clone(), r["stopped_by_contact"].clone());
+            break;
+        }
+        if limited {
+            limited_at = Some(k);
             break;
         }
     }
@@ -2375,7 +2403,7 @@ fn sample_trace(s: &Session, p: &Value, cmd: &str) -> Result<(Vec<Vec3>, TraceRu
         unmoved.clear();
     }
     let run = TraceRun { occurrence: name, samples: points.len(), stopped_at: stop.0, stopped_by_loop, stopped_by_contact, unmoved };
-    Ok((points, run))
+    Ok(SampledPath { points, run, asked, limited_at, end: t })
 }
 
 /// `samples`, 2…`max`, or `default` without it.
