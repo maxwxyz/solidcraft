@@ -537,9 +537,8 @@ impl TessGpu {
         }
         let (d, queue) = (&self.device, &self.queue);
         let count = word(packed.count)?;
-        // Whole words at a time: byte by byte, a large assembly's upload spent most of its time here.
-        let words = |v: &[u32]| v.iter().map(|x| x.to_le_bytes()).collect::<Vec<[u8; 4]>>().into_flattened();
-        let floats = |v: &[f32]| v.iter().map(|x| x.to_le_bytes()).collect::<Vec<[u8; 4]>>().into_flattened();
+        let words = |v: &[u32]| v.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>();
+        let floats = |v: &[f32]| v.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>();
         let params = tess_buffer::<[u32; 4]>(d, queue, "tess params", words(&[count, 0, 0, 0]), wgpu::BufferUsages::UNIFORM)?;
         let surfaces = tess_buffer::<[u32; SURFACE_WORDS]>(d, queue, "tess surfaces", words(&packed.surfaces), wgpu::BufferUsages::STORAGE)?;
         let data = tess_buffer::<f32>(d, queue, "tess data", floats(&packed.data), wgpu::BufferUsages::STORAGE)?;

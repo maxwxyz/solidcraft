@@ -363,9 +363,6 @@ impl JsonSchema for InsidePlane {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct CreateKeys {
-    /// Optional local origin, axis alignment, offsets and rotations on the support.
-    #[serde(default)]
-    pub attachment: Option<super::construct::AttachmentParams>,
     /// Open Model view to edit in; defaults to the focused or most recent Model view.
     #[serde(default)]
     #[schemars(range(min = 1, max = 9007199254740992_u64))]
@@ -464,7 +461,7 @@ impl<'de> Deserialize<'de> for CreateParams {
         if !face && let Some(keys) = value.as_object_mut() {
             keys.remove("project_edges");
         }
-        super::path_de::deserialize_value(&value).map(CreateParams).map_err(|e| D::Error::custom(located(&e)))
+        serde_path_to_error::deserialize(&value).map(CreateParams).map_err(|e| D::Error::custom(located(&e)))
     }
 }
 
@@ -1088,7 +1085,7 @@ impl<'de> Deserialize<'de> for DimensionTextParams {
         {
             keys.remove("at");
         }
-        super::path_de::deserialize_value(&value).map(DimensionTextParams).map_err(|e| D::Error::custom(located(&e)))
+        serde_path_to_error::deserialize(&value).map(DimensionTextParams).map_err(|e| D::Error::custom(located(&e)))
     }
 }
 

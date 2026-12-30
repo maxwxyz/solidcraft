@@ -169,7 +169,6 @@ pub fn section_measure(body: &Body, plane: &Plane, tolerance: f64) -> Result<Vec
                 centroid: r.centroid,
                 centroid_bound: r.centroid_bound,
                 holes: r.holes,
-                region: r.region,
             })
             .collect())
     })

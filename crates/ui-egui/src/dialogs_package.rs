@@ -59,9 +59,7 @@ pub fn run(app: &mut SolveApp, f: &Package) -> Result<(), String> {
     let name = format!("{}.{}", app.session.save_as_name(), solidcraft_engine::io::DESIGN_EXT);
     app.pick_save(&name, &[solidcraft_engine::io::DESIGN_EXT], move |app, path| {
         let Some(path) = path else { return };
-        if let Ok(r) = app.run("file.package", params(&form, &path))
-            && !crate::file_load::waits_for_rebuild(&r)
-        {
+        if let Ok(r) = app.run("file.package", params(&form, &path)) {
             report(app, &path, &r);
         }
     });

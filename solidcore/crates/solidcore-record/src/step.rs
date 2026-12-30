@@ -11,7 +11,6 @@ pub mod product;
 pub mod protocol;
 pub mod read;
 mod short_names;
-pub mod uncertainty;
 pub mod units;
 
 pub use model::Model;

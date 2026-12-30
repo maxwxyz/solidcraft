@@ -7,7 +7,6 @@
 pub mod apart;
 mod apart_across;
 pub mod api_brep;
-pub mod band_pieces;
 pub mod edge_history;
 mod gathered;
 pub mod merge;

@@ -4,7 +4,6 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::schema::surface_analysis::{ZebraLight, ZebraPattern};
 use crate::{Session, SurfaceAnalysis};
 
 /// Stable identity of an effect slot, retained when its analysis is replaced.
@@ -36,12 +35,6 @@ pub enum StatusKind {
 pub enum StatusSetting {
     Zebra {
         stripes: f64,
-        /// Left out for the reflection.
-        #[serde(default, skip_serializing_if = "ZebraPattern::is_reflection")]
-        pattern: ZebraPattern,
-        /// The light of the isophotes.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        light: Option<ZebraLight>,
     },
     Draft {
         /// Normalised pull direction.
@@ -240,10 +233,7 @@ impl Session {
         let analysis = self
             .analysis
             .map(|a| match a {
-                SurfaceAnalysis::Zebra { stripes, light } => {
-                    let (pattern, light) = ZebraLight::shown(light);
-                    ("inspect.zebra", StatusSetting::Zebra { stripes, pattern, light }, false)
-                }
+                SurfaceAnalysis::Zebra { stripes } => ("inspect.zebra", StatusSetting::Zebra { stripes }, false),
                 SurfaceAnalysis::Draft { pull, angle } => ("inspect.draft", StatusSetting::Draft { pull: pull.into(), angle_deg: angle }, true),
                 SurfaceAnalysis::Overhang { direction, angle, angle_tolerance_deg } => {
                     ("inspect.overhang", StatusSetting::Overhang { direction: direction.into(), angle_deg: angle, angle_tolerance_deg }, true)

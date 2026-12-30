@@ -6,13 +6,12 @@
 //!
 //! | Rust                        | Fork                  |
 //! |-----------------------------|-----------------------|
-//! | `region_sides`, `RegionSides::is_cavity` (crate) | `sm_IsCavityRegion` |
+//! | `is_cavity_region` (crate)  | `sm_IsCavityRegion`   |
 //!
-//! Deviations: a shell asks only when the merge left two or more finite regions (with one
-//! there is nothing to select); the inset of a whole solid asks with one too, as that one can
-//! be the body turned inside out (`RegionSides::turned`, solidcraft#39494). The body's
-//! `BrepPointSolve` runs on one point-solve cache of the body made by the caller (`p1`'s
-//! original-body solve, as `RemoveExcessFaces` uses it);
+//! Deviations: `do_extended_offset` asks only when the merge left two or more finite
+//! regions (with one there is nothing to select). The body's `BrepPointSolve` runs on
+//! one point-solve cache of the body made by the caller (`p1`'s original-body solve, as
+//! `RemoveExcessFaces` uses it);
 //! a failed internal point, point solve or normal skips the face as the fork does, but an
 //! unported dependency still propagates. No recursion.
 //!
@@ -49,65 +48,25 @@ use crate::topology::{Brep, BrepId, EdgeId, EdgeuseId, FaceId, RegionId};
 
 const OP: &str = "offset::offset_executive::cavity::is_cavity_region";
 
-/// How far `point` is from the body's boundary: the body's nearest point (`BrepPointSolve`,
-/// minimize, a single answer, at the body's tolerance); infinite where none answers.
-fn off_body(
+/// Whether the body's boundary lies within `hit` of `point` (`sOnBody`): the body's
+/// nearest point (`BrepPointSolve`, minimize, a single answer, at the body's tolerance).
+fn on_body(
     kernel: &Kernel,
     body: &mut Brep,
     cache: &(BrepCache, OriginalKeys),
     point: Point3,
-) -> Result<f64> {
+    hit: f64,
+) -> Result<bool> {
     let solutions = solve_original_brep_point(kernel, body, &cache.0, &cache.1, point)?;
     Ok(solutions
         .as_slice()
         .first()
-        .map_or(f64::INFINITY, |s| s.start.solution_value))
+        .is_some_and(|s| s.start.solution_value <= hit))
 }
 
-/// Where the body's faces lie from the faces of a finite region of an inset's merged offset:
-/// how many of the region's faces are each way ([`region_sides`]).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(super) struct RegionSides {
-    /// Faces with the body's boundary the wall behind them (`lBehind`).
-    behind: usize,
-    /// Faces with the body's boundary the wall ahead of them (`lAhead`).
-    ahead: usize,
-    /// (not upstream, solidcraft#39494) Faces that show the region is turned inside out
-    /// ([`RegionSides::turned`]).
-    turned: usize,
-}
-
-impl RegionSides {
-    /// Whether the region is cavity: a body's face behind some face of it, and none ahead.
-    pub(super) const fn is_cavity(self) -> bool {
-        self.behind > 0 && self.ahead == 0
-    }
-
-    /// (not upstream, solidcraft#39494) Whether the region is no part of the inset of a whole
-    /// solid (every face offset, none open): where the body is thinner than two walls the
-    /// offsets of its two sides pass through each other, and the merge closes the region
-    /// between them, turned inside out.
-    ///
-    /// Why a turned face is never a right inset's: every point of the inset is at least the wall
-    /// from the body's boundary. Let `p` be on a face of the region, `n` the normal there into
-    /// the region, and the boundary's point `q = p + n wall` ahead of it. The region's points
-    /// `p + n s` just past the face are then `wall - s` from `q`: nearer than the wall. Nor can
-    /// `p` lie on the boundary itself, where the wall is as long as the body is thick. The
-    /// boundary behind the face, where a right face has it, is weighed against the one ahead: a
-    /// body thicker than two walls by less than the hit distance has both within it, and its
-    /// inset, however thin, has the nearer one behind.
-    ///
-    /// With an open face this does not hold (the cavity reaches the opening, which can be the
-    /// wall ahead of the floor), so a shell does not ask.
-    pub(super) const fn turned(self) -> bool {
-        self.turned > 0
-    }
-}
-
-/// `sm_IsCavityRegion` (fork): how the body's faces lie from those of finite region `region` of
-/// the merged offset `result`, which tells whether it is cavity ([`RegionSides::is_cavity`]).
-/// A face of the cavity is the offset of a face of `body`, `wall` from it, and the
-/// body's face lies behind it: from a point inside the face, `wall`
+/// `sm_IsCavityRegion` (fork): whether finite region `region` of the merged offset
+/// `result` is cavity. A face of the cavity is the offset of a face of `body`, `wall`
+/// from it, and the body's face lies behind it: from a point inside the face, `wall`
 /// back along the normal of the face use that bounds the region (which points into it)
 /// reaches the body's boundary. A region the merge closes where two faces' offsets cross
 /// has no such face: its faces lie on the body's own faces, or with nothing `wall`
@@ -120,22 +79,24 @@ impl RegionSides {
 ///
 /// Those of the body's point solve (SER), a face's surface point solve and normal (SER),
 /// and unported dependencies of the internal point.
-pub(super) fn region_sides(
+pub(super) fn is_cavity_region(
     kernel: &Kernel,
     body: &mut Brep,
     cache: &(BrepCache, OriginalKeys),
     result: &mut Brep,
     region: RegionId,
     wall: f64,
-) -> Result<RegionSides> {
+) -> Result<bool> {
     let previous = body.editing_enabled();
     body.set_editing_enabled(false);
     let status = count_behind_ahead(kernel, body, cache, result, region, wall);
     body.set_editing_enabled(previous);
-    status
+    let (behind, ahead) = status?;
+    Ok(behind > 0 && ahead == 0)
 }
 
-/// The counts of [`region_sides`] (`lBehind`, `lAhead`), the body's editing disabled.
+/// The counts of the region's faces with the body's face `wall` behind them and ahead
+/// of them (`lBehind`, `lAhead`).
 fn count_behind_ahead(
     kernel: &Kernel,
     body: &mut Brep,
@@ -143,14 +104,14 @@ fn count_behind_ahead(
     result: &mut Brep,
     region: RegionId,
     wall: f64,
-) -> Result<RegionSides> {
+) -> Result<(usize, usize)> {
     let hit = 10.0 * body.tolerance();
-    let mut sides = RegionSides::default();
+    let mut behind = 0_usize;
+    let mut ahead = 0_usize;
     let shells = result.region(region)?.get_shells(None, |_, _| Ok(false))?;
     for shell in shells {
         let faceuses = result.shell(shell)?.get_faceuses()?;
         for fu in faceuses {
-            kernel.check_cancelled(OP)?;
             let Some(f) = result.faceuse(fu)?.face else {
                 continue;
             };
@@ -196,29 +157,21 @@ fn count_behind_ahead(
             if eu::faceuse_orientation(result, fu)? != OrientType::Same {
                 normal *= -1.0;
             }
-            let off = off_body(kernel, body, cache, point)?;
-            if off <= hit {
-                // an open face's copy, or a face on the body's own: with no face open, one the
-                // wall carried right through the body
-                if off + hit < wall {
-                    sides.turned += 1;
-                }
+            if on_body(kernel, body, cache, point, hit)? {
+                // an open face's copy, or a face on the body's own
                 continue;
             }
-            let behind = off_body(kernel, body, cache, point - normal * wall)?;
-            let ahead = off_body(kernel, body, cache, point + normal * wall)?;
-            if behind <= hit {
-                sides.behind += 1;
+            let is_behind = on_body(kernel, body, cache, point - normal * wall, hit)?;
+            let is_ahead = on_body(kernel, body, cache, point + normal * wall, hit)?;
+            if is_behind {
+                behind += 1;
             }
-            if ahead <= hit {
-                sides.ahead += 1;
-                if ahead < behind {
-                    sides.turned += 1;
-                }
+            if is_ahead {
+                ahead += 1;
             }
         }
     }
-    Ok(sides)
+    Ok((behind, ahead))
 }
 
 /// (not upstream, solidcraft#32440) The grid each wall gives points from in

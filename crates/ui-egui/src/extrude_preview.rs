@@ -60,7 +60,7 @@ impl StraightPreview {
             }
         }
         if app.session.doc.units != "mm"
-            || ["distance2", "start_offset", "from", "to", "to_offset", "to2", "to_offset2", "through_all2", "thin", "to_next", "profile_offset"]
+            || ["distance2", "start_offset", "from", "to", "to_offset", "to2", "to_offset2", "through_all2", "thin", "to_next"]
                 .iter()
                 .any(|key| params.get(*key).is_some())
             || params.get("through_all").and_then(Value::as_bool) == Some(true)
@@ -186,7 +186,6 @@ impl StraightPreview {
             error: crate::preview::extrusion_target_error(&app.session, commands, &app.session.model.state()),
             refused: None,
             warning: None,
-            sealed: Vec::new(),
             hole_past_body: None,
             bounds,
             layer: None,

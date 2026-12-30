@@ -46,8 +46,6 @@
 pub mod assembly_stability;
 #[doc(hidden)]
 pub mod check;
-#[doc(hidden)]
-pub mod path_de;
 #[cfg_attr(target_arch = "wasm32", path = "record_wasm.rs")]
 mod record;
 #[doc(hidden)]
@@ -59,8 +57,6 @@ pub(crate) mod tests;
 // The contracts, by command file.
 pub mod align;
 pub mod annotation;
-pub mod annotation_audit;
-pub mod annotation_review;
 pub mod annotation_zone;
 pub mod annotation_zone_check;
 pub mod appearance;
@@ -119,7 +115,6 @@ pub mod edit;
 pub mod edit_face;
 pub mod end_cap;
 pub mod end_plate;
-pub mod export_parts;
 pub mod export_stamp;
 pub mod face_dxf;
 pub mod face_edits;
@@ -156,7 +151,6 @@ pub mod markups;
 pub mod mass_properties;
 pub mod material_properties;
 pub mod materials;
-pub mod measurements;
 pub mod mesh;
 pub mod metadata;
 pub mod model_select;

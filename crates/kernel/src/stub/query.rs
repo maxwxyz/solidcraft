@@ -5,10 +5,8 @@
 //! [`super::unanswered`]. What the record itself says (whether an edge is a line) is read as the
 //! solidcore build reads it.
 
-use std::borrow::Cow;
-
 use solidcraft_kernel_api::record::Vec3;
-use solidcraft_kernel_api::record::brep::{Brep, Curve};
+use solidcraft_kernel_api::record::brep::Brep;
 
 pub use solidcraft_kernel_api::query::{AxialExtent, OutlineStretch, QueryRefused, SurfacePoint};
 
@@ -81,12 +79,6 @@ impl<'a> Query<'a> {
     #[must_use]
     pub fn edge_interval(&self, _e: usize) -> Option<[f64; 2]> {
         None
-    }
-
-    /// The curve edge `e`'s parameter is on: its record's.
-    #[must_use]
-    pub fn edge_parameters(&self, e: usize) -> Option<Cow<'a, Curve>> {
-        self.record.edges.get(e).map(|x| Cow::Borrowed(x.parameters()))
     }
 
     /// The faces edge `e` bounds: counted, since the stub reads no topology.

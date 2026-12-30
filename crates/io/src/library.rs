@@ -530,27 +530,27 @@ impl Seen {
 /// The reads a scan makes. A library place follows the network rules a design's links follow:
 /// each path is checked before anything on the disk or the network is asked.
 mod checked {
-    use crate::vfs::{self, check_named_path};
+    use crate::vfs::{self, check_design_path};
     use std::io::Result;
 
     pub(super) fn dirs_in(dir: &str, max: usize) -> Result<Vec<String>> {
-        check_named_path(dir)?;
+        check_design_path(dir, None)?;
         vfs::dirs_in(dir, max)
     }
     pub(super) fn files_in(dir: &str, max: usize) -> Result<Vec<String>> {
-        check_named_path(dir)?;
+        check_design_path(dir, None)?;
         vfs::files_in(dir, max)
     }
     pub(super) fn stamped_files_in(dir: &str, max: usize) -> Result<Vec<vfs::Stamped>> {
-        check_named_path(dir)?;
+        check_design_path(dir, None)?;
         vfs::stamped_files_in(dir, max)
     }
     pub(super) fn len(path: &str) -> Result<u64> {
-        check_named_path(path)?;
+        check_design_path(path, None)?;
         vfs::len(path)
     }
     pub(super) fn read(path: &str, max: usize) -> Result<Vec<u8>> {
-        check_named_path(path)?;
+        check_design_path(path, None)?;
         vfs::read(path, max)
     }
 }

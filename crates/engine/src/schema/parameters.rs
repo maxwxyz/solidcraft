@@ -397,10 +397,7 @@ pub struct ParamChangeKeys {
     pub value: Option<Value>,
     /// The unit: a unit expressions know (`mm`, `in`, `deg`, `kg`, `mm³`, `m²`…; each is listed in
     /// docs/book/src/guide/parameters.md), `""` (no unit) or `text`. Default: the parameter's own,
-    /// or for a new one its value's kind's unit, a length in the design's units. A sketch
-    /// dimension keeps the one given, as a user parameter does. A feature's size has no unit of its
-    /// own: a plain number is read in the one given, and another expression that would change with
-    /// it is refused.
+    /// or for a new one its value's kind's unit, a length in the design's units.
     #[serde(default, deserialize_with = "unit_text")]
     pub unit: Option<String>,
     /// A note to show with the parameter.
@@ -523,7 +520,7 @@ impl<'de> Deserialize<'de> for ParamChangeParams {
                 keys.remove("value");
             }
         }
-        super::path_de::deserialize_value(&value).map(ParamChangeParams).map_err(|e| D::Error::custom(located(&e)))
+        serde_path_to_error::deserialize(&value).map(ParamChangeParams).map_err(|e| D::Error::custom(located(&e)))
     }
 }
 
@@ -745,7 +742,7 @@ impl<'de> Deserialize<'de> for ParamListParams {
         if let Some(keys) = value.as_object_mut().filter(|o| o.get("favorites") == Some(&Value::Bool(true))) {
             keys.remove("filter");
         }
-        super::path_de::deserialize_value(&value).map(ParamListParams).map_err(|e| D::Error::custom(located(&e)))
+        serde_path_to_error::deserialize(&value).map(ParamListParams).map_err(|e| D::Error::custom(located(&e)))
     }
 }
 
@@ -1130,7 +1127,7 @@ impl<'de> Deserialize<'de> for ParamImportParams {
                 _ => {}
             }
         }
-        super::path_de::deserialize_value(&value).map(ParamImportParams).map_err(|e| D::Error::custom(located(&e)))
+        serde_path_to_error::deserialize(&value).map(ParamImportParams).map_err(|e| D::Error::custom(located(&e)))
     }
 }
 
@@ -1237,7 +1234,7 @@ impl<'de> Deserialize<'de> for ExprEvaluateParams {
         {
             keys.remove("kind");
         }
-        super::path_de::deserialize_value(&value).map(ExprEvaluateParams).map_err(|e| D::Error::custom(located(&e)))
+        serde_path_to_error::deserialize(&value).map(ExprEvaluateParams).map_err(|e| D::Error::custom(located(&e)))
     }
 }
 

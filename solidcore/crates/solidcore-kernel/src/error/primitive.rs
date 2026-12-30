@@ -556,8 +556,6 @@ impl PrimitiveFailure {
 }
 
 impl core::fmt::Display for PrimitiveFailure {
-    #[cold]
-    #[inline(never)]
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             Self::AnalyticSweepRefused(refusal) => refusal.fmt(f),
@@ -735,8 +733,6 @@ impl crate::SolidError {
     /// `failure`.
     #[must_use]
     #[track_caller]
-    #[cold]
-    #[inline(never)]
     pub(crate) fn primitive(operation: &'static str, failure: PrimitiveFailure) -> Self {
         Failure::new(operation, failure).into_error()
     }
@@ -747,8 +743,6 @@ impl crate::SolidError {
     /// why that is the kernel's fault.
     #[must_use]
     #[track_caller]
-    #[cold]
-    #[inline(never)]
     pub(crate) fn primitive_broken_link(operation: &'static str, why: &'static str) -> Self {
         Failure::new(operation, PrimitiveFailure::Defect { why })
             .with_status(SM_ERR_NULL_POINTER)

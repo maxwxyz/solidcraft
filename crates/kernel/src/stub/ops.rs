@@ -893,6 +893,15 @@ pub fn canonical_revolve_axis(_plane: &Plane, _region: &Region2, _axis_origin: V
     refused("canonical revolve axis")
 }
 
+/// The axis a chain of curves turns about, pointed so that a positive angle follows the sketch
+/// normal.
+///
+/// # Errors
+/// Always, in the stub build.
+pub fn revolve_sheet_axis(_plane: &Plane, _chain: &[Seg2], _axis_origin: Vec2, _axis_dir: Vec2) -> Result<Vec3> {
+    refused("canonical revolve axis")
+}
+
 /// Where the line along `sketch`'s normal through `point` meets `plane`, as a level along that
 /// normal (`solidcore_ops::prism::level_on_plane`).
 ///
@@ -1328,27 +1337,6 @@ pub fn project_onto_face(
     refused("project onto face")
 }
 
-/// The path spans `path` projected along `direction` onto the face of `body` at `face_at`.
-///
-/// # Errors
-/// Always, in the stub build.
-pub fn project_path_onto_face(
-    _body: &Body,
-    _face_at: Vec3,
-    _path: &[PathSeg],
-    _direction: Vec3,
-) -> Result<Vec<(solidcraft_kernel_api::record::brep::Curve, [f64; 2])>> {
-    refused("project onto face")
-}
-
-/// The path spans `path` dropped onto the face of `body` at `face_at` along its normal.
-///
-/// # Errors
-/// Always, in the stub build.
-pub fn drop_path_onto_face(_body: &Body, _face_at: Vec3, _path: &[PathSeg]) -> Result<Vec<(solidcraft_kernel_api::record::brep::Curve, [f64; 2])>> {
-    refused("drop onto face")
-}
-
 /// One piece of a projection onto a face and its continuation past the face's edges, as the
 /// solidcore build's `PastFace`.
 #[derive(Debug, Clone, PartialEq)]
@@ -1361,11 +1349,11 @@ pub struct PastFace {
     pub cut: bool,
 }
 
-/// [`project_path_onto_face`] with each piece continued past the face's edges.
+/// [`project_onto_face`] with each piece continued past the face's edges.
 ///
 /// # Errors
 /// Always, in the stub build.
-pub fn project_past_face(_body: &Body, _face_at: Vec3, _path: &[PathSeg], _direction: Vec3) -> Result<Vec<PastFace>> {
+pub fn project_past_face(_body: &Body, _face_at: Vec3, _plane: &Plane, _segs: &[Seg2], _direction: Vec3) -> Result<Vec<PastFace>> {
     refused("project past face")
 }
 
@@ -1408,7 +1396,7 @@ pub struct Turning {
 ///
 /// # Errors
 /// Always, in the stub build.
-pub fn project_onto_face_with_turns(_body: &Body, _face_at: Vec3, _path: &[PathSeg], _direction: Vec3) -> Result<Vec<Turning>> {
+pub fn project_onto_face_with_turns(_body: &Body, _face_at: Vec3, _plane: &Plane, _segs: &[Seg2], _direction: Vec3) -> Result<Vec<Turning>> {
     refused("project onto face with turns")
 }
 
@@ -1673,25 +1661,6 @@ pub fn replace_matched_face(_base: &Body, _face: usize, _skin: &Body, _cut: bool
 /// # Errors
 /// Always, in the stub build.
 pub fn mutual_trim(_a: &Body, _b: &Body, _keep_a: TrimKeep, _keep_b: TrimKeep, _extend: bool) -> Result<(Body, Body)> {
-    refused("mutual trim")
-}
-
-/// Result of [`mutual_trim_extending_first`].
-pub type SecondTrim = solidcraft_kernel_api::op_values::SecondTrim<Body>;
-
-/// As [`mutual_trim_noted`], except `b` is extended only within `max_second_gap`.
-///
-/// # Errors
-/// Always, in the stub build.
-pub fn mutual_trim_extending_first(
-    _a: &Body,
-    _b: &Body,
-    _keep_a: TrimKeep,
-    _keep_b: TrimKeep,
-    _extend_a: bool,
-    _max_second_gap: f64,
-    _sides: ShortSides,
-) -> Result<SecondTrim> {
     refused("mutual trim")
 }
 
@@ -1973,14 +1942,6 @@ pub fn rounded_parts(_body: &Body, _a: Vec3, _b: Vec3) -> Result<(Body, Vec<Body
     refused("rounded parts")
 }
 
-/// Whether the rounds of `rounded` land on `real_faces`.
-///
-/// # Errors
-/// Always, in the stub build.
-pub fn rounded_parts_land_on_faces(_rounded: &Body, _a: Vec3, _b: Vec3, _extended_faces: &Body, _real_faces: &Body) -> Result<bool> {
-    refused("rounded parts")
-}
-
 /// Form a symmetric wall by joining two one-sided half walls. Require the join
 /// to keep both offset skins whole and remove the common source skin.
 ///
@@ -2069,14 +2030,6 @@ pub fn shell_with_walls(_b: &Body, _open: &[Vec3], _thickness: f64) -> Result<(B
     refused("shell")
 }
 
-/// The body hollowed with walls grown out of its faces, open at the faces nearest `open`.
-///
-/// # Errors
-/// Always, in the stub build.
-pub fn shell_outward(_b: &Body, _open: &[Vec3], _thickness: f64) -> Result<Option<(Body, Vec<crate::ThickWall>)>> {
-    refused("shell")
-}
-
 /// The isoparametric curves of face `face` of `body` for Isocurve Analysis, `count` each way.
 ///
 /// # Errors
@@ -2112,6 +2065,26 @@ pub fn ruled_surface_noted(
     _handles: &[Option<Vec<Vec3>>],
 ) -> Result<(Body, Vec<crate::RuledNote>)> {
     refused("ruled surface")
+}
+
+/// How a ruled surface leaves the first picked edge, for a handle.
+///
+/// # Errors
+/// Always, in the stub build.
+pub fn ruling_frame(
+    _body: &Body,
+    _at: &[Vec3],
+    _r: &solidcraft_kernel_api::op_values::Ruled,
+) -> Result<solidcraft_kernel_api::op_values::RulingFrame> {
+    refused("ruled surface")
+}
+
+/// How an extension leaves the picked edge, for a handle.
+///
+/// # Errors
+/// Always, in the stub build.
+pub fn extension_frame(_body: &Body, _at: Vec3, _angle: Option<f64>) -> Result<solidcraft_kernel_api::op_values::RulingFrame> {
+    refused("extend surface")
 }
 
 /// How far an extension goes, over the stub's body.
@@ -2211,6 +2184,21 @@ pub fn offset_on_face_to(
     _tolerance: f64,
     _flip: bool,
 ) -> Result<solidcraft_kernel_api::op_values::FaceOffset> {
+    refused("offset on face")
+}
+
+/// Where [`offset_on_face_to`] offsets to, for a handle.
+///
+/// # Errors
+/// Always, in the stub build.
+pub fn offset_on_face_way(
+    _body: &Body,
+    _face: usize,
+    _from: solidcraft_kernel_api::op_values::OffsetFrom<'_>,
+    _distance: f64,
+    _toward: impl Into<solidcraft_kernel_api::op_values::OffsetToward>,
+    _flip: bool,
+) -> Result<(Vec3, Vec3)> {
     refused("offset on face")
 }
 

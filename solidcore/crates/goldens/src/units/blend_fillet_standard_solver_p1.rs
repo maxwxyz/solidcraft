@@ -743,7 +743,6 @@ fn vr_of(k: &Kernel, s: &VrIn) -> Result<VariableRadiusFs, HarnessError> {
         law,
         law_orientation: s.orient,
         law_interval,
-        ratio: None,
     })
 }
 

@@ -437,9 +437,7 @@ fn largest_law_radius(vr: &mut VariableRadiusFs, stretch: &Extent1d, radius: f64
             }) => continue,
             Err(e) => return Err(e),
         };
-        // (a chamfer's other offset, where that follows its own law)
-        let ([w0, w1], _) = vr.offset_weights(t)?;
-        largest = smos_max(largest, r.abs() * smos_max(w0.abs(), w1.abs()));
+        largest = smos_max(largest, r.abs());
     }
     Ok(largest)
 }

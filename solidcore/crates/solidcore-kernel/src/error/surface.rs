@@ -1033,8 +1033,6 @@ impl SurfaceFailure {
 }
 
 impl core::fmt::Display for SurfaceFailure {
-    #[cold]
-    #[inline(never)]
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             Self::AltCachesFull => {
@@ -1397,8 +1395,6 @@ impl core::fmt::Display for SurfaceFailure {
 impl crate::SolidError {
     /// [`crate::SolidError::Failed`] for a surface routine that fails with `failure`.
     #[must_use]
-    #[cold]
-    #[inline(never)]
     pub fn surface(operation: &'static str, failure: SurfaceFailure) -> Self {
         Failure::new(operation, failure).into_error()
     }
@@ -1407,8 +1403,6 @@ impl crate::SolidError {
     /// is still missing after `made`, the result of the call that was to make it: its
     /// error, when it failed, is the cause.
     #[must_use]
-    #[cold]
-    #[inline(never)]
     pub(crate) fn surface_nurb_not_made(
         operation: &'static str,
         status: i32,

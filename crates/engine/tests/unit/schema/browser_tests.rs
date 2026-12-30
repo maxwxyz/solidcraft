@@ -369,8 +369,7 @@ fn the_visibility_reply_type_matches_the_design_s() {
             opacity.into()
         },
         disabled_occurrences: vec![vec![1, 9]],
-        // Neither the swap cue nor the isolation history is saved or part of the reply.
-        swapped: true,
+        // Never saved, so the reply leaves it out too.
         before_isolate: Some(solidcraft_doc::BeforeIsolate::default()),
     };
     assert_eq!(serde_json::to_value(VisibilityState::from(&v)).unwrap(), serde_json::to_value(&v).unwrap());
@@ -499,7 +498,7 @@ fn view_schemas_and_the_key_check_agree() {
     assert_keys(input_schema_for::<ViewDeleteParams>(), &["view"]);
     assert_keys(input_schema_for::<ViewListParams>(), &[]);
     assert_keys(input_schema_for::<ViewApplyParams>(), &["camera", "view"]);
-    assert_keys(input_schema_for::<RedefineSketchParams>(), &["attachment", "author_path", "flip", "frame", "offset", "plane", "sketch"]);
+    assert_keys(input_schema_for::<RedefineSketchParams>(), &["author_path", "flip", "frame", "offset", "plane", "sketch"]);
 }
 
 /// Each call has one problem the handler already refuses: strict gives its message. The session

@@ -244,8 +244,7 @@ pub fn rolls_a_ball(solver: &SolverObject) -> (bool, bool) {
         return (r0 > 0.0 && (r1 - r0).abs() <= EFF_ZERO * (1.0 + r0), false);
     }
     match solver {
-        // not upstream: a chamfer whose two offsets each follow their own law rolls no ball
-        SolverObject::VariableRadius(s) if s.ratio.is_none() => (true, true),
+        SolverObject::VariableRadius(_) => (true, true),
         _ => (false, false),
     }
 }
@@ -271,9 +270,6 @@ pub fn ball_law(k: &Kernel, solver: &mut SolverObject, pnt: &TsectPnt) -> Result
         return Ok(law);
     }
     if let SolverObject::VariableRadius(vr) = solver {
-        if vr.ratio.is_some() {
-            return Ok(law); // two offsets, each on its own law: no ball
-        }
         // SmVariableRadiusFS::GetBallLaw
         let t = pnt.user_doubles.first().copied().unwrap_or(0.0);
         law.r = vr.law.evaluate(t, &vr.law_interval, vr.law_orientation)?;

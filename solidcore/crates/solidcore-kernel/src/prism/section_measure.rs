@@ -62,10 +62,8 @@ pub struct RegionMeasure {
 /// One region of a body's section, measured ([`section_measure`]). Its bounds are on the measuring
 /// of the region as [`plane_section_regions`] reads it, not on the reading: a section curve within
 /// the tolerance of a line is read as that line, and what that moves is in no bound.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SectionRegion {
-    /// The region itself, in the plane's coordinates.
-    pub region: Region2,
     /// Its measures, in the plane's coordinates.
     pub measure: RegionMeasure,
     /// Its centroid in the world: [`RegionMeasure::centroid_bound`] does not hold the rounding of
@@ -169,14 +167,13 @@ pub fn section_measure(
     tol: f64,
 ) -> Result<Vec<SectionRegion>> {
     plane_section_regions(k, b, frame, tol)?
-        .into_iter()
+        .iter()
         .map(|region| {
-            let measure = region_measure(k, &region)?;
+            let measure = region_measure(k, region)?;
             Ok(SectionRegion {
                 measure,
                 centroid: to_world(frame, measure.centroid, 0.0),
                 holes: region.holes.len(),
-                region,
             })
         })
         .collect()

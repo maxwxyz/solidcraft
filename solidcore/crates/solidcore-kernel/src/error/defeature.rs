@@ -131,8 +131,6 @@ impl DefeatureFailure {
 }
 
 impl core::fmt::Display for DefeatureFailure {
-    #[cold]
-    #[inline(never)]
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match *self {
             Self::LoopNotPlanar => f.write_str("a planar cap was asked for a loop no plane holds"),

@@ -318,14 +318,14 @@ fn clear_beyond(k: &Kernel, b: &Brep, open: &[FaceId], p: Plane, wall: f64) -> R
 }
 
 /// A plane with the open faces on it.
-pub(super) struct Opening {
-    pub(super) plane: Plane,
-    pub(super) faces: Vec<FaceId>,
+struct Opening {
+    plane: Plane,
+    faces: Vec<FaceId>,
 }
 
 /// The open faces of `b` by their planes; `None` where one is not flat, or lies on a plane
 /// that a face left closed lies on too ([`opening_plane`]).
-pub(super) fn openings(k: &Kernel, b: &Brep, open: &[FaceId]) -> Result<Option<Vec<Opening>>> {
+fn openings(k: &Kernel, b: &Brep, open: &[FaceId]) -> Result<Option<Vec<Opening>>> {
     let mut found: Vec<Opening> = Vec::new();
     for &f in open {
         if found.iter().any(|o| o.faces.contains(&f)) {
@@ -375,13 +375,13 @@ fn covered(
 }
 
 /// The refusal of a step of the construction that leaves no solid.
-pub(super) fn no_solid() -> SolidError {
+fn no_solid() -> SolidError {
     let what = Unsoundness::NotManifoldSolid;
     Failure::new(OP, OffsetFailure::Unsound { what }).into_error()
 }
 
 /// `made`, a step of the construction, where it is a solid.
-pub(super) fn solid(mut made: Brep) -> Result<Brep> {
+fn solid(mut made: Brep) -> Result<Brep> {
     made.refresh_cached_topology();
     if is_manifold_solid(&made)? {
         Ok(made)
@@ -392,7 +392,7 @@ pub(super) fn solid(mut made: Brep) -> Result<Brep> {
 
 /// The inset of `part`, its ribs that the wall fills taken out first
 /// ([`super::consumed::regularize`]).
-pub(super) fn hollow(k: &mut Kernel, part: Side, options: ShellOptions) -> Result<Brep> {
+fn hollow(k: &mut Kernel, part: Side, options: ShellOptions) -> Result<Brep> {
     let wall = -options.offset.distance;
     let part = match regularize(k, &part.part, &part.open, wall)? {
         Some((filled, open)) => Side { part: filled, open },

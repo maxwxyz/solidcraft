@@ -30,7 +30,6 @@ fn drawing(names: &[&str]) -> Drawing {
             terminator: None,
             saved_zones: false,
             scale: None,
-            line_weights: Default::default(),
         }));
     }
     d

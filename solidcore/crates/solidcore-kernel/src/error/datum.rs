@@ -130,8 +130,6 @@ impl DatumFailure {
 }
 
 impl core::fmt::Display for DatumFailure {
-    #[cold]
-    #[inline(never)]
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             Self::ParallelPlanes => f.write_str("the planes are parallel"),
@@ -175,8 +173,6 @@ impl core::fmt::Display for DatumFailure {
 impl crate::SolidError {
     /// [`crate::SolidError::Failed`] for a datum construction that refuses with `failure`.
     #[must_use]
-    #[cold]
-    #[inline(never)]
     pub fn datum(operation: &'static str, failure: DatumFailure) -> Self {
         Failure::new(operation, failure).into_error()
     }

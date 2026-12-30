@@ -24,7 +24,6 @@ use std::f64::consts::TAU;
 
 use solidcore_ops::eval_curve::ExactCurve;
 use solidcore_ops::eval_surface::ExactSurface;
-use solidcore_ops::eval_surface::Form;
 use solidcore_ops::eval_surface::Starts;
 use solidcore_record::brep::{self, Frame, Surface};
 use solidcore_record::{Plane, Seg2, Vec2, Vec3};
@@ -963,10 +962,8 @@ impl Measured {
     /// How far `p` is from the nearest point of the patch (its parameters kept in the patch's box,
     /// a periodic one taken round to it), and `p`'s offset along the patch's side there. A curve's
     /// wall is measured square to its `sweep`: on a wall leaning to the sweep, the point kept in
-    /// the box is on the right end line but not at the height nearest `p`. Past a cone's tip the
-    /// nearest point is on the ruling run on through the tip, where the surface's own normal is
-    /// turned round: the side is the cone's own (`ends_at_tip`), or as the surface runs on.
-    fn near(&self, p: Vec3, sweep: Option<Vec3>, ends_at_tip: bool) -> Option<(f64, f64)> {
+    /// the box is on the right end line but not at the height nearest `p`.
+    fn near(&self, p: Vec3, sweep: Option<Vec3>) -> Option<(f64, f64)> {
         let uv = self.eval.project_with(&self.starts, p, None, f64::INFINITY)?;
         let period = self.eval.domain().period;
         let mut q = [0.0; 2];
@@ -982,27 +979,10 @@ impl Measured {
             }
             q[k] = x.clamp(lo.min(hi), hi.max(lo));
         }
-        let (at, mut su, mut sv) = self.eval.derivs(q[0], q[1])?;
-        if let Some(height) = self.short_of_tip(q[1]).filter(|_| ends_at_tip) {
-            (_, su, sv) = self.eval.derivs(q[0], height)?;
-        }
+        let (at, su, sv) = self.eval.derivs(q[0], q[1])?;
         let n = su.cross(sv).normalized()?;
         let far = sweep.map_or_else(|| (p - at).len(), |s| solidcore_ops::measure::distance_to_line(a3(at), a3(s), a3(p)));
         Some((far, (p - at).dot(n) * self.sign))
-    }
-
-    /// Where height `v` of a cone is at its tip or past it: a height on the cone itself (its
-    /// radius there is 1 mm), to read the normal at, which is one all along a ruling. `None`
-    /// elsewhere, and on any other surface.
-    fn short_of_tip(&self, v: f64) -> Option<f64> {
-        // A radius no longer than this gives no normal (`normalized` refuses it).
-        const AT_TIP: f64 = 1e-9;
-        match self.eval.form() {
-            Form::Cone { radius_at_origin, slope, .. } if slope != 0.0 && radius_at_origin + v * slope <= AT_TIP => {
-                Some((1.0 - radius_at_origin) / slope)
-            }
-            _ => None,
-        }
     }
 }
 
@@ -1055,8 +1035,7 @@ impl ToolSide {
     }
 
     /// The side of `p`: its sign says which, zero on the tool (NaN where it can't be told): the
-    /// offset from the nearest patch along its side. A cone ends at its tip, as it cuts
-    /// ([`smlib_tools`]), so a point past the tip is outside it (#38589).
+    /// offset from the nearest patch along its side.
     ///
     /// Past a corner of a curve the walls meeting there are equally near, and their offsets can
     /// have opposite signs: the largest one is right. All walls run along one sweep, so seen along
@@ -1070,7 +1049,7 @@ impl ToolSide {
     /// space, which no tool has: the pieces of a continued face join smoothly, with one normal at a
     /// join.
     pub(crate) fn at(&self, p: Vec3) -> f64 {
-        let near: Vec<(f64, f64)> = self.patches.iter().filter_map(|m| m.near(p, self.sweep, true)).collect();
+        let near: Vec<(f64, f64)> = self.patches.iter().filter_map(|m| m.near(p, self.sweep)).collect();
         let least = near.iter().fold(f64::INFINITY, |d, (far, _)| d.min(*far));
         // The joint's gap, and rounding.
         let tied = least + JOINT_GAP + least * 1e-12;
@@ -1080,15 +1059,14 @@ impl ToolSide {
     /// The side of `p` that names a piece of Split Face: the offset from the first of the patches
     /// nearest `p`, a corner's walls not weighed against each other as [`ToolSide::at`] does. A
     /// saved design finds a split's pieces again by these names, so they stay what they were made
-    /// with: past a sharp corner the name can be the other side's, but always the same one. For the
-    /// same reason a point past a cone's tip is on the side of the cone run on through it.
+    /// with: past a sharp corner the name can be the other side's, but always the same one.
     fn naming(&self, p: Vec3) -> f64 {
-        self.patches.iter().filter_map(|m| m.near(p, None, false)).min_by(|a, b| a.0.total_cmp(&b.0)).map_or(f64::NAN, |(_, side)| side)
+        self.patches.iter().filter_map(|m| m.near(p, None)).min_by(|a, b| a.0.total_cmp(&b.0)).map_or(f64::NAN, |(_, side)| side)
     }
 
     /// Whether `p` lies on one of the tool's patches, within `tol` (not where it can't be told).
     fn holds(&self, p: Vec3, tol: f64) -> bool {
-        self.patches.iter().filter_map(|m| m.near(p, None, true)).any(|(d, _)| d <= tol)
+        self.patches.iter().filter_map(|m| m.near(p, None)).any(|(d, _)| d <= tol)
     }
 }
 
@@ -1405,21 +1383,15 @@ pub(crate) fn split_apart_if_crossed(
     split_or_none(body, faces, tool, Continued::Where(Some(apart)))
 }
 
-/// [`split_if_crossed`] of faces that are a part of `whole`'s faces `whole_faces`, just as
-/// [`split_apart_if_crossed`] cuts those: a face tool reaches as far and is continued as there, so
-/// the lines on `body` are the ones that split makes. A tool that ends inside the faces of `body`
-/// parts nothing of it: `None`, as where it misses them.
-pub(crate) fn split_as_within(
+/// [`split_counted_if_crossed`] with a face tool just as [`split_apart_if_crossed`] takes it to cut
+/// the faces `cut` of another body: for what that cut takes of `body`, a part of the other.
+pub(crate) fn split_as_cut_if_crossed(
     body: &Body,
     faces: &[usize],
     tool: &SplitTool,
-    (whole, whole_faces, apart): (&Body, &[usize], &FarPoints),
-) -> Result<Option<(Body, Vec<usize>)>> {
-    match split_or_none(body, faces, tool, Continued::AsInto { other: whole, cut: whole_faces, apart }) {
-        Ok(split) => Ok(split.map(|(b, map, _)| (b, map))),
-        Err(KernelError::Invalid(_)) => Ok(None),
-        Err(e) => Err(e),
-    }
+    (other, cut, apart): (&Body, &[usize], &FarPoints),
+) -> Result<Option<(Body, Vec<usize>, Vec<usize>)>> {
+    split_or_none(body, faces, tool, Continued::AsInto { other, cut, apart })
 }
 
 /// How a split takes a face tool ([`split_or_none`]).
@@ -1484,10 +1456,7 @@ fn split_as_given(body: &Body, faces: &[usize], tool: &SplitTool, continued: Con
     if faces.iter().enumerate().any(|(i, f)| faces.get(..i).is_some_and(|before| before.contains(f))) {
         return Err(invalid("a face is listed twice"));
     }
-    let reach = match continued {
-        Continued::AsInto { other, .. } => reach_of(other),
-        Continued::AsItIs | Continued::Where(_) => reach_of(body),
-    };
+    let reach = reach_of(body);
     let against = match continued {
         Continued::AsItIs => Against::AsItIs,
         Continued::Where(apart) => Against::Faces { body, faces, solid: false, apart },

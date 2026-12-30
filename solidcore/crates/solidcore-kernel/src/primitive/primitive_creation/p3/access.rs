@@ -189,15 +189,14 @@ pub trait PrimitiveAccess: SweepAccess {
     /// section vertices whose turn exceeds [`SKIN_CORNER_ANGLE_DEG`]. `vertices` contains
     /// the exact line-to-line loop breaks mapped to the surface's V parameters; fitted
     /// span joints and knots across sections must not introduce additional walls. A wall
-    /// within `leave_out_lines`' distance of one straight line gets no face when that is given,
-    /// and its surface goes on the list, after the number of `faces` made before it.
+    /// within `leave_out_lines` of one straight line is left out when that is given.
     fn skin_faces(
         &mut self,
         brep: BrepId,
         surface: Surface,
         domain: Extent2d,
         vertices: &[f64],
-        leave_out_lines: Option<(f64, &mut Vec<(usize, Surface)>)>,
+        leave_out_lines: Option<f64>,
         faces: &mut Vec<FaceId>,
     ) -> Result<()> {
         faces.clear();
