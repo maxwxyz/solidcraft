@@ -50,6 +50,9 @@ pub enum JointSetting {
 /// One value a file holds of a joint.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FileValue {
+    /// Which of the joint's values it is of, as the design counts them: a cylindrical joint's angle
+    /// is 0 and its slide 1.
+    pub index: usize,
     pub setting: JointSetting,
     /// The attribute of the joint's prim that holds it.
     pub attribute: String,
@@ -85,6 +88,8 @@ pub struct WrittenJoint {
     pub joint: u64,
     /// The joint whose range its limits come from through a motion link, when it saves none.
     pub limits_from: Option<u64>,
+    /// A motion link the file holds, as a mimic or a coupling joint, drives it.
+    pub linked: bool,
     pub file: FileJoint,
 }
 
@@ -118,16 +123,17 @@ fn kind_of(kind: &DesignKind) -> Option<JointKind> {
     })
 }
 
-/// The values a joint of `kind` with the solver settings `settings` holds. Only a revolute joint
-/// and a slider hold any in OpenUSD.
+/// The values a joint of `kind` with the solver settings `settings` holds. In OpenUSD a revolute
+/// joint and a slider hold them all, and a cylindrical joint the limits of its two values.
 pub(crate) fn values_of<'a>(kind: &DesignKind, settings: impl IntoIterator<Item = &'a SolverSettings>) -> Vec<FileValue> {
     let turns = match kind_of(kind) {
         Some(JointKind::Revolute) => true,
         Some(JointKind::Slider) => false,
+        Some(JointKind::Cylindrical) => return two_limits(kind),
         _ => return Vec::new(),
     };
     let mut out = Vec::new();
-    let mut add = |setting, attribute: String, value: f64| out.push(FileValue { setting, attribute, value });
+    let mut add = |setting, attribute: String, value: f64| out.push(FileValue { index: 0, setting, attribute, value });
     for (name, value) in settings.into_iter().flat_map(|s| &s.values) {
         if let (Some((setting, scale)), SolverValue::Real { value, .. }) = (setting_of(name, turns), value) {
             add(setting, name.clone(), value.get() / scale);
@@ -135,12 +141,7 @@ pub(crate) fn values_of<'a>(kind: &DesignKind, settings: impl IntoIterator<Item 
     }
     let DesignKind::Motion { limits, drives, .. } = kind else { return out };
     for limit in limits {
-        // A rotation in radians, a translation in mm: as the design saves them.
-        let (min, max) = match limit {
-            AxisLimits::Rotation { limits: Some(b), .. } if turns => (literal(&b.min, |v| v.get()), literal(&b.max, |v| v.get())),
-            AxisLimits::Translation { limits: Some(b), .. } if !turns => (literal(&b.min, |v| v.get()), literal(&b.max, |v| v.get())),
-            _ => continue,
-        };
+        let Some((_, min, max)) = range(limit).filter(|(rotation, ..)| *rotation == turns) else { continue };
         for (setting, attribute, value) in
             [(JointSetting::LowerLimit, "physics:lowerLimit", min), (JointSetting::UpperLimit, "physics:upperLimit", max)]
         {
@@ -165,6 +166,40 @@ pub(crate) fn values_of<'a>(kind: &DesignKind, settings: impl IntoIterator<Item 
         }
     }
     out
+}
+
+/// The limits of a joint that turns about its axis and slides along it: a joint of OpenUSD with
+/// one limit for each direction it is free in.
+fn two_limits(kind: &DesignKind) -> Vec<FileValue> {
+    let DesignKind::Motion { limits, .. } = kind else { return Vec::new() };
+    let mut out = Vec::new();
+    for limit in limits {
+        let Some((rotation, min, max)) = range(limit) else { continue };
+        let axis = match limit {
+            AxisLimits::Rotation { axis, .. } | AxisLimits::Translation { axis, .. } => match axis {
+                FrameAxis::X => "X",
+                FrameAxis::Y => "Y",
+                FrameAxis::Z => "Z",
+            },
+        };
+        let (index, free) = if rotation { (0, "rot") } else { (1, "trans") };
+        for (setting, name, value) in [(JointSetting::LowerLimit, "low", min), (JointSetting::UpperLimit, "high", max)] {
+            if let Some(value) = value {
+                out.push(FileValue { index, setting, attribute: format!("limit:{free}{axis}:physics:{name}"), value });
+            }
+        }
+    }
+    out
+}
+
+/// Whether `limit` is of a turn, and its two ends as the design saves them: a rotation's in
+/// radians, a translation's in mm. `None` for one without ends.
+fn range(limit: &AxisLimits) -> Option<(bool, Option<f64>, Option<f64>)> {
+    match limit {
+        AxisLimits::Rotation { limits: Some(b), .. } => Some((true, literal(&b.min, |v| v.get()), literal(&b.max, |v| v.get()))),
+        AxisLimits::Translation { limits: Some(b), .. } => Some((false, literal(&b.min, |v| v.get()), literal(&b.max, |v| v.get()))),
+        _ => None,
+    }
 }
 
 /// The number of a bound given as one.
@@ -268,16 +303,67 @@ pub fn read_usd_joints(bytes: &[u8], file: &str, max_bytes: u64) -> Result<Vec<F
     .unwrap_or_else(|e| Err(ExchangeError::Internal(e.to_string())))
 }
 
-/// The joint of `read` each of `written` became, `None` for one the file does not hold: the first
-/// not taken of its kind whose prim is named for it, as the writer names prims in order.
+/// The joint of `read` each of `written` became, `None` for one the file does not hold. Each prim is
+/// of one joint, of its kind: the one it is named for exactly before one it could be numbered for
+/// (`Arm_2` is joint `Arm_2`, else a second `Arm`), and one between the same parts first.
 pub fn match_joints(written: &[WrittenJoint], read: Vec<FileJoint>) -> Vec<Option<FileJoint>> {
     let mut left: Vec<Option<FileJoint>> = read.into_iter().map(Some).collect();
-    written
-        .iter()
-        .map(|w| {
-            left.iter_mut()
-                .find(|r| r.as_ref().is_some_and(|r| r.kind == w.file.kind && usd_names::made_for(&r.name, &w.file.name)))
-                .and_then(Option::take)
-        })
-        .collect()
+    let mut found: Vec<Option<FileJoint>> = written.iter().map(|_| None).collect();
+    let parts = |j: &FileJoint| {
+        let mut parts = j.sides.each_ref().map(|s| s.as_ref().map(|s| s.part.clone()));
+        parts.sort();
+        parts
+    };
+    for (same_parts, exact) in [(true, true), (true, false), (false, true), (false, false)] {
+        for (w, slot) in written.iter().zip(&mut found).filter(|(_, slot)| slot.is_none()) {
+            let named = |r: &FileJoint| if exact { r.name == usd_names::prim_name(&w.file.name) } else { usd_names::made_for(&r.name, &w.file.name) };
+            let is = |r: &FileJoint| r.kind == w.file.kind && named(r) && (!same_parts || parts(r) == parts(&w.file));
+            *slot = left.iter_mut().find(|r| r.as_ref().is_some_and(is)).and_then(Option::take);
+        }
+    }
+    found
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+    use super::*;
+
+    fn joint(name: &str, parts: [&str; 2]) -> FileJoint {
+        let side = |part: &str| Some(FileSide { part: Some(part.to_owned()), frame: IDENTITY });
+        FileJoint { name: name.to_owned(), kind: Some(JointKind::Revolute), sides: parts.map(side), values: Vec::new() }
+    }
+
+    fn written(joints: &[(&str, [&str; 2])]) -> Vec<WrittenJoint> {
+        let one = |(k, (name, parts)): (usize, &(&str, [&str; 2]))| WrittenJoint {
+            joint: k as u64 + 1,
+            limits_from: None,
+            linked: false,
+            file: joint(name, *parts),
+        };
+        joints.iter().enumerate().map(one).collect()
+    }
+
+    fn matched(written: &[WrittenJoint], read: &[(&str, [&str; 2])]) -> Vec<Option<String>> {
+        let read = read.iter().map(|(name, parts)| joint(name, *parts)).collect();
+        match_joints(written, read).into_iter().map(|j| j.map(|j| j.name)).collect()
+    }
+
+    /// A prim belongs to the joint of its own name: with `Arm` gone from the file, `Arm_2` is still
+    /// joint `Arm_2`, whether both join the same parts or not. Two joints of one name are told
+    /// apart by their number in the writer's order, and by their parts when one of them is gone.
+    #[test]
+    fn a_prim_is_the_joint_of_its_own_name_before_a_numbered_one() {
+        let some = |names: &[Option<&str>]| names.iter().map(|n| n.map(str::to_owned)).collect::<Vec<_>>();
+        for second in [["A", "B"], ["B", "C"]] {
+            let two = written(&[("Arm", ["A", "B"]), ("Arm_2", second)]);
+            assert_eq!(matched(&two, &[("Arm_2", second)]), some(&[None, Some("Arm_2")]));
+            assert_eq!(matched(&two, &[("Arm_2", second), ("Arm", ["A", "B"])]), some(&[Some("Arm"), Some("Arm_2")]));
+        }
+        let twins = written(&[("Arm", ["A", "B"]), ("Arm", ["B", "C"])]);
+        assert_eq!(matched(&twins, &[("Arm", ["A", "B"]), ("Arm_1", ["B", "C"])]), some(&[Some("Arm"), Some("Arm_1")]));
+        assert_eq!(matched(&twins, &[("Arm_1", ["C", "B"])]), some(&[None, Some("Arm_1")]));
+        // Its parts are others now: it is still found by its name.
+        assert_eq!(matched(&written(&[("Arm", ["A", "B"])]), &[("Arm", ["A", "D"])]), some(&[Some("Arm")]));
+    }
 }
