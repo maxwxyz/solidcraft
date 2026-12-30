@@ -578,6 +578,21 @@ pub fn run_along(start: Vec3, end: Vec3, points: &[Vec3]) -> Option<f64> {
     Some(high.min(length) - low.max(0.0))
 }
 
+/// How far straight moves made one after the other lead in all.
+#[must_use]
+pub fn moves_total(moves: &[Vec3]) -> Vec3 {
+    moves.iter().fold(Vec3::ZERO, |sum, by| sum + *by)
+}
+
+/// Straight moves made one after the other from `start`: where each begins, and the move.
+pub fn moves_in_turn(start: Vec3, moves: &[Vec3]) -> impl Iterator<Item = (Vec3, Vec3)> + '_ {
+    moves.iter().scan(start, |at, by| {
+        let from = *at;
+        *at = from + *by;
+        Some((from, *by))
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -602,6 +617,19 @@ mod tests {
         assert_eq!(near(v(5., 10., 7.), v(0.01, 0., 1.), 1e6), None);
         assert_eq!(near(v(5., 10., 7.), v(0., 0., 0.), 1e6), None);
         assert_eq!(near(v(f64::NAN, 10., 7.), v(0., -1., 0.), 1e6), None);
+    }
+
+    #[test]
+    fn moves_in_turn_begin_where_the_one_before_ends() {
+        let moves = [Vec3::new(0.0, 0.0, 5.0), Vec3::new(3.0, 0.0, -1.0)];
+        let start = Vec3::new(1.0, 2.0, 0.0);
+        let legs: Vec<_> = moves_in_turn(start, &moves).collect();
+        assert_eq!(
+            legs,
+            [(start, moves[0]), (Vec3::new(1.0, 2.0, 5.0), moves[1])]
+        );
+        assert_eq!(moves_total(&moves), Vec3::new(3.0, 0.0, 4.0));
+        assert_eq!(moves_total(&[]), Vec3::ZERO);
     }
 
     #[test]
