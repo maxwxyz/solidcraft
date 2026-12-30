@@ -8677,9 +8677,11 @@ fn follow_pattern_takes_a_hole_of_a_linked_part() {
 fn insert_part_offers_to_follow_the_pattern_of_the_holes() {
     let (mut h, dir) = linked_hole_row("insert");
     let holes = [15.0, 45.0, 75.0, 105.0].map(|x| hole_wall_pick(&h, x));
+    // The card picked in the gallery, which opens the window.
+    h.app.parts_pick = Some(crate::parts_gallery::Pick { family: "socket_head_cap_screw".into(), size: None, grade: None });
     h.app.start("parts.fastener");
     h.frames(2);
-    let toggle = json!({"click": {"handle": "dialog:pt_follow"}});
+    let toggle = json!({"click": {"handle": "dialog:parts.follow_pattern"}});
     assert!(h.step(&toggle).is_err(), "nothing picked");
     h.app.dialog.as_mut().unwrap().inputs[0].items = holes.to_vec();
     h.frames(2);
