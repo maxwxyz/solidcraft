@@ -7,7 +7,7 @@ Zwei Commits direkt auf `a5ba53da5dde561b6d6df703e8dc983a7b7ce889`, der zweite a
 | `7c53277228acbb103ae3fee546c12cff61a209c2` | bherbrucks Pflichtpunkte a) und b). Lässt sich allein übernehmen |
 | `c1ea00c1deba85a5b484e222c12dc5a966927148` | die Hinweise 5094328692, 5094328695 und 5094328710, die später kommen dürfen |
 
-Derselbe Inhalt für 44292: `06e2276da2c5e97f1779b1151736c9411bc19074` und `53e9d964b9ff1d22456f309afb391fe8e16722b0`.
+Derselbe Inhalt für 44292: `3e6b16319e85ca343f76b06dc7f34cb0409908a6` und `706f684e84b14273f0b92508fb24b307cc12ebab`.
 
 Die Bot-Hinweise und den Kommentar 8211211577 konnte ich nicht im Original lesen, die Sitzung hat auf `tangency-labs/solidcraft` über die API keinen Zugriff (HTTP 403). Gearbeitet habe ich nach den Kurzfassungen im Auftrag und nach dem Code.
 
