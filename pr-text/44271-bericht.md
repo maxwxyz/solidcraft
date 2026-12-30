@@ -14,11 +14,11 @@ Commit: `8acedd84f98470f803a5bd4a06cc7243c20c1287`, direkt auf `dcbd0443e170b491
 - ui-egui: `standards_window` 13 bestanden, `model_gdt` 12, `drawing_workspace::tests::sheet` 6, keine Fehler.
 - Clippy für `solidcraft-ui-egui` mit `--all-targets -D warnings`, rustfmt für die geänderten Dateien.
 - `cargo xtask lists`, `layers`, `app-geometry`, `mesh-decisions`.
+- Gegenprobe gemacht: Ohne die beiden Korrekturen scheitern die zwei neuen Tests.
 
 ## Was nicht lief
 
 - `cargo xtask ci` im Ganzen, wasm, macOS, Windows.
-- Die Gegenprobe, ob die beiden neuen Tests ohne die Korrektur scheitern, steht noch aus. Sie läuft mit dem nächsten Bau von 40777.
 
 ## Braucht 44608 denselben Inhalt?
 
@@ -27,3 +27,7 @@ Ja. 44608 baut auf 44271 auf und ändert dieselben Dateien. Der Commit ist dort 
 ## Berichtigung zum PR-Text
 
 Die 9 Fehler in `sheet_3d_first` kommen nicht aus einem gemischten Bau. Alle neun stehen in `tests/KNOWN_FAILING_TESTS`. Der Satz in `pr-text/40774.md` ist berichtigt und müsste noch in die Beschreibung von 44271 übernommen werden.
+
+## Nebenbei gefunden
+
+`control_job::tests::break_link_runs_off_thread_with_relative_link_and_matches_window_run` scheitert auch auf diesem Commit und kommt nicht von ihm. Issue-Text: `pr-text/issue-break-link-test.md`.
