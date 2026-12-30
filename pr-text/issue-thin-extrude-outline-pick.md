@@ -44,8 +44,8 @@ Without the third rectangle the last step reports `unknown profile 1 of Path` an
 
 `FeatureKind::Extrude` in `crates/doc/src/document.rs` marks its `profiles` with `when = thin.is_none()`, so `stable_profiles` in `crates/engine/src/cmd/features.rs` skips them for every thin extrude. That was right while a wall only followed curves. Since #29484 a wall with `outline` reads its profiles. The condition `thin.as_ref().is_none_or(|t| t.outline)` covers both. #44441 uses it for Revolve and Sweep.
 
-Designs saved with the number keep it until the profile is picked again.
+The number already stored in a saved design is not converted by this.
 
 ## Checked
 
-@CHECKED@
+Seen on Linux x86-64 with `solidcraft-cli` built from `4ef038ed4f` plus the unrelated commits of #44748: both runs above. The cause was read in the code of `4ef038ed4f`.
