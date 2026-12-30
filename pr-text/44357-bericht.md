@@ -1,0 +1,39 @@
+# PR 44357: Korrekturen nach dem Review
+
+Kopf `511bdcbeeafc595b9199b97146055ac0934cf9f9`, zwei Commits direkt auf `611baf86367a3b9f5e2b0113b585db5ddc506ff9`:
+
+- `c1617b28fb4255f1369869d3e3edf5b3e9fe8bc0`: die Korrekturen mit Tests.
+- `511bdcbeeafc595b9199b97146055ac0934cf9f9`: nur ein Test. `inclined_rib_copied_with_its_component_keeps_to_the_copys_line` schlug auf `c1617b28fb` fehl, weil er statt einer geneigten eine gewöhnliche Rippe anlegte.
+
+Erreichbar über `claude/loving-archimedes-x62l8x`, nicht auf den PR-Zweig gepusht. main wurde nicht gemergt.
+
+Alle sechs Hinweise trafen zu.
+
+## Je Hinweis ein Satz (englisch)
+
+- 5096774837: Copying a component now carries the rib's face, starting point and direction over to the copy, and the line of an inclined rib as well, which was missing on `main` too; tests `rib_on_a_face_copied_with_its_component_follows_the_copys_picks` and `inclined_rib_copied_with_its_component_keeps_to_the_copys_line`.
+- 5096774845: The middle or the centre of a sketch curve in a moved component is now read where the sketch is shown, as sketch points are; test `rib_on_a_face_starts_at_a_curve_of_a_moved_component`.
+- 5096774854: The arrows now stand on a face of a moved component, found with the same placement as the build; test `rib_foot_stands_on_a_moved_components_face`.
+- 5096774859: Start point takes a construction point; checked in `a_rib_on_a_face_reopens_on_a_face_that_moved`.
+- 5096774865: Edit Feature finds the face by its saved name, so it stays picked when the plate goes from 10 to 25 mm, and OK changes nothing; test `a_rib_on_a_face_reopens_on_a_face_that_moved`.
+- 5096774834: The attribution row for `assets/locales/pending/rib-on-a-face.json` is in `attribution/pending/36498-rib-on-a-face.md`.
+
+## Was lief
+
+Zwischenstand, noch nicht fertig:
+
+- `solidcraft-engine`, Tests zu Rippe, Kopieren und Einfügen auf `c1617b28fb`: 359 bestanden, 1 fehlgeschlagen (der Test oben), 1 ignoriert. Auf `511bdcbeea` läuft derselbe Satz noch, der berichtigte Test bestand vorab.
+- `solidcraft-doc`, Tests zu Rippe und Zwischenablage auf `c1617b28fb`: 56 bestanden, 0 fehlgeschlagen.
+- Noch offen: Fenstertests, Clippy, xtask.
+
+## Was sich in der PR-Beschreibung ändert
+
+- Validation: der Commit und die Zahlen von oben.
+- Unter „And beside that“, der Punkt mit den Mustern: „Patterns and mirrors of the rib, a root fillet, a draft, a body of its own, a component that is turned and moved, and a copied component.“
+- Neuer Satz in Change: „One fix beside it: an inclined rib copied with its component now follows the copied line, not the original's.“
+- Integration status: „On `main` at `175ba31447`“ stimmt nicht mehr, bherbruck hat main in den PR gemergt.
+- Der Satz zu Konstruktionspunkten als Start point kann bleiben, er stimmt jetzt auch im Fenster.
+
+## Nebenbei gefunden
+
+Eine gewöhnliche Rippe, die in ihrer Skizzenebene läuft, verhindert Paste New der ganzen Komponente. Das liegt nicht an dieser Änderung. Text in `pr-text/issue-rib-paste-new.md`. Mit dem letzten Release nicht gegengeprüft.
