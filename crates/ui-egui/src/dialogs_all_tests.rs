@@ -8535,6 +8535,35 @@ fn a_pattern_of_components_follows_the_picked_hole_pattern() {
     assert_eq!(h.app.session.doc.occurrences.len(), 4);
 }
 
+/// #39271: opened from the timeline, the window's Components field takes components as in a new pattern: another part
+/// picked in place of the pin, OK puts that one in the holes.
+#[test]
+fn editing_components_that_follow_a_pattern_can_swap_the_part() {
+    let (mut h, _, first) = pin_in_a_hole_row();
+    h.app.run("component.create", json!({"name": "Bolt"})).unwrap();
+    h.app.run("solid.cylinder", json!({"radius": 1, "height": 10, "origin": [45, 10, 0]})).unwrap();
+    h.app.run("component.activate", json!({"component": "root"})).unwrap();
+    let id = h.app.run("solid.pattern.follow", json!({"components": ["Pin"], "pattern": "Hole row"})).unwrap()["feature"].as_u64().unwrap();
+    let bolt = h.app.session.doc.components.iter().find(|c| c.name == "Bolt").unwrap().id;
+    let bolt = (bolt, h.app.session.doc.occurrence_of(bolt).unwrap().id);
+    h.app.dialog = Some(for_feature(&h.app, id, None).unwrap());
+    h.frames(2);
+    let d = h.app.dialog.as_ref().unwrap();
+    assert_eq!((d.inputs[0].accept, d.inputs[0].label), (selection::OCCURRENCES, "Components"));
+    // Picks in the field: the pin off, the bolt on.
+    let d = h.app.dialog.as_mut().unwrap();
+    d.active = 0;
+    for part in [first, bolt.1] {
+        d.pick(&h.app.session, Sel::Occurrence { path: vec![part] });
+    }
+    h.frames(1);
+    let commands = apply_commands(&h.app, h.app.dialog.as_ref().unwrap()).unwrap();
+    assert_eq!(commands[0].1["params"]["components"], json!(["Bolt"]));
+    h.app.run(&commands[0].0, commands[0].1.clone()).unwrap();
+    let placed = |component: u64| h.app.session.doc.occurrences.iter().filter(|o| o.component == component).count();
+    assert_eq!((placed(bolt.0), h.app.session.doc.occurrences.len()), (4, 5), "one pin left, a bolt in each hole");
+}
+
 /// #39271: the timeline step opens in the same window with its pattern and components, OK leaves it as it is,
 /// and Type changes it into a pattern with a count of its own, and back.
 #[test]

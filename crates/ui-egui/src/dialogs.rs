@@ -17612,8 +17612,11 @@ fn for_feature_filled(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<
                     inp.label = objects_label(inp.accept);
                     inp.items = ids.iter().map(|id| Sel::Feature { id: *id }).collect();
                 } else if !component_sels.is_empty() {
-                    // Same accept as Align of components: bodies/occurrences resolve to placements.
-                    inp.accept = BODIES;
+                    // Same accept as Align of components: bodies/occurrences resolve to placements. Follow
+                    // Pattern takes components only, as in a new one.
+                    if !matches!(pattern, PatternKind::Follow { .. }) {
+                        inp.accept = BODIES;
+                    }
                     inp.label = "Components";
                     inp.items = component_sels;
                 } else {

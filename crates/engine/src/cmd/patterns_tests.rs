@@ -18560,3 +18560,207 @@ fn components_refuse_to_follow_a_pattern_inside_a_linked_part() {
     std::fs::remove_dir_all(&dir).ok();
     assert!(e.contains("linked"), "{e}");
 }
+
+/// A pin of 4 mm in the hole at `x` of [`plate_with_a_hole_row`] that no joint holds, with the plate let go of the
+/// ground: the pin's component and its placement, and the plate's.
+fn loose_pin_in_hole(s: &mut Session, x: f64) -> (u64, u64, u64) {
+    let pin = run(s, "component.create", json!({"name": "Pin", "grounded": false}))["component"].as_u64().expect("a pin");
+    run(s, "solid.cylinder", json!({"radius": 2, "height": 20, "origin": [x, 30, 0], "body_name": "Pin"}));
+    at_top(s);
+    let plate = placement_named(s, "Plate");
+    run(s, "occurrence.ground", json!({"occurrence": plate, "grounded": false}));
+    (pin, placement_named(s, "Pin"), plate)
+}
+
+/// The first placement of the component `name`.
+fn placement_named(s: &Session, name: &str) -> u64 {
+    s.doc.components.iter().find(|c| c.name == name).and_then(|c| s.doc.occurrence_of(c.id)).expect("placed").id
+}
+
+/// Where the shown pins of `component`, drawn with their middle at `drawn`, are on the plate placed by `plate`, in
+/// order along x and y.
+fn on_plate(s: &Session, component: u64, drawn: f64, plate: u64) -> Vec<[f64; 3]> {
+    let back = solidcraft_doc::mat_inverse(&s.doc.occurrences.iter().find(|o| o.id == plate).expect("the plate").transform).expect("rigid");
+    let hidden = s.doc.inactive_pattern_occurrences();
+    let shown = s.doc.occurrences.iter().filter(|o| o.component == component && !hidden.contains(&o.id));
+    let mut at: Vec<[f64; 3]> = shown
+        .map(|o| solidcraft_doc::apply_point(&back, solidcraft_doc::apply_point(&o.transform, cad_values::Vec3::new(drawn, 30.0, 0.0))))
+        .map(|p| [p.x, p.y, p.z].map(|v| (v * 1e6).round() / 1e6 + 0.0))
+        .collect();
+    at.sort_by(|a, b| a[0].total_cmp(&b[0]).then(a[1].total_cmp(&b[1])));
+    at
+}
+
+/// The error of the feature a reply names, empty for none.
+fn error_of(s: &Session, made: &Value) -> String {
+    let id = made["feature"].as_u64().expect("a feature");
+    s.model.result(id).and_then(|r| r.error.clone()).map(|e| e.to_string()).unwrap_or_default()
+}
+
+/// #39271: a pin that no joint holds goes with its hole when the plate is moved, and so do its copies: once, also
+/// when the plate and the pin are moved together, and after the design is saved and opened. One pulled out by hand
+/// keeps its place in the hole.
+#[test]
+fn pins_without_a_joint_go_with_their_holes_when_the_plate_is_moved() {
+    let mut s = plate_with_a_hole_row("4");
+    let (pin, first, plate) = loose_pin_in_hole(&mut s, 40.0);
+    let made = run(&mut s, "solid.pattern.follow", json!({"components": ["Pin"], "pattern": "Hole row"}));
+    let row = [10.0, 40.0, 70.0, 100.0].map(|x| [x, 30.0, 0.0]);
+    assert_eq!(on_plate(&s, pin, 40.0, plate), row);
+    let turn = json!({"occurrence": plate, "translate": [5, 7, 11], "axis": [0, 0, 1], "angle": "90 deg", "capture": true});
+    let before = s.doc.occurrences.clone();
+    run(&mut s, "occurrence.move", turn.clone());
+    assert_eq!((on_plate(&s, pin, 40.0, plate), error_of(&s, &made)), (row.to_vec(), String::new()));
+    assert_fits(&mut s, "the plate moved");
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(s.doc.occurrences, before, "Undo is one step");
+    run(&mut s, "edit.redo", json!({}));
+
+    let mut s = Session::new(solidcraft_doc::Document::from_json(&s.doc.to_json()).unwrap());
+    assert_eq!(on_plate(&s, pin, 40.0, plate), row, "opened");
+    run(&mut s, "occurrence.move", turn);
+    assert_eq!(on_plate(&s, pin, 40.0, plate), row, "moved after opening");
+
+    // Moved together, the pin is in its hole already.
+    for (part, capture) in [(plate, false), (first, true)] {
+        run(&mut s, "occurrence.move", json!({"occurrence": part, "space": "world", "translate": [0, 50, 0], "capture": capture}));
+    }
+    assert_eq!(on_plate(&s, pin, 40.0, plate), row, "moved together");
+
+    // Pulled out by 3 mm along its hole, it stays so.
+    run(&mut s, "occurrence.move", json!({"occurrence": first, "space": "world", "translate": [0, 0, 3], "capture": true}));
+    let pulled = row.map(|[x, y, _]| [x, y, 3.0]);
+    assert_eq!(on_plate(&s, pin, 40.0, plate), pulled, "pulled out");
+    run(&mut s, "occurrence.move", json!({"occurrence": plate, "space": "world", "translate": [20, 0, 0], "capture": true}));
+    assert_eq!(on_plate(&s, pin, 40.0, plate), pulled, "the plate moved again");
+}
+
+/// #39271: a grounded pin can't go with its hole, and the pattern says so until it can.
+#[test]
+fn a_grounded_pin_whose_hole_moves_away_is_named() {
+    let mut s = plate_with_a_hole_row("4");
+    let (pin, first, plate) = loose_pin_in_hole(&mut s, 10.0);
+    run(&mut s, "occurrence.ground", json!({"occurrence": first, "grounded": true}));
+    let made = run(&mut s, "solid.pattern.follow", json!({"components": ["Pin"], "pattern": "Hole row"}));
+    assert_eq!(error_of(&s, &made), "");
+    run(&mut s, "occurrence.move", json!({"occurrence": plate, "translate": [0, 12, 0], "capture": true}));
+    let error = error_of(&s, &made);
+    assert!(error.contains("Pin") && error.contains("grounded"), "{error}");
+    run(&mut s, "occurrence.ground", json!({"occurrence": first, "grounded": false}));
+    assert_eq!(error_of(&s, &made), "");
+    assert_eq!(on_plate(&s, pin, 10.0, plate), [10.0, 40.0, 70.0, 100.0].map(|x| [x, 30.0, 0.0]));
+}
+
+/// #39271: two patterns that follow holes copy the same pin. It goes with its hole once, and the copies of both are
+/// in theirs.
+#[test]
+fn two_patterns_that_follow_with_the_same_pin_move_it_once() {
+    let mut s = plate_with_a_hole_row("3");
+    run(&mut s, "component.activate", json!({"component": "Plate"}));
+    let column = json!({"features": ["Clearance"], "dir1": [0, 1, 0], "count1": 2, "spacing1": 15, "name": "Hole column"});
+    run(&mut s, "solid.pattern.rectangular", column);
+    at_top(&mut s);
+    let (pin, _, plate) = loose_pin_in_hole(&mut s, 10.0);
+    for holes in ["Hole row", "Hole column"] {
+        run(&mut s, "solid.pattern.follow", json!({"components": ["Pin"], "pattern": holes}));
+    }
+    let want = [[10.0, 30.0, 0.0], [10.0, 45.0, 0.0], [40.0, 30.0, 0.0], [70.0, 30.0, 0.0]];
+    assert_eq!(on_plate(&s, pin, 10.0, plate), want);
+    run(&mut s, "occurrence.move", json!({"occurrence": plate, "translate": [5, 7, 11], "axis": [0, 0, 1], "angle": "30 deg", "capture": true}));
+    assert_eq!(on_plate(&s, pin, 10.0, plate), want, "the plate moved");
+}
+
+/// #39271: a Hole feature with two holes is copied, and the hole the pin sits in is taken out of it while the other
+/// stays. The pattern of pins says so.
+#[test]
+fn pins_whose_hole_is_taken_out_of_its_feature_say_why() {
+    let mut s = Session::default();
+    run(&mut s, "component.create", json!({"name": "Plate", "grounded": true}));
+    run(&mut s, "solid.box", json!({"length": 200, "width": 60, "height": 10, "corner": [0, 0, 0], "body_name": "Plate"}));
+    run(&mut s, "sketch.create", json!({"plane": "XY", "offset": 10, "name": "HolePoints"}));
+    for y in [15, 45] {
+        run(&mut s, "sketch.point", json!({"point": [10, y]}));
+    }
+    run(&mut s, "sketch.finish", json!({}));
+    let hole = |points: Value| json!({"sketch": "HolePoints", "points": points, "diameter": 6, "extent": "through_all", "name": "Holes"});
+    let holes = run(&mut s, "solid.hole", hole(json!(["p1", "p2"])))["feature"].clone();
+    let row = json!({"features": ["Holes"], "dir1": [1, 0, 0], "count1": 3, "spacing1": 30, "name": "Hole row"});
+    run(&mut s, "solid.pattern.rectangular", row);
+    at_top(&mut s);
+    let pin = run(&mut s, "component.create", json!({"name": "Pin", "grounded": false}))["component"].as_u64().expect("a pin");
+    run(&mut s, "solid.cylinder", json!({"radius": 2, "height": 20, "origin": [10, 45, 0]}));
+    at_top(&mut s);
+    let made = run(&mut s, "solid.pattern.follow", json!({"components": ["Pin"], "pattern": "Hole row"}));
+    let placed = (vec![0.0, 30.0, 60.0], String::new());
+    assert_eq!((stands_at(&s, pin), error_of(&s, &made)), placed, "one pin in each copy of its hole");
+    let mut redefine = |points: Value| {
+        run(&mut s, "timeline.redefine", json!({"feature": holes, "command": "solid.hole", "params": hole(points)}));
+        (stands_at(&s, pin), error_of(&s, &made))
+    };
+    let (_, error) = redefine(json!(["p1"]));
+    assert!(error.contains("Holes") && error.contains("no longer has the hole"), "{error}");
+    assert_eq!(redefine(json!(["p1", "p2"])), placed);
+}
+
+/// #39271: in a design with room for no more placements, a pin goes from the hole that is left out to the one that
+/// is back; picking a pattern with more holes than there is room for is refused, and changes nothing.
+#[test]
+fn pins_that_follow_holes_count_the_ones_they_replace_at_the_most_placements() {
+    let mut s = plate_with_a_hole_row("4");
+    run(&mut s, "component.activate", json!({"component": "Plate"}));
+    let column = json!({"features": ["Clearance"], "dir1": [0, 1, 0], "count1": 6, "spacing1": 5, "name": "Hole column"});
+    run(&mut s, "solid.pattern.rectangular", column);
+    at_top(&mut s);
+    let (pin, ..) = loose_pin_in_hole(&mut s, 10.0);
+    skip_holes(&mut s, json!([2]));
+    let made = run(&mut s, "solid.pattern.follow", json!({"components": ["Pin"], "pattern": "Hole row"}));
+    placed_box_component(&mut s, "Filler");
+    let id = placement_named(&s, "Filler");
+    let filler = s.doc.occurrences.iter().find(|o| o.id == id).expect("placed").clone();
+    let doc = s.doc_mut();
+    while doc.occurrences.len() < solidcraft_doc::MAX_OCCURRENCES {
+        let id = doc.next_id;
+        doc.next_id += 1;
+        doc.occurrences.push(solidcraft_doc::Occurrence { id, name: format!("Filler {id}"), ..filler.clone() });
+    }
+    assert_eq!(stands_at(&s, pin), [0.0, 60.0, 90.0]);
+    skip_holes(&mut s, json!([3]));
+    assert_eq!(stands_at(&s, pin), [0.0, 30.0, 90.0], "one gone, one new");
+    assert_eq!(s.doc.occurrences.len(), solidcraft_doc::MAX_OCCURRENCES);
+
+    let more = json!({"feature": made["feature"], "command": "solid.pattern.follow", "params": {"components": ["Pin"], "pattern": "Hole column"}});
+    let refused = s.execute("timeline.redefine", &more).expect_err("no room for five copies");
+    assert!(refused.to_string().contains("too many occurrences"), "{refused}");
+    assert_eq!((s.doc.occurrences.len(), stands_at(&s, pin)), (solidcraft_doc::MAX_OCCURRENCES, vec![0.0, 30.0, 90.0]));
+}
+
+/// #39271: a joint on a copy that goes is named also when the change is evaluated only with the next command, and when
+/// the pattern of the pins itself is edited to make fewer.
+#[test]
+fn a_joint_on_a_copy_is_reported_when_its_pattern_is_edited_or_evaluated_later() {
+    let mut s = plate_with_a_hole_row("4");
+    loose_pin_in_hole(&mut s, 10.0);
+    let made = run(&mut s, "solid.pattern.follow", json!({"components": ["Pin"], "pattern": "Hole row"}));
+    placed_box_component(&mut s, "Tag");
+    let tag = placement_named(&s, "Tag");
+    let join_last = |s: &mut Session, name: &str| {
+        let last = s.doc.occurrences.iter().find(|o| (x_of(o) - 90.0).abs() < 1e-6).expect("the fourth pin").id;
+        run(s, "joint.as_built", json!({"a": last, "b": tag, "type": "rigid", "name": name}));
+    };
+    join_last(&mut s, "Tag to pin");
+    s.set_defer_edit_refreshes(true);
+    let later = run(&mut s, "timeline.edit", json!({"feature": "Hole row", "set": {"pattern.count1": 3}}));
+    assert!(!later.to_string().contains("Tag to pin"), "not evaluated yet: {later}");
+    s.set_defer_edit_refreshes(false);
+    let next = run(&mut s, "inspect.interference", json!({}));
+    assert!(next["warnings"].to_string().contains("Tag to pin"), "{next}");
+    let again = run(&mut s, "inspect.interference", json!({}));
+    assert!(!again.to_string().contains("Tag to pin"), "said once: {again}");
+
+    run(&mut s, "timeline.edit", json!({"feature": "Hole row", "set": {"pattern.count1": 4}}));
+    join_last(&mut s, "Tag again");
+    let fewer = json!({"components": ["Pin"], "dir1": [1, 0, 0], "count1": 2, "spacing1": 30});
+    let edited = run(&mut s, "timeline.redefine", json!({"feature": made["feature"], "command": "solid.pattern.rectangular", "params": fewer}));
+    assert!(!s.doc.assembly.joints.iter().any(|j| j.name == "Tag again"));
+    assert!(edited["warnings"].to_string().contains("Tag again"), "{edited}");
+}
