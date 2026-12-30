@@ -1,5 +1,7 @@
 # Bericht zu PR 44376 (#44140): dreizehn Bot-Hinweise
 
+**Stand 30.12., 11:00 UTC:** Zwölf der dreizehn Hinweise sind mit `4b66a5e45a` erledigt und als `5f2669ddd8` auf dem PR. Offen ist nur 5094704286 (Antwort 5095823014 des Bots). Dafür ist eine kleine Änderung geschrieben, aber noch nicht gebaut und nicht getestet: Ein Netz neben einem Körper mit gekrümmter Fläche ist nie mehr `certain` und zählt nicht als frei. Sie kommt nach dem Abschluss von #39277.
+
 Commit: `4b66a5e45ac53c3a31403c89f8612cc26544521e`, direkt auf `6a318dac79124a4777e64cdfa62e8e2b8e94d24d`, ohne main.
 Er liegt nur auf dem Sitzungszweig `claude/hopeful-feynman-ijgr2x` (hineingemergt). Geändert sind nur die Crate `solidcraft-engine` und `check-loop.md`.
 Autor ist `Claude <noreply@anthropic.com>`, die übrigen Commits des PR-Zweigs tragen die noreply-Adresse von maxwxyz. Wenn das einheitlich sein soll, beim Übernehmen ändern.
