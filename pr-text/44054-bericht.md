@@ -13,7 +13,10 @@ Der rote Check `app-geometry` ist behoben: Die Rechnung aus `hangs` ist jetzt `s
 | `cargo fmt --check` (Hauptbereich und solidcore) | bestanden |
 | cad-geom, Tests `plate_layout` | 31 bestanden, darunter der neue `the_closest_point_of_a_segment_is_measured_along_a_direction` (Linie quer, Linie schräg, Bogen) |
 | Clippy cad-geom, alle Ziele, `-D warnings` | sauber |
-| `solidcraft-sketch`, Tests `thin`, und Clippy | laufen noch, Ergebnis folgt (cad-geom liegt unter dem ganzen Kernel, der wird dafür neu gebaut) |
+| `solidcraft-sketch`, Tests `thin` | 84 bestanden, 1 ignoriert, wie vor der Verschiebung |
+| Clippy `solidcraft-sketch`, alle Ziele, `-D warnings` | sauber |
+
+Alle Prüfungen liefen auf dem Inhalt dieses Commits. Nicht noch einmal gelaufen: die Engine-Tests `thin_extrude` (auf dem Vorgänger 27 bestanden), dazu weiter offen, was unten unter "Nicht gelaufen" steht.
 
 ## Erster Commit: das T
 
