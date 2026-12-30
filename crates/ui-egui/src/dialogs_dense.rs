@@ -1197,9 +1197,9 @@ pub(super) fn describe(app: &mut SolveApp, d: &mut Dialog, host: &mut impl ToolB
             } else {
                 tr!(app, "step_export.pmi_components")
             };
+            let written = *pmi;
             fields.push(Field::toggle("pmi", tr!(app, "step_export.pmi"), pmi).enabled(has).target("dialog:step:pmi"));
             fields.push(Field::content("step_pmi_help", crate::tool_form::Content::Note(help)));
-            let written = *pmi;
             let forms = ["step_export.pmi_both", "step_export.pmi_data", "step_export.pmi_drawings"];
             fields.push(
                 Field::choice("step_pmi_form", tr!(app, "step_export.pmi_form"), pmi_form, &forms).enabled(written).target("dialog:step:pmi_form"),

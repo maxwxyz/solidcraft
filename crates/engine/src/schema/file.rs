@@ -2574,7 +2574,7 @@ pub struct RecoveryDiscardResult {
 #[serde(untagged)]
 pub enum FileExportResult {
     /// STL, OBJ, STEP, 3MF, GLB or design JSON.
-    File(ExportResult),
+    File(Box<ExportResult>),
     /// URDF.
     Urdf(UrdfExportResult),
     /// A format an exporter plugin writes.

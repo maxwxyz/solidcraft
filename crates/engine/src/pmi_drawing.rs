@@ -320,7 +320,7 @@ pub(crate) fn drawings(s: &Session, now: &Annotations, sketches: &[SketchPmi], h
             let kind = frame_kind(f.characteristic, matches!(f.controls, ModelControls::Dimension { .. }));
             let drawn = boxed(&f.controls, frame.layout(style, tolerance_text), f.at, false).and_then(|marks| {
                 let cells = frame.formatted_compartments(tolerance_text).map_err(|e| e.0.to_owned())?;
-                let text = cells.iter().fold("FCF".to_owned(), |text, cell| text + "\\w" + cell);
+                let text = cells.iter().fold("FCF".to_owned(), |text, cell| format!("{text}\\w{cell}"));
                 Ok(callout(format!("{kind} {}", f.id), kind, text, marks, height))
             });
             out.insert(PmiKey::Frame(f.id), drawn);
@@ -339,7 +339,19 @@ pub(crate) fn drawings(s: &Session, now: &Annotations, sketches: &[SketchPmi], h
             .and_then(|(solved, plane)| dimension(&solved.sketch, &of.dimension, plane, standard, height));
         out.insert(PmiKey::SketchDimension { sketch: of.sketch, dimension: of.dimension.id.clone() }, drawn);
     }
-    out
+    // One bad drawing must not cost the file: the writer refuses what has no place.
+    out.into_iter().map(|(key, drawn)| (key, drawn.and_then(|c| if sound(&c) { Ok(c) } else { Err("it has no drawing here".to_owned()) }))).collect()
+}
+
+/// Whether every point of `callout` is a place, and it has something to show.
+fn sound(callout: &PmiCallout) -> bool {
+    let finite = |p: &Vec2| p.x.is_finite() && p.y.is_finite();
+    !callout.marks.is_empty()
+        && callout.marks.iter().all(|m| {
+            let run = |p: &[Vec2]| p[1] - p[0];
+            let length = |line: &Vec<Vec2>| line.windows(2).map(run).any(|d| d.x.abs().max(d.y.abs()) > 1e-5);
+            m.lines.iter().flatten().all(finite) && m.areas.iter().flatten().all(finite) && m.lines.iter().any(length)
+        })
 }
 
 #[cfg(test)]

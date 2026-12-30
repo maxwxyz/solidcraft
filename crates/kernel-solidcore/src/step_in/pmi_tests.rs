@@ -1011,7 +1011,9 @@ fn drawn_pmi_reads_names_and_literals_on_simple_and_complex_items() {
 /// solids come in as before.
 #[test]
 fn every_drawing_is_linked_to_the_record_it_shows_in_every_edition() {
-    use crate::{Ap242Edition, Plane, Vec2};
+    use crate::{Ap242Edition, PmiCallout, PmiMarks, PmiShown};
+    use cad_geom::plane_geom::PlaneGeom as _;
+    use solidcore_record::{Plane, Vec2};
     let (bodies, plain) = every_kind();
     let v2 = Vec2::new;
     let marks = |plane| PmiMarks {

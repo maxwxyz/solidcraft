@@ -1,5 +1,6 @@
 use serde_json::Value;
 use solidcraft_derive::json;
+use solidcraft_geom::prelude::*;
 use solidcraft_kernel::api::record::step::p21::{self, Exchange};
 use solidcraft_kernel::api::step_export::CalloutEvidence;
 
@@ -351,7 +352,7 @@ fn a_drawing_lies_on_its_plane_and_its_leader_ends_on_the_face() {
     let (mut s, _) = block();
     let (reply, text) = export(&mut s, json!({"pmi": true, "pmi_text_height_mm": 5}));
     assert_eq!(reply["pmi"]["text_height_mm"].as_f64(), Some(5.0));
-    let near = |points: &[Vec3], to: Vec3| points.iter().map(|p| (*p - to).norm()).fold(f64::INFINITY, f64::min);
+    let near = |points: &[Vec3], to: Vec3| points.iter().map(|p| p.dist(to)).fold(f64::INFINITY, f64::min);
     let frames = &s.doc.annotations.planes[0].frames;
     let marks = drawn_at(&text, &format!("perpendicularity {}", frames[0].id));
     assert_eq!(marks.len(), 2, "the frame, and its leader to the face 20 mm behind it");
