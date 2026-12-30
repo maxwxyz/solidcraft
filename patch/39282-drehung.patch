@@ -1,0 +1,631 @@
+--- a/crates/engine/src/schema/sweep_clearance.rs
++++ b/crates/engine/src/schema/sweep_clearance.rs
+@@ -146,11 +146,14 @@
+     /// are measured where the gaps at two of them and the travel between do not rule a closer pass
+     /// out, so `step` may be coarse. The pair that comes nearest is then listed even when it stays
+     /// farther apart than `clearance`, and mesh bodies are checked too, on their triangles. Left
+-    /// out, and for a joint that turns: only the positions `step` names are measured. The reply for
+-    /// such a joint is not `certain`.
++    /// out: only the positions `step` names are measured.
+     #[serde(default, deserialize_with = "gap_tolerance")]
+     #[schemars(schema_with = "gap_tolerance_schema")]
+     pub gap_tolerance: Option<f64>,
++    /// List each pair's distance at every position measured, those between the positions too with
++    /// `gap_tolerance`.
++    #[serde(default)]
++    pub curve: Option<bool>,
+ }
+ 
+ /// `ignore_after_contact`: names, and `[a, b]` pairs of names, at most [`MAX_IGNORED`].
+@@ -237,9 +240,8 @@
+     /// pass between two positions is not ruled out; with `gap_tolerance`, also between them.
+     pub sampling: String,
+     /// With `gap_tolerance`: whether every pair's least gap and stretches too close are known to
+-    /// it. False as soon as one pair's are not, or one is in `unchecked`, and for a joint that
+-    /// turns, which is measured only at the positions tried: the sweep is then not shown to be
+-    /// clear, whatever the pairs say.
++    /// it. False as soon as one pair's are not, or one is in `unchecked`: the sweep is then not
++    /// shown to be clear, whatever the pairs say.
+     #[serde(default, skip_serializing_if = "Option::is_none")]
+     pub certain: Option<bool>,
+     /// With `gap_tolerance`: the pairs that could not be measured at some position. They are not
+@@ -284,7 +286,8 @@
+     pub min_clearance_at_least: Option<f64>,
+     /// With `gap_tolerance`: every stretch of the sweep where they overlap or are closer than
+     /// `clearance`, `[first, last]` in sweep order. Each end is the clear position next to it, at
+-    /// most `gap_tolerance` of travel outside the true one. Two with a short free stretch between
++    /// most `gap_tolerance` of travel outside the true one; for a joint that turns, the angle that
++    /// moves the two `gap_tolerance` past each other. Two with a short free stretch between
+     /// them may be given as one. One no longer than `gap_tolerance`, in which the gap goes below
+     /// `clearance` by less than half of it, may be missing: `min_clearance_at_least` is then below
+     /// `clearance`.
+@@ -299,6 +302,10 @@
+     /// False when the gaps were measured on triangles: a mesh body's own, a solid's display mesh.
+     #[serde(default, skip_serializing_if = "Option::is_none")]
+     pub exact: Option<bool>,
++    /// With `curve`: `[position, distance]` for every position measured, in sweep order; the
++    /// distance is 0 where they overlap.
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    pub curve: Option<Vec<[f64; 2]>>,
+ }
+ 
+ /// A pair that could not be measured everywhere.
+--- a/crates/engine/src/cmd/sweep_clearance_between.rs
++++ b/crates/engine/src/cmd/sweep_clearance_between.rs
+@@ -13,15 +13,12 @@
+ //! are therefore checked at every position measured against the one motion the sweep asks for
+ //! ([`Course`]), and a sweep whose joints could move them in another way in between (a closed loop,
+ //! a motion link) is never certain.
+-//!
+-//! Only a slide is followed so far, by a direction or a joint that slides. A joint that turns is
+-//! measured at the positions tried alone, and its reply is not certain.
+ 
+ use std::collections::{HashMap, HashSet};
+ use std::sync::Arc;
+ 
+-use cad_geom::affine::{IDENTITY, translation_of};
+-use cad_geom::travel_bound::{box_over_slide, gap_ceiling, gap_floor, moved_apart};
++use cad_geom::affine::{IDENTITY, rotation, translation_of};
++use cad_geom::travel_bound::{box_over_slide, box_over_turn, gap_ceiling, gap_floor, moved_apart, reach_from_axis};
+ use solidcraft_doc::joints::JointKind;
+ use solidcraft_doc::{Mat, ModelBody, mat_inverse, mat_mul};
+ use solidcraft_geom::mesh_distance::{TriangleSet, box_gap};
+@@ -55,6 +52,8 @@
+ /// Where the probe that tells the moving parts from the others is taken, as a share of the sweep:
+ /// not a simple fraction, so that it falls on no position of an even step.
+ const PROBE: f64 = 0.381_966_011_250_105;
++/// The most of a turn the probe is a share of (degrees): one way round is then told from the other.
++const PROBED_TURN: f64 = 90.0;
+ 
+ /// What a pair's gap is over the whole sweep.
+ pub(super) struct Between {
+@@ -88,6 +87,29 @@
+     Astray,
+ }
+ 
++/// How a body that goes along moves.
++#[derive(Clone, Copy)]
++enum Way {
++    /// By this much for each unit of the sweep.
++    Slide(Vec3),
++    /// Right-handed about the axis through a point along a direction, by one degree for each unit
++    /// of the sweep.
++    Turn { on_axis: Vec3, axis: Vec3 },
++}
++
++impl Way {
++    /// Where the way has gone after `by` units of the sweep.
++    fn after(self, by: f64) -> Option<Mat> {
++        match self {
++            Way::Slide(along) => {
++                let d = along * by;
++                Some(translation_of([d.x, d.y, d.z]))
++            }
++            Way::Turn { on_axis: p, axis } => rotation([p.x, p.y, p.z], [axis.x, axis.y, axis.z], by.to_radians()).ok(),
++        }
++    }
++}
++
+ /// One body of the sweep where it starts.
+ struct Traveller {
+     /// Back from where the body was placed at the start.
+@@ -105,8 +127,7 @@
+ struct Course {
+     /// The first position, where the bodies' boxes were taken.
+     from: f64,
+-    /// What a body that goes along is moved by for each unit of the sweep.
+-    along: Vec3,
++    way: Way,
+     bodies: HashMap<String, Traveller>,
+ }
+ 
+@@ -120,13 +141,15 @@
+     /// between them. The copies are given back too, with where they stand.
+     fn of(s: &Session, sweep: &Sweep) -> Result<(Course, Vec<(f64, Session)>)> {
+         let (from, to) = (sweep.positions.first().copied().unwrap_or(0.0), sweep.positions.last().copied().unwrap_or(0.0));
++        let turns = sweep.motion.turns(s);
++        let probed = if turns { (to - from).clamp(-PROBED_TURN, PROBED_TURN) } else { to - from };
+         let mut kept = Vec::new();
+-        for x in [from, from + (to - from) * PROBE, to] {
++        for x in [from, from + probed * PROBE, to] {
+             stop_if_cancelled()?;
+             kept.push((x, pose(s, &sweep.motion, x, &sweep.cache)?));
+         }
+         let placed: Vec<(f64, HashMap<String, Mat>)> = kept.iter().map(|(x, t)| (*x, places(t))).collect();
+-        let mut course = Course { from, along: Vec3::ZERO, bodies: HashMap::new() };
++        let mut course = Course { from, way: Way::Slide(Vec3::ZERO), bodies: HashMap::new() };
+         if let (Some((_, first)), Some((_, placed))) = (kept.first(), placed.first()) {
+             let world = first.world_state()?;
+             let wanted: HashSet<&str> = sweep.moving.iter().chain(&sweep.candidates).map(String::as_str).collect();
+@@ -140,9 +163,10 @@
+                 course.bodies.insert(b.name.clone(), Traveller { back, bounds, grown, enclosing: kind != BoxKind::Exact, goes: Goes::Still });
+             }
+         }
+-        course.along = match &sweep.motion {
+-            Motion::Slide { direction, .. } => *direction,
+-            Motion::Joint { .. } => course.slid_by(sweep, &placed).unwrap_or(Vec3::ZERO),
++        course.way = match &sweep.motion {
++            Motion::Slide { direction, .. } => Way::Slide(*direction),
++            Motion::Joint { id } if turns => course.turned_about(*id, sweep, &kept, &placed).unwrap_or(course.way),
++            Motion::Joint { .. } => Way::Slide(course.slid_by(sweep, &placed).unwrap_or(Vec3::ZERO)),
+         };
+         for name in course.bodies.keys().cloned().collect::<Vec<_>>() {
+             let goes = [Goes::Still, Goes::Along].into_iter().find(|&goes| placed.iter().all(|(x, at)| course.stands(&name, goes, *x, at)));
+@@ -164,21 +188,46 @@
+         gone.max_by(|a, b| a.len2().total_cmp(&b.len2())).map(|way| way * (1.0 / (x - self.from)))
+     }
+ 
++    /// The axis joint `id` turns its part about: its frame's z, taken the way round that a moving
++    /// body went to the probe.
++    fn turned_about(&self, id: u64, sweep: &Sweep, kept: &[(f64, Session)], placed: &[(f64, HashMap<String, Mat>)]) -> Option<Way> {
++        let (_, first) = kept.first()?;
++        let joint = first.doc.assembly.joints.iter().find(|j| j.id == id)?;
++        let mut frame = joint.offset_frame_a(first.doc.origin_world(&first.model.state(), &joint.a).ok()?);
++        if joint.kind == JointKind::PinSlot {
++            // The pin turns where it stands in its slot, which runs along the frame's x.
++            frame = mat_mul(&frame, &translation_of([joint.values.get(1).copied().unwrap_or(0.0), 0.0, 0.0]));
++        }
++        let (on_axis, axis) = (Vec3::new(frame[3][0], frame[3][1], frame[3][2]), Vec3::new(frame[2][0], frame[2][1], frame[2][2]));
++        let (x, probe) = placed.get(1)?;
++        let went = |way: Way| {
++            let mut bodies = sweep.moving.iter().filter(|name| self.bodies.contains_key(*name));
++            bodies.any(|name| self.goes_so(name, way, *x, probe) && !self.stands(name, Goes::Still, *x, probe))
++        };
++        [axis, axis * -1.0].into_iter().map(|axis| Way::Turn { on_axis, axis }).find(|&way| went(way))
++    }
++
++    /// Whether body `name` is, at position `x`, where `way` takes it.
++    fn goes_so(&self, name: &str, way: Way, x: f64, placed: &HashMap<String, Mat>) -> bool {
++        way.after(x - self.from).is_some_and(|should| self.is_moved_by(name, &should, placed))
++    }
++
+     /// Whether body `name` is, at position `x`, where it is when it `goes` so.
+     fn stands(&self, name: &str, goes: Goes, x: f64, placed: &HashMap<String, Mat>) -> bool {
++        match goes {
++            Goes::Still => self.is_moved_by(name, &IDENTITY, placed),
++            Goes::Along => self.goes_so(name, self.way, x, placed),
++            Goes::Astray => false,
++        }
++    }
++
++    /// Whether body `name` is where `should` takes it from where it started.
++    fn is_moved_by(&self, name: &str, should: &Mat, placed: &HashMap<String, Mat>) -> bool {
+         let (Some(body), Some(now)) = (self.bodies.get(name), placed.get(name)) else { return false };
+         let went = mat_mul(now, &body.back);
+-        let should = match goes {
+-            Goes::Still => IDENTITY,
+-            Goes::Along => {
+-                let d = self.along * (x - self.from);
+-                translation_of([d.x, d.y, d.z])
+-            }
+-            Goes::Astray => return false,
+-        };
+         // A body without a box is held against a box of its own about where it is placed.
+         let reach = body.bounds.unwrap_or(Aabb3 { min: Vec3::new(-1e3, -1e3, -1e3), max: Vec3::new(1e3, 1e3, 1e3) });
+-        moved_apart(&reach, &went, &should) <= SLACK
++        moved_apart(&reach, &went, should) <= SLACK
+     }
+ 
+     /// Marks the bodies that `t`, posed at `x`, has elsewhere than the course does. True when
+@@ -206,7 +255,16 @@
+         match (a.goes, b.goes) {
+             (Goes::Astray, _) | (_, Goes::Astray) => None,
+             (x, y) if x == y => Some(0.0),
+-            _ => Some(self.along.len()),
++            _ => match self.way {
++                Way::Slide(along) => Some(along.len()),
++                // Seen from either body it is the other that turns, by the same angle about the
++                // same axis: the body that reaches less far from the axis bounds how fast the gap
++                // changes.
++                Way::Turn { on_axis, axis } => {
++                    let reaches = [a, b].into_iter().filter_map(|b| b.bounds).map(|b| reach_from_axis(&b, on_axis, axis));
++                    reaches.min_by(f64::total_cmp).filter(|r| r.is_finite()).map(f64::to_radians)
++                }
++            },
+         }
+     }
+ 
+@@ -216,7 +274,10 @@
+         let bounds = body.bounds?;
+         match body.goes {
+             Goes::Still => Some(bounds),
+-            Goes::Along => Some(box_over_slide(&bounds, self.along, x - self.from, y - self.from)),
++            Goes::Along => Some(match self.way {
++                Way::Slide(along) => box_over_slide(&bounds, along, x - self.from, y - self.from),
++                Way::Turn { on_axis, axis } => box_over_turn(&bounds, on_axis, axis, (x - self.from).to_radians(), (y - self.from).to_radians()),
++            }),
+             Goes::Astray => None,
+         }
+     }
+@@ -572,7 +633,8 @@
+         for &i in which {
+             let Some(track) = tracks.get_mut(i) else { continue };
+             let apart = self.course.apart(&track.a, &track.b, x, x).unwrap_or(0.0);
+-            if apart < MAX_CLEARANCE && track.least().is_some_and(|least| apart > threshold.max(least) + 2.0 * SLACK) {
++            // A curve has a point at every position measured.
++            if !self.sweep.curve && apart < MAX_CLEARANCE && track.least().is_some_and(|least| apart > threshold.max(least) + 2.0 * SLACK) {
+                 track.add(Point { at: x, lo: apart - SLACK, hi: f64::INFINITY, seen: None }, forward, threshold);
+             } else {
+                 pairs.push((i, (track.a.clone(), track.b.clone())));
+@@ -711,19 +773,19 @@
+             out.unchecked.push(UncheckedPair { a: track.a.clone(), b: track.b.clone(), reason });
+         }
+         out.pairs.push(between);
+-        states.push(state_of(track, sweep.threshold));
++        states.push(state_of(track, sweep));
+     }
+     Ok(Tried { states, intended, pairs_culled, budget: search.measurements, measurements: search.measurements, gaps: Some(out) })
+ }
+ 
+ /// The pair as the positions measured show it, those between two steps among them: what the runs
+ /// in contact and the first contact are told from.
+-fn state_of(track: Track, threshold: f64) -> PairState {
+-    let mut st = PairState::new(track.a, track.b, track.ignored);
++fn state_of(track: Track, sweep: &Sweep) -> PairState {
++    let mut st = PairState::new(track.a, track.b, track.ignored, sweep.curve);
+     for p in track.points {
+         match p.seen {
+             Some(seen) => {
+-                st.observe(p.at, seen, threshold);
++                st.observe(p.at, seen, sweep.threshold);
+             }
+             None => st.observe_clear(p.at),
+         }
+--- a/crates/engine/src/cmd/sweep_clearance_pose_tests.rs
++++ b/crates/engine/src/cmd/sweep_clearance_pose_tests.rs
+@@ -1337,7 +1337,7 @@
+         .iter()
+         .map(|(a, b)| {
+             let ignored = ignore.matches(a, b);
+-            PairState::new(a.clone(), b.clone(), ignored)
++            PairState::new(a.clone(), b.clone(), ignored, false)
+         })
+         .collect();
+     let mut measurements = 0usize;
+@@ -1446,6 +1446,7 @@
+             certain: None,
+             uncertain: None,
+             exact: None,
++            curve: None,
+         });
+     }
+     pairs.sort_by(|x, y| match (x.min_clearance, y.min_clearance) {
+--- a/crates/engine/src/cmd/sweep_clearance.rs
++++ b/crates/engine/src/cmd/sweep_clearance.rs
+@@ -45,13 +45,15 @@
+          bodies?: [bodies of the occurrence, or occurrences inside it] (the moving bodies checked; the rest of it moves with them and is not checked; default: all of them); against?: [bodies or occurrences] (default: every other body); clearance?: mm (default 0: a pair is in contact when it overlaps; with a clearance, also when closer than it); \
+          contact_tolerance?: above 0 (refine each pair's first contact by bisection between the last clear position and the first in contact until the interval is no longer than this); \
+          ignore_after_contact?: [body, occurrence or [a, b] pair] (such pairs are not tried again after their first contact); \
+-         gap_tolerance?: mm, at least 0.00001 (follow every pair between the positions too, until its least gap over the whole sweep and every stretch closer than `clearance` are known to this: more positions are measured where a closer pass is not ruled out, so `step` may be coarse. The pair that comes nearest is then listed even when it stays farther apart than `clearance`, and mesh bodies are checked too, on their triangles. Without it, and for a joint that turns, only the positions tried are measured; the reply for such a joint is then not certain) \
++         gap_tolerance?: mm, at least 0.00001 (follow every pair between the positions too, until its least gap over the whole sweep and every stretch closer than `clearance` are known to this: more positions are measured where a closer pass is not ruled out, so `step` may be coarse. The pair that comes nearest is then listed even when it stays farther apart than `clearance`, and mesh bodies are checked too, on their triangles. Without it only the positions tried are measured); \
++         curve?: true|false (default false: list the distance at every position measured, the ones between the positions too with gap_tolerance) \
+          → pairs: [{a (a body of the occurrence), b, min_clearance (least distance over the positions, 0 when they overlap or touch; null when none could be measured), at (the first position where it is reached), \
+          overlap_intervals: [[first, last]…] (runs of consecutive positions in contact, in sweep order), first_contact (the first position in contact, refined with contact_tolerance; null when never), unchecked_steps, \
+          from, to (where the two bodies are nearest at `at`: the point on a and on b, in world coordinates; absent when they overlap there); \
+-         with gap_tolerance also min_clearance_at_least (nowhere on the sweep are they closer than this), too_close: [[first, last]…] (every stretch of the sweep where they overlap or are closer than `clearance`, in sweep order: each end is at most gap_tolerance outside the true one; one no longer than gap_tolerance that goes below `clearance` by less than half of it may be missing, min_clearance_at_least is then below `clearance`), \
+-         certain (false: the least gap lies between min_clearance_at_least and min_clearance, and a stretch may be missing or too long), uncertain? (why), exact? (false: measured on triangles, a mesh body's own)}] (the nearest first); \
+-         with gap_tolerance also certain (every pair is; false as soon as one is not or is unchecked, and for a joint that turns: then the sweep is not shown to be clear) and unchecked: [{a, b, reason}] (pairs that could not be measured at some position: never counted as clear); \
++         with gap_tolerance also min_clearance_at_least (nowhere on the sweep are they closer than this), too_close: [[first, last]…] (every stretch of the sweep where they overlap or are closer than `clearance`, in sweep order: each end is at most gap_tolerance of travel outside the true one, for a joint that turns the angle that moves the two gap_tolerance past each other; one no longer than gap_tolerance that goes below `clearance` by less than half of it may be missing, min_clearance_at_least is then below `clearance`), \
++         certain (false: the least gap lies between min_clearance_at_least and min_clearance, and a stretch may be missing or too long), uncertain? (why), exact? (false: measured on triangles, a mesh body's own); \
++         with curve also curve: [[position, distance]…] (every position measured, in sweep order; 0 where they overlap)}] (the nearest first); \
++         with gap_tolerance also certain (every pair is; false as soon as one is not or is unchecked: then the sweep is not shown to be clear) and unchecked: [{a, b, reason}] (pairs that could not be measured at some position: never counted as clear); \
+          not_checked?: [bodies of the moving occurrence that `bodies` left out: they move with it but none of their pairs was tested; omitted when none]; intended?: [{a, b, reason}] (pairs declared intended, for the session or saved in the design with assembly.intended_contact.add: not tested); steps (positions tried); pairs_tested; pairs_culled (left out: their boxes, swept over the whole travel, stay farther apart than the clearance); measurements; refinement_truncated (only when true: the measurements ran out before every first_contact reached contact_tolerance, so some are the middle of a wider interval); elapsed_ms. \
+          Each position is tried on a copy: the design is not changed; contact sets do not stop a joint",
+     )];
+@@ -287,11 +289,26 @@
+     /// Not reported after its first contact.
+     ignored: bool,
+     frozen: bool,
++    /// The distance at each position measured, when it is asked for.
++    curve: Option<Vec<[f64; 2]>>,
+ }
+ 
+ impl PairState {
+-    fn new(a: String, b: String, ignored: bool) -> Self {
+-        Self { a, b, min: None, near: None, intervals: Vec::new(), run: None, first: None, last_clear: None, unchecked: 0, ignored, frozen: false }
++    fn new(a: String, b: String, ignored: bool, curve: bool) -> Self {
++        Self {
++            a,
++            b,
++            min: None,
++            near: None,
++            intervals: Vec::new(),
++            run: None,
++            first: None,
++            last_clear: None,
++            unchecked: 0,
++            ignored,
++            frozen: false,
++            curve: curve.then(Vec::new),
++        }
+     }
+ 
+     fn close_run(&mut self) {
+@@ -312,6 +329,9 @@
+                 return false;
+             }
+         };
++        if let Some(curve) = &mut self.curve {
++            curve.push([x, distance]);
++        }
+         if self.min.is_none_or(|(least, _)| distance < least) {
+             self.min = Some((distance, x));
+             self.near = near;
+@@ -558,8 +578,8 @@
+     /// A pair closer than this is in contact.
+     threshold: f64,
+     contact_tolerance: Option<f64>,
+-    /// `gap_tolerance` was given for a motion that is not followed between its positions.
+-    unfollowed: bool,
++    /// Every distance measured is listed, so no position is left out by its boxes.
++    curve: bool,
+     cache: Arc<Mutex<PairCache>>,
+     scene: Scene,
+     /// Every body of the occurrence, and those of them that are checked.
+@@ -629,6 +649,10 @@
+     if gap_tolerance.is_some_and(|t| t < MIN_GAP_TOLERANCE) {
+         return Err(bad(CMD, format!("`gap_tolerance` must be at least {MIN_GAP_TOLERANCE}: a gap is measured no finer")));
+     }
++    let curve = match p.get("curve") {
++        None | Some(Value::Null) => false,
++        Some(v) => v.as_bool().ok_or_else(|| bad(CMD, "`curve` must be true or false"))?,
++    };
+ 
+     // The positions: from, from ± step, …, and to.
+     let intervals = ((to - from).abs() / step).floor();
+@@ -659,11 +683,6 @@
+         _ => return Err(bad(CMD, "give exactly one of `direction` (a translation) and `joint` (a joint to drive)")),
+     };
+ 
+-    // Only a slide is followed between its positions so far. A joint that turns is measured at them
+-    // alone, as without `gap_tolerance`, and the reply says so and is not certain.
+-    let unfollowed = gap_tolerance.is_some() && motion.turns(s);
+-    let gap_tolerance = gap_tolerance.filter(|_| !unfollowed);
+-
+     let mut scene = Scene::of(s, CMD)?;
+     // Without `gap_tolerance` mesh bodies are left out, as they always were.
+     scene.meshes = gap_tolerance.is_some();
+@@ -721,7 +740,7 @@
+     }
+ 
+     let sweep =
+-        Sweep { motion, positions, step, threshold, contact_tolerance, unfollowed, cache: Arc::default(), scene, whole, moving, candidates, ignore };
++        Sweep { motion, positions, step, threshold, contact_tolerance, curve, cache: Arc::default(), scene, whole, moving, candidates, ignore };
+     let tried = match gap_tolerance {
+         Some(tolerance) => between::tried(s, &sweep, tolerance)?,
+         None => sampled(s, &sweep)?,
+@@ -731,8 +750,8 @@
+ 
+ /// The pairs of `sweep` measured at its positions, and only there.
+ fn sampled(s: &Session, sweep: &Sweep) -> Result<Tried> {
+-    let Sweep { motion, positions, threshold, cache, scene, whole, moving, candidates, ignore, .. } = sweep;
+-    let threshold = *threshold;
++    let Sweep { motion, positions, threshold, curve, cache, scene, whole, moving, candidates, ignore, .. } = sweep;
++    let (threshold, curve) = (*threshold, *curve);
+     let cancelled = solidcraft_kernel::watch::cancelled;
+     let moving_set: HashSet<&str> = moving.iter().map(String::as_str).collect();
+ 
+@@ -926,7 +945,7 @@
+         .iter()
+         .map(|(a, b)| {
+             let ignored = ignore.matches(a, b);
+-            PairState::new(a.clone(), b.clone(), ignored)
++            PairState::new(a.clone(), b.clone(), ignored, curve)
+         })
+         .collect();
+     let pair_ids: Vec<(usize, usize)> =
+@@ -956,7 +975,7 @@
+                 Some((_, t)) => t,
+                 None => pose(s, motion, x, cache)?,
+             };
+-            let row = if states.iter().any(|st| !st.frozen && st.min.is_some_and(|(d, _)| d.is_finite())) {
++            let row = if !curve && states.iter().any(|st| !st.frozen && st.min.is_some_and(|(d, _)| d.is_finite())) {
+                 let at = t.world_state()?;
+                 state_row(&at, &relevant, &body_index, body_count, |row| {
+                     let live = states.iter().zip(&pair_ids).filter(|(st, _)| !st.frozen);
+@@ -977,7 +996,7 @@
+             if st.frozen {
+                 continue;
+             }
+-            if !row_ref.is_some_and(|row| box_prunes(row, pair, st.min, threshold)) {
++            if curve || !row_ref.is_some_and(|row| box_prunes(row, pair, st.min, threshold)) {
+                 to_measure.push(p);
+             }
+         }
+@@ -1129,6 +1148,7 @@
+             certain: between.as_ref().map(|b| b.uncertain.is_none()),
+             uncertain: between.as_ref().and_then(|b| b.uncertain).map(str::to_string),
+             too_close: between.map(|b| b.too_close),
++            curve: st.curve,
+         });
+     }
+     pairs.sort_by(|x, y| match (x.min_clearance, y.min_clearance) {
+@@ -1140,8 +1160,6 @@
+     let moving_set: HashSet<&str> = moving.iter().map(String::as_str).collect();
+     let not_checked: Vec<String> = whole.iter().filter(|b| !moving_set.contains(b.as_str())).cloned().collect();
+     let unit = if motion.turns(s) { "degrees" } else { "mm" };
+-    let certain = certain.or(sweep.unfollowed.then_some(false));
+-    let unfollowed = if sweep.unfollowed { " `gap_tolerance` follows a slide only: this joint turns." } else { "" };
+     let reply = SweepClearance {
+         pairs_tested: pairs.len(),
+         pairs,
+@@ -1152,9 +1170,9 @@
+         measurements,
+         refinement_truncated,
+         elapsed_ms: started.elapsed().as_secs_f64() * 1000.0,
+-        sampling: match certain.filter(|_| !sweep.unfollowed) {
++        sampling: match certain {
+             None => format!(
+-                "Measured only at the {} positions tried, at most {step} {unit} apart: a closer pass between two positions is not ruled out.{unfollowed}",
++                "Measured only at the {} positions tried, at most {step} {unit} apart: a closer pass between two positions is not ruled out.",
+                 positions.len()
+             ),
+             Some(true) => format!(
+--- a/crates/engine/tests/unit/schema/sweep_clearance_tests.rs
++++ b/crates/engine/tests/unit/schema/sweep_clearance_tests.rs
+@@ -13,6 +13,7 @@
+             "bodies",
+             "clearance",
+             "contact_tolerance",
++            "curve",
+             "direction",
+             "from",
+             "gap_tolerance",
+@@ -50,6 +51,7 @@
+                 certain: Some(true),
+                 uncertain: None,
+                 exact: None,
++                curve: Some(vec![[0.0, 12.5], [10.0, 0.0]]),
+             },
+             SweepPair {
+                 a: "A".into(),
+@@ -66,6 +68,7 @@
+                 certain: Some(false),
+                 uncertain: Some("some positions could not be measured".into()),
+                 exact: Some(false),
++                curve: None,
+             },
+         ],
+         steps: 7,
+--- a/crates/engine/tests/unit/cmd/sweep_clearance_tests.rs
++++ b/crates/engine/tests/unit/cmd/sweep_clearance_tests.rs
+@@ -278,6 +278,7 @@
+         ("a gap tolerance of 0", with("gap_tolerance", json!(0))),
+         ("a gap tolerance finer than a gap is measured", with("gap_tolerance", json!(1e-6))),
+         ("a gap tolerance that is not a number", with("gap_tolerance", json!("0.01"))),
++        ("a curve that is neither true nor false", with("curve", json!(1))),
+         ("an ignore that is not a list of names", with("ignore_after_contact", json!([1]))),
+         ("an ignore pair of three", with("ignore_after_contact", json!([["BA", "BB", "BA"]]))),
+         ("an unknown ignored body", with("ignore_after_contact", json!(["Nope"]))),
+@@ -551,18 +552,98 @@
+     }
+ }
+ 
+-/// Only a slide is followed between its positions so far. A joint that turns is measured at the
+-/// positions tried alone, as without `gap_tolerance`; the reply says so and is not certain.
++/// A lever `Arm` 50 mm long and 10 wide on a hinge at the origin, along x at 0, and a post of
++/// radius 5 about (0, 60) on the grounded part that holds the hinge, as a joint of type `kind`.
++fn lever_past_a_post(kind: &str) -> Session {
++    let mut s = crate::session();
++    run(&mut s, "component.create", json!({"name": "Base"}));
++    run(&mut s, "solid.cylinder", json!({"base": [0, 60, 0], "radius": 5, "height": 10, "body_name": "Post"}));
++    run(&mut s, "component.activate", json!({"component": 0}));
++    run(&mut s, "component.create", json!({"name": "Lever"}));
++    run(&mut s, "solid.box", json!({"length": 50, "width": 10, "height": 10, "corner": [0, -5, 0], "body_name": "Arm"}));
++    run(&mut s, "component.activate", json!({"component": 0}));
++    let (a, b) = (occurrence(&s, "Base"), occurrence(&s, "Lever"));
++    run(&mut s, "occurrence.ground", json!({"occurrence": a, "grounded": true}));
++    let at = |o: u64| json!({"occurrence": o, "point": [0, 0, 0], "z": [0, 0, 1]});
++    run(&mut s, "joint.create", json!({"type": kind, "a": at(a), "b": at(b), "name": "Hinge"}));
++    s
++}
++
++/// #39282: a lever turned from 0 to 180 degrees in steps of 60 passes the post between 60 and 120.
++/// Its two outer corners are √(50² + 5²) = 50.249 mm from the hinge, atan(5 / 50) = 5.711 degrees to
++/// either side of its middle line: they point at the post's axis at 84.289 and 95.711 degrees, and
++/// are then 60 - 50.249 - 5 = 4.751 mm from the post. (In the middle, at 90, the end face is 5 mm
++/// away.) A corner is 6 mm from the post where the hinge, it and the post's axis make a triangle with
++/// the sides 60, 50.249 and 11, whose angle at the hinge is acos((60² + 50.249² - 11²) / (2 · 60 ·
++/// 50.249)) = 5.316 degrees: closer than 6 mm from 84.289 - 5.316 = 78.973 to 101.027.
++#[test]
++fn a_gap_tolerance_follows_a_lever_about_its_hinge() {
++    let corner = 2525.0_f64.sqrt();
++    let aside = 0.1_f64.atan().to_degrees();
++    let spread = ((3600.0 + 2525.0 - 121.0) / (120.0 * corner)).acos().to_degrees();
++    for kind in ["revolute", "cylindrical", "pin_slot", "ball"] {
++        let mut s = lever_past_a_post(kind);
++        let o = occurrence(&s, "Lever");
++        let before = s.doc.to_json();
++        let call = |more: Value| {
++            let mut p = json!({"occurrence": o, "joint": "Hinge", "from": 0, "to": 180, "step": 60, "clearance": 6});
++            for (k, v) in more.as_object().into_iter().flatten() {
++                p[k] = v.clone();
++            }
++            p
++        };
++        let r = run(&mut s, SWEEP, call(json!({"clearance": 50})));
++        let p = pair(&r, "Arm", "Post");
++        // At 60 degrees the corner (50, 5) is √(1.962² + 25²) - 5 from the post, whose axis is at
++        // (60 cos 30°, 60 sin 30°) = (51.962, 30) as the lever sees it.
++        assert!((f(&p["min_clearance"]) - 20.077).abs() < 1e-3, "at the positions alone, {kind}: {p}");
++        for (from, to) in [(0.0, 180.0), (180.0, 0.0)] {
++            let r = run(&mut s, SWEEP, call(json!({"from": from, "to": to, "gap_tolerance": 0.01})));
++            let p = pair(&r, "Arm", "Post");
++            let least = 55.0 - corner;
++            assert!((-1e-6..=0.01).contains(&(f(&p["min_clearance"]) - least)), "{kind}: {p}");
++            assert!((least - 0.011..=least + 1e-6).contains(&f(&p["min_clearance_at_least"])), "{kind}: {p}");
++            // 0.01 mm above the least gap the corner has turned √(2 · 0.01 · 9.751 / (60 · 50.249))
++            // = 0.46 degrees past the post.
++            assert!([90.0 - aside, 90.0 + aside].iter().any(|at| (f(&p["at"]) - at).abs() <= 0.47), "{kind}: {p}");
++            // The corners move 0.01 mm in 0.0114 degrees.
++            let close = stretches(p);
++            let mut want = [90.0 - aside - spread, 90.0 + aside + spread];
++            if to < from {
++                want.reverse();
++            }
++            assert!(close.len() == 1 && encloses(close[0], want, 0.0115), "{kind}, {want:?}: {p}");
++            assert_eq!((&r["certain"], &r["unchecked"]), (&json!(true), &json!([])), "{kind}: {r}");
++        }
++        assert_eq!(before, s.doc.to_json(), "the design is not changed");
++    }
++}
++
++/// `curve` lists the distance at every position measured, in sweep order: 11 of them 10 mm apart,
++/// with `gap_tolerance` also those between. The cube's side is |x - 53| from the post's axis along x
++/// less its own 10 mm, and its top 8 mm below it. Nothing else of the reply changes.
+ #[test]
+-fn a_gap_tolerance_on_a_joint_that_turns_says_that_only_the_positions_were_measured() {
+-    let mut s = hinge();
+-    let b = occurrence(&s, "B");
+-    let mut p = json!({"occurrence": b, "joint": "Hinge", "from": 0, "to": 180, "step": 45, "clearance": 5});
+-    let plain = run(&mut s, SWEEP, p.clone());
+-    p["gap_tolerance"] = json!(0.01);
+-    let r = run(&mut s, SWEEP, p);
+-    assert_eq!(r["certain"], false, "{r}");
+-    let note = r["sampling"].as_str().unwrap_or_default();
+-    assert!(note.starts_with(plain["sampling"].as_str().unwrap()) && note.contains("this joint turns"), "{r}");
+-    assert_eq!((&r["pairs"], &r["steps"], r.get("unchecked")), (&plain["pairs"], &plain["steps"], None), "{r}");
++fn a_curve_lists_every_position_measured() {
++    let mut s = carriage_past_a_post();
++    let gap = |x: f64| (53.0 - x - 10.0).max(x - 53.0).max(0.0).hypot(8.0) - 5.0;
++    let points = |p: &Value| p["curve"].as_array().unwrap().iter().map(|q| [f(&q[0]), f(&q[1])]).collect::<Vec<_>>();
++    let mut plain = past_the_post(&mut s, 10.0, json!({"clearance": 4}));
++    let mut r = past_the_post(&mut s, 10.0, json!({"clearance": 4, "curve": true}));
++    let curve = points(pair(&r, "Block", "Post"));
++    assert_eq!(curve.iter().map(|q| q[0]).collect::<Vec<_>>(), (0..=10).map(|k| 10.0 * f64::from(k)).collect::<Vec<_>>());
++    assert!(curve.iter().all(|&[x, d]| (d - gap(x)).abs() < 1e-6), "{curve:?}");
++    assert!((curve[0][1] - 38.738).abs() < 1e-3 && (curve[3][1] - 10.264).abs() < 1e-3, "{curve:?}");
++    r["pairs"][0].as_object_mut().unwrap().remove("curve");
++    for reply in [&mut plain, &mut r] {
++        for k in ["elapsed_ms", "measurements"] {
++            reply.as_object_mut().unwrap().remove(k);
++        }
++    }
++    assert_eq!(plain, r);
++
++    let r = past_the_post(&mut s, 10.0, json!({"clearance": 4, "gap_tolerance": 0.01, "curve": true}));
++    let curve = points(pair(&r, "Block", "Post"));
++    assert!(curve.len() > 11 && curve.is_sorted_by(|p, q| p[0] < q[0]), "{curve:?}");
++    assert!((0..=10).all(|k| curve.iter().any(|q| q[0] == 10.0 * f64::from(k))), "{curve:?}");
++    assert!(curve.iter().all(|&[x, d]| (d - gap(x)).abs() < 1e-6), "{curve:?}");
+ }
+--- a/skills/solidcraft-checking/reference/check-loop.md
++++ b/skills/solidcraft-checking/reference/check-loop.md
+@@ -31,7 +31,7 @@
+ - Each overlap has an `intent`: `unintended`, or `intended:` and why (a Combine takes both bodies, a screw in its own tapped hole, or a pair you declared). Declare the joins that are meant to be there once, with a reason: `inspect.interference {"exclude_pairs":[["Wire:1","Board:1","soldered to its pad"]]}`. Each side is a body or an occurrence; an occurrence covers every body under it. That call leaves the pair out; later checks in the same session list it as `intended: declared (soldered to its pad)`, so only the real clashes are `unintended`. Opening the design again forgets the declarations, so keep the list in your script. `skip_within: "occurrence"` leaves out pairs inside one part, such as the bodies of an imported connector.
+ - To check one part against the rest, name it in `bodies` and the others in `against` (`inspect.interference {"bodies":[...], "against":"*"}`: against every other body). This is much faster on a big assembly than every pair. `"against": "*"` without `bodies` checks every pair, as leaving `against` out does. A list in `against` without `bodies` checks only the listed bodies against everything else, not the other bodies against each other.
+ - `motion.interference {"study":..., "occurrences":[...], "against":[...], "exclude_pairs":[[a,b]]}`: plays a motion study on a copy and answers `clear: true` only when every sample was checked and nothing collides. `truncated: true` means it stopped early: give it more `budget_s` and run it again.
+-- `inspect.sweep_clearance {"occurrence":..., "joint":..., "from":..., "to":..., "step":..., "against":[...], "clearance":...}`: `bodies` limits the moving side to a few bodies of the occurrence (the rest moves with them and is not checked); per pair the `min_clearance`, where it is (`at`), the two nearest points there (`from`, `to`) and `first_contact`; `sampling` says that only the positions tried were measured. With `"gap_tolerance":0.01` a slide is followed between the positions too: `min_clearance` is then the least gap of the whole sweep to 0.01 mm (never below `min_clearance_at_least`), and `too_close` lists every stretch closer than `clearance`, however coarse the `step`. Only `"certain":true` settles it: with false the least gap lies anywhere from `min_clearance_at_least` to `min_clearance`, and the pairs in `unchecked` are not known to be clear. Mesh bodies, left out otherwise, are then checked on their triangles and marked `"exact":false`. The search between the positions stops after a minute (ten seconds in the browser); a larger `gap_tolerance`, `against` or `bodies` makes it shorter. A joint that turns is measured only at the positions tried all the same, so its reply is never certain.
++- `inspect.sweep_clearance {"occurrence":..., "joint":..., "from":..., "to":..., "step":..., "against":[...], "clearance":...}`: `bodies` limits the moving side to a few bodies of the occurrence (the rest moves with them and is not checked); per pair the `min_clearance`, where it is (`at`), the two nearest points there (`from`, `to`) and `first_contact`; `sampling` says that only the positions tried were measured. With `"gap_tolerance":0.01` the motion, a slide or a joint, is followed between the positions too: `min_clearance` is then the least gap of the whole sweep to 0.01 mm (never below `min_clearance_at_least`), and `too_close` lists every stretch closer than `clearance`, however coarse the `step`. Only `"certain":true` settles it: with false the least gap lies anywhere from `min_clearance_at_least` to `min_clearance`, and the pairs in `unchecked` are not known to be clear. Mesh bodies, left out otherwise, are then checked on their triangles and marked `"exact":false`. The search between the positions stops after a minute (ten seconds in the browser); a larger `gap_tolerance`, `against` or `bodies` makes it shorter.
+ - `joint.sweep` answers how far a joint can go before two parts touch (`stopped_at`, `stopped_by`, `min_gap_mm`).
+ 
+ **Placing parts and checking how they go in**
+@@ -77,7 +77,7 @@
+ | Stroke = 2r | `joint.drive` Crank to 0, then 180; `occurrence.properties {"occurrence":"Piston:1"}` | centre of mass z falls by 50.00 mm (±0.01) |
+ | Mid-stroke follows the rod | drive to 90 | piston z falls by 115 − √(L² − r²) = 28.54 mm, not 25 |
+ | No collision through the turn | `motion.study {"name":"Turn","steps":72,"keys":[{"joint":"Crank","points":[[0,0],[72,360]]}]}`, then `motion.interference {"study":"Turn"}` | `clear: true`, `truncated: false` |
+-| Rod clears the bore | `inspect.sweep_clearance {"occurrence":"Rod:1","joint":"Crank","from":0,"to":360,"step":5,"against":["Block:1"],"clearance":1}` | no pair under 1 mm |
++| Rod clears the bore | `inspect.sweep_clearance {"occurrence":"Rod:1","joint":"Crank","from":0,"to":360,"step":5,"against":["Block:1"],"clearance":1,"gap_tolerance":0.01}` | `certain` is true and every `too_close` is empty |
+ 
+ Run them after the joints are in. A failure points at the fix: a stroke of 49.6 mm means the crank pin is not at 25 mm; a collision at step 18 (90°) between rod and block is the rod's sweep against the bore wall, so widen the slot or slim the rod, then run every check again, not only the one that failed. Exclude a pin-in-hole pair from `motion.interference` (`exclude_pairs`) only when it overlaps by design, and say so in the report.
+ 
