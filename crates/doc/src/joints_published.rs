@@ -18,7 +18,7 @@ use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
-use super::{Assembly, AxisRef, AxisTarget, JointKind, JointOrigin, Snap, component_of, frame_snap, resolve_origin};
+use super::{Assembly, AxisRef, AxisTarget, Joint, JointOrigin, RefShape, Snap, component_of, frame_snap, resolve_origin};
 use crate::assembly::MAX_PLACEMENT_DEPTH;
 use crate::{DocError, Document, ModelState, PlaneRef, Result};
 
@@ -56,13 +56,13 @@ impl PublishedKind {
         Self::ALL.into_iter().find(|k| k.word().eq_ignore_ascii_case(word))
     }
 
-    /// Whether a joint of type `joint` can have a side on it. A joint measures its values from
-    /// its frame's x, which only a frame has. A relation takes a plane or an axis too: it ties
-    /// directions and points, not a turn.
-    pub fn carries(self, joint: JointKind) -> bool {
+    /// Whether `joint` can have a side on it. A joint measures its values from its frame's x,
+    /// which only a frame has. A relation or a constraint takes a plane or an axis too: it ties
+    /// directions and points, not a turn, and starts where its parts are.
+    pub fn carries(self, joint: &Joint) -> bool {
         match self {
             PublishedKind::Frame => true,
-            PublishedKind::Plane | PublishedKind::Axis => joint.is_relation(),
+            PublishedKind::Plane | PublishedKind::Axis => joint.starts_where_it_is(),
             PublishedKind::Diameter => false,
         }
     }
@@ -183,6 +183,57 @@ impl Document {
         }
     }
 
+    /// A joint side on the reference `id`, of the component that the last of `occurrence` and the
+    /// occurrences `inside` it places. Refused when the reference does not lead to a place.
+    pub fn on_published(&self, st: &ModelState, occurrence: u64, inside: Vec<u64>, id: u64) -> Result<JointOrigin> {
+        let unread = Snap::Frame { origin: cad_values::Vec3::ZERO, z: cad_values::Vec3::Z, x: None };
+        let mut side = JointOrigin { occurrence, inside, published: Some(id), snap: unread };
+        side.snap = frame_snap(&self.published_on_part(st, &side)?);
+        Ok(side)
+    }
+
+    /// Where a side on a published reference is, in the coordinates of the part it names.
+    fn published_on_part(&self, st: &ModelState, side: &JointOrigin) -> Result<crate::Mat> {
+        resolve_origin(self, st, &JointOrigin { occurrence: side.part(), inside: Vec::new(), ..side.clone() })
+    }
+
+    /// The geometry behind the reference `id` of the component that `occurrence` places, as an
+    /// origin on that occurrence: a diameter's round face too.
+    pub fn published_geometry(&self, occurrence: u64, id: u64) -> Result<JointOrigin> {
+        let found = self.published_trace(component_of(self, occurrence)?, id)?;
+        Ok(JointOrigin { occurrence, inside: found.path, published: None, snap: found.snap.clone() })
+    }
+
+    /// The diameter (mm) that the reference `id` of the component `occurrence` places gives.
+    pub fn published_diameter(&self, st: &ModelState, occurrence: u64, id: u64) -> Result<f64> {
+        self.origin_radius(st, &self.published_geometry(occurrence, id)?).map(|r| 2.0 * r)
+    }
+
+    /// What a joint side is to the constraints: by its geometry, or for one on a published
+    /// reference, by the reference's kind.
+    pub fn side_shape(&self, st: &ModelState, side: &JointOrigin) -> RefShape {
+        let kind = side.published.and_then(|id| self.assembly.published_ref(id).ok()).map(|r| r.kind);
+        match kind {
+            Some(PublishedKind::Axis) => RefShape::Axis,
+            _ => RefShape::of_in(st, &side.snap),
+        }
+    }
+
+    /// Why `joint` can't have its sides on the published references they name, if it can't: a
+    /// joint that turns needs a frame, which an axis or a plane is not.
+    pub fn published_misfit(&self, joint: &Joint) -> Option<String> {
+        [&joint.a, &joint.b].into_iter().filter_map(|side| self.assembly.published_ref(side.published?).ok()).find(|r| !r.kind.carries(joint)).map(
+            |r| match r.kind {
+                PublishedKind::Diameter => format!("published reference `{}` is a diameter, not a place", r.name),
+                kind => format!(
+                    "published reference `{}` is {}, which does not say how a part is turned: this joint needs a published frame",
+                    r.name,
+                    kind.with_article()
+                ),
+            },
+        )
+    }
+
     fn publisher_name(&self, component: u64) -> String {
         match self.components.iter().find(|c| c.id == component) {
             Some(c) => c.name.clone(),
@@ -217,8 +268,7 @@ impl Document {
             .filter(|(_, side)| side.published.is_some())
             .filter_map(|(i, side)| {
                 // In the coordinates of the part the side names, as a snap is.
-                let part = JointOrigin { occurrence: side.part(), inside: Vec::new(), ..side.clone() };
-                let now = resolve_origin(self, st, &part).ok()?;
+                let now = self.published_on_part(st, side).ok()?;
                 let kept = JointOrigin::new(side.part(), side.snap.clone());
                 let same = resolve_origin(self, st, &kept).is_ok_and(|was| !super::placement_moved(&was, &now));
                 (!same).then(|| (i, frame_snap(&now)))
@@ -250,6 +300,17 @@ pub enum PublishedUserKind {
     MotionTrace,
     /// A reference that forwards it.
     Reference,
+}
+
+impl PublishedUser {
+    /// The reference it uses of the component that `occurrence` places, when it goes through that
+    /// placement: `Some(None)` when it only passes on to something placed inside.
+    pub fn through(&self, occurrence: u64) -> Option<Option<u64>> {
+        let at = self.occurrences.iter().position(|o| *o == occurrence)?;
+        // The last placement on the way is the one whose component publishes the last reference.
+        let from_end = self.occurrences.len() - at;
+        Some(self.chain.len().checked_sub(from_end).and_then(|k| self.chain.get(k)).copied())
+    }
 }
 
 /// One user of a published reference, directly or through references that forward it.

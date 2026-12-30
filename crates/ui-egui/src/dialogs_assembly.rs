@@ -1049,7 +1049,7 @@ pub(crate) fn between_face_picks(app: &SolveApp, o: &JointOrigin) -> Option<[Opt
 /// The saved optional snap reference of a between-faces origin, as a pick in Edit Joint.
 fn between_snap_pick(app: &SolveApp, o: &JointOrigin) -> Option<Sel> {
     let Snap::BetweenFaces { snap: Some(inner), .. } = &o.snap else { return None };
-    side_pick(app, &JointOrigin { occurrence: o.occurrence, inside: o.inside.clone(), snap: inner.as_ref().clone() })
+    side_pick(app, &JointOrigin { occurrence: o.occurrence, inside: o.inside.clone(), published: None, snap: inner.as_ref().clone() })
 }
 
 fn placed_geometry_pick(s: &Session, o: &JointOrigin, pick: Vec3, face: Option<&str>, edge: Option<&str>) -> Option<Sel> {

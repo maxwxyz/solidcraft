@@ -654,7 +654,7 @@ impl JointOrigin {
 impl Snap {
     /// The persistent names of the faces the snap itself is on (a face's, a hole's, an edge's
     /// face, a between-faces pick's two walls), not those that only turn it.
-    fn own_faces(&self) -> Vec<&String> {
+    pub fn own_faces(&self) -> Vec<&String> {
         match self {
             Snap::Point { slot_faces: Some(names), .. } => names.iter().collect(),
             Snap::FaceCenter { face, .. } | Snap::CircleCenter { face, .. } | Snap::Edge { face, .. } => face.iter().collect(),
@@ -5568,6 +5568,10 @@ fn build<'a>(
             sol.errors.push((j.id, j.name.clone(), e.to_string()));
             continue;
         }
+        if let Some(why) = doc.published_misfit(j) {
+            sol.errors.push((j.id, j.name.clone(), why));
+            continue;
+        }
         match (resolve(&j.a), resolve(&j.b)) {
             (Ok(fa), Ok(fb)) => {
                 frames.insert(j.id, JointFrames::new(j.offset_frame_a(fa), fb));
@@ -6658,6 +6662,7 @@ mod tests {
         let side = |occurrence: u64, inside: Vec<u64>| JointOrigin {
             occurrence,
             inside,
+            published: None,
             snap: Snap::Point { point: Vec3::ZERO, z: None, x: None, slot_faces: None },
         };
         let template = chain(1, 0.0).joints[0].clone();

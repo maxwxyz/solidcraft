@@ -464,6 +464,7 @@ mod parameter_sweep;
 mod parameters;
 mod plastic;
 mod print_face;
+mod published;
 mod remove_history;
 mod render;
 pub(crate) use render::PreparedCapture;
@@ -1180,6 +1181,8 @@ fn gather_command_specs() -> Vec<&'static CommandSpec> {
     v.extend(kept_body::COMMANDS.iter());
     v.extend(selection::COMMANDS.iter());
     v.extend(named_selection::COMMANDS.iter());
+    v.extend(published::COMMANDS.iter());
+    v.extend(occurrence_replace::COMMANDS.iter());
     v.extend(clipboard::COMMANDS.iter());
     v.extend(sketch_clipboard::COMMANDS.iter());
     v.extend(script::COMMANDS.iter());
