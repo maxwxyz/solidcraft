@@ -78,6 +78,7 @@ pub mod design_tab_prefs;
 pub mod design_view_ui;
 mod dialog_descriptor;
 mod dialog_drag_undo;
+mod dialog_pulled_parameter;
 pub mod dialogs;
 pub mod dialogs_align;
 pub mod dialogs_appearance;
@@ -153,6 +154,7 @@ mod font_literals_tests;
 pub(crate) mod font_preview;
 pub mod fonts;
 pub mod forms_prototype;
+mod paste_job;
 pub use solidcraft_ui_kit::frame;
 pub mod frame_rate;
 pub mod frame_section_picker;
@@ -165,6 +167,7 @@ pub(crate) mod history_rows;
 #[cfg(test)]
 mod hole_direction_ui_tests;
 pub(crate) mod hole_folder;
+pub(crate) mod hole_params;
 pub(crate) mod hole_place;
 #[cfg(test)]
 mod hole_place_ui_tests;
@@ -423,7 +426,6 @@ mod primitive_placement;
 #[cfg(test)]
 mod primitive_units_tests;
 mod print_face_ui;
-pub(crate) mod pulled_params;
 pub(crate) mod quick_measure;
 #[cfg(test)]
 mod quick_measure_tests;
@@ -1256,16 +1258,23 @@ pub struct SolveApp {
     edit_anchor_hint: Option<(u64, cad_values::Vec3)>,
     /// The open feature window's check of what its material does (#6901).
     pub op_check: op_auto::OpCheck,
+    /// The open window's Cut, evaluated beside it to say when it leaves a closed cavity (#35111).
+    pub cut_check: op_auto::OpCheck,
     /// A command recomputing the history (the marker moved, undo) computing off the window
     /// thread, and those asked for meanwhile ([`deferred`]).
     pub deferred: Option<deferred::Deferred>,
     /// Commands waiting their turn, each with its operation's serial ([`operations::serial`]).
     pub deferred_queue: Vec<(String, Value, u64)>,
+    /// The copies of a paste that landed with the one before them, and their replies, until each is
+    /// finished in turn.
+    pub(crate) landed_with: Vec<((String, Value, u64), Value)>,
     /// Dimension values whose change computes off the window thread, their boxes waiting for the
     /// outcome ([`dim_view::Waiting`], #29138).
     pub(crate) dim_waiting: Vec<dim_view::Waiting>,
     /// Links being broken off the window thread, or waiting their turn ([`break_links`], #37964).
     pub(crate) breaking_links: Vec<break_links::BreakLinks>,
+    /// Pastes whose copies compute off the window thread, or wait their turn ([`paste_job`], #35940).
+    pub(crate) pastes: Vec<paste_job::Paste>,
     /// A part drag's release computing off the window thread ([`joint_drag::Released`]).
     pub(crate) released: Option<joint_drag::Released>,
     /// Commands asked for while a tab showed its saved model during a rebuild, each with that
@@ -1492,7 +1501,7 @@ pub struct SolveApp {
     /// The modifiers of the synthetic press in progress (a Ctrl-drag keeps Ctrl while it moves).
     pub synthetic_mods: egui::Modifiers,
     /// A click that came in the same frame as typing before it, or what came after Esc or the end of
-    /// a handle's pull there, held for the next frame.
+    /// a size arrow's pull there, held for the next frame.
     held_click: Vec<egui::Event>,
     control_click: control_click::ControlClick,
     /// The platform's pointers with their source kept (mouse, pen, eraser, touch), followed from
@@ -1844,10 +1853,13 @@ impl SolveApp {
             pending_feature_edit: None,
             edit_anchor_hint: None,
             op_check: op_auto::OpCheck::default(),
+            cut_check: op_auto::OpCheck::default(),
             deferred: None,
             deferred_queue: Vec::new(),
+            landed_with: Vec::new(),
             dim_waiting: Vec::new(),
             breaking_links: Vec::new(),
+            pastes: Vec::new(),
             released: None,
             rebuild_queue: Vec::new(),
             start_after_roll: None,
@@ -3058,6 +3070,12 @@ impl SolveApp {
                         self.set_status(w.to_string(), false);
                     }
                 }
+                // It gave up with freedom left: the sketch alone doesn't say that more can be had.
+                id if deferred::auto_constrains(id) && v["stopped"] == true => {
+                    let count = v["dof"].as_u64().unwrap_or(0).to_string();
+                    let status = tr!(self, "ui.auto_constrain_stopped", count = &count).to_owned();
+                    self.set_localized_status(status, false);
+                }
                 // Saved items an edit or a delete took away are not selected: say how many.
                 "named_selection.apply" => {
                     if let (Some(name), Some(skipped)) = (v.get("selection").and_then(Value::as_str), v.get("skipped").and_then(Value::as_u64))
@@ -3070,8 +3088,9 @@ impl SolveApp {
                     }
                 }
                 // What a paste left out (a body transfer) or left attached outside the copy: the
-                // features are pasted, so nothing else would say it.
-                "timeline.paste" => {
+                // features are pasted, so nothing else would say it. A body whose history could not
+                // go into its new component with it: the component is made, and says so too (#37135).
+                "timeline.paste" | "component.from_bodies" => {
                     for n in v.get("notices").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
                         self.set_status(n.to_string(), false);
                     }
@@ -3531,6 +3550,11 @@ impl SolveApp {
                     self.set_status(tr!(language, "sketch.lost_with_pattern_copies", count = &count), false);
                     self.status_undo = true;
                 }
+                if id == "sketch.extend" && v.get("offset_released").and_then(Value::as_array).is_some_and(|curves| !curves.is_empty()) {
+                    // Extending an offset's copy released the offset (#39342): say so, with Undo.
+                    self.set_status(tr!(language, "sketch.extend_offset_released"), false);
+                    self.status_undo = true;
+                }
                 if id == "occurrence.ground" {
                     unground_joint_status(self, language, v);
                 }
@@ -3579,7 +3603,9 @@ impl SolveApp {
                     self.editing_state = None;
                     self.pending_feature_edit = None;
                     self.pre_edit_component = None;
-                    // So does what it had computing: none of it may land in the new design.
+                    // So does what it had computing: none of it may land in the new design, nor is
+                    // that one told what was pasted into the old.
+                    self.pastes.clear();
                     self.cancel_computing();
                     self.tool = None;
                     self.preview.reset();
@@ -4800,7 +4826,7 @@ impl SolveApp {
                 return;
             }
             if id == "sketch.project"
-                && let Some(refs) = tools::projection_preselection(&self.session.selection)
+                && let Some(refs) = tools::projection_preselection(&self.session.doc, &self.session.selection)
             {
                 if self.run(id, json!({"refs":refs})).is_ok() {
                     let _ = self.session.execute("select.clear", &json!({}));
@@ -4910,6 +4936,13 @@ impl SolveApp {
         // Undo and redo can recompute much of the history: off the window thread when slow.
         if matches!(id, "edit.undo" | "edit.redo") {
             let _ = self.run_heavy(id, json!({}));
+            return;
+        }
+        // Auto Constrain solves the sketch many times over: off the window thread when slow.
+        if deferred::auto_constrains(id) {
+            if self.run_heavy(id, json!({})).is_err() {
+                self.restore_command_tab();
+            }
             return;
         }
         // Move Features to Component takes the features selected in the Browser or the History,
@@ -5444,8 +5477,12 @@ impl SolveApp {
             return;
         }
         self.prepare_sketch_exit();
+        // Finish Sketch waits for an Auto Constrain still computing; Cancel Sketch gives it up.
+        if command == "sketch.cancel" {
+            self.drop_auto_constrain();
+        }
         let serial = operations::serial();
-        let result = if self.session.sketch_restore_marker().is_some() {
+        let result = if self.session.sketch_restore_marker().is_some() || self.auto_constraining() {
             // Finishing now restores the marker in the engine: evaluate the complete
             // command ahead so rebuilding later features stays off the window thread.
             self.run_heavy_as(command, json!({}), serial)
@@ -5502,6 +5539,7 @@ impl SolveApp {
             self.ink_sketches.remove(&self.session.uid);
         }
         self.take_sketch_exit();
+        self.drop_auto_constrain();
         self.tool = None;
         // A dialog whose command works only in a sketch (Offset, Mirror, Project...) has nothing
         // left to work on: it closes instead of staying open with a refused OK (#7424). Its picks
@@ -6778,6 +6816,7 @@ impl SolveApp {
         prefs::level_key::track(self, ctx);
         let fresh_input = take_fresh_pass_input(ctx);
         self.control_click.enabled = ctx.os() == egui::os::OperatingSystem::Mac;
+        self.control_click.keeps = value_step::control_click_steps(ctx);
         pattern_skip::update(self, ctx);
         params_dialog::install_expressions(ctx);
         ui_kit::set_viewport_half_height(ctx, self.cam.half_height());
@@ -7164,10 +7203,10 @@ impl SolveApp {
         }
     }
 
-    /// While a handle Esc takes back is held, letting go of it and Esc in one frame (a slow frame)
-    /// are taken one a frame, in their order. The keys are read before the view and a window's own
-    /// after it, so in one frame Esc would take back a pull that had ended, or close the window over
-    /// one that had not.
+    /// While a size arrow is held, letting go of it and Esc in one frame (a slow frame) are taken
+    /// one a frame, in their order. The keys are read before the view and a window's own after it,
+    /// so in one frame Esc would take back a pull that had ended, or close the window over one
+    /// that had not (#41203 review).
     fn hold_after_pull_or_escape(&mut self, raw: &mut egui::RawInput) {
         if !self.held_click.is_empty() || !self.dialog.as_ref().is_some_and(|d| d.drag_undo.pulled()) {
             return;
@@ -7342,6 +7381,7 @@ impl SolveApp {
         render_workspace::displayed::begin(self);
         let _blur_scope = self.blur.begin(ui.ctx());
         value_step::configure(ui.ctx(), self.preferences.step_values, self.preferences.wheel_focused_only);
+        value_step::set_fine_key(ui.ctx(), self.preferences.fine_step_key);
         canvas::set_boxes_shown(ui.ctx(), self.preferences.value_boxes_in_view);
         canvas::share_box_drag(ui.ctx());
         if let Some(dock) = canvas::take_box_dock_change(ui.ctx()) {

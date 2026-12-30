@@ -136,18 +136,6 @@ pub struct Ruled {
     pub face: Option<Vec3>,
 }
 
-/// How a strip leaves an edge at its middle, for a handle on its distance or its angle
-/// (`ruling_frame`, `extension_frame`).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct RulingFrame {
-    /// The middle of the edge.
-    pub at: Vec3,
-    /// The unit way the strip leaves it there.
-    pub way: Vec3,
-    /// The directions a strip at an angle turns between; `None` for one that takes no angle.
-    pub turn: Option<cad_geom::strip_frame::StripTurn>,
-}
-
 /// How a surface continues past its edge.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ExtendMode {
@@ -1292,6 +1280,10 @@ pub struct PatchReport {
     pub jumps: [f64; solidcore_nurbs::form_fill::linkage::MAX_CONTINUITY + 1],
     /// The farthest point from the surface.
     pub point_gap: f64,
+    /// The corners near which the patch is only tangent (G1) where curvature (G2) or more was
+    /// asked: an edge asked only for position (G0) curves differently there from the face beside
+    /// the other edge, and no surface meets both.
+    pub tangent_corners: usize,
     /// How far a patch that only has to meet its edges (G0, no points) leaves the heights of its
     /// loop, where that is worth telling and more than its crown asks for.
     pub past: Option<PastLoop>,
@@ -2023,6 +2015,16 @@ pub enum SweepToPlane {
     OutOfReach,
     /// The axis direction is zero or not finite.
     Invalid,
+}
+
+/// Result of `mutual_trim_extending_first`: either both surfaces met (with `extended_second`
+/// recording the gap closed in mm when the second surface was extended within its gap cap, and
+/// `further` what came of the first one's further sides), or the second surface stopped short of
+/// the first by `gap` mm.
+#[derive(Clone, Debug)]
+pub enum SecondTrim<B> {
+    Trimmed { a: B, b: B, further: Vec<crate::FurtherSide>, extended_second: Option<f64> },
+    Short { gap: f64 },
 }
 
 #[cfg(test)]

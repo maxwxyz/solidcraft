@@ -1,9 +1,6 @@
 # Stand
 
-**41263 (PR 44506, Griffe der Flächenwerkzeuge): in Arbeit, zwischengesichert.**
-
-- Zwischenstand: `efa0f5cd6bc6eb6aad5b6e7115bd80957bce8398` auf `a27ed90aa7`. Nicht zum Übernehmen gedacht.
-- Kern: Tests grün bis auf einen eigenen, dessen Eingabe falsch war und berichtigt ist (noch nicht neu gelaufen).
-- Oberfläche: geschrieben samt Tests, noch nicht übersetzt.
-
-**37693 (PR 44292): Nacharbeit zu den Bot-Hinweisen kommt dazwischen.** Kopf dafür ist `5bf913ac57f26f4fa4c3ff878c8db26b76883de0`.
+- **41533 und 41532 (Clippy):** fertig, `pr-text/41533-bericht.md`.
+- **44292 (sieben Bot-Hinweise):** Code und Tests fertig, Engine-Tests grün, die Tests der Oberfläche laufen noch.
+- **44056 (sechs Bot-Hinweise, dazu bherbrucks Kommentar):** geschrieben, noch nicht gebaut. Es werden zwei Commits, zuerst die Pflichtpunkte.
+- **41263 (PR 44506, Griffe der Flächenwerkzeuge):** in Arbeit, zwischengesichert als `efa0f5cd6bc6eb6aad5b6e7115bd80957bce8398`, nicht zum Übernehmen.
