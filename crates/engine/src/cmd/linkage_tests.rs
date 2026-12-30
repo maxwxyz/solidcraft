@@ -300,6 +300,31 @@ fn compare_names_the_joint_limit_that_ends_the_motion() {
     assert_eq!((&stop["sample"], &stop["why"], &stop["joint"]), (&json!(3), &json!("limit"), &json!("O1")), "{stop}");
 }
 
+/// At 90° the parallelogram's four pins are in line and it can go on as a parallelogram or
+/// crossed: the comparison names the place for both paths, with a sample on it (10° apart) and
+/// between two (87.5° and 105°), and nothing on the way to 60°.
+#[test]
+fn compare_names_the_dead_point_on_the_way() {
+    let mut s = laid_out();
+    rod(&mut s, "Rod", 60.0);
+    let mut q = json!({
+        "link": "Coupler", "frames": holes("Rod", 60.0, 4.0), "joint": "O1", "from": 0, "occurrence": "Coupler", "point": [30, 20, 0],
+    });
+    for (to, samples, sample) in [(120, 13, Some(9)), (140, 9, Some(6)), (60, 7, None)] {
+        (q["to"], q["samples"]) = (json!(to), json!(samples));
+        let r = run(&mut s, "linkage.compare", q.clone());
+        for path in ["before", "after"] {
+            let r = &r[path];
+            assert_eq!((&r["dead_points_checked"], r["dead_point"]["sample"].as_u64()), (&json!(true), sample), "{to}: {r}");
+            assert!(sample.is_none() || r["dead_point"]["input"].as_f64().is_some_and(|v| (v - 90.0).abs() < 1.0), "{to}: {r}");
+        }
+    }
+    // With a ball joint in the loop it is not in one plane any more: said, not guessed.
+    run(&mut s, "joint.edit", json!({"joint": "J2", "type": "ball"}));
+    let r = run(&mut s, "linkage.compare", q);
+    assert_eq!((&r["before"]["dead_points_checked"], &r["before"]["dead_point"]), (&json!(false), &Value::Null), "{r}");
+}
+
 /// Which way the rod's own z points in the world.
 fn up(s: &Session, part: &str) -> f64 {
     let id = s.doc.occurrences.iter().find(|o| o.name == part).map(|o| o.id).unwrap();

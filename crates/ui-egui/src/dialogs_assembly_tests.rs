@@ -8573,6 +8573,27 @@ mod linkages {
         assert!(shown["max_displacement_mm"].as_f64().is_some_and(|d| d > 0.1), "{shown}");
     }
 
+    /// A trace that turns the arm past level: the pins come in line at 90 degrees, and the window
+    /// says that the path past it is one of two.
+    #[test]
+    fn a_dead_point_on_the_way_is_named() {
+        let mut h = laid_out();
+        rod(&mut h, 60.0);
+        fit_rod(&mut h, 60.0, [4.0, 4.0]);
+        assert!(!says(&h, "links are in line"), "{:?}", harness_text(&h));
+        let f = fit(&mut h);
+        f.compare = 2;
+        (f.motion.from, f.motion.to, f.motion.samples) = ("0 deg".into(), "120 deg".into(), "13".into());
+        f.shown = None;
+        let app = &mut h.app;
+        let d = app.dialog.as_mut().unwrap();
+        d.active = 1;
+        let sketch = app.session.doc.find_feature("Coupler layout").unwrap().id;
+        d.pick(&app.session, Sel::SketchPoint { id: format!("{sketch}:p1") });
+        settle(&mut h);
+        assert!(says(&h, "With the part, links are in line at O1 90.0°"), "{:?}", harness_text(&h));
+    }
+
     /// One hole picked from below points the other way: the window says so, and picking the other
     /// end or turning that axis over are the ways out.
     #[test]

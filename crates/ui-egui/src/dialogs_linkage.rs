@@ -476,6 +476,11 @@ fn compare_rows(app: &mut SolveApp, host: &mut impl ToolBody, f: &mut FitForm, i
         host.show([Field::value("linkage_max", tr!("linkage.max"), &text)]);
     }
     for (which, who) in [("before", tr!("linkage.with_link")), ("after", tr!("linkage.with_part"))] {
+        let dead = &r[which]["dead_point"]["input"];
+        if dead.is_number() {
+            let text = tr!("linkage.dead_point", who = who, driven = joint, input = &shown(dead, degrees));
+            host.show([Field::warning(&format!("linkage_dead_{which}"), &text)]);
+        }
         let stop = &r[which]["stop"];
         if stop.is_null() {
             continue;
@@ -497,6 +502,9 @@ fn compare_rows(app: &mut SolveApp, host: &mut impl ToolBody, f: &mut FitForm, i
             Field::warning(&format!("linkage_stop_{which}"), &text),
             Field::value(&format!("linkage_pose_{which}"), tr!("linkage.pose"), &pose.join(", ")),
         ]);
+    }
+    if r["before"]["dead_points_checked"] == false || r["after"]["dead_points_checked"] == false {
+        host.show([Field::hint("linkage_dead_unchecked", tr!("linkage.dead_unchecked"))]);
     }
     let samples = r["input"]["values"].as_array().map_or(0, Vec::len);
     let samples = u32::try_from(samples).unwrap_or(0);

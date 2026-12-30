@@ -305,6 +305,20 @@ pub struct ComparedPath {
     pub points: Vec<[f64; 3]>,
     /// Where the motion ends early, or `null`.
     pub stop: Option<MotionStop>,
+    /// Where the links first come in line on the way, or `null`: the motion can go on in more than
+    /// one way from there, and the points past it are one of them.
+    pub dead_point: Option<DeadPoint>,
+    /// Whether dead points were looked for. False when the motion takes more than pins and guides
+    /// in one plane, or a linkage with a condition too many.
+    pub dead_points_checked: bool,
+}
+
+/// A place where a linkage can go on in more than one way.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct DeadPoint {
+    /// The first sample at or past it, and the driven value there, as near as it was looked for.
+    pub sample: usize,
+    pub input: f64,
 }
 
 /// The first place a motion cannot go on.

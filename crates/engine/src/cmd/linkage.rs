@@ -22,8 +22,8 @@ use crate::cmd::CommandSpec;
 use crate::cmd::joints::{apply_solution, occurrence_id, origin_param, resolve};
 use crate::params::bad;
 use crate::schema::linkage::{
-    CompareParams, CompareResult, ComparedPath, DriveInput, DrivenInput, FitKeys, FitParams, FitReport, FitResult, FittedPin, LaidJoint, LaidLink,
-    LayoutLink, LayoutParams, LayoutPin, LayoutPinKeys, LayoutResult, MAX_LINKS, MotionStop, NotJoined, PoseValue,
+    CompareParams, CompareResult, ComparedPath, DeadPoint, DriveInput, DrivenInput, FitKeys, FitParams, FitReport, FitResult, FittedPin, LaidJoint,
+    LaidLink, LayoutLink, LayoutParams, LayoutPin, LayoutPinKeys, LayoutResult, MAX_LINKS, MotionStop, NotJoined, PoseValue,
 };
 use crate::schema::{TypedContract, output_schema_for};
 use crate::{EngineError, Result, Session};
@@ -85,7 +85,8 @@ pub(in crate::cmd) static COMMANDS: &[CommandSpec] = &[
             "; trace?: a kept motion trace's sketch, id|name, whose point and motion are run; or occurrence and point: [x,y,z] world, and \
              study or joint with from and to, index?, samples?, as motion.trace takes them → the fit as linkage.fit_part gives it, input: \
              {joint, name, index, unit, values}, before and after: {points, stop: null | {sample, input, why: limit|loop|contact, joint, \
-             parts?, pose: [{joint, name, index, value, unit}]}}, max_displacement_mm, max_at (the sample), note (the design is not changed)"
+             parts?, pose: [{joint, name, index, value, unit}]}, dead_point: null | {sample, input} (links in line: the motion can go on either \
+             way from there), dead_points_checked}, max_displacement_mm, max_at (the sample), note (the design is not changed)"
         )),
 ];
 
@@ -848,6 +849,150 @@ pub(super) fn held_short(t: &Session, want: &[(u64, Vec<f64>)], given: &BTreeSet
     })
 }
 
+/// The values a motion asks of its joints.
+pub(super) type Want = Vec<(u64, Vec<f64>)>;
+
+/// A linkage whose dead points cannot be told.
+pub(super) struct NotJudged;
+
+/// Looks for dead points as a motion is sampled: how steady the linkage is at each sample, and
+/// where that falls, between the samples too.
+pub(super) struct DeadPoints {
+    /// One for each sample; `None` once the linkage cannot be judged.
+    steady: Option<Vec<f64>>,
+    found: Option<(usize, Want)>,
+}
+
+impl DeadPoints {
+    /// Steady to less than this part of the most on the way: links in line, as near as the joint
+    /// solver could tell the two ways on apart.
+    const IN_LINE: f64 = 1e-2;
+    /// Between two samples it is looked for in this many steps, each to 0.62 of the stretch.
+    const STEPS: usize = 16;
+
+    pub(super) fn new(judged: bool) -> DeadPoints {
+        DeadPoints { steady: judged.then(Vec::new), found: None }
+    }
+
+    /// Take the sample `t` has just reached, the last of `asked`.
+    pub(super) fn sampled(&mut self, t: &Session, asked: &[Want], given: &BTreeSet<(u64, usize)>) {
+        let Some(steady) = self.steady.as_mut().filter(|_| self.found.is_none()) else { return };
+        // One that is not steady where it starts has a condition too many, or starts in line.
+        let Some(now) = steadiness(t, given).filter(|now| *now > 0.0 || !steady.is_empty()) else {
+            self.steady = None;
+            return;
+        };
+        steady.push(now);
+        let most = steady.iter().copied().fold(0.0, f64::max);
+        let (&[.., before, least, _], &[.., ref from, ref mid, ref to]) = (steady.as_slice(), asked) else { return };
+        let sample = steady.len() - 2;
+        if least <= Self::IN_LINE * most {
+            self.found = Some((sample, mid.clone()));
+            return;
+        }
+        // It falls and rises again: down to nothing in between?
+        if !(least <= before && least <= now && least < 0.5 * most) {
+            return;
+        }
+        let mut u = t.scratch();
+        let at = |x: f64| if x < 1.0 { between(from, mid, x) } else { between(mid, to, x - 1.0) };
+        let mut steady_at = |x: f64| {
+            // Where the loop stops short it is measured where it stands.
+            drive_with_contact(&mut u, &at(x), given).ok().and_then(|_| steadiness(&u, given)).unwrap_or(f64::INFINITY)
+        };
+        let shorter = 0.618_033_988_749_894_9;
+        let (mut lo, mut hi) = (0.0, 2.0);
+        let (mut b, mut a) = (hi - shorter * (hi - lo), lo + shorter * (hi - lo));
+        let (mut at_a, mut at_b) = (steady_at(a), steady_at(b));
+        for _ in 0..Self::STEPS {
+            if at_b < at_a {
+                (hi, a, at_a) = (a, b, at_b);
+                b = hi - shorter * (hi - lo);
+                at_b = steady_at(b);
+            } else {
+                (lo, b, at_b) = (b, a, at_a);
+                a = lo + shorter * (hi - lo);
+                at_a = steady_at(a);
+            }
+        }
+        if at_a.min(at_b) <= Self::IN_LINE * most {
+            let x = if at_a < at_b { a } else { b };
+            self.found = Some((if x <= 1.0 { sample } else { sample + 1 }, at(x)));
+        }
+    }
+
+    pub(super) fn found(self) -> std::result::Result<Option<(usize, Want)>, NotJudged> {
+        if self.steady.is_some() { Ok(self.found) } else { Err(NotJudged) }
+    }
+}
+
+/// The values part of the way from one sample's to the next one's.
+fn between(from: &Want, to: &Want, part: f64) -> Want {
+    let value = |(a, b): (&f64, &f64)| a + (b - a) * part;
+    from.iter().zip(to).map(|((id, a), (_, b))| (*id, a.iter().zip(b).map(value).collect())).collect()
+}
+
+/// How far the linkage the `given` joints drive is from a dead point ([`linkage::steadiness`]).
+/// `None` when it is not one of pins and guides in one plane.
+fn steadiness(t: &Session, given: &BTreeSet<(u64, usize)>) -> Option<f64> {
+    let (st, asm) = (t.model.state(), &t.doc.assembly);
+    let joint = |id: u64| asm.joints.iter().find(|j| j.id == id && !j.suppressed);
+    let first = joint(given.first()?.0)?;
+    let into_plane = mat_inverse(&t.doc.origin_world(&st, &first.a).ok()?)?;
+
+    // What is held together moves as one: each occurrence stands for its group's lowest.
+    let mut one: Vec<BTreeSet<u64>> = vec![t.doc.occurrences.iter().filter(|o| o.grounded).map(|o| o.id).chain([0]).collect()];
+    let mut join = |group: BTreeSet<u64>| {
+        let (with, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut one).into_iter().partition(|g| !g.is_disjoint(&group));
+        one = rest;
+        one.push(with.into_iter().flatten().chain(group).collect());
+    };
+    asm.rigid_groups.iter().for_each(|g| join(g.members.iter().copied().collect()));
+    let rigid = |j: &&joints::Joint| j.kind == joints::JointKind::Rigid;
+    asm.joints.iter().filter(|j| !j.suppressed).filter(rigid).for_each(|j| join([j.a.occurrence, j.b.occurrence].into()));
+    let whole = |id: u64| one.iter().find(|g| g.contains(&id)).and_then(|g| g.first()).copied().unwrap_or(id);
+
+    // The links reached from the first driven joint without crossing the ground.
+    let moving = asm.joints.iter().filter(|j| !j.suppressed && !rigid(j)).map(|j| (j, [&j.a, &j.b].map(|o| whole(o.occurrence))));
+    let moving: Vec<_> = moving.filter(|(_, [a, b])| a != b).collect();
+    let mut links: Vec<u64> = [&first.a, &first.b].map(|o| whole(o.occurrence)).into_iter().filter(|id| *id != 0).collect();
+    let next = |links: &[u64]| {
+        moving
+            .iter()
+            .filter(|(_, pair)| pair.iter().any(|id| links.contains(id)))
+            .flat_map(|(_, pair)| *pair)
+            .find(|id| *id != 0 && !links.contains(id))
+    };
+    while let Some(id) = next(&links) {
+        links.push(id);
+    }
+
+    let number = |id: u64| links.iter().position(|l| *l == id);
+    let (mut ties, mut held) = (Vec::new(), Vec::new());
+    for (j, pair) in moving.iter().filter(|(_, pair)| pair.iter().any(|id| links.contains(id))) {
+        if asm.links.iter().any(|l| l.a == j.id || l.b == j.id) {
+            return None;
+        }
+        let in_plane = |o: &JointOrigin| Some(mat_mul(&into_plane, &t.doc.origin_world(&st, o).ok()?));
+        let ([x, _, z, _], [.., at]) = (in_plane(&j.a)?, in_plane(&j.b)?);
+        let along = match j.kind {
+            joints::JointKind::Revolute => None,
+            joints::JointKind::PinSlot => Some(Vec2::new(x[0], x[1])),
+            _ => return None,
+        };
+        if z[2].abs() < 1.0 - 1e-9 {
+            return None;
+        }
+        held.extend([false, true].into_iter().filter(|slides| given.contains(&(j.id, usize::from(*slides)))).map(|slides| (ties.len(), slides)));
+        let [a, b] = pair.map(number);
+        ties.push(Tie { a, b, at: Vec2::new(at[0], at[1]), along });
+    }
+    if held.len() != given.len() {
+        return None;
+    }
+    linkage::steadiness(links.len(), &ties, &held)
+}
+
 /// A joint value as a reply gives it: degrees for an angle.
 fn shown(j: &joints::Joint, index: usize, v: f64) -> f64 {
     if j.kind.is_angle(index) { v.to_degrees() } else { v }
@@ -959,7 +1104,12 @@ fn compare(s: &mut Session, p: &Value) -> Result<Value> {
         let stop = stop_of(&run, driven);
         let ends = stop.as_ref().map_or(run.points.len(), |stop| stop.sample);
         let points: Vec<[f64; 3]> = run.points.iter().take(ends).map(|v| [v.x, v.y, v.z]).collect();
-        ComparedPath { points, stop }
+        let dead_points_checked = run.dead.is_ok();
+        let dead_point = run.dead.ok().flatten().and_then(|(sample, at)| {
+            let v = at.iter().find(|(id, _)| *id == driven.0).and_then(|(_, q)| q.get(driven.1)).copied()?;
+            Some(DeadPoint { sample, input: shown(joint, driven.1, v) })
+        });
+        ComparedPath { points, stop, dead_point, dead_points_checked }
     };
     let (before, after) = (reached(before), reached(after));
     let apart = before.points.iter().zip(&after.points).map(|([ax, ay, az], [bx, by, bz])| Vec3::new(*ax, *ay, *az).dist(Vec3::new(*bx, *by, *bz)));

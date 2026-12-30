@@ -4,7 +4,7 @@
 use cad_values::Vec2;
 
 use crate::affine::{Matrix, apply_point, frame_axes, match_frames};
-use crate::vector::{clamped_acos, cross, dot, length_and_unit, scaled, sub};
+use crate::vector::{add, clamped_acos, cross, dot, length_and_unit, scaled, sub};
 
 /// Links and ties [`freedoms`] takes at most: its work grows with the cube of them.
 pub const MAX_TIES: usize = 256;
@@ -39,14 +39,17 @@ impl Rows {
     /// What is left of a unit row in the basis' span is rounding: a fraction of this.
     const DEPENDENT: f64 = 1e-9;
 
-    /// Take `row`; `false` when the rows before already say it.
-    fn add(&mut self, mut row: Vec<f64>) -> bool {
+    /// Take `row`: how much of it the rows before do not say, 1 for all of it. 0 when they say it
+    /// already; it is not taken then.
+    fn add(&mut self, mut row: Vec<f64>) -> f64 {
         let size = |row: &[f64]| row.iter().map(|x| x * x).sum::<f64>().sqrt();
         let whole = size(&row);
         if !(whole.is_finite() && whole > 0.0) {
-            return false;
+            return 0.0;
         }
-        row.iter_mut().for_each(|x| *x /= whole);
+        for x in &mut row {
+            *x /= whole;
+        }
         // Twice: one pass leaves the rounding of a nearly dependent row.
         for _ in 0..2 {
             for base in &self.0 {
@@ -56,12 +59,98 @@ impl Rows {
         }
         let left = size(&row);
         if left <= Self::DEPENDENT {
-            return false;
+            return 0.0;
         }
-        row.iter_mut().for_each(|x| *x /= left);
+        for x in &mut row {
+            *x /= left;
+        }
         self.0.push(row);
-        true
+        left
     }
+}
+
+/// The conditions `ties` set on the velocities of `links` links (three motions each).
+struct Velocities {
+    links: usize,
+    /// The ties' middle and how far they reach from it: lengths are in units of the linkage's
+    /// size, so turns and travels weigh alike.
+    middle: Vec2,
+    size: f64,
+}
+
+impl Velocities {
+    fn of(links: usize, ties: &[Tie]) -> Option<Velocities> {
+        if links > MAX_TIES || ties.len() > MAX_TIES {
+            return None;
+        }
+        let mut middle = Vec2::new(0.0, 0.0);
+        for t in ties {
+            let known = |link: Option<usize>| link.is_none_or(|k| k < links);
+            if !(known(t.a) && known(t.b) && t.at.x.is_finite() && t.at.y.is_finite()) {
+                return None;
+            }
+            middle = Vec2::new(
+                middle.x + t.at.x / ties.len() as f64,
+                middle.y + t.at.y / ties.len() as f64,
+            );
+        }
+        let size = ties
+            .iter()
+            .map(|t| (t.at.x - middle.x).abs().max((t.at.y - middle.y).abs()))
+            .fold(0.0, f64::max);
+        let size = if size > 0.0 { size } else { 1.0 };
+        Some(Velocities {
+            links,
+            middle,
+            size,
+        })
+    }
+
+    /// How fast `b` moves past `a` at the tie, along `d` and (`turn`) about the point.
+    fn row(&self, t: &Tie, d: Vec2, turn: f64) -> Vec<f64> {
+        let mut row = vec![0.0; 3 * self.links];
+        let (x, y) = (
+            (t.at.x - self.middle.x) / self.size,
+            (t.at.y - self.middle.y) / self.size,
+        );
+        for (link, sign) in [(t.a, -1.0), (t.b, 1.0)] {
+            let Some(at) = link.and_then(|k| row.get_mut(3 * k..3 * k + 3)) else {
+                continue;
+            };
+            for (value, term) in at.iter_mut().zip([d.x, d.y, d.y * x - d.x * y + turn]) {
+                *value += sign * term;
+            }
+        }
+        row
+    }
+
+    /// The rows that keep a tie together, two for a pin and one for a slot.
+    fn kept(&self, t: &Tie) -> Option<Vec<Vec<f64>>> {
+        Some(match t.along {
+            None => vec![
+                self.row(t, Vec2::new(1.0, 0.0), 0.0),
+                self.row(t, Vec2::new(0.0, 1.0), 0.0),
+            ],
+            Some(d) => {
+                let d = direction(d)?;
+                vec![self.row(t, Vec2::new(-d.y, d.x), 0.0)]
+            }
+        })
+    }
+
+    /// The row of a tie's turn, or of its slide.
+    fn moved(&self, t: &Tie, slides: bool) -> Option<Vec<f64>> {
+        if slides {
+            return Some(self.row(t, direction(t.along?)?, 0.0));
+        }
+        Some(self.row(t, Vec2::new(0.0, 0.0), 1.0))
+    }
+}
+
+/// The unit direction of a slot, `None` for one without a direction.
+fn direction(d: Vec2) -> Option<Vec2> {
+    let (_, d) = length_and_unit([d.x, d.y, 0.0])?;
+    Some(Vec2::new(d[0], d[1]))
 }
 
 /// The independent inputs of `links` rigid links in a plane, tied by `ties`, where they stand:
@@ -73,68 +162,49 @@ impl Rows {
 /// and the count says so.
 #[must_use]
 pub fn freedoms(links: usize, ties: &[Tie]) -> Option<Freedoms> {
-    if links > MAX_TIES || ties.len() > MAX_TIES {
-        return None;
-    }
-    // Lengths in units of the linkage's size, so turns and travels weigh alike.
-    let mut middle = Vec2::new(0.0, 0.0);
-    for t in ties {
-        let known = |link: Option<usize>| link.is_none_or(|k| k < links);
-        if !(known(t.a) && known(t.b) && t.at.x.is_finite() && t.at.y.is_finite()) {
-            return None;
-        }
-        middle = Vec2::new(
-            middle.x + t.at.x / ties.len() as f64,
-            middle.y + t.at.y / ties.len() as f64,
-        );
-    }
-    let size = ties
-        .iter()
-        .map(|t| (t.at.x - middle.x).abs().max((t.at.y - middle.y).abs()))
-        .fold(0.0, f64::max);
-    let size = if size > 0.0 { size } else { 1.0 };
-    // How fast `b` moves past `a` at the tie, along `d` and (`turn`) about the point.
-    let row = |t: &Tie, d: Vec2, turn: f64| {
-        let mut row = vec![0.0; 3 * links];
-        let (x, y) = ((t.at.x - middle.x) / size, (t.at.y - middle.y) / size);
-        for (link, sign) in [(t.a, -1.0), (t.b, 1.0)] {
-            let Some(at) = link.and_then(|k| row.get_mut(3 * k..3 * k + 3)) else {
-                continue;
-            };
-            for (value, term) in at.iter_mut().zip([d.x, d.y, d.y * x - d.x * y + turn]) {
-                *value += sign * term;
-            }
-        }
-        row
-    };
+    let velocities = Velocities::of(links, ties)?;
     let mut rows = Rows(Vec::new());
-    let mut slides = Vec::new();
-    for (k, t) in ties.iter().enumerate() {
-        match t.along {
-            None => {
-                rows.add(row(t, Vec2::new(1.0, 0.0), 0.0));
-                rows.add(row(t, Vec2::new(0.0, 1.0), 0.0));
-            }
-            Some(d) => {
-                let (_, d) = length_and_unit([d.x, d.y, 0.0])?;
-                rows.add(row(t, Vec2::new(-d[1], d[0]), 0.0));
-                slides.push((k, Vec2::new(d[0], d[1])));
-            }
+    for t in ties {
+        for row in velocities.kept(t)? {
+            rows.add(row);
         }
     }
     let count = (3 * links).checked_sub(rows.0.len())?;
     let mut inputs = Vec::new();
     for (k, t) in ties.iter().enumerate() {
-        if inputs.len() < count && rows.add(row(t, Vec2::new(0.0, 0.0), 1.0)) {
-            inputs.push((k, false));
-        }
-        for (_, d) in slides.iter().filter(|(slot, _)| *slot == k) {
-            if inputs.len() < count && rows.add(row(t, *d, 0.0)) {
-                inputs.push((k, true));
+        for slides in [false, true] {
+            if inputs.len() < count
+                && (!slides || t.along.is_some())
+                && rows.add(velocities.moved(t, slides)?) > 0.0
+            {
+                inputs.push((k, slides));
             }
         }
     }
     Some(Freedoms { count, inputs })
+}
+
+/// How far a planar linkage is from a dead point with its inputs `held` (a tie's turn, or with
+/// `true` its slide): 1 at most, and 0 where links are in line so that it can go on in more than
+/// one way from there. It is the part of each condition that the ones before do not say,
+/// multiplied. `None` as [`freedoms`], and for an input that is not a tie's.
+///
+/// A linkage with a condition too many (a third arm on a parallelogram) has 0 everywhere, though
+/// it moves: nothing is told of it.
+#[must_use]
+pub fn steadiness(links: usize, ties: &[Tie], held: &[(usize, bool)]) -> Option<f64> {
+    let velocities = Velocities::of(links, ties)?;
+    let mut rows = Rows(Vec::new());
+    let mut left = 1.0;
+    for t in ties {
+        for row in velocities.kept(t)? {
+            left *= rows.add(row);
+        }
+    }
+    for (k, slides) in held {
+        left *= rows.add(velocities.moved(ties.get(*k)?, *slides)?);
+    }
+    Some(left)
 }
 
 /// One pin of a part that takes a link's place, against the link's ([`fit_pins`]).
@@ -228,7 +298,7 @@ pub fn fit_pins(link: &[Matrix], part: &[Matrix]) -> Option<Fit> {
     let placement = match_frames(&from, &to, true, 0.0, [true; 6]).ok()?;
     let turned = |v: [f64; 3]| {
         let [x, y, z, _] = parts(&placement);
-        [0, 1, 2].map(|k| v[0] * x[k] + v[1] * y[k] + v[2] * z[k])
+        add(add(scaled(x, v[0]), scaled(y, v[1])), scaled(z, v[2]))
     };
     let pins = link
         .iter()
@@ -267,6 +337,7 @@ pub fn fit_pins(link: &[Matrix], part: &[Matrix]) -> Option<Fit> {
 mod tests {
     use super::*;
     use crate::affine::{IDENTITY, concat, rotation, translation};
+    use crate::det::DetMath;
 
     fn pin(a: Option<usize>, b: Option<usize>, x: f64, y: f64) -> Tie {
         Tie {
@@ -337,6 +408,40 @@ mod tests {
                 inputs: vec![(0, false), (0, true)]
             }
         );
+    }
+
+    /// The parallelogram with its first arm held: steady with the arms up, at a dead point with
+    /// all pins in line (arms level), steady again past it on either branch: the second arm turned
+    /// with the first, or back. Without the arm held it is one input short everywhere.
+    #[test]
+    fn a_linkage_in_line_is_at_a_dead_point() {
+        let bars = |first: f64, second: f64| {
+            let tip = |x: f64, angle: f64| {
+                let a = angle.to_radians();
+                (x - 20.0 * a.det_sin(), 20.0 * a.det_cos())
+            };
+            let ((ax, ay), (bx, by)) = (tip(0.0, first), tip(60.0, second));
+            [
+                pin(None, Some(0), 0.0, 0.0),
+                pin(Some(0), Some(1), ax, ay),
+                pin(Some(1), Some(2), bx, by),
+                pin(Some(2), None, 60.0, 0.0),
+            ]
+        };
+        let held = |first, second| steadiness(3, &bars(first, second), &[(0, false)]).unwrap();
+        let up = held(0.0, 0.0);
+        assert!(up > 1e-3 && up <= 1.0, "{up}");
+        assert!(held(90.0, 90.0) < 1e-6 * up);
+        assert!(held(89.0, 89.0) > 1e-3 * up && held(80.0, 80.0) > held(89.0, 89.0));
+        assert!(held(100.0, 100.0) > 1e-2 * up);
+        assert!(steadiness(3, &bars(0.0, 0.0), &[(4, false)]).is_none());
+        // A pin does not slide.
+        assert!(steadiness(3, &bars(0.0, 0.0), &[(0, true)]).is_none());
+        // A second coupler between the same arms is a condition too many: nothing is told.
+        let mut braced = bars(0.0, 0.0).to_vec();
+        braced.push(pin(Some(0), Some(3), 0.0, 10.0));
+        braced.push(pin(Some(3), Some(2), 60.0, 10.0));
+        assert_eq!(steadiness(4, &braced, &[(0, false)]), Some(0.0));
     }
 
     #[test]

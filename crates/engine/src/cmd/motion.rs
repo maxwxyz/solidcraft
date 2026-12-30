@@ -2353,13 +2353,17 @@ struct SampledPath {
     asked: Vec<Vec<(u64, Vec<f64>)>>,
     /// The sample a driven value stopped at a limit, when asked to stop there.
     limited_at: Option<usize>,
+    /// Where the linkage comes to a dead point on the way (the first sample at or past it, the
+    /// values there); `Err` when it could not be judged, or was not asked for.
+    dead: std::result::Result<Option<(usize, linkage::Want)>, linkage::NotJudged>,
     /// The copy, as the motion left it.
     end: Session,
 }
 
-/// [`sample_trace`] of the point `local` in the occurrence `path`. `to_limit`: it also ends where a
-/// driven value stops at a limit of its joint; without it the point stands still from there on.
-fn sample_path(s: &Session, path: &[u64], local: Vec3, p: &Value, to_limit: bool, cmd: &str) -> Result<SampledPath> {
+/// [`sample_trace`] of the point `local` in the occurrence `path`. `judged`: it also ends where a
+/// driven value stops at a limit of its joint (without it the point stands still from there on),
+/// and dead points on the way are looked for.
+fn sample_path(s: &Session, path: &[u64], local: Vec3, p: &Value, judged: bool, cmd: &str) -> Result<SampledPath> {
     let mut t = s.scratch();
     // Traced from where the parts are placed: moves only shown (an exploded view, a move not
     // captured yet) are not where the joints are solved.
@@ -2371,6 +2375,7 @@ fn sample_path(s: &Session, path: &[u64], local: Vec3, p: &Value, to_limit: bool
     let mut stop = (None, Value::Null, Value::Null);
     let mut unmoved = Vec::new();
     let (mut asked, mut limited_at) = (Vec::new(), None);
+    let mut dead = linkage::DeadPoints::new(judged);
     for k in 0..n {
         if s.stop.is_stopped() {
             return Err(EngineError::Other("the motion trace was stopped".into()));
@@ -2384,7 +2389,7 @@ fn sample_path(s: &Session, path: &[u64], local: Vec3, p: &Value, to_limit: bool
         }
         points.push(solidcraft_doc::apply_point(&world(&t)?, local));
         let stopped = r["stopped_by_loop"].is_object() || r["stopped_by_contact"].is_object();
-        let limited = to_limit && !stopped && linkage::held_short(&t, &want, &given);
+        let limited = judged && !stopped && linkage::held_short(&t, &want, &given);
         asked.push(want);
         if stopped {
             stop = (Some(k), r["stopped_by_loop"].clone(), r["stopped_by_contact"].clone());
@@ -2394,6 +2399,7 @@ fn sample_path(s: &Session, path: &[u64], local: Vec3, p: &Value, to_limit: bool
             limited_at = Some(k);
             break;
         }
+        dead.sampled(&t, &asked, &given);
     }
     let name = s.doc.occurrences.iter().find(|o| Some(&o.id) == path.last()).map_or_else(|| "root".to_string(), |o| o.name.clone());
     let stopped_by_loop = serde_json::from_value(stop.1).map_err(|e| bad(cmd, e.to_string()))?;
@@ -2403,7 +2409,7 @@ fn sample_path(s: &Session, path: &[u64], local: Vec3, p: &Value, to_limit: bool
         unmoved.clear();
     }
     let run = TraceRun { occurrence: name, samples: points.len(), stopped_at: stop.0, stopped_by_loop, stopped_by_contact, unmoved };
-    Ok(SampledPath { points, run, asked, limited_at, end: t })
+    Ok(SampledPath { points, run, asked, limited_at, dead: dead.found(), end: t })
 }
 
 /// `samples`, 2…`max`, or `default` without it.
