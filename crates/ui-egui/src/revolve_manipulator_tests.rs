@@ -94,7 +94,8 @@ fn the_angle_handle_of_a_thin_wall_follows_its_curve() {
 /// stands on the wall's curve, also beside a line of the sketch that is the axis.
 #[test]
 fn the_angle_handle_of_a_thin_wall_of_a_whole_sketch_stands_on_its_curve() {
-    use crate::dialogs::{Kind, Sel};
+    use crate::dialogs::Kind;
+    use solidcraft_engine::Sel;
     for own_axis in [false, true] {
         let mut h = Harness::new();
         h.app.run("sketch.create", json!({"plane":"XY","name":"Profile"})).unwrap();
@@ -105,8 +106,9 @@ fn the_angle_handle_of_a_thin_wall_of_a_whole_sketch_stands_on_its_curve() {
         h.app.run("sketch.finish", json!({})).unwrap();
         let sketch = h.app.session.doc.find_feature("Profile").unwrap().id;
         h.step(&json!({"call":"ui.view","params":{"view":"front"}})).unwrap();
-        h.step(&json!({"call":"ui.view","params":{"view":"fit"}})).unwrap();
-        h.step(&json!({"call":"ui.scroll","params":{"x":700,"y":450,"delta":-400}})).unwrap();
+        // Fitted to the sketch alone, the view would leave the handle out.
+        h.app.cam.target = crate::dialogs::Vec3::new(0.0, 2.5, 0.0);
+        h.app.cam.distance = 90.0;
         h.step(&json!({"call":"ui.start","params":{"command":"solid.revolve"}})).unwrap();
         h.frames(3);
         h.step(&json!({"widget":"Thin revolve"})).unwrap();
