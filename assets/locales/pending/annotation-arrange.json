@@ -1,0 +1,26 @@
+{
+  "en": {
+    "cmd.annotation.arrange": "Arrange Annotations"
+  },
+  "ar": {
+    "cmd.annotation.arrange": "ترتيب التعليقات"
+  },
+  "de": {
+    "cmd.annotation.arrange": "Anmerkungen anordnen"
+  },
+  "he": {
+    "cmd.annotation.arrange": "סידור הערות"
+  },
+  "ja": {
+    "cmd.annotation.arrange": "注記を整列"
+  },
+  "ko": {
+    "cmd.annotation.arrange": "주석 정렬"
+  },
+  "vi": {
+    "cmd.annotation.arrange": "Sắp xếp chú thích"
+  },
+  "zh": {
+    "cmd.annotation.arrange": "排列标注"
+  }
+}
