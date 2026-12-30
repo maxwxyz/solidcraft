@@ -8,15 +8,19 @@
 //!   edge (the others are listed), with its zone, Ⓜ or Ⓛ and its datums in order;
 //! - a size that establishes a datum: that datum, on the size's face.
 //!
+//! The dimensioning standard the file names is kept with them as text, for the reader to see beside
+//! the component's own, which an import never changes. A frame only the file's standard takes comes
+//! in too, and needs attention, as one does after another standard is chosen.
+//!
 //! They go on one new annotation plane square to the front view, each box beside the point its
 //! leader ends at. Not brought in yet, each listed with why: dimensions (they are plane dimensions
 //! on projected model edges), spherical zones, and frames on a datum that did not come in.
 
-use solidcraft_doc::annotations::{ModelControls, ModelDatum, ModelFrame};
+use solidcraft_doc::annotations::{MAX_SOURCE_STANDARD_CHARS, MAX_SOURCE_STANDARDS, ModelControls, ModelDatum, ModelFrame};
 use solidcraft_doc::model_ref::{ModelEdge, ModelFace};
 use solidcraft_doc::naming::{edge_names, face_names, face_spot};
 use solidcraft_geom::PlaneGeom;
-use solidcraft_geom::gdt::{Characteristic, DatumReference, MaterialModifier, Zone, ZoneShape};
+use solidcraft_geom::gdt::{Characteristic, DatumReference, MaterialModifier, Standard, Zone, ZoneShape};
 use solidcraft_kernel::{PmiItem, PmiMaterial, PmiMeasured, PmiToleranceKind, PmiZone, StepImport};
 
 use super::standard_of;
@@ -52,6 +56,19 @@ fn material(m: Option<PmiMaterial>) -> Option<MaterialModifier> {
     })
 }
 
+/// The standard here that a file's name for its own (`ISO 1101`, `ASME Y14.5M-1994`) is of, in
+/// whichever edition; none for any other.
+fn standard_named(name: &str) -> Option<Standard> {
+    let name = name.trim().to_ascii_uppercase();
+    if name.starts_with("ISO 1101") {
+        Some(Standard::Iso1101_2017Iso5459_2024)
+    } else if name.starts_with("ASME Y14.5") {
+        Some(Standard::AsmeY14_5_2018)
+    } else {
+        None
+    }
+}
+
 /// Bring the PMI of `text`, the STEP file `import` was read from, in on the bodies of feature
 /// `feature`: `bodies` names the model body each of the import's bodies became. Nothing is
 /// refused: what cannot come in is listed in the reply.
@@ -65,6 +82,8 @@ pub(in crate::cmd) fn add_step_pmi(s: &mut Session, text: &str, import: &StepImp
         }
     };
     out.not_read = read.not_read;
+    // As the design keeps them (`AnnotationPlane::source_standards`).
+    out.standards = read.standards.iter().take(MAX_SOURCE_STANDARDS).map(|name| name.chars().take(MAX_SOURCE_STANDARD_CHARS).collect()).collect();
     let pmi = read.pmi;
     for d in &pmi.dimensions {
         let what = match &d.measured {
@@ -104,6 +123,7 @@ pub(in crate::cmd) fn add_step_pmi(s: &mut Session, text: &str, import: &StepImp
         frames: Vec::new(),
         datums: Vec::new(),
         hidden: false,
+        source_standards: Some(out.standards.clone()),
     };
     s.doc_mut().annotations.planes.push(plane);
     out.plane = Some(plane_id);
@@ -191,6 +211,7 @@ pub(in crate::cmd) fn add_step_pmi(s: &mut Session, text: &str, import: &StepImp
         }
     }
     let standard = standard_of(s, 0);
+    let of_file: Vec<Standard> = out.standards.iter().filter_map(|name| standard_named(name)).collect();
     for (t, controls, at) in new_frames {
         let datums: Vec<DatumReference> =
             t.datums.iter().map(|d| DatumReference { identifier: d.label.clone(), material: material(d.material) }).collect();
@@ -204,9 +225,14 @@ pub(in crate::cmd) fn add_step_pmi(s: &mut Session, text: &str, import: &StepImp
             material: material(t.material),
             projected_height_mm: None,
         };
-        let added = add_frame(s, plane_id, standard, (controls, at, characteristic(t.kind), zone, datums));
+        let added = add_frame(s, plane_id, standard, &of_file, (controls, at, characteristic(t.kind), zone, datums));
         match added {
-            Ok(()) => out.tolerances += 1,
+            Ok((id, taken)) => {
+                out.tolerances += 1;
+                if !taken {
+                    out.needs_attention.push(id);
+                }
+            }
             Err(e) => out.not_read.push(format!("tolerance `{}`: {e}", t.name)),
         }
     }
@@ -228,19 +254,28 @@ fn add_datum(s: &mut Session, plane: u64, letters: String, controls: ModelContro
 
 type FrameParts = (ModelControls, [f64; 2], Characteristic, Zone, Vec<DatumReference>);
 
+/// Adds a frame `standard`, the component's, takes, or else one of `of_file`, the file's own, does:
+/// its id, and whether `standard` takes it.
 fn add_frame(
     s: &mut Session,
     plane: u64,
-    standard: solidcraft_geom::gdt::Standard,
+    standard: Standard,
+    of_file: &[Standard],
     (controls, at, characteristic, zone, datums): FrameParts,
-) -> Result<()> {
+) -> Result<(u64, bool)> {
     let id = s.doc.next_item_id()?;
     let frame = ModelFrame { id, controls, at, characteristic, zone, datums };
-    frame.frame(standard).validate().map_err(|e| EngineError::Other(e.0.to_string()))?;
+    let refused = frame.frame(standard).validate().err();
+    if let Some(e) = &refused
+        && !of_file.iter().any(|named| frame.frame(*named).validate().is_ok())
+    {
+        return Err(EngineError::Other(e.0.to_string()));
+    }
+    let taken = refused.is_none();
     let mut probe = s.doc.annotations.clone();
     probe.plane_mut(plane).ok_or_else(|| EngineError::Other("the plane is gone".into()))?.frames.push(frame);
     probe.validate().map_err(|e| EngineError::Other(e.to_string()))?;
     s.doc_mut().allocate_id()?;
     s.doc_mut().annotations = probe;
-    Ok(())
+    Ok((id, taken))
 }

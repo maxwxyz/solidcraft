@@ -171,12 +171,12 @@ impl ToolBody for DesktopToolBody<'_> {
         crate::end_plate_canvas::show(app, self.ui, k);
     }
 
-    fn gdt_fields(
-        &mut self,
-        draft: &mut crate::drawing_workspace::gdt::Draft,
-        given: &crate::drawing_workspace::gdt::Given<'_>,
-    ) -> Option<&'static str> {
-        crate::drawing_workspace::gdt::fields(self.ui, draft, given)
+    fn gdt_fields(&mut self, draft: &mut crate::drawing_workspace::gdt::Draft, given: &crate::drawing_workspace::gdt::Given<'_>) {
+        crate::drawing_workspace::gdt::model_fields(self.ui, draft, given);
+    }
+
+    fn annotation_standard(&mut self, shown: &crate::annotation_standard::Shown) -> Option<crate::annotation_standard::Act> {
+        crate::annotation_standard::fields(self.ui, shown)
     }
 
     fn popup_visible(&mut self, id: &'static str) {

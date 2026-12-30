@@ -2889,6 +2889,177 @@ fn step_insert_with_pmi_brings_the_datums_and_frames_an_export_wrote_back_in() {
     assert!(refused(&mut t, "file.insert_step", json!({"path": path.to_string_lossy(), "pmi": "yes"})).contains("`pmi` must be true"));
 }
 
+/// A turned shaft, ⌀40 × 30 with a ⌀20 × 30 end, in `units`: datum A on the ⌀40 and the ⌀20
+/// concentric to it, which ISO 1101 takes and ASME Y14.5-2018 has no symbol for, or with `asme`
+/// the ⌀20's position to it, which both take. Exported with its PMI: the file's text and the reply.
+fn shaft_file(units: &str, asme: bool) -> (String, Value) {
+    let mut s = Session::default();
+    run(&mut s, "solid.cylinder", json!({"radius": 20, "height": 30, "name": "Shaft", "body_name": "Shaft"}));
+    run(&mut s, "solid.cylinder", json!({"radius": 10, "height": 30, "base": [0, 0, 30], "operation": "join", "targets": ["Shaft"]}));
+    if units != "mm" {
+        run(&mut s, "document.units", json!({"units": units}));
+    }
+    let plane = run(&mut s, "annotation.plane.add", json!({"on": {"view": "front"}}))["plane"].as_u64().unwrap();
+    run(&mut s, "annotation.datum.add", json!({"plane": plane, "controls": {"face": [20, 0, 15]}, "at": [30, 10]}));
+    let characteristic = if asme { "position" } else { "concentricity" };
+    run(
+        &mut s,
+        "annotation.frame.add",
+        json!({"plane": plane, "controls": {"face": [10, 0, 45]}, "at": [30, 50], "characteristic": characteristic, "tolerance_mm": 0.05,
+               "diameter": true, "datums": [{"letters": "A"}]}),
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("Shaft.step");
+    let reply = run(&mut s, "file.export_step", json!({"path": path.to_string_lossy(), "pmi": true}));
+    assert_eq!((reply["pmi"]["datums"].as_u64(), reply["pmi"]["tolerances"].as_u64()), (Some(1), Some(1)), "{reply}");
+    assert!(s.doc.annotations.standards.is_empty(), "writing the file chooses nothing");
+    (std::fs::read_to_string(&path).unwrap(), reply["pmi"].clone())
+}
+
+/// #36548: a STEP file names the standard its annotations read in; what comes in keeps that name
+/// as the file's own, beside the component's standard, which it never changes. A file that names
+/// none is told apart from one that does, and both from annotations made here.
+#[test]
+fn a_step_file_names_the_standard_and_an_import_keeps_it_apart_from_the_components() {
+    let (iso, wrote) = shaft_file("mm", false);
+    assert_eq!(wrote["standard"], "iso", "from the units: {wrote}");
+    assert!(iso.contains("'ISO 1101'") && !iso.contains("ASME"));
+    let (asme, wrote) = shaft_file("in", true);
+    assert_eq!(wrote["standard"], "asme", "{wrote}");
+    assert!(asme.contains("'ASME Y14.5-2018'") && !asme.contains("ISO 1101"));
+    let unnamed: String = iso.lines().filter(|line| !line.contains("APPLIED_DOCUMENT_REFERENCE") && !line.contains("ROLE_ASSOCIATION")).fold(
+        String::new(),
+        |mut text, line| {
+            text.push_str(line);
+            text.push('\n');
+            text
+        },
+    );
+
+    let dir = tempfile::tempdir().unwrap();
+    let insert = |text: &str, units: &str| {
+        let path = dir.path().join("In.step");
+        std::fs::write(&path, text).unwrap();
+        let mut s = Session::default();
+        run(&mut s, "document.units", json!({"units": units}));
+        let pmi = run(&mut s, "file.insert_step", json!({"path": path.to_string_lossy(), "pmi": true}))["pmi"].clone();
+        (s, pmi)
+    };
+    let stated = |s: &mut Session| run(s, "annotation.plane.list", json!({}))["planes"][0]["source_standards"].clone();
+    let in_use = |s: &mut Session| run(s, "annotation.list", json!({}))["standards"][0].clone();
+
+    // An ASME file in a millimetre design: ASME is the file's, ISO what the design reads in.
+    let (mut s, pmi) = insert(&asme, "mm");
+    assert_eq!((pmi["standards"].clone(), pmi["tolerances"].as_u64()), (json!(["ASME Y14.5-2018"]), Some(1)), "{pmi}");
+    assert!(pmi.get("needs_attention").is_none(), "{pmi}");
+    assert_eq!(stated(&mut s), json!(["ASME Y14.5-2018"]));
+    assert_eq!((in_use(&mut s)["standard"].as_str().map(str::to_owned), in_use(&mut s)["source"].clone()), (Some("iso".into()), json!("units")));
+    assert!(s.doc.annotations.standards.is_empty(), "an import chooses nothing");
+    // It is saved, and stays the file's whatever the design's own standard becomes.
+    run(&mut s, "annotation.standard", json!({"standard": "asme"}));
+    run(&mut s, "annotation.standard", json!({"standard": "iso"}));
+    let saved = serde_json::to_string(&*s.doc).unwrap();
+    assert!(saved.contains(r#""source_standards":["ASME Y14.5-2018"]"#));
+    let reopened: solidcraft_doc::Document = serde_json::from_str(&saved).unwrap();
+    assert_eq!(reopened.annotations, s.doc.annotations);
+
+    // An ISO file in an inch design: ASME refuses the concentricity. It comes in as it is and is
+    // named; nothing of it is changed or left out.
+    let (mut s, pmi) = insert(&iso, "in");
+    assert_eq!((pmi["standards"].clone(), pmi["tolerances"].as_u64()), (json!(["ISO 1101:2017"]), Some(1)), "{pmi}");
+    assert!(pmi.get("not_read").is_none(), "{pmi}");
+    let id = s.doc.annotations.planes[0].frames[0].id;
+    assert_eq!(pmi["needs_attention"], json!([id]));
+    let checked = run(&mut s, "annotation.check", json!({}));
+    assert_eq!(
+        (checked["findings"][0]["kind"].as_str(), checked["findings"][0]["object"]["id"].as_u64()),
+        (Some("invalid_frame"), Some(id)),
+        "{checked}"
+    );
+    assert_eq!(run(&mut s, "annotation.frame.inspect", json!({"frame": id}))["text"], "◎ | ⌀0.05 | A", "it reads as what it is");
+    let frame = &s.doc.annotations.planes[0].frames[0];
+    assert_eq!((frame.characteristic, frame.zone.value_mm), (Characteristic::Concentricity, 0.05));
+    // With ISO chosen it reads as in the file.
+    run(&mut s, "annotation.standard", json!({"standard": "iso"}));
+    assert_eq!(run(&mut s, "annotation.check", json!({}))["findings"], json!([]));
+
+    // The same file without the reference names none: said so, and only what the design's own
+    // standard takes comes in, as before.
+    let (mut s, pmi) = insert(&unnamed, "mm");
+    assert_eq!((pmi["standards"].clone(), pmi["tolerances"].as_u64()), (json!([]), Some(1)), "{pmi}");
+    assert_eq!(stated(&mut s), json!([]));
+    let (_, pmi) = insert(&unnamed, "in");
+    assert_eq!((pmi["standards"].clone(), pmi["tolerances"].as_u64()), (json!([]), Some(0)), "{pmi}");
+    assert!(pmi["not_read"][0].as_str().unwrap().contains("ASME Y14.5-2018"), "{pmi}");
+    // A plane made here came in from no file.
+    run(&mut s, "annotation.plane.add", json!({"on": {"view": "top"}}));
+    assert_eq!(run(&mut s, "annotation.plane.list", json!({}))["planes"][1].get("source_standards"), None);
+}
+
+/// A STEP file names one standard for its part: with annotations in two, by component, it names
+/// none and says why. A component with nothing in the file has no say.
+#[test]
+fn a_step_file_of_components_in_two_standards_names_none_and_says_so() {
+    let mut s = model_fixture();
+    let plate = run(&mut s, "component.create", json!({"name": "Plate"}))["component"].as_u64().unwrap();
+    run(&mut s, "solid.box", json!({"length": 10, "width": 10, "height": 10, "corner": [100, 0, 0], "body_name": "Tile"}));
+    run(&mut s, "component.activate", json!({"component": 0}));
+    run(&mut s, "annotation.standard", json!({"component": plate, "standard": "asme"}));
+    let root = run(&mut s, "annotation.plane.add", json!({"on": {"view": "front"}}))["plane"].clone();
+    run(&mut s, "annotation.datum.add", json!({"plane": root, "controls": {"face": [40, 20, 0]}, "at": [0, -10]}));
+    let own = run(&mut s, "annotation.plane.add", json!({"on": {"view": "front"}, "component": plate}))["plane"].clone();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("Two.step");
+    let mut export = |s: &mut Session| {
+        let wrote = run(s, "file.export_step", json!({"path": path.to_string_lossy(), "pmi": true, "visible_only": true}))["pmi"].clone();
+        (wrote, std::fs::read_to_string(&path).unwrap())
+    };
+    let (wrote, text) = export(&mut s);
+    assert_eq!((wrote["standard"].as_str(), wrote.get("not_written")), (Some("iso"), None), "the plate's plane is empty: {wrote}");
+    assert!(text.contains("'ISO 1101'"));
+    run(&mut s, "annotation.datum.add", json!({"plane": own, "controls": {"face": [105, 5, 0]}, "at": [100, -10], "letters": "B"}));
+    let (wrote, text) = export(&mut s);
+    assert_eq!((wrote["datums"].as_u64(), wrote.get("standard")), (Some(2), None), "{wrote}");
+    assert!(wrote["not_written"][0].as_str().unwrap().contains("ISO 1101 and in ASME Y14.5"), "{wrote}");
+    assert!(!text.contains("ISO 1101") && !text.contains("ASME") && !text.contains("DOCUMENT"));
+}
+
+/// #36548: an automatic design goes with its units there and back, saved and opened in between,
+/// and is the same file at the end; a chosen standard stays through all of it, and through a
+/// drawing on another sheet size, until it is taken away.
+#[test]
+fn an_automatic_standard_follows_the_units_there_and_back_and_a_chosen_one_stays() {
+    let mut s = model_fixture();
+    symmetry_on_the_height(&mut s);
+    let file = |s: &Session| serde_json::to_string(&*s.doc).unwrap();
+    let reopen = |s: &mut Session| *s.doc_mut() = serde_json::from_str(&file(s)).unwrap();
+    let now = |s: &mut Session| {
+        let standard = run(s, "annotation.list", json!({}))["standards"][0].clone();
+        format!("{} {}", standard["standard"].as_str().unwrap(), standard["source"].as_str().unwrap())
+    };
+    let start = file(&s);
+    for (units, reads) in [("in", "asme units"), ("ft", "asme units"), ("cm", "iso units"), ("m", "iso units"), ("mm", "iso units")] {
+        run(&mut s, "document.units", json!({"units": units}));
+        assert_eq!(now(&mut s), reads, "{units}");
+        reopen(&mut s);
+        assert_eq!(now(&mut s), reads, "{units}, reopened");
+        assert!(s.doc.annotations.standards.is_empty(), "never written as a choice");
+    }
+    assert_eq!(file(&s), start);
+
+    run(&mut s, "annotation.standard", json!({"standard": "asme"}));
+    run(&mut s, "drawing.create", json!({}));
+    let sheet = s.drawing("test").unwrap().sheets[0].id;
+    for (units, size) in [("in", "a3"), ("mm", "ansi_b"), ("cm", "a4")] {
+        run(&mut s, "document.units", json!({"units": units}));
+        run(&mut s, "drawing.sheet.set", json!({"sheet": sheet, "size": {"standard": size}}));
+        reopen(&mut s);
+        assert_eq!(now(&mut s), "asme chosen", "{units}");
+    }
+    run(&mut s, "annotation.standard", json!({"standard": "automatic"}));
+    assert_eq!(now(&mut s), "iso units");
+}
+
 /// RFC 0025 S3: a datum and a frame on model edges are written on those edges: datum A's
 /// feature and the straightness frame's toleranced feature each have one usage, of an
 /// `EDGE_CURVE`, the frame's a different one from the datum's.
