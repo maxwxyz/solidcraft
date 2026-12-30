@@ -6896,3 +6896,66 @@ fn a_way_out_goes_with_a_parameter_row_of_the_window() {
     assert_eq!(h.app.session.undo.len(), undo + 1);
     crate::dim_view::cancel();
 }
+
+/// Enter in the frame a row's value changed sends the new value, not the way out that was shown for
+/// the value before (#44694).
+#[test]
+fn a_way_out_is_not_made_for_a_row_that_changed_with_enter() {
+    let mut h = tied_lengths(true);
+    crate::dim_view::cancel();
+    h.app.run("parameters.add", json!({"name":"width","expression":"60 mm"})).unwrap();
+    h.app.run("parameters.change", json!({"name":"d1","expression":"width"})).unwrap();
+    crate::dim_view::edit_param(&h.app, "d1");
+    h.settle();
+    h.frames(3);
+    type_in_row(&mut h, "width", "65");
+    h.frames(3);
+    h.step(&json!({"click":{"handle":"dim:repair:reference"}})).unwrap();
+    h.frames(3);
+    h.step(&json!({"click":{"handle":"dimwin:param:width"}})).unwrap();
+    h.step(&json!({"key":"A","cmd":true})).unwrap();
+    let (before, undo) = (h.app.session.doc.to_json(), h.app.session.undo.len());
+    let enter = |pressed| egui::Event::Key { key: egui::Key::Enter, physical_key: None, pressed, repeat: false, modifiers: Default::default() };
+    h.frame_with(vec![egui::Event::Paste("70".into()), enter(true), enter(false)]);
+    h.settle();
+    h.frames(3);
+    assert_eq!(h.app.session.doc.to_json(), before, "65 is not made: {:?}", h.app.status);
+    assert_eq!(h.app.session.undo.len(), undo);
+    crate::dim_view::cancel();
+}
+
+/// A finished sketch's dimension, changed from the model view, draws the sketch a way out gives as
+/// one of the open sketch does, and makes it in one undo step (#44694).
+#[test]
+fn a_way_out_of_a_finished_sketchs_dimension_is_drawn() {
+    for (choice, after) in [("dim:repair:link", Some("d1")), ("dim:repair:reference", None)] {
+        let mut h = tied_lengths(false);
+        crate::dim_view::cancel();
+        let sketch = h.app.session.active_sketch.unwrap();
+        h.app.run("sketch.finish", json!({})).unwrap();
+        crate::browser::set_sketch_visible(&mut h.app, sketch, true);
+        h.app.session.visibility.shown_dimensions.push(sketch);
+        h.settle();
+        h.frames(40);
+        let at = model_text(&h, "d1");
+        h.step(&json!({"click":at,"double":true})).unwrap();
+        assert!(crate::dim_view::editing(), "the double-click opens the value");
+        type_value(&mut h, "65");
+        h.step(&json!({"key":"Enter"})).unwrap();
+        h.settle();
+        h.frames(3);
+        let (before, undo) = (h.app.session.doc.to_json(), h.app.session.undo.len());
+        assert_eq!(crate::scenario::count_of("dimwin:preview_curves").unwrap_or(0.0), 0.0, "nothing chosen, nothing drawn");
+        h.step(&json!({"click":{"handle":choice}})).unwrap();
+        h.frames(3);
+        assert!(crate::scenario::count_of("dimwin:preview_curves").unwrap_or(0.0) > 0.0, "{choice}: the sketch at 65 is drawn");
+        assert_eq!(h.app.session.doc.to_json(), before, "a preview changes nothing");
+        h.step(&json!({"click":{"handle":"dim:repair:apply"}})).unwrap();
+        h.settle();
+        h.frames(2);
+        assert!(!crate::dim_view::editing(), "{choice}: {:?}", h.app.status);
+        assert_eq!((length(&h, "d1"), expression(&h, "d2").as_deref()), (65.0, after));
+        assert_eq!((h.app.session.undo.len(), h.app.session.active_sketch), (undo + 1, None));
+        crate::dim_view::cancel();
+    }
+}

@@ -2771,6 +2771,7 @@ pub fn show(app: &mut SolveApp, ui: &egui::Ui, painter: &egui::Painter, proj: &P
             keep
         });
         if model {
+            window::paint(app, painter, proj);
             edit_box(app, ui.ctx());
         }
         return;

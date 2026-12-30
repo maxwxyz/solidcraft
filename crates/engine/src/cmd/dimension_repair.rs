@@ -133,7 +133,7 @@ pub fn preview_repair(
     let sketch = after.world_state().ok().and_then(|state| state.sketches.iter().find(|k| k.feature == held.sketch).cloned());
     Ok(RepairPreview {
         expressions: expression_changes(&s.doc, &after.doc, name, held),
-        readers: readers(&s.doc, held).iter().map(reader_name).collect(),
+        readers: readers(s, held),
         features: affected_features(&s.doc, held),
         sketch,
     })
@@ -166,11 +166,12 @@ fn expression_changes(before: &Document, after: &Document, name: &str, held: &He
     out
 }
 
-/// What reads the value of the other dimension, itself left out.
-fn readers(doc: &Document, held: &HeldDimension) -> Vec<ParamUser> {
-    let mut users = doc.param_users(&held.by.param);
+/// What reads the value of the other dimension, itself left out: in the design, and in what is
+/// still open beside it (a move or joint value not captured yet, Edit Face).
+fn readers(s: &Session, held: &HeldDimension) -> Vec<String> {
+    let mut users = s.doc.param_users(&held.by.param);
     users.retain(|u| !matches!(u, ParamUser::Dimension { feature, constraint, .. } if *feature == held.sketch && *constraint == held.by.constraint));
-    users
+    users.iter().map(reader_name).chain(super::parameters::pending_users(s, &held.by.param)).collect()
 }
 
 fn reader_name(user: &ParamUser) -> String {
@@ -304,7 +305,7 @@ fn same_size(doc: &Document, sk: &Sketch, held: &HeldDimension, own: &DimensionR
 /// is left without it.
 fn make_reference(s: &mut Session, held: &HeldDimension, mut sk: Sketch) -> Result<()> {
     let name = held.by.param.as_str();
-    let users = readers(&s.doc, held);
+    let users = readers(s, held);
     // Another dimension driven by the same parameter keeps it.
     let shared = s.doc.features.iter().any(|f| match &f.kind {
         FeatureKind::Sketch { sketch, .. } => {

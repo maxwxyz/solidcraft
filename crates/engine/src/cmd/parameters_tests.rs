@@ -2384,6 +2384,28 @@ fn a_repair_keeps_what_reads_the_other_dimension() {
     }
 }
 
+/// A move that is not captured yet reads the other dimension too: the repair names it, keeps the
+/// name it reads, and the part follows the new value, also once the position is captured.
+#[test]
+fn a_repair_keeps_what_an_uncaptured_move_reads() {
+    for how in [Link, Reference] {
+        let mut s = two_tied_lengths();
+        run(&mut s, "sketch.finish", json!({}));
+        let occurrence = run(&mut s, "component.create", json!({"name": "Block", "grounded": false}))["occurrence"].as_u64().unwrap();
+        run(&mut s, "solid.box", json!({"length": 1, "width": 1, "height": 1}));
+        run(&mut s, "occurrence.move", json!({"occurrence": occurrence, "translate": ["d2", 0, 0], "capture": false}));
+        assert_eq!(s.pending_moves[&occurrence][3][0], 60.0);
+        let shown = tried(&s, "d1", "65", how).unwrap();
+        assert!(matches!(shown.readers.as_slice(), [one] if one.contains("Block")), "{how:?}: {:?}", shown.readers);
+        run(&mut s, "parameters.change", json!({"name": "d1", "expression": "65", "repair": {"dimension": "d2", "how": how}}));
+        assert_eq!(dimension(&s, "low").driven_param.as_deref(), (how == Reference).then_some("d2"));
+        assert_eq!(s.pending_moves[&occurrence][3][0], 65.0, "{how:?}: the part follows");
+        run(&mut s, "component.capture_position", json!({}));
+        let users = run(&mut s, "parameters.users", json!({"name": "d2"})).to_string();
+        assert!(users.contains("Block"), "{how:?}: the captured move still reads d2: {users}");
+    }
+}
+
 /// A formula in the other dimension is not thrown away, and a value that reads the other
 /// dimension does not go round in a circle. Both are refused with the reason, and change nothing.
 #[test]

@@ -246,8 +246,10 @@ pub(super) fn paint(app: &SolveApp, painter: &egui::Painter, proj: &Proj) {
     }) else {
         return;
     };
-    let Some(sketch) = app.session.active_sketch else { return };
-    let repaired = super::repair::previewed().filter(|(id, _)| *id == sketch).map(|(_, after)| after);
+    let repaired = super::repair::previewed();
+    // A finished sketch's dimension, changed from the model view, shows a chosen way out only.
+    let Some(sketch) = app.session.active_sketch.or(repaired.as_ref().map(|(id, _)| *id)) else { return };
+    let repaired = repaired.filter(|(id, _)| *id == sketch).map(|(_, after)| after);
     let after = match draft {
         Some((id, preview, false)) => preview.sketches.iter().find(|s| s.feature == id).cloned(),
         Some((_, _, true)) => None,
@@ -468,6 +470,8 @@ pub(super) fn show(app: &mut SolveApp, ctx: &egui::Context, e: &mut Edit, at: Po
                 super::repair::show(app, ui, e, false);
                 // The user parameters the value names, each in its own field (#16319).
                 let row_state = parameter_fields(app, ui, id, width, e, &rows, row_error.is_some());
+                // A row changed in the frame Enter came with: the way out shown was for its old value.
+                super::repair::refresh(app, e);
                 if !rows.is_empty() {
                     crate::ui_kit::text(ui, tr!("dialog.dimension_parameters_note"), crate::ui_kit::Text::Note("dimension_parameters_note"));
                 }

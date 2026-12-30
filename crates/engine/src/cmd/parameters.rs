@@ -284,13 +284,19 @@ fn pending_joint_base_users(s: &Session, name: &str) -> Vec<solidcraft_doc::Para
     out
 }
 
-fn check_pending_move_delete(s: &Session, name: &str, cmd: &str) -> Result<()> {
+/// What reads `name` in this session and not in the design yet, in words.
+pub(super) fn pending_users(s: &Session, name: &str) -> Vec<String> {
     let mut users = pending_move_users(s, name);
     users.extend(pending_joint_base_users(s, name));
     let mut list: Vec<String> = users.iter().map(solidcraft_doc::ParamUser::describe).collect();
     if s.forms_prototype.as_ref().is_some_and(|form| form.driven_uses(name)) {
         list.push("the open Edit Face".into());
     }
+    list
+}
+
+fn check_pending_move_delete(s: &Session, name: &str, cmd: &str) -> Result<()> {
+    let list = pending_users(s, name);
     if !list.is_empty() {
         return Err(bad(cmd, format!("`{name}` is used by {}", list.join(", "))));
     }
