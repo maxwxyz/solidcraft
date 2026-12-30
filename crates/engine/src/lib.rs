@@ -5416,8 +5416,14 @@ impl Session {
         self.last_capture_state = Some((resolved_occs, resolved_joints));
     }
 
-    /// A removed occurrence can take its named origins with it. Their names may be reused.
+    /// A removed occurrence can take its named origins with it. Their names may be reused. A
+    /// published reference goes with the component that publishes it.
     fn prune_joint_origin_state(&mut self) {
+        if self.selection.iter().any(|item| matches!(item, Sel::Published { .. })) {
+            let mut kept = std::mem::take(&mut self.selection);
+            kept.retain(|item| !matches!(item, Sel::Published { path, id } if !self.publishes(path, *id)));
+            self.selection = kept;
+        }
         if self.visibility.hidden_joint_origins.is_empty() && !self.selection.iter().any(|item| matches!(item, Sel::JointOrigin { .. })) {
             return;
         }

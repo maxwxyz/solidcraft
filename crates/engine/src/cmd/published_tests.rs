@@ -446,6 +446,62 @@ fn a_copied_cartridge_publishes_its_own_references() {
 }
 
 #[test]
+fn driving_a_joint_inside_the_cartridge_carries_what_is_joined_to_its_output() {
+    let mut m = joined();
+    // The second bearing slides on the first along the cartridge's X.
+    let at = |o: &Value| json!({"occurrence": o, "path": [m.cartridge_at, o]});
+    let (mut a, mut b) = (at(&m.first), at(&m.second));
+    // (0, 0, 0) of the first bearing, and what is there on the second one, in the machine.
+    a["frame"] = json!({"origin": [0, 0, 50], "z": [1, 0, 0], "x": [0, 0, 1]});
+    b["frame"] = a["frame"].clone();
+    run(&mut m.s, "occurrence.ground", json!({"occurrence": m.first, "grounded": true}));
+    run(&mut m.s, "joint.create", json!({"name": "Slide", "type": "slider", "a": a, "b": b}));
+    stands_on_the_second_bearing(&m);
+    run(&mut m.s, "joint.drive", json!({"joint": "Slide", "value": 25}));
+    stands(&m, [105.0, -10.0, 70.0], [0.0, -1.0, 0.0], [0.0, 0.0, 1.0]);
+    reopen(&mut m);
+    stands(&m, [105.0, -10.0, 70.0], [0.0, -1.0, 0.0], [0.0, 0.0, 1.0]);
+}
+
+#[test]
+fn a_selected_reference_goes_with_the_component_that_published_it() {
+    let mut m = machine();
+    let (head, head_at) = component(&mut m.s, "Head", &json!(0));
+    run(&mut m.s, "component.activate", json!({"component": 0}));
+    let from = json!({"occurrence": m.spindle_at, "frame": {"origin": [0, 0, 0], "z": [0, 0, 1], "x": [1, 0, 0]}});
+    let spindle = json!(m.s.occurrence_placement(&[m.spindle_at.as_u64().unwrap()]).unwrap().component);
+    run(&mut m.s, "published.create", json!({"component": spindle, "name": "Tail", "origin": from}));
+    let tail = id_of(&m.s, &spindle, "Tail");
+    m.s.selection = vec![crate::Sel::Published { path: vec![m.spindle_at.as_u64().unwrap()], id: tail }];
+    run(&mut m.s, "joint.solve", json!({}));
+    assert_eq!(m.s.selection.len(), 1);
+    // Another placement than one of the component that publishes it is no selection.
+    m.s.selection = vec![crate::Sel::Published { path: vec![head_at.as_u64().unwrap()], id: tail }];
+    run(&mut m.s, "component.rename", json!({"component": head, "name": "Nose"}));
+    assert!(m.s.selection.is_empty(), "{:?}", m.s.selection);
+}
+
+#[test]
+fn a_bearing_moved_out_of_the_cartridge_leaves_a_reference_that_says_so() {
+    let mut m = joined();
+    run(&mut m.s, "occurrence.reparent", json!({"occurrence": m.second, "parent": 0}));
+    let why = run(&mut m.s, "joint.solve", json!({}))["errors"][0]["why"].as_str().unwrap().to_string();
+    assert!(why.contains("Output") && why.contains("no longer in `Cartridge`"), "{why}");
+}
+
+#[test]
+fn a_bearing_whose_reference_is_used_outside_it_is_not_saved_to_its_own_file() {
+    let mut m = joined();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("cartridge.solidcraft");
+    let before = serde_json::to_value(&*m.s.doc).unwrap();
+    let why = m.s.execute("component.extract", &json!({"component": m.cartridge, "path": path})).unwrap_err().to_string();
+    assert!(why.contains("Output") && why.contains("joint Spin"), "{why}");
+    assert!(!path.exists());
+    assert_eq!(serde_json::to_value(&*m.s.doc).unwrap(), before);
+}
+
+#[test]
 fn hostile_references_are_refused() {
     let mut m = joined();
     for p in [

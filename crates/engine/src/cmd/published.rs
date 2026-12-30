@@ -544,6 +544,13 @@ impl Session {
         Ok(solidcraft_doc::mat_mul(&world, &own))
     }
 
+    /// Whether the placement `path` (empty for the design itself) is one of a component that
+    /// publishes the reference `id`, wherever that reference leads.
+    pub(crate) fn publishes(&self, path: &[u64], id: u64) -> bool {
+        let on = if path.is_empty() { Some(0) } else { self.occurrence_placement(path).ok().map(|o| o.component) };
+        self.doc.assembly.published_ref(id).is_ok_and(|r| Some(r.component) == on)
+    }
+
     /// The geometry that published reference `id` comes from on the placement `path`: the faces it
     /// is on, or the placed part where it is on none, and the placements down to that part.
     pub fn published_source(&self, path: &[u64], id: u64) -> Result<(Vec<Sel>, Vec<u64>)> {
