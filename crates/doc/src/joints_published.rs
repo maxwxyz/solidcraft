@@ -111,9 +111,7 @@ impl Assembly {
         let mut found = self.published.iter().filter(|r| r.id == id);
         match (found.next(), found.next()) {
             (Some(one), None) => Ok(one),
-            (Some(one), Some(_)) => {
-                Err(DocError::Invalid(format!("published reference `{}` is ambiguous: more than one has the id {id}", one.name)))
-            }
+            (Some(one), Some(_)) => Err(DocError::Invalid(format!("published reference `{}` is ambiguous: more than one has the id {id}", one.name))),
             (None, _) => Err(DocError::Unknown(format!("published reference {id}: it is gone"))),
         }
     }
@@ -266,7 +264,8 @@ impl Document {
     pub fn published_ring(&self, component: u64) -> BTreeSet<u64> {
         let mut ring = BTreeSet::from([component]);
         loop {
-            let more: Vec<u64> = self.occurrences.iter().filter(|o| ring.contains(&o.component) && !ring.contains(&o.parent)).map(|o| o.parent).collect();
+            let more: Vec<u64> =
+                self.occurrences.iter().filter(|o| ring.contains(&o.component) && !ring.contains(&o.parent)).map(|o| o.parent).collect();
             if more.is_empty() {
                 return ring;
             }

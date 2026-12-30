@@ -13,8 +13,8 @@ use super::{CommandSpec, component};
 use crate::params::{bad, bool_, str_};
 use crate::schema::joints::WorldFrame;
 use crate::schema::published::{
-    DeletePublishedParams, FollowedReference, ListPublishedParams, ListPublishedResult, PublishParams, PublishedResult, PublishedRow, ReferenceSource,
-    RemapPublishedParams, RenamePublishedParams, ShowPublishedParams, ShownPublished,
+    DeletePublishedParams, FollowedReference, ListPublishedParams, ListPublishedResult, PublishParams, PublishedResult, PublishedRow,
+    ReferenceSource, RemapPublishedParams, RenamePublishedParams, ShowPublishedParams, ShownPublished,
 };
 use crate::schema::{TypedContract, output_schema_for};
 use crate::{Result, Sel, Session};
@@ -154,7 +154,11 @@ fn placed(s: &Session, v: &Value, cmd: &str) -> Result<(Vec<u64>, PublishedRef)>
         (None, _) => Err(bad(cmd, format!("`{}`, which publishes `{}`, is not placed", component_name(&s.doc, item.component), item.name))),
         (Some(_), Some(_)) => Err(bad(
             cmd,
-            format!("`{}`, which publishes `{}`, is placed more than once: give `occurrence` or `path`", component_name(&s.doc, item.component), item.name),
+            format!(
+                "`{}`, which publishes `{}`, is placed more than once: give `occurrence` or `path`",
+                component_name(&s.doc, item.component),
+                item.name
+            ),
         )),
     }
 }
@@ -295,7 +299,12 @@ fn source(s: &Session, p: &Value, component: Option<u64>, kind: Option<Published
         }
         (None, Some(v)) => {
             let occurrence = occurrence_id(s, v.get("occurrence"), cmd)?;
-            let placed = s.doc.occurrences.iter().find(|o| o.id == occurrence).ok_or_else(|| bad(cmd, "`from` needs an occurrence placed in the component"))?;
+            let placed = s
+                .doc
+                .occurrences
+                .iter()
+                .find(|o| o.id == occurrence)
+                .ok_or_else(|| bad(cmd, "`from` needs an occurrence placed in the component"))?;
             let component = component.unwrap_or(placed.parent);
             if s.doc.published_ring(component).contains(&placed.component) {
                 return Err(bad(
@@ -355,7 +364,8 @@ fn create(s: &mut Session, p: &Value) -> Result<Value> {
         return Err(bad(cmd, format!("a design keeps at most {MAX_PUBLISHED} published references")));
     }
     let component = component_param(s, p, cmd)?;
-    let kind = str_(p, "kind").map(|k| PublishedKind::parse(k).ok_or_else(|| bad(cmd, "`kind` must be frame, plane, axis or diameter"))).transpose()?;
+    let kind =
+        str_(p, "kind").map(|k| PublishedKind::parse(k).ok_or_else(|| bad(cmd, "`kind` must be frame, plane, axis or diameter"))).transpose()?;
     let (component, kind, source) = source(s, p, component, kind, cmd)?;
     let name = name_param(s, p, component, kind, cmd)?;
     let id = s.doc_mut().allocate_id()?;
@@ -444,7 +454,8 @@ fn list(s: &mut Session, p: &Value) -> Result<Value> {
 fn rename(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "published.rename";
     let mut r = find(&s.doc, p.get("published"), None, cmd)?;
-    let given = str_(p, "name").map(str::trim).filter(|n| !n.is_empty()).ok_or_else(|| bad(cmd, format!("`name` must be 1…{MAX_NAME_CHARS} characters")))?;
+    let given =
+        str_(p, "name").map(str::trim).filter(|n| !n.is_empty()).ok_or_else(|| bad(cmd, format!("`name` must be 1…{MAX_NAME_CHARS} characters")))?;
     if given != r.name {
         r.name = name_param(s, p, r.component, r.kind, cmd)?;
         if let Some(kept) = s.doc_mut().assembly.published.iter_mut().find(|x| x.id == r.id) {

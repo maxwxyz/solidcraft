@@ -496,19 +496,14 @@ fn show_replace(app: &mut SolveApp, ctx: &egui::Context) {
 /// Per reference of the old component: the choice of the one that takes its place, how far the
 /// frame moves and turns, and a diameter's sizes.
 fn mapping_rows(ui: &mut egui::Ui, app: &SolveApp, map: &mut std::collections::BTreeMap<u64, (u64, bool)>, report: &Value) {
-    let reversed = |id: u64| {
-        report["problems"].as_array().into_iter().flatten().any(|p| p["kind"] == "reversed" && p["reference"].as_u64() == Some(id))
-    };
+    let reversed =
+        |id: u64| report["problems"].as_array().into_iter().flatten().any(|p| p["kind"] == "reversed" && p["reference"].as_u64() == Some(id));
     for r in report["references"].as_array().into_iter().flatten() {
         let Some(id) = r["from"].as_u64() else { continue };
         let kind = r["kind"].as_str().and_then(PublishedKind::parse).map_or("", kind_label);
         let label = format!("{} · {kind}", r["name"].as_str().unwrap_or_default());
-        let candidates: Vec<(u64, String)> = r["candidates"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|c| Some((c["id"].as_u64()?, c["name"].as_str()?.to_string())))
-            .collect();
+        let candidates: Vec<(u64, String)> =
+            r["candidates"].as_array().into_iter().flatten().filter_map(|c| Some((c["id"].as_u64()?, c["name"].as_str()?.to_string()))).collect();
         // Nothing is chosen for the person, not even the one candidate with the same name.
         let choose = if r["used"] == true { tr!("published.choose") } else { "–" };
         let names: Vec<&str> = std::iter::once(choose).chain(candidates.iter().map(|(_, name)| name.as_str())).collect();
@@ -536,3 +531,7 @@ fn mapping_rows(ui: &mut egui::Ui, app: &SolveApp, map: &mut std::collections::B
         }
     }
 }
+
+#[cfg(test)]
+#[path = "published_refs_tests.rs"]
+mod tests;

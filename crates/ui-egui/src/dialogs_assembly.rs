@@ -1654,8 +1654,8 @@ pub fn snap_of(s: &Session, sel: &Sel) -> Option<SnapPt> {
     if let Sel::Published { path, id } = sel {
         let frame = s.published_frame(path, *id).ok()?;
         let kind = match s.doc.assembly.published_ref(*id).ok()?.kind {
-            solidcraft_engine::doc::joints::published::PublishedKind::Plane => SnapKind::FaceCenter,
-            _ => SnapKind::CircleCenter,
+            solidcraft_engine::doc::joints::published::PublishedKind::Axis => SnapKind::EdgeMid,
+            _ => SnapKind::FaceCenter,
         };
         return Some(SnapPt {
             at: solidcraft_engine::doc::apply_point(&frame, Vec3::ZERO),

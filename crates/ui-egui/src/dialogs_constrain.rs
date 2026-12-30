@@ -157,7 +157,7 @@ pub(crate) fn shape(s: &SnapPt) -> RefShape {
     match s.kind {
         SnapKind::FaceCenter => RefShape::Plane,
         SnapKind::CircleCenter => RefShape::Round,
-        SnapKind::EdgeMid | SnapKind::Vertex if s.param.get("axis").is_some() => RefShape::Axis,
+        SnapKind::EdgeMid | SnapKind::Vertex if s.param.get("axis").is_some() || s.param.get("published").is_some() => RefShape::Axis,
         SnapKind::EdgeMid | SnapKind::Vertex if s.param.get("edge").is_some() => RefShape::Edge,
         SnapKind::EdgeMid | SnapKind::Vertex => RefShape::Point,
     }
