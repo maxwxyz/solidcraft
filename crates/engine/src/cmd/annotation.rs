@@ -15,7 +15,9 @@
 use std::cell::LazyCell;
 
 use serde_json::Value;
-use solidcraft_doc::annotations::{AnnotationPlane, ModelControls, ModelDatum, ModelFrame, PlaneSource, check_name, is_size_dimension};
+use solidcraft_doc::annotations::{
+    AnnotationPlane, FilterOwner, FlatnessFilter, ModelControls, ModelDatum, ModelFrame, PlaneSource, check_name, is_size_dimension,
+};
 use solidcraft_doc::drawing::dimension::{EdgePick, Status};
 use solidcraft_doc::drawing::gdt::{Attention, check_letters, choices};
 use solidcraft_doc::expr::Expr;
@@ -28,9 +30,9 @@ use super::annotation_rules::{self as rules, Asked, Datum, Element, RULES, Verdi
 use super::drawing_dimension::status_words;
 use crate::params::bad;
 use crate::schema::annotation::{
-    ChangeResult, CheckKind, ChoicesParams, ChoicesResult, DatumAddParams, DatumEditParams, DatumParams, FrameAddParams, FrameEditParams,
-    FrameParams, ItemResult, KindParam, ListParams, ListResult, ModelChoiceResult, ModelControlsParam, ModelPickKind, PlaneAddParams,
-    PlaneEditParams, PlaneListParams, PlaneListResult, PlaneOnParam, PlaneParams, PlaneResult, ReferenceResult, StandardParams, StandardResult,
+    ChangeResult, CheckApplicability, ChoicesParams, ChoicesResult, DatumAddParams, DatumEditParams, DatumParams, FlatnessInspection, FrameAddParams,
+    FrameEditParams, FrameParams, ItemResult, KindParam, ListParams, ListResult, ModelControlsParam, ModelPickKind, PlaneAddParams, PlaneEditParams,
+    PlaneListParams, PlaneListResult, PlaneOnParam, PlaneParams, PlaneResult, ReferenceResult, StandardParams, StandardResult,
 };
 use crate::schema::drawing_gdt::{DatumRefParam, standard_word};
 use crate::schema::{TypedContract, output_schema_for};
@@ -85,10 +87,10 @@ pub static COMMANDS: &[CommandSpec] = &[
         .params("component?: id → planes: [{plane, component, name, on, status (ok|lost), why?, frames, datums, dimensions, hidden}]. Read-only."),
     CommandSpec::new(FRAME_ADD, "Add Model Feature Control Frame", crate::checked!("annotation.frame.add", frame_add))
         .at("SOLID", "INSPECT").icon("drawing_gdt").contract(&FRAME_ADD_CONTRACT).output(output_schema_for::<ItemResult>)
-        .params("plane: id; controls: {face: a face} | {edge: an edge, along?: 0..1} | {dimension: a size dimension's constraint id on the plane}; at: [x, y] the frame's lower-left corner, mm on the plane; characteristic; tolerance_mm; diameter?; material?: none|maximum|least; projected_height_mm?; datums?: [{letters, material?}] letters of the component's datum features; dry_run? → the frame, its text, references and status. As drawing.gdt.frame.add: the component's standard (annotation.standard) and the pick decide what is allowed (annotation.choices). One undo step."),
+        .params("plane: id; controls: {face: a face} | {edge: an edge, along?: 0..1} | {dimension: a size dimension's constraint id on the plane}; at: [x, y] the frame's lower-left corner, mm on the plane; characteristic; tolerance_mm; diameter?; material?: none|maximum|least; projected_height_mm?; datums?: [{letters, material?}] letters of the component's datum features; filters?: [{kind: gaussian, owner: feature|tolerance, parameters: [{mm: length}|{um: length}|{count: integer}]}] cut-off length first, for flatness on a face; dry_run? → the frame, its text, references and status. As drawing.gdt.frame.add: the component's standard (annotation.standard) and the pick decide what is allowed (annotation.choices). One undo step."),
     CommandSpec::new(FRAME_EDIT, "Edit Model Feature Control Frame", crate::checked!("annotation.frame.edit", frame_edit))
         .icon("edit").contract(&FRAME_EDIT_CONTRACT).output(output_schema_for::<ChangeResult>)
-        .params("frame: id; set: {controls?, at?, characteristic?, tolerance_mm?, diameter?, material?, projected_height_mm? (0 removes it), datums?}; dry_run? → what changed. The frame after the change keeps the add rules. One undo step if changed."),
+        .params("frame: id; set: {controls?, at?, characteristic?, tolerance_mm?, diameter?, material?, projected_height_mm? (0 removes it), datums?, filters? ([] removes them)}; dry_run? → what changed. The frame after the change keeps the add rules. One undo step if changed."),
     CommandSpec::new(FRAME_DELETE, "Delete Model Feature Control Frame", crate::checked!("annotation.frame.delete", frame_delete))
         .icon("delete").doc_only().contract(&FRAME_CONTRACT).output(output_schema_for::<ChangeResult>)
         .params("frame: id → removed. One undo step."),
@@ -369,7 +371,16 @@ fn frame_add(s: &mut Session, p: &Value) -> Result<Value> {
     };
     let datums = datums(s, plane.component, &request.datums, FRAME_ADD)?;
     let id = s.doc.next_item_id()?;
-    let frame = ModelFrame { id, controls, at: request.at, characteristic: request.characteristic.0, zone, datums };
+    let frame = ModelFrame {
+        id,
+        controls,
+        at: request.at,
+        characteristic: request.characteristic.0,
+        zone,
+        datums,
+        filters: request.filters,
+        checks: Vec::new(),
+    };
     frame.frame(standard_of(s, plane.component)).validate().map_err(|e| bad(FRAME_ADD, e.0))?;
     let mut probe = s.doc.annotations.clone();
     probe.plane_mut(plane.id).ok_or_else(|| bad(FRAME_ADD, "the plane no longer exists"))?.frames.push(frame.clone());
@@ -415,12 +426,21 @@ fn frame_edit(s: &mut Session, p: &Value) -> Result<Value> {
     if let Some(given) = &set.datums {
         new.datums = datums(s, plane.component, given, FRAME_EDIT)?;
     }
+    if let Some(filters) = &set.filters {
+        new.filters.clone_from(filters);
+    } else if let (ModelControls::Face { face: before, .. }, ModelControls::Face { face: after, .. }) = (&old.controls, &new.controls)
+        && before != after
+        && old.filters.iter().any(|f| matches!(f, FlatnessFilter::Gaussian { owner: FilterOwner::Feature, .. }))
+    {
+        return Err(bad(FRAME_EDIT, "supply filters for the new face or clear them with filters: []"));
+    }
     let changed: Vec<String> = [
         ("controls", new.controls != old.controls),
         ("at", new.at != old.at),
         ("characteristic", new.characteristic != old.characteristic),
         ("zone", new.zone != old.zone),
         ("datums", new.datums != old.datums),
+        ("filters", new.filters != old.filters),
     ]
     .into_iter()
     .filter(|(_, differs)| *differs)
@@ -531,6 +551,20 @@ fn frame_item<'n>(
         sketch: None,
         component: plane.component,
         record: json(frame)?,
+        inspection: (!frame.filters.is_empty() || !frame.checks.is_empty()).then(|| FlatnessInspection {
+            standard,
+            checks: frame
+                .checks
+                .iter()
+                .map(|check| {
+                    if status == "ok" && check.matches_requirement(frame, standard) {
+                        CheckApplicability::MatchesRequirement
+                    } else {
+                        CheckApplicability::Historical
+                    }
+                })
+                .collect(),
+        }),
         text: frame.frame(standard).text().ok(),
         references: references(&frame.controls),
         status,
@@ -647,6 +681,7 @@ fn datum_item<'n>(
         sketch: None,
         component: plane.component,
         record: json(datum)?,
+        inspection: None,
         text: Some(datum.letters.clone()),
         references: references(&datum.controls),
         status,
@@ -692,41 +727,23 @@ fn choices_of(s: &mut Session, p: &Value) -> Result<Value> {
         ModelPickKind::Size => Feature::DerivedFeatureOfSize,
     };
     let found = choices(standard, feature, request.characteristic.0);
-    let name = |c: Characteristic| serde_json::to_value(c).ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default();
+    let needs_datum = found.needs_datum;
     // What the rules say of the pick itself, when it is given.
     let fits = |characteristic: Characteristic, zone: ZoneShape| {
         picked
             .as_ref()
             .map_or_else(Verdict::default, |p| judge(RULES, standard, &Asked { characteristic, zone, on: &p.on, datums: &p.datums, named: p.named }))
     };
-    let round = fits(request.characteristic.0, ZoneShape::Diameter).only(CheckKind::ZoneShape);
-    let option = |name: &str, why: Option<String>| choice(name.into(), why, Verdict::default());
+    let (characteristics, options) = rules::choice_lists(found, request.characteristic.0, fits);
     json(ChoicesResult {
         standard: standard_word(standard).into(),
         shape: picked.as_ref().map(|p| p.on.word()),
-        characteristics: found.characteristics.into_iter().map(|(c, why)| choice(name(c), why, fits(c, ZoneShape::Width))).collect(),
-        options: vec![
-            choice("diameter".into(), found.diameter, round),
-            option("material", found.material),
-            option("projected", found.projected),
-            option("datums", found.datums),
-        ],
-        needs_datum: found.needs_datum,
+        characteristics,
+        options,
+        needs_datum,
         letters: s.doc.annotations.datums_of(component).map(|d| d.letters.clone()).collect(),
         next_letter: s.doc.annotations.next_datum_letter(component),
     })
-}
-
-/// One choice: the grammar's reason against it first, since a frame like that is refused, then the
-/// first rule it breaks, then what couldn't be told.
-fn choice(name: String, refused: Option<String>, verdict: Verdict) -> ModelChoiceResult {
-    let (why_not, rule) = match (refused, verdict.mismatches.into_iter().next()) {
-        (Some(why), _) => (Some(why), None),
-        (None, Some((rule, why))) => (Some(why), Some(rule)),
-        (None, None) => (None, None),
-    };
-    let unchecked = if why_not.is_none() { verdict.unchecked.into_iter().next().map(|(_, why)| why) } else { None };
-    ModelChoiceResult { name, why_not, rule, unchecked }
 }
 
 /// The face, edge or dimension `annotation.choices` is asked about, with the datums a frame on it
@@ -797,6 +814,7 @@ fn list(s: &mut Session, p: &Value) -> Result<Value> {
                     sketch: None,
                     component: plane.component,
                     record: json(c)?,
+                    inspection: None,
                     text: measured.map(|v| dimension_text(c, v, scale)),
                     references: links.iter().filter_map(|l| link_reference(l)).collect(),
                     status: if gone { "lost".into() } else { plane_status.into() },

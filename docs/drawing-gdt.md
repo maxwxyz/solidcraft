@@ -79,14 +79,16 @@ that cited datums exist, are unique within the part, are size features when a
 material modifier requires that, or constrain the intended degrees of freedom.
 Those checks need a document/model context absent from this foundation slice.
 
-## Which tolerances fit a model pick
+## Which tolerances fit a pick
 
-The grammar above doesn't know what a frame is on. For model annotations, five rules
-do: they read the picked face, edge or dimension and the datum features off the exact
-model (`crates/engine/src/cmd/annotation_rules.rs`). `annotation.choices` with `plane`
-and `controls` gives a type that doesn't fit its `rule` and `why_not`, and
-`annotation.check` lists a frame that doesn't by the same name and reason. Nothing is
-refused: `annotation.frame.add` still takes every frame the grammar allows.
+The grammar above doesn't know what a frame is on. Five rules do, for the model's
+annotations and for a drawing's alike: they read the picked face, edge or dimension and
+the datum features off the exact model (`crates/engine/src/cmd/annotation_rules.rs`).
+`annotation.choices` with `plane` and `controls`, and `drawing.gdt.choices` with `view`
+and `controls` or with a placed `frame`, give a type that doesn't fit its `rule` and
+`why_not`. `annotation.check` and `drawing.check` list a frame that doesn't by the same
+name and reason. Nothing is refused: `annotation.frame.add` and `drawing.gdt.frame.add`
+still take every frame the grammar allows, and a saved frame is only listed.
 
 | Rule | A frame breaks it when |
 |---|---|
@@ -103,8 +105,64 @@ not be found. Each rule also names the standards it is used for, today ISO and A
 standard it doesn't name, it answers `unchecked` too, so another family can be added rule
 by rule. The five follow from the shapes alone and quote no clause of a standard.
 
+### On a drawing
+
+A pick in a view is read on the design as that view draws it: its configuration, its
+position and its exploded state (`crates/engine/src/cmd/drawing_gdt_rules.rs`). A
+drawing shows a face that lies along the line of sight as a line, so a picked edge
+stands for the one face beside it that the view sees edge-on: the top front edge of a
+box is its top in a front view and its front in a top view, and a hole's rim seen from
+above is the hole's wall. Where the view sees neither face edge-on, or both, as in an
+isometric view, `drawing.gdt.choices` says so in `unclear`, with what the faces are.
+That is no mismatch: every type stays open, the ones that depend on the face are
+`unchecked`, and `drawing.check` lists the frame under `unchecked`, not as a finding.
+
+A frame of the model keeps its component's standard. `drawing.gdt.choices` lists the
+model's frames on the picked feature in `model_frames`, each with its own `standard` and
+text, and `other_standard` when the drawing uses another one. `drawing.check` lists a
+drawing's frame of the same characteristic there as `other_standard`. Neither frame is
+rewritten or read as the other's standard.
+
 Not covered yet: a datum on a hole's wall and a frame on the same hole's diameter
 dimension are told apart by what was picked, so `self_datum` doesn't list that pair.
+
+## Flatness checks on the model
+
+For flatness on a face, `annotation.frame.add` and `annotation.frame.edit` take
+`filters` on the requirement. Each entry names its owner, the controlled feature
+or the tolerance. The native subset accepts one Gaussian declaration per owner.
+For example, the following condition has a cut-off of 0.8 mm.
+
+```json
+{"filters":[{"owner":"tolerance","kind":"gaussian","parameters":[{"um":800}]}]}
+```
+
+The first parameter is a positive length in mm or µm (`mm` or `um`). Further
+parameters keep their order and may also be positive integer counts (`count`).
+There are at most eight parameters. A count never equals a length. An empty
+list removes the conditions. A frame without a filter has no implied cut-off.
+When changing the controlled face, explicitly replace or clear any feature
+filter. A tolerance filter belongs to the frame and follows it.
+
+Supply points already filtered and aligned, and declare the filters used in
+`applied_filters` on `annotation.zone.check`. The point checker does no
+filtering. It compares each owner's parameters in order after converting
+lengths to mm. The two owners can be supplied in either order.
+A missing or different declaration makes the verdict undecided with reason
+`filter_mismatch`. The command remains read-only.
+
+`annotation.zone.save_check` takes the same inputs for a flatness frame at
+its own placement. It saves a decided result with its face, standard, cut-off,
+tolerance, point count, uncertainty and width. A frame holds up to 100 checks.
+`annotation.frame.inspect` and `annotation.list` return them in `record.checks`.
+In the same order, `inspection.checks` says `matches_requirement` or
+`historical`. This compares the requirement only. It does not certify the
+part or remeasure it after a geometry change. A camera or leader move leaves
+the requirement unchanged. Undo restores the previous definition.
+
+STEP export reports a filtered frame in `not_written` so that an unfiltered
+tolerance cannot stand in for it. Filter exchange and surface texture are
+separate from these native checks.
 
 ## Geometry and text
 
