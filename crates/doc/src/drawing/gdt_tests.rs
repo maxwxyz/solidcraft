@@ -141,6 +141,24 @@ fn an_older_drawing_keeps_the_sign_after_its_counts() {
         assert_eq!(Drawing::from_json(&again).unwrap(), d, "{what}");
     }
 
+    // A profile a newer SolidCraft saved that this one can't read is set aside, and the drawing reads
+    // with its standard's in its place, whatever the unread one says its sign is.
+    for (standard, sign) in [(Some("asme_y14_5_2018"), Repeat::X), (None, Repeat::X), (Some("iso1101_2017_iso5459_2024"), Repeat::Times)] {
+        let mut record = saved.clone();
+        record["gdt_standard"] = serde_json::json!(standard);
+        record["drafting_profile"] = serde_json::json!(iso);
+        record["drafting_profile"]["later"] = serde_json::json!(1);
+        assert!(Drawing::from_json(&record.to_string()).is_err(), "{standard:?}: a drawing of this format with a damaged profile is refused");
+        record["format_pending"] = serde_json::json!(["a-later-change"]);
+        let d = Drawing::from_json(&record.to_string()).unwrap();
+        assert!(d.readable_drafting_profile().is_err());
+        assert_eq!((d.drafting_profile().repeat, d.repeat()), (sign, Repeat::Times), "{standard:?}");
+        let again = d.to_json().unwrap();
+        let kept: serde_json::Value = serde_json::from_str(&again).unwrap();
+        assert_eq!((&kept["drafting_profile"], &kept["repeats_as_saved"]), (&record["drafting_profile"], &serde_json::json!(true)), "{standard:?}");
+        assert_eq!(Drawing::from_json(&again).unwrap().repeat(), Repeat::Times, "{standard:?}");
+    }
+
     let mut new = drawing(PaperSize::A3).0;
     new.gdt_standard = Some(Standard::AsmeY14_5_2018);
     let json = new.to_json().unwrap();
