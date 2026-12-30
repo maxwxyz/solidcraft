@@ -1358,7 +1358,11 @@ impl<'a> DesignContainerReader<Cursor<&'a [u8]>> {
     /// Inspect only bytes this process just wrote. Report the expanded opening limit separately so
     /// an oversized save can still inspect its cache and keep its provenance chain.
     pub fn from_written_bytes(bytes: &'a [u8]) -> Result<Self> {
-        Ok(Self { reader: PackageReader(Reader::with_open_limits(Cursor::new(bytes), WRITTEN_LIMITS, Some(LIMITS))?), other_rounds: None, geometry: native_cache::Geometry::Loaded })
+        Ok(Self {
+            reader: PackageReader(Reader::with_open_limits(Cursor::new(bytes), WRITTEN_LIMITS, Some(LIMITS))?),
+            other_rounds: None,
+            geometry: native_cache::Geometry::Loaded,
+        })
     }
 
     /// Whether the directory of the just-written container exceeds a part or total opening limit.

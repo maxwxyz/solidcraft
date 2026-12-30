@@ -578,8 +578,7 @@ impl WeakRecord {
         match (self, other) {
             (Self::Ready(a), RecordCell::Ready(b)) => std::ptr::eq(a.as_ptr(), std::sync::Arc::as_ptr(b)),
             (Self::Moved { cell, source, motion, .. }, RecordCell::Moved(b)) => {
-                std::ptr::eq(cell.as_ptr(), std::sync::Arc::as_ptr(b))
-                    || (source.matches(&b.source) && *motion == b.motion)
+                std::ptr::eq(cell.as_ptr(), std::sync::Arc::as_ptr(b)) || (source.matches(&b.source) && *motion == b.motion)
             }
             (Self::Moved { cell, made, .. }, RecordCell::Ready(r)) => {
                 made.as_ref().is_some_and(|m| std::ptr::eq(m.as_ptr(), std::sync::Arc::as_ptr(r)))
@@ -4792,7 +4791,9 @@ impl Body {
         if let Some((shared, m)) = self.display_of.as_deref()
             && crate::placement::Rigid::of_matrix(m).is_some()
         {
-            return Ok(remembered(&shared.plans, t, || shared.original.reading(|original| original.mesh_plan_untimed(t)).map(MadePlan::new))?.plan.transformed(m));
+            return Ok(remembered(&shared.plans, t, || shared.original.reading(|original| original.mesh_plan_untimed(t)).map(MadePlan::new))?
+                .plan
+                .transformed(m));
         }
         #[cfg(test)]
         PLANS_MADE.with(|n| n.set(n.get() + 1));
@@ -4844,7 +4845,9 @@ impl Body {
         if !self.mesh_flagged_for_itself() {
             return self.mesh(t);
         }
-        self.reading(|body| crate::profile::timed(crate::profile::Kind::Tessellate, "mesh", || crate::mesh_cache::mesh(body, t, || body.mesh_of(plan))))
+        self.reading(|body| {
+            crate::profile::timed(crate::profile::Kind::Tessellate, "mesh", || crate::mesh_cache::mesh(body, t, || body.mesh_of(plan)))
+        })
     }
 
     /// [`Body::mesh`]'s triangles at `t`, for a caller that reads only the triangles and the face

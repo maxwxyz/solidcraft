@@ -605,7 +605,6 @@ pub use native::shared_brep_record;
 pub use native::smlib_body;
 pub use native::{EncodedIdentity, encoded_identity};
 pub use native::{RestoreHeld, decode_native_body, decode_native_body_with};
-pub use stored::{StoredGeometry, forget_lent_records, open_stored_body};
 pub use offset::with_same_surface;
 pub use offset_curve::FaceOffset;
 pub use offset_curve::OffsetFrom;
@@ -735,6 +734,7 @@ pub use solidcraft_smlib::stop::Stop;
 /// A limit on the kernel work of a call, in the kernel's checks for a stop (a count of work, the
 /// same on every machine): for work that may go nowhere, stopped rather than left to run.
 pub use solidcraft_smlib::stop::within_polls;
+pub use stored::{StoredGeometry, forget_lent_records, open_stored_body};
 
 pub use solidcraft_smlib::trace as smlib_trace;
 /// Solidcore's own profiler, written as JSON Lines (feature `solidcore-profile`): the kernel's
