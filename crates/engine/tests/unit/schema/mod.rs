@@ -369,6 +369,13 @@ pub(crate) mod motion_simulate {
     mod tests;
 }
 #[path = "."]
+pub(crate) mod motion_timing {
+    #[allow(unused_imports)]
+    pub use solidcraft_engine::schema::motion_timing::*;
+    #[path = "motion_timing_tests.rs"]
+    mod tests;
+}
+#[path = "."]
 pub(crate) mod motion_trace {
     #[allow(unused_imports)]
     pub use solidcraft_engine::schema::motion_trace::*;
@@ -415,6 +422,13 @@ pub(crate) mod point_cloud {
     #[allow(unused_imports)]
     pub use solidcraft_engine::schema::point_cloud::*;
     #[path = "point_cloud_tests.rs"]
+    mod tests;
+}
+#[path = "."]
+pub(crate) mod removal_path {
+    #[allow(unused_imports)]
+    pub use solidcraft_engine::schema::removal_path::*;
+    #[path = "removal_path_tests.rs"]
     mod tests;
 }
 #[path = "."]

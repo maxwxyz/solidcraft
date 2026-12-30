@@ -102,10 +102,12 @@ pub mod retained_triangle;
 pub mod ribbon;
 pub mod rigid;
 pub mod rigid_match;
+pub mod rigid_way;
 pub mod ring;
 pub mod rolling_circle;
 pub mod round_step;
 pub mod run;
+pub mod shared_part;
 pub mod sheet_crossing;
 pub mod sheet_tear;
 pub mod sheet_walls;
@@ -121,10 +123,14 @@ pub mod surf;
 pub mod symmetry;
 pub mod tangent_draft;
 pub mod torus_view;
+pub mod travel_bound;
+pub mod triangle_crossing;
+pub mod triangle_parts;
 pub mod values;
 pub mod vec_geom;
 pub mod vector;
 pub mod view_orientation;
+pub mod way_out;
 
 #[cfg(test)]
 mod plate_layout_tests;
