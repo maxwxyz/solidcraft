@@ -108,12 +108,26 @@ impl Loop {
         }
         Some(inside)
     }
+
+    // Whether this loop is in `outer`, by its first point off that loop: where they only touch,
+    // any point off it tells. A loop with every point on `outer` counts as in it, so that the two
+    // are filled together or not at all.
+    fn lies_in(&self, outer: &Self) -> bool {
+        outer.area.abs() > self.area.abs()
+            && self
+                .points
+                .iter()
+                .find_map(|&p| outer.holds(p))
+                .unwrap_or(true)
+    }
 }
 
 // An outer loop and the holes in it, as indices of loops.
 struct Region {
     outer: usize,
     holes: Vec<usize>,
+    // Which way the outer loop turns.
+    left: bool,
 }
 
 // The triangles over a region's own points, checked: each turns left, and together they have the
@@ -195,10 +209,11 @@ fn add(
 /// kept. A contour that cannot be filled stays open and is named with the reason; the rest are
 /// filled all the same. Old openings of the mesh are never filled.
 ///
-/// The largest loop bounds material, as does every loop that turns the same way; the others are
-/// holes, each in the smallest loop round it. Two shells that run through each other keep a cap
-/// each, as they keep their walls. Where a contour is open the largest loop may be a hole in it,
-/// so there the triangles say which loops bound material: they face out of it.
+/// A loop that is in no other one bounds material, as does every loop in it that turns the same
+/// way; the others are holes, each in the smallest loop round it. Shells that stand apart may so
+/// be wound either way. Two shells that run through each other keep a cap each, as they keep
+/// their walls. Where a contour is open an outermost loop may be a hole in it, so there the
+/// triangles say which loops bound material: they face out of it.
 ///
 /// # Errors
 /// More triangles than `limit` in a piece, no memory, or cancellation.
@@ -241,19 +256,8 @@ pub fn cap(
         };
         capped.open.extend(why.map(|why| (index, why)));
     }
-    let Some(largest) = loops
-        .iter()
-        .max_by(|a, b| a.area.abs().total_cmp(&b.area.abs()))
-    else {
-        return Ok(capped);
-    };
-    // Which way an outline turns.
-    let left = if cut.rims.iter().all(|rim| rim.closed) {
-        largest.area > 0.0
-    } else {
-        normal.to_array().get(axis).is_some_and(|x| *x > 0.0)
-    };
-    let outline = |l: &Loop| (l.area > 0.0) == left;
+    let faces_up = normal.to_array().get(axis).is_some_and(|x| *x > 0.0);
+    let all_closed = cut.rims.iter().all(|rim| rim.closed);
     let mut regions: Vec<Region> = Vec::new();
     // From the smallest up, so the first loop found round a hole is the one it is in.
     let mut order: Vec<usize> = (0..loops.len()).collect();
@@ -261,45 +265,55 @@ pub fn cap(
         let area = |i: usize| loops.get(i).map_or(0.0, |l| l.area.abs());
         area(a).total_cmp(&area(b)).then(a.cmp(&b))
     });
+    let mut holes = Vec::new();
     for &i in &order {
-        if loops.get(i).is_some_and(outline) {
-            regions.push(Region {
-                outer: i,
-                holes: Vec::new(),
-            });
-        }
-    }
-    for (i, hole) in loops.iter().enumerate().filter(|(_, l)| !outline(l)) {
         if cancelled() {
             return Err(SolidError::cancelled(OPERATION));
         }
-        let Some(&at) = hole.points.first() else {
-            continue;
+        let Some(seen) = loops.get(i) else { continue };
+        // Which way the outlines round here turn: as the outermost loop does.
+        let left = if all_closed {
+            let round = order.iter().rev().filter_map(|&j| loops.get(j));
+            round
+                .take_while(|outer| outer.area.abs() > seen.area.abs())
+                .find(|outer| seen.lies_in(outer))
+                .unwrap_or(seen)
+                .area
+                > 0.0
+        } else {
+            faces_up
         };
-        let round = regions.iter_mut().find_map(|region| {
-            let outer = loops.get(region.outer)?;
-            match (outer.area.abs() > hole.area.abs()).then(|| outer.holds(at)) {
-                Some(Some(true)) => Some(Some(region)),
-                Some(None) => Some(None),
-                _ => None,
-            }
-        });
-        match round {
-            Some(Some(region)) => region.holes.push(i),
-            Some(None) => capped.open.push((hole.rim, Uncapped::Unclear)),
+        if (seen.area > 0.0) == left {
+            regions.push(Region {
+                outer: i,
+                holes: Vec::new(),
+                left,
+            });
+        } else {
+            holes.push((i, seen));
+        }
+    }
+    for (i, hole) in holes {
+        if cancelled() {
+            return Err(SolidError::cancelled(OPERATION));
+        }
+        let mut round = regions.iter_mut();
+        match round.find(|r| loops.get(r.outer).is_some_and(|outer| hole.lies_in(outer))) {
+            Some(region) => region.holes.push(i),
             None => capped.open.push((hole.rim, Uncapped::Hole)),
         }
     }
     // Back in the order of the contours, so the result does not hang on their sizes.
     regions.sort_by_key(|r| r.outer);
-    // The positive piece's triangles run along the contours, so its caps run against them.
-    let along = normal.to_array().get(axis).is_some_and(|x| *x > 0.0) == left;
     let unit = normal.length_and_unit().map_or(normal, |(_, unit)| unit);
     let (up, down) = (unit, unit * -1.0);
     for region in regions {
         if cancelled() {
             return Err(SolidError::cancelled(OPERATION));
         }
+        let left = region.left;
+        // The positive piece's triangles run along the contours, so its caps run against them.
+        let along = faces_up == left;
         let members: Vec<&Loop> = std::iter::once(region.outer)
             .chain(region.holes)
             .filter_map(|i| loops.get(i))
@@ -354,7 +368,7 @@ pub fn cap(
 mod tests {
     use super::*;
     use crate::faceted_exchange::triangulate::triangulate;
-    use crate::mesh_cut::{cut, Keep, Source};
+    use crate::mesh_cut::{cut, Contours, Keep, Source};
 
     type Mesh = (Vec<[f64; 3]>, Vec<[u32; 3]>);
 
@@ -444,6 +458,72 @@ mod tests {
             let want = if normal[2] > 0. { 77. } else { -77. };
             assert!((area(&up, added.added) + want).abs() < 1e-9);
             assert!((area(&down, added.added) - want).abs() < 1e-9);
+        }
+    }
+
+    // An unrelated shell does not change whether another one is capped: a tube of 4 x 4 wound
+    // outward and one of 1 x 1 at x = 10 wound inward. Each cap closes its own tube's rim, wound
+    // like its walls.
+    #[test]
+    fn shells_that_stand_apart_are_capped_each_by_its_own_winding() {
+        for [large, small] in [[true, false], [false, true]] {
+            let mesh = tubes(&[(0., 0., 4., large), (10., 0., 1., small)]);
+            let (result, capped) = capped(&mesh, [0., 0., 1.], &[]);
+            assert_eq!(
+                capped,
+                Capped {
+                    added: 4,
+                    open: Vec::new()
+                }
+            );
+            let positive = result.positive.unwrap();
+            // The caps face down where a tube is wound outward: 16 and 1 of area.
+            let want = if large { -16.0 + 1.0 } else { 16.0 - 1.0 };
+            assert_eq!(area(&positive, 4), want);
+            // The two tubes' upper ends: four sides each.
+            assert_eq!(open_sides(&positive), 8);
+        }
+    }
+
+    // A bore that touches its outline at one corner of either is never covered, whichever point
+    // its contour starts at: the region stays open and both loops are named.
+    #[test]
+    fn a_hole_that_touches_its_outline_is_never_capped_over() {
+        let outline = [[0., 0.], [4., 0.], [4., 4.], [0., 4.]];
+        let bore = [[0., 2.], [1., 3.], [2., 2.], [1., 1.]];
+        for start in 0..4 {
+            let rim = |points: &[[f64; 2]], first: u32| Rim {
+                points: points.iter().map(|&[x, y]| [x, y, 1.]).collect(),
+                positive: (first..first + 4).collect(),
+                negative: (first..first + 4).collect(),
+                closed: true,
+                oriented: true,
+                branched: false,
+            };
+            let mut turned = bore;
+            turned.rotate_left(start);
+            let piece = || Piece {
+                positions: outline
+                    .iter()
+                    .chain(&turned)
+                    .map(|&[x, y]| [x, y, 1.])
+                    .collect(),
+                ..Piece::default()
+            };
+            let mut touched = Cut {
+                positive: Some(piece()),
+                negative: Some(piece()),
+                contours: Contours::default(),
+                rims: vec![rim(&outline, 0), rim(&turned, 4)],
+            };
+            let capped = cap(&mut touched, [0., 0., 1.], 1000, || false, ears).unwrap();
+            let covered = area(touched.positive.as_ref().unwrap(), capped.added).abs();
+            if capped.added == 0 {
+                let unclear = vec![(0, Uncapped::Unclear), (1, Uncapped::Unclear)];
+                assert_eq!(capped.open, unclear, "start {start}");
+            } else {
+                assert_eq!((covered, capped.open.len()), (16. - 2., 0), "start {start}");
+            }
         }
     }
 

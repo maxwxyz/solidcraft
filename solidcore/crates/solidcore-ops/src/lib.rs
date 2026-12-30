@@ -405,6 +405,10 @@ pub fn cut_mesh(
         }
         None => mesh_cut::cap::Capped::default(),
     };
+    // Cancelled during the last fill, which nothing asks after.
+    if stop() {
+        return Err(Error::Cancelled);
+    }
     Ok((cut, capped))
 }
 

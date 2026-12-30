@@ -2466,6 +2466,44 @@ fn mesh_reduction_preserves_the_uncertified_orientation_reason() {
     );
 }
 
+/// A mesh cut that is cancelled while its last loop is filled gives no result (`cancel`'s "No
+/// result"), though nothing is left to do. The loop is a tube's of 1 x 1, open at both ends.
+#[test]
+fn a_mesh_cut_cancelled_in_its_last_fill_returns_cancelled() {
+    let positions: Vec<[f64; 3]> = [0., 2.]
+        .into_iter()
+        .flat_map(|z| [[0., 0., z], [1., 0., z], [1., 1., z], [0., 1., z]])
+        .collect();
+    let triangles: Vec<[u32; 3]> = (0..4)
+        .flat_map(|i| {
+            let j = (i + 1) % 4;
+            [[i, j, j + 4], [i, j + 4, i + 4]]
+        })
+        .collect();
+    let source = crate::mesh_cut::Source {
+        positions: &positions,
+        triangles: &triangles,
+        normals: &[],
+    };
+    let plane = [[0., 0., 1.], [0., 0., 1.]];
+    for cancels in [false, true] {
+        let token = crate::cancel::CancelToken::new();
+        let fill = |loops: &[Vec<[f64; 2]>]| {
+            if cancels {
+                token.cancel();
+            }
+            let points = loops.concat();
+            let fan = (2..points.len() as u32).map(|k| [0, k - 1, k]).collect();
+            Some((points, fan))
+        };
+        let cut = || crate::cut_mesh(source, plane, crate::mesh_cut::Keep::Both, 1000, Some(fill));
+        match crate::cancel::within(&token, cut) {
+            Ok((_, capped)) => assert!(!cancels && capped.added > 0 && capped.open.is_empty()),
+            Err(error) => assert!(cancels && matches!(error, Error::Cancelled), "{error}"),
+        }
+    }
+}
+
 /// Periodic seam completion on a solid with an internal void (3 regions, 2 shells): shifting a
 /// periodic cylindrical wall's trims by one full period triggers a real seam completion through
 /// `to_kernel_enclosing_first` + `to_record`, and the completed record keeps its void region

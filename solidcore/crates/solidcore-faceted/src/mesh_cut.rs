@@ -402,11 +402,58 @@ struct Along {
     // The triangle runs from the edge's lower vertex index to the higher.
     up: bool,
     above: bool,
+    // The triangle lies in the plane: `above` is where its winding puts it, not where it is.
+    flat: bool,
 }
 
-// The edges the plane runs along: those with triangles on both sides are cut.
+// Faces in the plane that share a vertex are one patch, named by one of its vertices.
+fn patch(parents: &mut HashMap<u32, u32>, mut id: u32) -> u32 {
+    while let Some(&over) = parents.get(&id) {
+        if let Some(&next) = parents.get(&over) {
+            parents.insert(id, next);
+        }
+        id = over;
+    }
+    id
+}
+
+// Whether the mesh passes from one side of the plane to the other along these edges: at an edge
+// of a triangle above and one below, or through faces in the plane that both stand on. Faces in
+// the plane that only triangles of one side stand on touch it, whichever way they are wound.
+fn passes_through(edges: &[Along]) -> Result<bool> {
+    let mut parents = HashMap::<u32, u32>::new();
+    parents
+        .try_reserve(edges.len().saturating_mul(2))
+        .map_err(|_| invalid(MEMORY))?;
+    for edge in edges.iter().filter(|e| e.flat) {
+        let [a, b] = edge.key.map(|id| patch(&mut parents, id));
+        if a != b {
+            parents.insert(a, b);
+        }
+    }
+    let mut sides = HashMap::<u32, bool>::new();
+    sides
+        .try_reserve(edges.len())
+        .map_err(|_| invalid(MEMORY))?;
+    let lone = edges.chunk_by(|a, b| a.key == b.key).any(|edge| {
+        let stands = |above| edge.iter().any(|e| !e.flat && e.above == above);
+        stands(true) && stands(false)
+    });
+    Ok(lone
+        || edges.iter().filter(|e| !e.flat).any(|edge| {
+            let [a, b] = edge.key.map(|id| patch(&mut parents, id));
+            // An edge of a patch has both its ends in it.
+            a == b && *sides.entry(a).or_insert(edge.above) != edge.above
+        }))
+}
+
+// The edges the plane runs along: those with triangles on both sides are cut, unless the plane
+// only touches the mesh.
 fn cut_along(mut edges: Vec<Along>, positions: &[[f64; 3]], section: &mut Section) -> Result<()> {
     edges.sort_by_key(|e| e.key);
+    if section.segments.is_empty() && !passes_through(&edges)? {
+        return Ok(());
+    }
     for edge in edges.chunk_by(|a, b| a.key == b.key) {
         let above = edge.iter().find(|e| e.above);
         let below = edge.iter().find(|e| !e.above);
@@ -561,7 +608,7 @@ fn dominant(v: Vec3) -> usize {
 /// Returns an error on a miss, doubled triangles in the cut, a crossed triangle without area,
 /// cancellation, or oversized input/output. Triangles the plane does not cross are kept as
 /// they are. Edges shared by opposite sides form part of the cut. Edges touched from only one
-/// side do not. No old opening is filled.
+/// side do not, and faces in the plane alone are no cut. No old opening is filled.
 pub fn cut(
     source: Source<'_>,
     origin: [f64; 3],
@@ -624,7 +671,8 @@ pub fn cut(
         let tri = [corner(i, 0)?, corner(j, 1)?, corner(k, 2)?];
         let mut above = tri.iter().any(|c| c.distance > 0.0);
         let below = tri.iter().any(|c| c.distance < 0.0);
-        if !above && !below {
+        let flat = !above && !below;
+        if flat {
             above = !faces_along(tri, normal);
         }
         let [a, b, c] = tri;
@@ -639,6 +687,7 @@ pub fn cut(
                         key: [x.min(y), x.max(y)],
                         up: x < y,
                         above,
+                        flat,
                     });
                 }
             }
@@ -1020,6 +1069,28 @@ mod tests {
         // Along the floor or the roof there is nothing on the other side.
         for z in [0., 2.] {
             assert!(cut_both(&positions, &triangles, [0., 0., z], Z).is_err());
+        }
+    }
+
+    #[test]
+    fn a_plane_that_only_touches_a_face_is_a_miss_whichever_way_it_is_wound() {
+        // A 4 x 4 x 2 box without its floor, touched along its roof, alone and beside a box above
+        // the plane: each stays whole. A cut through its walls is one either way.
+        let (mut positions, mut triangles) = block([4., 4., 2.]);
+        triangles.drain(..2);
+        let (above, whole) = block([1., 1., 1.]);
+        for beside in [false, true] {
+            if beside {
+                positions.extend(above.iter().map(|[x, y, z]| [x + 9., *y, z + 3.]));
+                triangles.extend(whole.iter().map(|t| t.map(|i| i + 8)));
+            }
+            for _ in 0..2 {
+                let refused = cut_both(&positions, &triangles, [0., 0., 2.], Z).unwrap_err();
+                assert!(refused.to_string().contains("does not cut through"));
+                let through = cut_both(&positions, &triangles, [0., 0., 1.], Z).unwrap();
+                assert_eq!(through.contours.loops, 1);
+                triangles.iter_mut().for_each(|t| t.swap(1, 2));
+            }
         }
     }
 
