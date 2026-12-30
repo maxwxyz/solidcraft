@@ -1,0 +1,1249 @@
+diff --git a/assets/locales/ar.json b/assets/locales/ar.json
+index 38f0f6850a..af3378d17f 100644
+--- a/assets/locales/ar.json
++++ b/assets/locales/ar.json
+@@ -3075,7 +3075,7 @@
+   "help.inspect.curvature_map": "يلوّن الأوجه بحسب شدة انحنائها، بالأحمر حيث يصغر نصف القطر. استخدمه لإيجاد المواضع الضيقة وللحكم على نعومة السطح.",
+   "help.inspect.draft": "يلوّن الأوجه بحسب زاوية الميل بالنسبة لاتجاه السحب، ويحدد ذات الميل غير الكافي. استخدمه لفحص القطعة قبل القولبة أو الصب.",
+   "help.inspect.environment_map": "يعرض النموذج بلمسة نهائية عاكسة تشبه المرآة. استخدمه للحكم على انسياب الأسطح من طريقة مرور الانعكاسات عليها.",
+-  "help.inspect.interference": "يجد الأجسام المتداخلة ويعرض كل تداخل مع حجمه. استخدمه لفحص التجميع بحثًا عن قطع تتصادم.",
++  "help.inspect.interference": "يجد الأجسام المتداخلة ويعرض كل تداخل مع حجمه. استخدمه لفحص التجميع بحثًا عن قطع تتصادم. افحص القطع المحددة مقابل كل ما عداها، أو مقابل قطع أخرى تختارها، أو بعضها مع بعض.",
+   "help.inspect.isocurve": "يرسم المنحنيات المتساوية المعاملات للأوجه، أي الشبكة التي بُني عليها السطح. استخدمه لمعرفة كيف ينساب السطح وأين تتجمع الخطوط.",
+   "help.inspect.measure": "يقيس الأطوال والمسافات والزوايا والمساحات وأنصاف الأقطار بين ما تحدده، أو حجم الأجسام وكتلتها. استخدمه للتحقق من المقاسات والخلوصات.",
+   "help.inspect.minimum_radius": "يجد أصغر نصف قطر انحناء للمنحنيات أو الحواف أو الأوجه وموضعه. استخدمه للتأكد من أن أداة أو فوهة تستطيع اتباع الشكل.",
+diff --git a/assets/locales/de.json b/assets/locales/de.json
+index ee63de49a0..95bb76c814 100644
+--- a/assets/locales/de.json
++++ b/assets/locales/de.json
+@@ -3027,7 +3027,7 @@
+   "help.inspect.curvature_map": "Färbt Flächen danach, wie stark sie gekrümmt sind, rot bei kleinem Radius. Damit finden Sie enge Stellen und beurteilen, wie glatt eine Fläche ist.",
+   "help.inspect.draft": "Färbt Flächen nach ihrem Formschrägenwinkel zur Entformungsrichtung und markiert die mit zu wenig. Damit prüfen Sie ein Teil vor dem Spritzgießen oder Gießen.",
+   "help.inspect.environment_map": "Zeigt das Modell mit spiegelnder Oberfläche. Damit beurteilen Sie den Verlauf von Flächen an der Art, wie Spiegelungen darüber laufen.",
+-  "help.inspect.interference": "Findet Körper, die sich überschneiden, und zeigt jede Überschneidung mit ihrem Volumen. Damit prüfen Sie eine Baugruppe auf kollidierende Teile.",
++  "help.inspect.interference": "Findet Körper, die sich überschneiden, und zeigt jede Überschneidung mit ihrem Volumen. Damit prüfen Sie eine Baugruppe auf kollidierende Teile. Geprüft werden gewählte Teile gegen alles andere, gegen andere gewählte Teile oder untereinander.",
+   "help.inspect.isocurve": "Zeichnet die isoparametrischen Kurven von Flächen, das Raster, auf dem die Fläche aufbaut. Damit sehen Sie, wie eine Fläche verläuft und wo sie sich staucht.",
+   "help.inspect.measure": "Misst Längen, Abstände, Winkel, Flächen und Radien zwischen den gewählten Elementen oder Volumen und Masse von Körpern. Damit prüfen Sie Maße und Abstände.",
+   "help.inspect.minimum_radius": "Findet den kleinsten Krümmungsradius von Kurven, Kanten oder Flächen und seine Lage. Damit prüfen Sie, ob ein Werkzeug oder eine Düse der Form folgen kann.",
+diff --git a/assets/locales/en.json b/assets/locales/en.json
+index 34290e883b..063d8c4751 100644
+--- a/assets/locales/en.json
++++ b/assets/locales/en.json
+@@ -3075,7 +3075,7 @@
+   "help.inspect.curvature_map": "Colors faces by how strongly they curve, red where the radius is small. Use it to find tight spots and to judge how smooth a surface is.",
+   "help.inspect.draft": "Colors faces by their draft angle to a pull direction, marking those with too little. Use it to check a part before molding or casting.",
+   "help.inspect.environment_map": "Shows the model with a reflective, mirror-like finish. Use it to judge the flow of surfaces by the way reflections run across them.",
+-  "help.inspect.interference": "Finds bodies that overlap and shows each overlap with its volume. Use it to check an assembly for parts that collide.",
++  "help.inspect.interference": "Finds bodies that overlap and shows each overlap with its volume. Use it to check an assembly for parts that collide. Check selected parts against everything else, against other parts you choose, or against each other.",
+   "help.inspect.isocurve": "Draws the isoparametric curves of faces, the grid the surface is built on. Use it to see how a surface flows and where it bunches up.",
+   "help.inspect.measure": "Measures lengths, distances, angles, areas and radii between what you pick, or the volume and mass of bodies. Use it to check sizes and clearances.",
+   "help.inspect.minimum_radius": "Finds the smallest radius of curvature of curves, edges or faces, and where it is. Use it to check that a tool or nozzle can follow the shape.",
+diff --git a/assets/locales/he.json b/assets/locales/he.json
+index 5d95c96b50..bda6999441 100644
+--- a/assets/locales/he.json
++++ b/assets/locales/he.json
+@@ -3075,7 +3075,7 @@
+   "help.inspect.curvature_map": "צביעת פאות לפי עוצמת העקמומיות שלהן, באדום היכן שהרדיוס קטן. מתאים לאיתור נקודות חדות ולהערכת חלקות המשטח.",
+   "help.inspect.draft": "צביעת פאות לפי זווית השיפוע שלהן ביחס לכיוון ההוצאה מהתבנית, וסימון אלה שהשיפוע שלהן קטן מדי. מתאים לבדיקת חלק לפני הזרקה או יציקה.",
+   "help.inspect.environment_map": "הצגת המודל בגימור מחזיר אור, כמו מראה. מתאים להערכת הזרימה של משטחים לפי הדרך שבה ההשתקפויות עוברות עליהם.",
+-  "help.inspect.interference": "איתור גופים שחופפים והצגת כל חפיפה עם נפחה. מתאים לבדיקת הרכבה כדי למצוא חלקים שמתנגשים.",
++  "help.inspect.interference": "איתור גופים שחופפים והצגת כל חפיפה עם נפחה. מתאים לבדיקת הרכבה כדי למצוא חלקים שמתנגשים. אפשר לבדוק חלקים נבחרים מול כל השאר, מול חלקים אחרים שתבחרו או זה מול זה.",
+   "help.inspect.isocurve": "שרטוט האיזו־עקומות של פאות, הרשת שעליה בנוי המשטח. מתאים כדי לראות איך המשטח זורם והיכן הקווים מצטופפים.",
+   "help.inspect.measure": "מדידת אורכים, מרחקים, זוויות, שטחים ורדיוסים בין מה שנבחר, או נפח ומסה של גופים. מתאים לבדיקת מידות ומרווחים.",
+   "help.inspect.minimum_radius": "איתור רדיוס העקמומיות הקטן ביותר של עקומות, מקצועות או פאות, והמקום שבו הוא נמצא. מתאים לוודא שכלי או נחיר יכולים לעקוב אחרי הצורה.",
+diff --git a/assets/locales/ja.json b/assets/locales/ja.json
+index 75a77b3924..b31200092b 100644
+--- a/assets/locales/ja.json
++++ b/assets/locales/ja.json
+@@ -3075,7 +3075,7 @@
+   "help.inspect.curvature_map": "面を曲がりの強さで色分けし、半径が小さいところを赤で示します。きつい箇所を見つけたり、サーフェスのなめらかさを判断したりするときに使います。",
+   "help.inspect.draft": "面を抜き方向に対する勾配角で色分けし、不足している面を示します。成形や鋳造の前に部品を確認するときに使います。",
+   "help.inspect.environment_map": "モデルを鏡のような反射する仕上げで表示します。反射の流れ方から、サーフェスの流れを判断するときに使います。",
+-  "help.inspect.interference": "重なっているボディを見つけ、それぞれの重なりを体積とともに表示します。アセンブリで部品が干渉していないか確認するときに使います。",
++  "help.inspect.interference": "重なっているボディを見つけ、それぞれの重なりを体積とともに表示します。アセンブリで部品が干渉していないか確認するときに使います。選択した部品を、その他すべて、選んだ別の部品、または相互に確認できます。",
+   "help.inspect.isocurve": "面のアイソパラメトリック曲線、つまりサーフェスのもとになるグリッドを描きます。サーフェスの流れや、線が密集している箇所を確認するときに使います。",
+   "help.inspect.measure": "選択したものの間の長さ、距離、角度、面積、半径、またはボディの体積と質量を測定します。寸法やクリアランスを確認するときに使います。",
+   "help.inspect.minimum_radius": "曲線、エッジ、面の最小曲率半径とその位置を求めます。工具やノズルが形状に沿って動けるか確認するときに使います。",
+diff --git a/assets/locales/ko.json b/assets/locales/ko.json
+index 97bc2e852b..804bf83b17 100644
+--- a/assets/locales/ko.json
++++ b/assets/locales/ko.json
+@@ -3049,7 +3049,7 @@
+   "help.inspect.curvature_map": "면을 휘어진 정도에 따라 색칠하며, 반지름이 작은 곳은 빨간색입니다. 급하게 휘는 부분을 찾고 서피스의 매끄러움을 판단할 때 사용합니다.",
+   "help.inspect.draft": "빼기 방향에 대한 구배 각도에 따라 면을 색칠하고 구배가 부족한 면을 표시합니다. 성형이나 주조 전에 부품을 확인할 때 사용합니다.",
+   "help.inspect.environment_map": "모델을 거울처럼 반사되는 마감으로 표시합니다. 반사가 흐르는 모양으로 서피스의 흐름을 판단할 때 사용합니다.",
+-  "help.inspect.interference": "겹치는 바디를 찾아 겹친 부분을 각각 부피와 함께 표시합니다. 어셈블리에서 충돌하는 부품을 확인할 때 사용합니다.",
++  "help.inspect.interference": "겹치는 바디를 찾아 겹친 부분을 각각 부피와 함께 표시합니다. 어셈블리에서 충돌하는 부품을 확인할 때 사용합니다. 선택한 부품을 나머지 전체, 선택한 다른 부품 또는 서로와 검사할 수 있습니다.",
+   "help.inspect.isocurve": "서피스를 이루는 격자인 면의 등매개 곡선을 그립니다. 서피스의 흐름과 몰리는 곳을 볼 때 사용합니다.",
+   "help.inspect.measure": "선택한 항목 사이의 길이, 거리, 각도, 면적, 반지름이나 바디의 부피와 질량을 측정합니다. 크기와 여유 간격을 확인할 때 사용합니다.",
+   "help.inspect.minimum_radius": "곡선, 모서리 또는 면에서 가장 작은 곡률 반지름과 그 위치를 찾습니다. 공구나 노즐이 형상을 따라갈 수 있는지 확인할 때 사용합니다.",
+diff --git a/assets/locales/pending/39277-interference-check-against.json b/assets/locales/pending/39277-interference-check-against.json
+new file mode 100644
+index 0000000000..25e2aca52c
+--- /dev/null
++++ b/assets/locales/pending/39277-interference-check-against.json
+@@ -0,0 +1,282 @@
++{
++  "en": {
++    "dialog.against_chosen": "Chosen parts",
++    "dialog.against_each_other": "Each other",
++    "dialog.against_everything_else": "Everything else",
++    "dialog.against_needed": "Select the parts to check against.",
++    "dialog.against_not_within": "The selected parts are not checked against each other. Each other does that.",
++    "dialog.check_against": "Check against",
++    "dialog.check_against_tip": "What the selected parts are checked against. With nothing selected, every body is checked.",
++    "dialog.in_both_groups_one": "{part} is in both groups. It is not checked against itself.",
++    "dialog.in_both_groups_other": "{parts} are in both groups. None of them is checked against itself.",
++    "dialog.interference_all_skipped": "Nothing was checked: Skip pairs in left out every pair.",
++    "dialog.interference_select_second": "Nothing was checked. Select a second part, or check against everything else.",
++    "dialog.interference_stopped": "Stopped. Not every pair was checked.",
++    "dialog.interference_truncated": "There are more close pairs than the {limit} one check measures, so the rest were not checked. Check smaller groups.",
++    "dialog.leave_out_threads": "Leave out screws in their thread",
++    "dialog.leave_out_threads_tip": "A screw and the tapped hole of its thread overlap by design. Ticked, they are counted but not listed.",
++    "dialog.left_out_component_one": "1 pair inside one component left out",
++    "dialog.left_out_component_other": "{count} pairs inside one component left out",
++    "dialog.left_out_intended_one": "1 pair marked intended",
++    "dialog.left_out_intended_other": "{count} pairs marked intended",
++    "dialog.left_out_occurrence_one": "1 pair inside one occurrence left out",
++    "dialog.left_out_occurrence_other": "{count} pairs inside one occurrence left out",
++    "dialog.left_out_thread_one": "1 thread left out",
++    "dialog.left_out_thread_other": "{count} threads left out",
++    "dialog.left_out_unchecked_one": "1 could not be checked",
++    "dialog.left_out_unchecked_other": "{count} could not be checked",
++    "dialog.pairs_checked": "Pairs checked",
++    "dialog.skip_component": "One component",
++    "dialog.skip_nothing": "Nothing",
++    "dialog.skip_occurrence": "One occurrence",
++    "dialog.skip_pairs_in": "Skip pairs in",
++    "dialog.skip_pairs_in_tip": "One component: parts inside the same placed component, its subcomponents included, are not checked against each other. One occurrence: bodies of the same placed part are not.",
++    "ui.interference_chosen": "Chosen parts",
++    "ui.interference_chosen_tip": "Only pairs with one part from each group are checked."
++  },
++  "de": {
++    "dialog.against_chosen": "Gewählte Teile",
++    "dialog.against_each_other": "Untereinander",
++    "dialog.against_everything_else": "Alles andere",
++    "dialog.against_needed": "Wählen Sie die Teile, gegen die geprüft wird.",
++    "dialog.against_not_within": "Die ausgewählten Teile werden nicht gegeneinander geprüft. Das macht „Untereinander“.",
++    "dialog.check_against": "Prüfen gegen",
++    "dialog.check_against_tip": "Wogegen die ausgewählten Teile geprüft werden. Ohne Auswahl werden alle Körper geprüft.",
++    "dialog.in_both_groups_one": "{part} ist in beiden Gruppen. Es wird nicht gegen sich selbst geprüft.",
++    "dialog.in_both_groups_other": "{parts} sind in beiden Gruppen. Keines wird gegen sich selbst geprüft.",
++    "dialog.interference_all_skipped": "Nichts wurde geprüft: „Paare auslassen in“ hat jedes Paar ausgelassen.",
++    "dialog.interference_select_second": "Nichts wurde geprüft. Wählen Sie ein zweites Teil oder prüfen Sie gegen alles andere.",
++    "dialog.interference_stopped": "Angehalten. Nicht jedes Paar wurde geprüft.",
++    "dialog.interference_truncated": "Es gibt mehr nahe Paare als die {limit}, die eine Prüfung misst. Die übrigen wurden nicht geprüft. Prüfen Sie kleinere Gruppen.",
++    "dialog.leave_out_threads": "Schrauben in ihrem Gewinde auslassen",
++    "dialog.leave_out_threads_tip": "Eine Schraube und die Gewindebohrung ihres Gewindes überschneiden sich absichtlich. Mit Haken werden sie gezählt, aber nicht aufgelistet.",
++    "dialog.left_out_component_one": "1 Paar innerhalb einer Komponente ausgelassen",
++    "dialog.left_out_component_other": "{count} Paare innerhalb einer Komponente ausgelassen",
++    "dialog.left_out_intended_one": "1 Paar als beabsichtigt markiert",
++    "dialog.left_out_intended_other": "{count} Paare als beabsichtigt markiert",
++    "dialog.left_out_occurrence_one": "1 Paar innerhalb einer Instanz ausgelassen",
++    "dialog.left_out_occurrence_other": "{count} Paare innerhalb einer Instanz ausgelassen",
++    "dialog.left_out_thread_one": "1 Gewinde ausgelassen",
++    "dialog.left_out_thread_other": "{count} Gewinde ausgelassen",
++    "dialog.left_out_unchecked_one": "1 konnte nicht geprüft werden",
++    "dialog.left_out_unchecked_other": "{count} konnten nicht geprüft werden",
++    "dialog.pairs_checked": "Geprüfte Paare",
++    "dialog.skip_component": "Einer Komponente",
++    "dialog.skip_nothing": "Nichts",
++    "dialog.skip_occurrence": "Einer Instanz",
++    "dialog.skip_pairs_in": "Paare auslassen in",
++    "dialog.skip_pairs_in_tip": "Einer Komponente: Teile in derselben platzierten Komponente samt Unterkomponenten werden nicht gegeneinander geprüft. Einer Instanz: Körper desselben platzierten Teils nicht.",
++    "ui.interference_chosen": "Gewählte Teile",
++    "ui.interference_chosen_tip": "Nur Paare mit je einem Teil aus beiden Gruppen werden geprüft."
++  },
++  "ko": {
++    "dialog.against_chosen": "선택한 부품",
++    "dialog.against_each_other": "서로",
++    "dialog.against_everything_else": "나머지 전체",
++    "dialog.against_needed": "검사할 상대 부품을 선택하세요.",
++    "dialog.against_not_within": "선택한 부품끼리는 검사하지 않습니다. 그 검사는 ‘서로’가 합니다.",
++    "dialog.check_against": "검사 대상",
++    "dialog.check_against_tip": "선택한 부품을 무엇과 검사할지 정합니다. 선택이 없으면 모든 바디를 검사합니다.",
++    "dialog.in_both_groups_one": "{part}이(가) 두 그룹에 모두 있습니다. 자기 자신과는 검사하지 않습니다.",
++    "dialog.in_both_groups_other": "{parts}이(가) 두 그룹에 모두 있습니다. 자기 자신과는 검사하지 않습니다.",
++    "dialog.interference_all_skipped": "검사한 것이 없습니다. ‘쌍 제외 범위’가 모든 쌍을 제외했습니다.",
++    "dialog.interference_select_second": "검사한 것이 없습니다. 두 번째 부품을 선택하거나 나머지 전체와 검사하세요.",
++    "dialog.interference_stopped": "중지됨. 모든 쌍을 검사하지는 않았습니다.",
++    "dialog.interference_truncated": "가까운 쌍이 한 번에 측정하는 {limit}개보다 많아 나머지는 검사하지 않았습니다. 더 작은 그룹으로 검사하세요.",
++    "dialog.leave_out_threads": "나사산에 끼워진 나사 제외",
++    "dialog.leave_out_threads_tip": "나사와 그 나사산의 탭 구멍은 설계상 겹칩니다. 선택하면 개수만 세고 목록에는 표시하지 않습니다.",
++    "dialog.left_out_component_one": "한 구성 요소 안의 쌍 1개 제외됨",
++    "dialog.left_out_component_other": "한 구성 요소 안의 쌍 {count}개 제외됨",
++    "dialog.left_out_intended_one": "의도된 것으로 표시된 쌍 1개",
++    "dialog.left_out_intended_other": "의도된 것으로 표시된 쌍 {count}개",
++    "dialog.left_out_occurrence_one": "한 인스턴스 안의 쌍 1개 제외됨",
++    "dialog.left_out_occurrence_other": "한 인스턴스 안의 쌍 {count}개 제외됨",
++    "dialog.left_out_thread_one": "나사산 1개 제외됨",
++    "dialog.left_out_thread_other": "나사산 {count}개 제외됨",
++    "dialog.left_out_unchecked_one": "1개를 검사할 수 없음",
++    "dialog.left_out_unchecked_other": "{count}개를 검사할 수 없음",
++    "dialog.pairs_checked": "검사한 쌍",
++    "dialog.skip_component": "한 구성 요소",
++    "dialog.skip_nothing": "없음",
++    "dialog.skip_occurrence": "한 인스턴스",
++    "dialog.skip_pairs_in": "쌍 제외 범위",
++    "dialog.skip_pairs_in_tip": "한 구성 요소: 배치된 같은 구성 요소(하위 구성 요소 포함) 안의 부품끼리는 검사하지 않습니다. 한 인스턴스: 배치된 같은 부품의 바디끼리는 검사하지 않습니다.",
++    "ui.interference_chosen": "선택한 부품",
++    "ui.interference_chosen_tip": "각 그룹에서 하나씩 이룬 쌍만 검사합니다."
++  },
++  "ar": {
++    "dialog.against_chosen": "قطع مختارة",
++    "dialog.against_each_other": "بعضها مع بعض",
++    "dialog.against_everything_else": "كل ما عداها",
++    "dialog.against_needed": "حدّد القطع المراد الفحص مقابلها.",
++    "dialog.against_not_within": "لا تُفحص القطع المحددة بعضها مقابل بعض. لذلك اختر «بعضها مع بعض».",
++    "dialog.check_against": "الفحص مقابل",
++    "dialog.check_against_tip": "ما تُفحص القطع المحددة مقابله. إذا لم يُحدَّد شيء، تُفحص كل الأجسام.",
++    "dialog.in_both_groups_one": "{part} موجودة في المجموعتين. لا تُفحص مقابل نفسها.",
++    "dialog.in_both_groups_other": "{parts} موجودة في المجموعتين. لا تُفحص أي منها مقابل نفسها.",
++    "dialog.interference_all_skipped": "لم يُفحص شيء: استبعد خيار «تخطي الأزواج داخل» كل الأزواج.",
++    "dialog.interference_select_second": "لم يُفحص شيء. حدّد قطعة ثانية، أو افحص مقابل كل ما عداها.",
++    "dialog.interference_stopped": "توقّف الفحص. لم تُفحص كل الأزواج.",
++    "dialog.interference_truncated": "الأزواج المتقاربة أكثر من {limit} التي يقيسها الفحص الواحد، فلم تُفحص البقية. افحص مجموعات أصغر.",
++    "dialog.leave_out_threads": "استبعاد البراغي في أسنانها",
++    "dialog.leave_out_threads_tip": "يتداخل البرغي مع الثقب المسنن الخاص بسنّه عن قصد. عند التفعيل يُحسبان ولا يُدرجان.",
++    "dialog.left_out_component_one": "استُبعد زوج واحد داخل مكوّن واحد",
++    "dialog.left_out_component_other": "الأزواج المستبعدة داخل مكوّن واحد: {count}",
++    "dialog.left_out_intended_one": "زوج واحد معلّم على أنه مقصود",
++    "dialog.left_out_intended_other": "الأزواج المعلّمة على أنها مقصودة: {count}",
++    "dialog.left_out_occurrence_one": "استُبعد زوج واحد داخل نسخة واحدة",
++    "dialog.left_out_occurrence_other": "الأزواج المستبعدة داخل نسخة واحدة: {count}",
++    "dialog.left_out_thread_one": "استُبعد سن لولب واحد",
++    "dialog.left_out_thread_other": "أسنان اللولب المستبعدة: {count}",
++    "dialog.left_out_unchecked_one": "تعذّر فحص عنصر واحد",
++    "dialog.left_out_unchecked_other": "العناصر التي تعذّر فحصها: {count}",
++    "dialog.pairs_checked": "الأزواج المفحوصة",
++    "dialog.skip_component": "مكوّن واحد",
++    "dialog.skip_nothing": "لا شيء",
++    "dialog.skip_occurrence": "نسخة واحدة",
++    "dialog.skip_pairs_in": "تخطي الأزواج داخل",
++    "dialog.skip_pairs_in_tip": "مكوّن واحد: لا تُفحص القطع داخل المكوّن الموضوع نفسه، بما فيه مكوّناته الفرعية، بعضها مقابل بعض. نسخة واحدة: لا تُفحص أجسام القطعة الموضوعة نفسها.",
++    "ui.interference_chosen": "قطع مختارة",
++    "ui.interference_chosen_tip": "تُفحص فقط الأزواج التي فيها قطعة من كل مجموعة."
++  },
++  "he": {
++    "dialog.against_chosen": "חלקים נבחרים",
++    "dialog.against_each_other": "זה מול זה",
++    "dialog.against_everything_else": "כל השאר",
++    "dialog.against_needed": "בחרו את החלקים שמולם לבדוק.",
++    "dialog.against_not_within": "החלקים שנבחרו לא נבדקים זה מול זה. לשם כך יש לבחור „זה מול זה”.",
++    "dialog.check_against": "בדיקה מול",
++    "dialog.check_against_tip": "מול מה נבדקים החלקים שנבחרו. אם לא נבחר דבר, נבדקים כל הגופים.",
++    "dialog.in_both_groups_one": "{part} נמצא בשתי הקבוצות. הוא לא נבדק מול עצמו.",
++    "dialog.in_both_groups_other": "{parts} נמצאים בשתי הקבוצות. אף אחד מהם לא נבדק מול עצמו.",
++    "dialog.interference_all_skipped": "לא נבדק דבר: האפשרות „דילוג על זוגות בתוך” השמיטה את כל הזוגות.",
++    "dialog.interference_select_second": "לא נבדק דבר. בחרו חלק שני, או בדקו מול כל השאר.",
++    "dialog.interference_stopped": "הבדיקה נעצרה. לא כל הזוגות נבדקו.",
++    "dialog.interference_truncated": "יש יותר זוגות קרובים מ־{limit} שבדיקה אחת מודדת, ולכן השאר לא נבדקו. בדקו קבוצות קטנות יותר.",
++    "dialog.leave_out_threads": "השמטת ברגים בתבריג שלהם",
++    "dialog.leave_out_threads_tip": "בורג והקדח המתוברג של התבריג שלו חופפים בכוונה. כשהאפשרות מסומנת הם נספרים אך לא מוצגים ברשימה.",
++    "dialog.left_out_component_one": "הושמט זוג אחד בתוך רכיב אחד",
++    "dialog.left_out_component_other": "הושמטו {count} זוגות בתוך רכיב אחד",
++    "dialog.left_out_intended_one": "זוג אחד מסומן כמכוון",
++    "dialog.left_out_intended_other": "{count} זוגות מסומנים כמכוונים",
++    "dialog.left_out_occurrence_one": "הושמט זוג אחד בתוך מופע אחד",
++    "dialog.left_out_occurrence_other": "הושמטו {count} זוגות בתוך מופע אחד",
++    "dialog.left_out_thread_one": "הושמט תבריג אחד",
++    "dialog.left_out_thread_other": "הושמטו {count} תבריגים",
++    "dialog.left_out_unchecked_one": "פריט אחד לא ניתן לבדיקה",
++    "dialog.left_out_unchecked_other": "{count} פריטים לא ניתנים לבדיקה",
++    "dialog.pairs_checked": "זוגות שנבדקו",
++    "dialog.skip_component": "רכיב אחד",
++    "dialog.skip_nothing": "כלום",
++    "dialog.skip_occurrence": "מופע אחד",
++    "dialog.skip_pairs_in": "דילוג על זוגות בתוך",
++    "dialog.skip_pairs_in_tip": "רכיב אחד: חלקים בתוך אותו רכיב ממוקם, כולל תת־הרכיבים שלו, לא נבדקים זה מול זה. מופע אחד: גופים של אותו חלק ממוקם לא נבדקים.",
++    "ui.interference_chosen": "חלקים נבחרים",
++    "ui.interference_chosen_tip": "נבדקים רק זוגות עם חלק אחד מכל קבוצה."
++  },
++  "ja": {
++    "dialog.against_chosen": "選択した部品",
++    "dialog.against_each_other": "相互",
++    "dialog.against_everything_else": "その他すべて",
++    "dialog.against_needed": "確認する相手の部品を選択してください。",
++    "dialog.against_not_within": "選択した部品どうしは確認しません。確認するには「相互」を選択してください。",
++    "dialog.check_against": "確認する相手",
++    "dialog.check_against_tip": "選択した部品を何に対して確認するかを決めます。何も選択していない場合は、すべてのボディを確認します。",
++    "dialog.in_both_groups_one": "{part} は両方のグループに入っています。それ自体とは確認しません。",
++    "dialog.in_both_groups_other": "{parts} は両方のグループに入っています。いずれもそれ自体とは確認しません。",
++    "dialog.interference_all_skipped": "何も確認していません。「ペアを除外する範囲」によってすべてのペアが除外されました。",
++    "dialog.interference_select_second": "何も確認していません。2 つ目の部品を選択するか、その他すべてに対して確認してください。",
++    "dialog.interference_stopped": "停止しました。すべてのペアは確認していません。",
++    "dialog.interference_truncated": "近接するペアが 1 回に測定できる {limit} 組を超えているため、残りは確認していません。グループを小さくしてください。",
++    "dialog.leave_out_threads": "ねじ山にはまったねじを除外",
++    "dialog.leave_out_threads_tip": "ねじとそのねじ山のタップ穴は、設計上重なります。オンにすると、数だけを示して一覧には表示しません。",
++    "dialog.left_out_component_one": "1 つのコンポーネント内の 1 組を除外",
++    "dialog.left_out_component_other": "1 つのコンポーネント内の {count} 組を除外",
++    "dialog.left_out_intended_one": "意図的としてマークされた 1 組",
++    "dialog.left_out_intended_other": "意図的としてマークされた {count} 組",
++    "dialog.left_out_occurrence_one": "1 つのオカレンス内の 1 組を除外",
++    "dialog.left_out_occurrence_other": "1 つのオカレンス内の {count} 組を除外",
++    "dialog.left_out_thread_one": "ねじ山 1 か所を除外",
++    "dialog.left_out_thread_other": "ねじ山 {count} か所を除外",
++    "dialog.left_out_unchecked_one": "1 件は確認できませんでした",
++    "dialog.left_out_unchecked_other": "{count} 件は確認できませんでした",
++    "dialog.pairs_checked": "確認したペア",
++    "dialog.skip_component": "1 つのコンポーネント",
++    "dialog.skip_nothing": "なし",
++    "dialog.skip_occurrence": "1 つのオカレンス",
++    "dialog.skip_pairs_in": "ペアを除外する範囲",
++    "dialog.skip_pairs_in_tip": "1 つのコンポーネント: 配置された同じコンポーネント (サブコンポーネントを含む) 内の部品どうしは確認しません。1 つのオカレンス: 配置された同じ部品のボディどうしは確認しません。",
++    "ui.interference_chosen": "選択した部品",
++    "ui.interference_chosen_tip": "それぞれのグループから 1 つずつの部品のペアだけを確認します。"
++  },
++  "vi": {
++    "dialog.against_chosen": "Chi tiết đã chọn",
++    "dialog.against_each_other": "Lẫn nhau",
++    "dialog.against_everything_else": "Mọi thứ còn lại",
++    "dialog.against_needed": "Hãy chọn các chi tiết để kiểm tra với chúng.",
++    "dialog.against_not_within": "Các chi tiết đã chọn không được kiểm tra với nhau. Hãy chọn Lẫn nhau để làm việc đó.",
++    "dialog.check_against": "Kiểm tra với",
++    "dialog.check_against_tip": "Các chi tiết được chọn sẽ được kiểm tra với gì. Nếu không chọn gì, mọi vật thể đều được kiểm tra.",
++    "dialog.in_both_groups_one": "{part} nằm trong cả hai nhóm. Nó không được kiểm tra với chính nó.",
++    "dialog.in_both_groups_other": "{parts} nằm trong cả hai nhóm. Không chi tiết nào được kiểm tra với chính nó.",
++    "dialog.interference_all_skipped": "Chưa kiểm tra gì: mục Bỏ qua cặp trong đã loại mọi cặp.",
++    "dialog.interference_select_second": "Chưa kiểm tra gì. Hãy chọn chi tiết thứ hai, hoặc kiểm tra với mọi thứ còn lại.",
++    "dialog.interference_stopped": "Đã dừng. Chưa kiểm tra hết các cặp.",
++    "dialog.interference_truncated": "Số cặp gần nhau vượt quá {limit} cặp mà một lần kiểm tra đo được, nên các cặp còn lại chưa được kiểm tra. Hãy kiểm tra nhóm nhỏ hơn.",
++    "dialog.leave_out_threads": "Bỏ qua vít trong ren của nó",
++    "dialog.leave_out_threads_tip": "Vít và lỗ ren cùng ren chồng lấn nhau theo thiết kế. Khi được chọn, chúng được đếm nhưng không được liệt kê.",
++    "dialog.left_out_component_one": "Đã bỏ qua 1 cặp trong một thành phần",
++    "dialog.left_out_component_other": "Đã bỏ qua {count} cặp trong một thành phần",
++    "dialog.left_out_intended_one": "1 cặp được đánh dấu là có chủ ý",
++    "dialog.left_out_intended_other": "{count} cặp được đánh dấu là có chủ ý",
++    "dialog.left_out_occurrence_one": "Đã bỏ qua 1 cặp trong một thể hiện",
++    "dialog.left_out_occurrence_other": "Đã bỏ qua {count} cặp trong một thể hiện",
++    "dialog.left_out_thread_one": "Đã bỏ qua 1 ren",
++    "dialog.left_out_thread_other": "Đã bỏ qua {count} ren",
++    "dialog.left_out_unchecked_one": "1 mục không thể kiểm tra",
++    "dialog.left_out_unchecked_other": "{count} mục không thể kiểm tra",
++    "dialog.pairs_checked": "Số cặp đã kiểm tra",
++    "dialog.skip_component": "Một thành phần",
++    "dialog.skip_nothing": "Không có",
++    "dialog.skip_occurrence": "Một thể hiện",
++    "dialog.skip_pairs_in": "Bỏ qua cặp trong",
++    "dialog.skip_pairs_in_tip": "Một thành phần: các chi tiết trong cùng một thành phần đã đặt, kể cả thành phần con, không được kiểm tra với nhau. Một thể hiện: các vật thể của cùng một chi tiết đã đặt thì không.",
++    "ui.interference_chosen": "Chi tiết đã chọn",
++    "ui.interference_chosen_tip": "Chỉ kiểm tra các cặp có một chi tiết từ mỗi nhóm."
++  },
++  "zh": {
++    "dialog.against_chosen": "选定的零件",
++    "dialog.against_each_other": "相互之间",
++    "dialog.against_everything_else": "其他所有",
++    "dialog.against_needed": "请选择要与之检查的零件。",
++    "dialog.against_not_within": "所选零件之间不会相互检查。如需检查，请选择“相互之间”。",
++    "dialog.check_against": "检查对象",
++    "dialog.check_against_tip": "所选零件与什么进行检查。未选择任何内容时，检查所有实体。",
++    "dialog.in_both_groups_one": "{part} 同时在两个组中。不会与自身进行检查。",
++    "dialog.in_both_groups_other": "{parts} 同时在两个组中。均不会与自身进行检查。",
++    "dialog.interference_all_skipped": "未进行任何检查：“跳过以下范围内的配对”排除了所有配对。",
++    "dialog.interference_select_second": "未进行任何检查。请选择第二个零件，或与其他所有零件进行检查。",
++    "dialog.interference_stopped": "已停止。并非所有配对都已检查。",
++    "dialog.interference_truncated": "相近的配对超过一次检查可测量的 {limit} 对，其余未检查。请检查较小的组。",
++    "dialog.leave_out_threads": "排除螺纹中的螺钉",
++    "dialog.leave_out_threads_tip": "螺钉与其螺纹对应的螺纹孔按设计会重叠。勾选后，只计数而不列出。",
++    "dialog.left_out_component_one": "已排除同一组件内的 1 对",
++    "dialog.left_out_component_other": "已排除同一组件内的 {count} 对",
++    "dialog.left_out_intended_one": "1 对已标记为有意",
++    "dialog.left_out_intended_other": "{count} 对已标记为有意",
++    "dialog.left_out_occurrence_one": "已排除同一实例内的 1 对",
++    "dialog.left_out_occurrence_other": "已排除同一实例内的 {count} 对",
++    "dialog.left_out_thread_one": "已排除 1 处螺纹",
++    "dialog.left_out_thread_other": "已排除 {count} 处螺纹",
++    "dialog.left_out_unchecked_one": "1 项无法检查",
++    "dialog.left_out_unchecked_other": "{count} 项无法检查",
++    "dialog.pairs_checked": "已检查的配对",
++    "dialog.skip_component": "同一组件",
++    "dialog.skip_nothing": "无",
++    "dialog.skip_occurrence": "同一实例",
++    "dialog.skip_pairs_in": "跳过以下范围内的配对",
++    "dialog.skip_pairs_in_tip": "同一组件：同一已放置组件（包括其子组件）内的零件不会相互检查。同一实例：同一已放置零件的实体不会相互检查。",
++    "ui.interference_chosen": "选定的零件",
++    "ui.interference_chosen_tip": "只检查由两组各一个零件组成的配对。"
++  }
++}
+diff --git a/assets/locales/vi.json b/assets/locales/vi.json
+index a2fd08e60f..12c85beab1 100644
+--- a/assets/locales/vi.json
++++ b/assets/locales/vi.json
+@@ -3075,7 +3075,7 @@
+   "help.inspect.curvature_map": "Tô màu các mặt theo độ cong, màu đỏ ở nơi bán kính nhỏ. Dùng để tìm chỗ gấp gắt và đánh giá độ mượt của bề mặt.",
+   "help.inspect.draft": "Tô màu các mặt theo góc thoát khuôn so với hướng tháo khuôn, đánh dấu những mặt có góc quá nhỏ. Dùng để kiểm tra chi tiết trước khi ép khuôn hoặc đúc.",
+   "help.inspect.environment_map": "Hiển thị mô hình với lớp hoàn thiện phản chiếu như gương. Dùng để đánh giá độ uôn lượn của bề mặt qua cách các hình phản chiếu chạy trên đó.",
+-  "help.inspect.interference": "Tìm các thân khối chồng lấn nhau và hiển thị từng vùng chồng lấn kèm thể tích. Dùng để kiểm tra cụm lắp ráp xem có chi tiết nào va chạm không.",
++  "help.inspect.interference": "Tìm các thân khối chồng lấn nhau và hiển thị từng vùng chồng lấn kèm thể tích. Dùng để kiểm tra cụm lắp ráp xem có chi tiết nào va chạm không. Có thể kiểm tra các chi tiết đã chọn với mọi thứ còn lại, với các chi tiết khác do bạn chọn hoặc lẫn nhau.",
+   "help.inspect.isocurve": "Vẽ các đường đẳng trị của mặt, tức lưới mà bề mặt được xây dựng trên đó. Dùng để xem bề mặt chạy ra sao và chỗ nào các đường dồn lại.",
+   "help.inspect.measure": "Đo chiều dài, khoảng cách, góc, diện tích và bán kính giữa các đối tượng bạn chọn, hoặc thể tích và khối lượng của thân khối. Dùng để kiểm tra kích thước và khe hở.",
+   "help.inspect.minimum_radius": "Tìm bán kính cong nhỏ nhất của đường cong, cạnh hoặc mặt và vị trí của nó. Dùng để kiểm tra dụng cụ hoặc đầu phun có đi theo được hình dạng này không.",
+diff --git a/assets/locales/zh.json b/assets/locales/zh.json
+index c36d4240f9..baef6cd8cf 100644
+--- a/assets/locales/zh.json
++++ b/assets/locales/zh.json
+@@ -3075,7 +3075,7 @@
+   "help.inspect.curvature_map": "按弯曲程度给面着色，半径小的地方为红色。用于找出急弯处并判断曲面是否光滑。",
+   "help.inspect.draft": "按各面相对拔模方向的拔模角着色，标出角度不足的面。用于注塑或铸造前检查零件。",
+   "help.inspect.environment_map": "以反光的镜面效果显示模型。用于根据反射的走向判断曲面的流畅程度。",
+-  "help.inspect.interference": "找出相互重叠的实体，并显示每处重叠及其体积。用于检查装配体中是否有零件发生碰撞。",
++  "help.inspect.interference": "找出相互重叠的实体，并显示每处重叠及其体积。用于检查装配体中是否有零件发生碰撞。可将所选零件与其他所有零件、与另行选定的零件或相互之间进行检查。",
+   "help.inspect.isocurve": "绘制面的等参线，即曲面所依据的网格。用于查看曲面的走向以及线条密集之处。",
+   "help.inspect.measure": "测量所选对象之间的长度、距离、角度、面积和半径，或实体的体积和质量。用于检查尺寸和间隙。",
+   "help.inspect.minimum_radius": "找出曲线、边或面的最小曲率半径及其位置。用于检查刀具或喷嘴能否沿形状走刀。",
+diff --git a/attribution/pending/39277-interference-check-against.md b/attribution/pending/39277-interference-check-against.md
+new file mode 100644
+index 0000000000..0c3fb5f22a
+--- /dev/null
++++ b/attribution/pending/39277-interference-check-against.md
+@@ -0,0 +1,3 @@
++| File | Author | Source | Licence |
++|---|---|---|---|
++| assets/locales/pending/39277-interference-check-against.json | SolidCraft contributors | Original wording of what the Interference window checks and leaves out (issue #39277), and its translations, written with AI assistance from the meaning of the English text | MIT OR Apache-2.0 |
+diff --git a/crates/engine/src/cmd/clearance.rs b/crates/engine/src/cmd/clearance.rs
+index 3e8d3a8d8f..fd8dc4a168 100644
+--- a/crates/engine/src/cmd/clearance.rs
++++ b/crates/engine/src/cmd/clearance.rs
+@@ -43,7 +43,7 @@ pub static COMMANDS: &[CommandSpec] = &[CommandSpec::new("inspect.clearance", "C
+      below it is contact, 0); review?: bool (default false; true compares with the last saved check, assembly.clash_review.save_check, whose settings count where this call gives none: each pair of overlaps, near and intended then has review: {state: new | changed | open | to_fix | accepted, decision?: accepted | to_fix | open and reason? (what assembly.clash_review.set or assembly.intended_contact.add saved), change?: moved | value, was?: {volume_mm3?, center?, distance_mm?}, moved_mm?}, and the reply has review: {compared_with? (the saved check), counts {new, changed, open, to_fix, accepted, fixed, not_checked}, fixed: [{a, b, was, decision?, reason?, gone?: [names of the bodies the design no longer has]}], not_checked: [{a, b, why, was?, decision?, reason?}]}; changed: the volume or gap differs by more than 1 % and more than min_volume or tolerance, or the overlap moved by more than 0.1 mm as seen from one of the bodies, or the bodies against each other (not when both moved together, or one only turned about its own centre); a finding is fixed only when the pair was measured clear or a body is gone) → overlaps: [{a, b, volume_mm3, area_mm2, bbox, center}] and near (below) leave out the pairs declared intended, for the session (inspect.interference exclude_pairs with a reason) or saved in the design (assembly.intended_contact.add): those are intended?: [{a, b, reason, volume_mm3? | distance_mm?, saved?: {a, b: {body? | occurrence? | gone_body?}} (the saved contact's sides: pass each one's value, a body's name or an occurrence's id, to assembly.intended_contact.remove; absent for a pair declared for this session only), session?: true (declared for this session, whose reason is shown; removing the saved contact leaves it intended until the session ends)}]; near: [{a, b, distance_mm, from, to, overlap_mm3?: \
+      a contact's shared volume below min_volume, exact?: false when measured on the meshes, or where the search for the nearest points ended while the gap was still closing}], nearest by body (the same for pairs that overlap: 0); \
+      nearest: {body: [{body, distance_mm}]} (omits pairs in unchecked); unchecked: [{a, b, reason, distance_mm?, exact?}] (pairs whose overlap could not be worked out, with non-boolean minimum distance when computable and exact: false as in near; each mesh body, STL/3MF/OBJ import, is not measured and is listed as {a: name, b: null, reason: \"mesh body: not checked\"}, also when named in `bodies` or `against`; each pair with an open body (surface body or open shell) that touches or lies inside the other is listed with reason \"open body: not checked ...\" (and distance_mm when computable); the result's `bodies` counts the solid bodies only); unchecked_count (length of `unchecked`; non-zero means the check is incomplete); pairs_checked; \
+-     pairs_reused (of those, measured by an earlier call: neither body changed or moved since); pairs_pruned (ruled out by their boxes); pairs_tested (the pairs measured or taken from an earlier call, as pairs_checked); truncated (true when more than 200000 pairs have boxes that meet, each box grown by half the clearance: the pairs past 200000 are not measured); ms and elapsed_ms (how long it took); note?: string (when the call makes no pair, so nothing was checked: one body in `bodies` and no `against`, or fewer than two solid bodies, or `bodies`, `against`, `pairs`, `skip_within` or `envelopes` leave none). Distances are measured on the exact faces and edges, the meshes only rule pairs out",
++     pairs_reused (of those, measured by an earlier call: neither body changed or moved since); pairs_pruned (ruled out by their boxes); pairs_skipped (left out by `skip_within`, in none of the other counts); pairs_tested (the pairs measured or taken from an earlier call, as pairs_checked); truncated (true when more than 200000 pairs have boxes that meet, each box grown by half the clearance: the pairs past 200000 are not measured); ms and elapsed_ms (how long it took); note?: string (when the call makes no pair, so nothing was checked: one body in `bodies` and no `against`, or fewer than two solid bodies, or `bodies`, `against`, `pairs`, `skip_within` or `envelopes` leave none). Distances are measured on the exact faces and edges, the meshes only rule pairs out",
+ )];
+ 
+ /// Overlaps below this count as contact unless the call says otherwise (mm³).
+@@ -53,7 +53,7 @@ pub(super) const TOLERANCE: f64 = 1e-6;
+ /// Most bodies one call takes.
+ const MAX_BODIES: usize = 20_000;
+ /// Most pairs whose grown boxes meet that one call measures.
+-const MAX_PAIRS: usize = 200_000;
++const MAX_PAIRS: usize = crate::schema::clearance::MAX_MEASURED_PAIRS;
+ /// Most pairs `pairs` lists.
+ const MAX_PAIR_LIST: usize = crate::schema::clearance::MAX_PAIR_LIST;
+ /// Maximum concurrent workers during `inspect.clearance` mesh preparation and pair checks.
+@@ -723,6 +723,14 @@ pub(super) fn clearance(s: &Session, p: &Value, cmd: &str, pairs_asked: Option<&
+         Some(set) => set.iter().filter(|&&(i, j)| allowed(i, j)).count(),
+         None => count_allowed_pairs(n, &in_subjects, &in_against, against.is_some(), &path_by_body, &is_envelope, skip),
+     };
++    let skipped = match (&pair_set, skip) {
++        (_, SkipWithin::Nothing) => 0,
++        (Some(set), _) => set.iter().filter(|&&(i, j)| !skip_keeps_pair(skip, path_of(i), path_of(j))).count(),
++        (None, _) => {
++            let every = count_allowed_pairs(n, &in_subjects, &in_against, against.is_some(), &path_by_body, &is_envelope, SkipWithin::Nothing);
++            every.saturating_sub(total)
++        }
++    };
+ 
+     // Pairs measured before come from the cache; the rest are measured in memory-bounded chunks.
+     let settings = [gap.to_bits(), min_volume.to_bits(), tolerance.to_bits()];
+@@ -1157,6 +1165,7 @@ pub(super) fn clearance(s: &Session, p: &Value, cmd: &str, pairs_asked: Option<&
+         pairs_reused: reused,
+         // Pairs left out for want of room are `truncated`, not pruned.
+         pairs_pruned: total.saturating_sub(close.len() + if pair_set.is_some() { truncated } else { 0 }),
++        pairs_skipped: skipped,
+         pairs_tested: close.len(),
+         truncated: truncated > 0,
+         ms,
+diff --git a/crates/engine/src/cmd/clearance_tests.rs b/crates/engine/src/cmd/clearance_tests.rs
+index c36ca10ab0..4a916adcbd 100644
+--- a/crates/engine/src/cmd/clearance_tests.rs
++++ b/crates/engine/src/cmd/clearance_tests.rs
+@@ -306,6 +306,14 @@ fn skip_within_leaves_out_a_components_own_pairs() {
+         let pairs: Vec<[String; 2]> = r["overlaps"].as_array().into_iter().flatten().map(pair).collect();
+         assert_eq!(pairs, vec![["Housing".to_string(), "Plate".to_string()]], "{mode}: {r}");
+         assert!((f(&r["overlaps"][0]["volume_mm3"]) - 50.0).abs() < 1e-6, "{r}");
++        // Of the three pairs, the one inside Bought is left out and said to be; it is not among those checked.
++        let counted = |r: &Value| (r["pairs_skipped"].as_u64(), r["pairs_tested"].as_u64().zip(r["pairs_pruned"].as_u64()).map(|(a, b)| a + b));
++        assert_eq!((counted(&all), counted(&r)), ((Some(0), Some(3)), (Some(1), Some(2))), "{mode}: {r}");
++        let against = run(&mut s, "inspect.clearance", json!({"bodies": ["Insert"], "against": ["Housing", "Plate"], "skip_within": mode}));
++        assert_eq!(counted(&against), (Some(1), Some(1)), "{mode}: {against}");
++        let pairs = json!([["Housing", "Insert"], ["Housing", "Plate"]]);
++        let listed = run(&mut s, "inspect.clearance", json!({"pairs": pairs, "skip_within": mode}));
++        assert_eq!(counted(&listed), (Some(1), Some(1)), "{mode}: {listed}");
+     }
+ }
+ 
+diff --git a/crates/engine/src/schema/clearance.rs b/crates/engine/src/schema/clearance.rs
+index 2c2762324d..520648755a 100644
+--- a/crates/engine/src/schema/clearance.rs
++++ b/crates/engine/src/schema/clearance.rs
+@@ -17,6 +17,8 @@ use crate::params;
+ pub const MAX_NEAREST: usize = 1000;
+ /// Largest clearance (mm).
+ pub const MAX_CLEARANCE: f64 = 1e6;
++/// Most pairs one call measures: the reply says `truncated` when there were more.
++pub const MAX_MEASURED_PAIRS: usize = 200_000;
+ /// Most pairs `pairs` lists.
+ pub const MAX_PAIR_LIST: usize = 100_000;
+ 
+@@ -261,6 +263,8 @@ pub struct Clearance {
+     pub pairs_reused: usize,
+     /// Pairs ruled out by their boxes.
+     pub pairs_pruned: usize,
++    /// Pairs left out by `skip_within`: they are in none of the other counts.
++    pub pairs_skipped: usize,
+     /// The pairs tested: measured now or taken from an earlier call, as `pairs_checked`.
+     pub pairs_tested: usize,
+     /// Whether there were more pairs than one call measures.
+diff --git a/crates/engine/tests/unit/schema/clearance_tests.rs b/crates/engine/tests/unit/schema/clearance_tests.rs
+index 017c50a76e..9a0ddbff5d 100644
+--- a/crates/engine/tests/unit/schema/clearance_tests.rs
++++ b/crates/engine/tests/unit/schema/clearance_tests.rs
+@@ -141,6 +141,7 @@ fn unchecked_distance_and_exact_conform_to_output_schema() {
+         pairs_checked: 2,
+         pairs_reused: 0,
+         pairs_pruned: 0,
++        pairs_skipped: 0,
+         pairs_tested: 0,
+         truncated: false,
+         ms: 1.0,
+diff --git a/crates/ui-egui/src/dialogs_assembly.rs b/crates/ui-egui/src/dialogs_assembly.rs
+index 78bb0aeade..06309b4c88 100644
+--- a/crates/ui-egui/src/dialogs_assembly.rs
++++ b/crates/ui-egui/src/dialogs_assembly.rs
+@@ -36,6 +36,8 @@ use crate::viewport::Proj;
+ 
+ pub(crate) const ALIGNMENTS: crate::selection::Accept = FACES | EDGES | AXES | PLANES;
+ 
++#[path = "dialogs_clash.rs"]
++pub(crate) mod clash;
+ mod markers;
+ #[path = "dialogs_trace.rs"]
+ mod trace;
+@@ -200,9 +202,16 @@ pub enum Asm {
+     Interference {
+         result: Option<Value>,
+         overlaps: Vec<Mesh>,
+-        of: Vec<Sel>,
+         /// Pairs closer than this (mm, as typed) are listed too.
+         clearance: String,
++        /// What the parts are checked against and which pairs are left out (#39277).
++        setup: clash::Setup,
++        /// The parts chosen to check against, kept while Check against says something else.
++        chosen: Option<SelInput>,
++        /// What the result, or the check under way, is for.
++        asked: clash::Asked,
++        /// Cancel ended the last check: what it had found is not known.
++        stopped: bool,
+         /// Compute's check under way (its reply lands here).
+         check: Option<Check>,
+         /// The listed pair chosen to mark intended or unmark (#32248), and why, as typed.
+@@ -242,6 +251,8 @@ pub struct Check {
+     design: std::sync::Weak<solidcraft_engine::doc::Document>,
+     of: Vec<Sel>,
+     started: f64,
++    /// Stops the check at its next pair, when Cancel is pressed.
++    progress: std::sync::Arc<solidcraft_engine::doc::progress::Progress>,
+ }
+ 
+ /// The snap under the cursor, remembered for the selection it was found for.
+@@ -661,8 +672,11 @@ pub fn start(app: &SolveApp, id: &str) -> Option<(Kind, Vec<SelInput>)> {
+             Asm::Interference {
+                 result: None,
+                 overlaps: Vec::new(),
+-                of: Vec::new(),
+                 clearance: "0".into(),
++                setup: Default::default(),
++                chosen: None,
++                asked: Default::default(),
++                stopped: false,
+                 check: None,
+                 pick: 0,
+                 reason: String::new(),
+@@ -2593,8 +2607,7 @@ pub fn rows(app: &mut SolveApp, host: &mut impl ToolBody, k: &mut Asm, inputs: &
+         Asm::Coupling(f) => enter |= crate::dialogs_coupling::rows(app, host, f, inputs),
+         Asm::Cam(f) => enter |= crate::dialogs_coupling::cam::rows(app, host, f, inputs),
+         Asm::Constrain(f) => enter |= crate::dialogs_constrain::rows(app, host, f, inputs, active),
+-        Asm::Interference { result, overlaps, of, clearance, check, pick, reason, design } => {
+-            let picked: Vec<Sel> = inputs.first().map(|i| i.items.clone()).unwrap_or_default();
++        Asm::Interference { result, overlaps, clearance, setup, chosen, asked, stopped, check, pick, reason, design } => {
+             if let Some(c) = check.take() {
+                 match c.reply.lock().map(|mut r| r.take()).map_err(|_| ()) {
+                     Ok(None) => {
+@@ -2605,7 +2618,7 @@ pub fn rows(app: &mut SolveApp, host: &mut impl ToolBody, k: &mut Asm, inputs: &
+                     // channel, undo). A poisoned lock (its thread panicked) leaves nothing.
+                     Ok(Some((r, o))) => {
+                         if c.design.upgrade().is_some_and(|d| std::sync::Arc::ptr_eq(&d, &app.session.doc)) {
+-                            (*result, *overlaps, *of, *design) = (Some(r), o, c.of, c.design);
++                            (*result, *overlaps, *design) = (Some(r), o, c.design);
+                         }
+                         host.request_frame_after(std::time::Duration::ZERO);
+                     }
+@@ -2617,31 +2630,40 @@ pub fn rows(app: &mut SolveApp, host: &mut impl ToolBody, k: &mut Asm, inputs: &
+             if result.is_some() && !design.upgrade().is_some_and(|d| std::sync::Arc::ptr_eq(&d, &app.session.doc)) {
+                 (*result, *overlaps) = (None, Vec::new());
+             }
+-            enter |= host.show([Field::expr("clearance", "Clearance", clearance, "")]);
++            enter |= clash::rows(app, host, setup, clearance, chosen, inputs, active);
++            let now = clash::Asked::now(inputs, clearance, *setup);
++            if !now.ready() {
++                host.show([Field::hint("against_needed", tr!("dialog.against_needed"))]);
++            }
+             let mut action = false;
+             let label = if let Some(started) = check.as_ref().map(|c| c.started) {
+                 let seconds = ((crate::now_ms() - started) / 1000.0).floor().max(0.0);
+                 host.show([Field::hint("interference_running", &tr!("dialog.computing", seconds = &format!("{seconds:.0}")))]);
+                 tr!("ui.cancel")
+-            } else if result.is_some() && *of != picked {
++            } else if result.is_some() && *asked != now {
+                 tr!("dialog.compute_again")
+             } else {
+                 tr!("dialog.compute")
+             };
+-            host.show([Field::action("interference_check", label, true, &mut action)]);
++            host.show([Field::action("interference_check", label, check.is_some() || now.ready(), &mut action)]);
+             if action {
+-                if check.is_some() {
+-                    *check = None;
++                if let Some(c) = check.take() {
++                    c.progress.cancel();
++                    *stopped = true;
+                 } else {
+-                    (*result, *overlaps) = (None, Vec::new());
+-                    *check = Some(interference(app, &picked, clearance));
++                    (*result, *overlaps, *stopped) = (None, Vec::new(), false);
++                    *check = Some(interference(app, &now));
++                    *asked = now;
+                 }
+                 host.request_frame_after(std::time::Duration::ZERO);
+             }
++            if *stopped && check.is_none() {
++                host.show([Field::warning("interference_stopped", tr!("dialog.interference_stopped"))]);
++            }
+             if check.is_none()
+                 && let Some(r) = result.as_ref()
+             {
+-                interference_rows(app, host, r);
++                interference_rows(app, host, r, asked);
+                 if let Some(text) = interference_csv(r) {
+                     let mut copy = false;
+                     host.show([Field::action("interference_copy", tr!("dialog.interference_copy_csv"), true, &mut copy)]);
+@@ -2653,7 +2675,7 @@ pub fn rows(app: &mut SolveApp, host: &mut impl ToolBody, k: &mut Asm, inputs: &
+                 // Mark a listed pair intended, or unmark one (#32248); the check runs again.
+                 if intended_controls(app, host, r, pick, reason) {
+                     (*result, *overlaps) = (None, Vec::new());
+-                    *check = Some(interference(app, &picked, clearance));
++                    *check = Some(interference(app, asked));
+                     host.request_frame_after(std::time::Duration::ZERO);
+                 }
+             }
+@@ -2721,7 +2743,13 @@ pub fn rows(app: &mut SolveApp, host: &mut impl ToolBody, k: &mut Asm, inputs: &
+ /// Socket Reach's check for the picked edge, off the window thread as Interference's.
+ fn socket_reach(app: &SolveApp, inputs: &[SelInput], diameter: &str, length: &str, flip: bool) -> Check {
+     let picked: Vec<Sel> = inputs.iter().flat_map(|i| i.items.clone()).collect();
+-    let check = Check { reply: Default::default(), design: std::sync::Arc::downgrade(&app.session.doc), of: picked, started: crate::now_ms() };
++    let check = Check {
++        reply: Default::default(),
++        design: std::sync::Arc::downgrade(&app.session.doc),
++        of: picked,
++        started: crate::now_ms(),
++        progress: Default::default(),
++    };
+     let edge = inputs.first().and_then(|i| i.items.first()).and_then(|sel| match sel {
+         Sel::Edge { point, .. } => Some(*point),
+         _ => None,
+@@ -2993,29 +3021,26 @@ fn fill_limits(doc: &solidcraft_engine::doc::Document, f: &mut JointForm, reply:
+ /// neighbour) and find the overlapping volumes (world placement) to show in red. Off the window
+ /// thread, on a kernel thread, when the app runs commands there: a slow pair froze the window
+ /// until the app was closed (#11483). Else at once.
+-fn interference(app: &SolveApp, picked: &[Sel], clearance: &str) -> Check {
+-    let check =
+-        Check { reply: Default::default(), design: std::sync::Arc::downgrade(&app.session.doc), of: picked.to_vec(), started: crate::now_ms() };
+-    let names: Vec<String> = crate::dialogs::resolve_sel_body_names(&app.session.doc, &crate::open_meshing::session_world(&app.session), picked);
+-    if !picked.is_empty() && names.is_empty() {
+-        if let Ok(mut slot) = check.reply.lock() {
+-            *slot = Some((json!({ "error": tr!("ui.components_from_bodies_required") }), Vec::new()));
+-        }
+-        return check;
+-    }
++fn interference(app: &SolveApp, asked: &clash::Asked) -> Check {
++    let check = Check {
++        reply: Default::default(),
++        design: std::sync::Arc::downgrade(&app.session.doc),
++        of: asked.parts.clone(),
++        started: crate::now_ms(),
++        progress: Default::default(),
++    };
+     let (scale, _) = crate::prefs::unit_scale(&app.session.doc.units);
+-    let reply = match crate::prefs::parse_length_mm(clearance, scale) {
+-        Some(v) if v >= 0.0 => {
+-            let mut p = json!({ "clearance": v, "nearest": 1 });
+-            if !names.is_empty() {
+-                p["bodies"] = json!(names);
+-            }
++    let clearance = crate::prefs::parse_length_mm(&asked.clearance, scale).filter(|v| *v >= 0.0);
++    let reply = match clearance.map(|v| asked.params(app, &crate::open_meshing::session_world(&app.session), v)) {
++        Some(None) => (json!({ "error": tr!("ui.components_from_bodies_required") }), Vec::new()),
++        Some(Some(p)) => {
+             #[cfg(not(target_arch = "wasm32"))]
+             if app.apply_off_thread.is_some() {
+                 let (ahead, world, out, params) =
+                     (app.session.ahead(), crate::open_meshing::session_world(&app.session), check.reply.clone(), p.clone());
++                let progress = check.progress.clone();
+                 let spawned = solidcraft_engine::kernel::kernel_thread("interference").spawn(move || {
+-                    let r = check_now(ahead, &world, params);
++                    let r = solidcraft_engine::doc::progress::watch(progress, || check_now(ahead, &world, params));
+                     if let Ok(mut slot) = out.lock() {
+                         *slot = Some(r);
+                     }
+@@ -3026,7 +3051,7 @@ fn interference(app: &SolveApp, picked: &[Sel], clearance: &str) -> Check {
+             }
+             check_now(app.session.ahead(), &crate::open_meshing::session_world(&app.session), p)
+         }
+-        _ => (json!({ "error": tr!("dialog.clearance_invalid") }), Vec::new()),
++        None => (json!({ "error": tr!("dialog.clearance_invalid") }), Vec::new()),
+     };
+     if let Ok(mut slot) = check.reply.lock() {
+         *slot = Some(reply);
+@@ -3210,7 +3235,7 @@ fn intended_controls(app: &mut SolveApp, host: &mut impl ToolBody, r: &Value, pi
+     }
+ }
+ 
+-fn interference_rows(app: &SolveApp, host: &mut impl ToolBody, r: &Value) {
++fn interference_rows(app: &SolveApp, host: &mut impl ToolBody, r: &Value, asked: &clash::Asked) {
+     use solidcraft_ui_intent::form::{ResultGroup, ResultRow, ResultSeverity};
+     if let Some(e) = r.get("error").and_then(Value::as_str) {
+         host.show([Field::error_status("interference_error", e)]);
+@@ -3222,13 +3247,31 @@ fn interference_rows(app: &SolveApp, host: &mut impl ToolBody, r: &Value) {
+     // (#39277). Its own words name the command's parameters, so the window has others. The bodies it
+     // can't check are listed below all the same.
+     if r["note"].is_string() {
+-        host.show([Field::warning("nothing_checked", tr!("dialog.interference_nothing_checked"))]);
++        host.show([Field::warning("nothing_checked", asked.nothing_checked(r))]);
+     } else {
+-        host.show([Field::value("checked", "Checked", &tr!("dialog.bodies_count", count = &r["bodies"].as_u64().unwrap_or(0).to_string()))]);
+-        if hits.is_empty() && unchecked.is_empty() {
++        let bodies = r["bodies"].as_u64().unwrap_or(0);
++        if bodies != 1 {
++            host.show([Field::value("checked", "Checked", &tr!("dialog.bodies_count", count = &bodies.to_string()))]);
++        }
++        // The command measures so many pairs at most: one it had no room for is not clear.
++        let truncated = r["truncated"] == true;
++        let measured = r["pairs_tested"].as_u64().unwrap_or(0);
++        let pairs = if truncated { measured } else { measured.saturating_add(r["pairs_pruned"].as_u64().unwrap_or(0)) };
++        host.show([Field::value("pairs_checked", tr!("dialog.pairs_checked"), &pairs.to_string())]);
++        if truncated {
++            let limit = solidcraft_engine::schema::clearance::MAX_MEASURED_PAIRS.to_string();
++            host.show([Field::warning("interference_truncated", &tr!("dialog.interference_truncated", limit = &limit))]);
++        } else if hits.is_empty() && unchecked.is_empty() {
+             host.show([Field::hint("no_interference", solidcraft_ui_text::tr_label("no interference"))]);
+         }
+     }
++    if asked.not_within(r) {
++        host.show([Field::hint("against_not_within", tr!("dialog.against_not_within"))]);
++    }
++    let left_out = asked.left_out(r);
++    if !left_out.is_empty() {
++        host.show([Field::hint("interference_left_out", &left_out)]);
++    }
+     if hits.is_empty() && unchecked.is_empty() && near.is_empty() && intended.is_empty() && r["nearest"].as_object().is_none_or(|map| map.is_empty())
+     {
+         return;
+diff --git a/crates/ui-egui/src/dialogs_assembly_tests.rs b/crates/ui-egui/src/dialogs_assembly_tests.rs
+index cede7e843d..c4b52cbb03 100644
+--- a/crates/ui-egui/src/dialogs_assembly_tests.rs
++++ b/crates/ui-egui/src/dialogs_assembly_tests.rs
+@@ -5252,7 +5252,7 @@ fn interference_checks_off_the_window_thread_and_drops_a_check_of_a_changed_desi
+     };
+     // Compute as its button starts it, then frames until its reply is read.
+     let compute = |app: &mut SolveApp, change: bool| {
+-        let c = interference(app, &[], "0");
++        let c = interference(app, &clash::Asked { clearance: "0".into(), ..Default::default() });
+         if let Some(Kind::Assembly(Asm::Interference { result, overlaps, check, .. })) = app.dialog.as_mut().map(|d| &mut d.kind) {
+             (*result, *overlaps, *check) = (None, Vec::new(), Some(c));
+         }
+@@ -7844,12 +7844,12 @@ mod motion_trace_preview {
+     }
+ }
+ 
+-/// #39277: Interference with one body selected, which makes no pair, says that nothing was checked
+-/// and not "no interference", though the body overlaps another. With both selected it lists the
++/// #39277: Interference with one body checked against itself alone, which makes no pair, says that nothing was
++/// checked and not "no interference", though the body overlaps another. With both selected it lists the
+ /// overlap, which can be marked intended, and with two bodies apart it says there is none.
+ #[test]
+ fn interference_with_one_body_selected_says_nothing_was_checked() {
+-    let nothing = "Nothing was checked: this takes two solid bodies. Select another one, or none to check them all.";
++    let nothing = "Nothing was checked. Select a second part, or check against everything else.";
+     for (picked, shown) in [(&["Plate"][..], nothing), (&["Plate", "Clash"][..], "Mark intended"), (&["Plate", "Apart"][..], "no interference")] {
+         let mut h = crate::scenario::Harness::new();
+         for (name, x) in [("Plate", 0), ("Clash", 5), ("Apart", 40)] {
+@@ -7860,6 +7860,7 @@ fn interference_with_one_body_selected_says_nothing_was_checked() {
+         h.app.session.selection = picked.iter().map(|body| Sel::Body { name: body.to_string() }).collect();
+         h.app.start("inspect.interference");
+         h.settle();
++        choose(&mut h, "Check against", "dialog.against_each_other");
+         h.step(&json!({"widget": "Compute"})).unwrap();
+         h.settle();
+         for text in [nothing, "Mark intended", "no interference"] {
+@@ -7868,6 +7869,222 @@ fn interference_with_one_body_selected_says_nothing_was_checked() {
+     }
+ }
+ 
++/// Pick `option` in the drop-down `label` of the open dialog.
++fn choose(h: &mut crate::scenario::Harness, label: &str, option: &str) {
++    h.step(&json!({"click": {"handle": format!("dialog:{label}")}})).unwrap();
++    h.settle();
++    let handle = format!("dialog:{label}:{option}");
++    let handle =
++        if crate::scenario::rect_of(&handle).is_some() { handle } else { format!("dialog:{label}:{}", solidcraft_ui_text::tr_by_id(option)) };
++    h.step(&json!({"click": {"handle": handle}})).unwrap();
++    h.settle();
++}
++
++/// The bodies of #39277: a Pin 0.1 mm clear of the hole it stands in, a Stop 0.3 mm beside the Plate and a Clash
++/// that shares 10 × 10 × 5 mm = 500 mm³ with it; Interference open with the bodies `picked`, and 0.5 mm of clearance.
++fn plate_with_a_clash(picked: &[&str]) -> crate::scenario::Harness {
++    let mut h = crate::scenario::Harness::new();
++    h.app.home.open = false;
++    for (command, params) in [
++        ("solid.box", json!({"length": 60, "width": 40, "height": 10, "body_name": "Plate"})),
++        ("solid.hole", json!({"position": [20, 20, 10], "diameter": 10, "extent": "through_all"})),
++        ("solid.cylinder", json!({"base": [20, 20, 0], "axis": "Z", "radius": 4.9, "height": 10, "operation": "new", "body_name": "Pin"})),
++        ("solid.box", json!({"length": 10, "width": 10, "height": 10, "corner": [60.3, 0, 0], "operation": "new", "body_name": "Stop"})),
++        ("solid.box", json!({"length": 10, "width": 10, "height": 10, "corner": [50, 30, 5], "operation": "new", "body_name": "Clash"})),
++    ] {
++        h.app.run(command, params).unwrap();
++    }
++    h.app.session.selection = picked.iter().map(|body| Sel::Body { name: body.to_string() }).collect();
++    h.app.start("inspect.interference");
++    h.settle();
++    if let Some(Kind::Assembly(Asm::Interference { clearance, .. })) = h.app.dialog.as_mut().map(|d| &mut d.kind) {
++        *clearance = "0.5".into();
++    }
++    h.settle();
++    h
++}
++
++/// The reply Interference shows after Compute.
++fn computed(h: &mut crate::scenario::Harness) -> Value {
++    h.step(&json!({"widget": "Compute"})).unwrap();
++    h.settle();
++    match h.app.dialog.as_ref().map(|d| &d.kind) {
++        Some(Kind::Assembly(Asm::Interference { result: Some(r), check: None, .. })) => r.clone(),
++        _ => panic!("no result"),
++    }
++}
++
++/// The pairs of a reply: `(a, b)` in the order of their names with the volume shared, or the distance.
++fn found_pairs(r: &Value) -> Vec<(String, String, f64)> {
++    let mut out: Vec<_> = [("overlaps", "volume_mm3"), ("near", "distance_mm")]
++        .iter()
++        .flat_map(|(list, field)| r[*list].as_array().into_iter().flatten().map(move |hit| (hit, *field)))
++        .map(|(hit, field)| {
++            let mut names = [hit["a"].as_str().unwrap().to_string(), hit["b"].as_str().unwrap().to_string()];
++            names.sort();
++            let [a, b] = names;
++            (a, b, (hit[field].as_f64().unwrap() * 1e6).round() / 1e6)
++        })
++        .collect();
++    out.sort_by(|x, y| (&x.0, &x.1).cmp(&(&y.0, &y.1)));
++    out
++}
++
++fn pair(a: &str, b: &str, measure: f64) -> (String, String, f64) {
++    (a.into(), b.into(), measure)
++}
++
++/// #39277: the window opens on Everything else, so one part picked lists what it hits; with nothing picked every
++/// body is checked; against Pin and Stop, chosen, only their two gaps are found. Each time the window finds what
++/// `inspect.clearance` does. Compute waits for a part to check against.
++#[test]
++fn interference_checks_the_picked_parts_against_everything_else_or_chosen_parts() {
++    let all = vec![pair("Clash", "Plate", 500.0), pair("Pin", "Plate", 0.1), pair("Plate", "Stop", 0.3)];
++    let same = |h: &crate::scenario::Harness, r: &Value, params: Value| {
++        let direct = h.app.session.ahead().replies(&[("inspect.clearance".to_string(), params)]).pop().unwrap().unwrap();
++        for key in ["overlaps", "near", "nearest", "bodies", "pairs_tested", "pairs_pruned"] {
++            assert_eq!(r[key], direct[key], "{key}");
++        }
++    };
++    let mut h = plate_with_a_clash(&["Plate"]);
++    let r = computed(&mut h);
++    assert_eq!(found_pairs(&r), all, "{r}");
++    same(&h, &r, json!({"bodies": ["Plate"], "against": ["Pin", "Stop", "Clash"], "clearance": 0.5, "nearest": 1}));
++    assert!(h.widget("no interference").is_none());
++
++    // Two picked parts that hit each other are not compared, and the window says so.
++    let within = "The selected parts are not checked against each other. Each other does that.";
++    assert!(h.widget(within).is_none());
++    let mut two = plate_with_a_clash(&["Plate", "Clash"]);
++    let r = computed(&mut two);
++    assert_eq!(found_pairs(&r), all[1..], "{r}");
++    assert!(two.widget(within).is_some());
++
++    let mut none = plate_with_a_clash(&[]);
++    let r = computed(&mut none);
++    assert_eq!(found_pairs(&r), all, "{r}");
++    same(&none, &r, json!({"clearance": 0.5, "nearest": 1}));
++
++    choose(&mut h, "Check against", "dialog.against_chosen");
++    assert_eq!(h.app.dialog.as_ref().map(|d| (d.inputs.len(), d.active)), Some((2, 1)), "the next pick is a part to check against");
++    assert!(h.widget("Select the parts to check against.").is_some());
++    h.step(&json!({"widget": "Compute again"})).ok();
++    h.settle();
++    let still = |h: &crate::scenario::Harness| match h.app.dialog.as_ref().map(|d| &d.kind) {
++        Some(Kind::Assembly(Asm::Interference { result: Some(r), .. })) => found_pairs(r).len(),
++        _ => 0,
++    };
++    assert_eq!(still(&h), 3, "Compute is off without a second group");
++    h.app.dialog.as_mut().unwrap().inputs[1].items = ["Pin", "Stop"].map(|name| Sel::Body { name: name.into() }).to_vec();
++    h.settle();
++    h.step(&json!({"widget": "Compute again"})).unwrap();
++    h.settle();
++    let Some(Kind::Assembly(Asm::Interference { result: Some(r), .. })) = h.app.dialog.as_ref().map(|d| &d.kind) else { panic!() };
++    let r = r.clone();
++    assert_eq!(found_pairs(&r), all[1..], "{r}");
++    assert!(r["overlaps"].as_array().is_some_and(Vec::is_empty), "{r}");
++    same(&h, &r, json!({"bodies": ["Plate"], "against": ["Pin", "Stop"], "clearance": 0.5, "nearest": 1}));
++
++    h.app.dialog.as_mut().unwrap().inputs[1].items.push(Sel::Body { name: "Plate".into() });
++    h.settle();
++    assert!(h.widget("Plate is in both groups. It is not checked against itself.").is_some());
++    // The chosen parts are kept while another choice is looked at.
++    choose(&mut h, "Check against", "dialog.against_each_other");
++    assert_eq!(h.app.dialog.as_ref().unwrap().inputs.len(), 1);
++    choose(&mut h, "Check against", "dialog.against_chosen");
++    assert_eq!(h.app.dialog.as_ref().unwrap().inputs[1].items.len(), 3);
++}
++
++/// #39277: pairs inside one component are left out on request, with their number; when that leaves none the window
++/// says so. Two pairs of a component of two bodies and a third body: one is inside it.
++#[test]
++fn interference_counts_the_pairs_it_skips_inside_a_component() {
++    let mut h = crate::scenario::Harness::new();
++    h.app.home.open = false;
++    h.app.run("component.create", json!({"name": "Bought", "grounded": true})).unwrap();
++    for (name, x) in [("Case", 0), ("Lid", 5)] {
++        let cube = json!({"length": 10, "width": 10, "height": 10, "corner": [x, 0, 0], "operation": "new", "body_name": name});
++        h.app.run("solid.box", cube).unwrap();
++    }
++    h.app.run("component.activate", json!({"component": "root"})).unwrap();
++    h.app.run("solid.box", json!({"length": 10, "width": 10, "height": 10, "corner": [40, 0, 0], "operation": "new", "body_name": "Apart"})).unwrap();
++    for within in ["dialog.skip_component", "dialog.skip_occurrence"] {
++        h.app.start("inspect.interference");
++        h.settle();
++        assert_eq!(computed(&mut h)["overlaps"].as_array().map(Vec::len), Some(1));
++        choose(&mut h, "Skip pairs in", within);
++        h.step(&json!({"widget": "Compute again"})).unwrap();
++        h.settle();
++        assert!(h.widget("no interference").is_some(), "{within}");
++        let line = if within.ends_with("component") { "1 pair inside one component left out" } else { "1 pair inside one occurrence left out" };
++        assert!(h.widget(line).is_some(), "{within}");
++        assert!(h.app.dialog.is_some());
++        h.app.dialog = None;
++    }
++    h.app.run("solid.remove", json!({"bodies": ["Apart"]})).unwrap();
++    h.app.start("inspect.interference");
++    h.settle();
++    choose(&mut h, "Skip pairs in", "dialog.skip_component");
++    computed(&mut h);
++    assert!(h.widget("Nothing was checked: Skip pairs in left out every pair.").is_some());
++    assert!(h.widget("no interference").is_none());
++}
++
++/// #39277: a screw in the tapped hole of its thread is listed as an overlap, and on request left out and counted.
++#[test]
++fn interference_leaves_out_a_screw_in_its_thread_and_counts_it() {
++    let mut h = crate::scenario::Harness::new();
++    h.app.home.open = false;
++    let plate = json!({"length": 40, "width": 30, "height": 10, "corner": [-20, -15, -10], "operation": "new", "body_name": "Plate"});
++    h.app.run("solid.box", plate).unwrap();
++    h.app.run("solid.hole", json!({"position": [0, 0, 0], "direction": [0, 0, -1], "thread": "M6"})).unwrap();
++    h.app.run("parts.insert", json!({"family": "socket_head_cap_screw", "size": "M6", "length": 20})).unwrap();
++    h.app.start("inspect.interference");
++    h.settle();
++    let r = computed(&mut h);
++    assert_eq!(r["overlaps"].as_array().map(Vec::len), Some(1), "{r}");
++    assert!(h.widget("1 thread left out").is_none());
++    h.step(&json!({"click": {"handle": "dialog:dialog.leave_out_threads"}})).unwrap();
++    h.settle();
++    h.step(&json!({"widget": "Compute again"})).unwrap();
++    h.settle();
++    assert!(h.widget("1 thread left out").is_some() && h.widget("no interference").is_some());
++}
++
++/// #39277: Cancel stops the check, and the window says Stopped and never "no interference". A reply the command cut
++/// short names its limit instead.
++#[test]
++fn interference_says_stopped_after_cancel_and_names_the_limit_of_pairs() {
++    let mut h = plate_with_a_clash(&["Stop"]);
++    let waiting = Check {
++        reply: Default::default(),
++        design: std::sync::Arc::downgrade(&h.app.session.doc),
++        of: Vec::new(),
++        started: crate::now_ms(),
++        progress: Default::default(),
++    };
++    let progress = waiting.progress.clone();
++    let Some(Kind::Assembly(Asm::Interference { check, .. })) = h.app.dialog.as_mut().map(|d| &mut d.kind) else { panic!() };
++    *check = Some(waiting);
++    h.frames(2);
++    h.step(&json!({"click": {"handle": "dialog:Cancel"}})).ok();
++    if h.app.dialog.is_none() {
++        panic!("the dialog's own Cancel was pressed");
++    }
++    h.frames(2);
++    assert!(progress.is_cancelled(), "the check is told to stop");
++    assert!(h.widget("Stopped. Not every pair was checked.").is_some() && h.widget("no interference").is_none());
++
++    computed(&mut h);
++    assert!(h.widget("Stopped. Not every pair was checked.").is_none());
++    let Some(Kind::Assembly(Asm::Interference { result: Some(r), .. })) = h.app.dialog.as_mut().map(|d| &mut d.kind) else { panic!() };
++    r["truncated"] = json!(true);
++    h.frames(2);
++    assert!(h.widget("no interference").is_none());
++    let limit = "There are more close pairs than the 200000 one check measures, so the rest were not checked. Check smaller groups.";
++    assert!(h.widget(limit).is_some());
++}
++
+ /// #39277 review: with a box and a mesh body, selected or not, no pair is left to check either. The
+ /// window says so and still lists the mesh as a body it could not check.
+ #[test]
+diff --git a/crates/ui-egui/src/dialogs_clash.rs b/crates/ui-egui/src/dialogs_clash.rs
+new file mode 100644
+index 0000000000..e951137f54
+--- /dev/null
++++ b/crates/ui-egui/src/dialogs_clash.rs
+@@ -0,0 +1,186 @@
++//! What the Interference window checks (#39277): the picked parts against everything else, against other
++//! chosen parts or among themselves, and which pairs it leaves out. It only builds the parameters
++//! `inspect.clearance` takes and says what its reply left out: the check itself is the command's.
++
++use serde_json::{Value, json};
++use solidcraft_engine::Sel;
++use solidcraft_engine::doc::ModelState;
++
++use crate::SolveApp;
++use crate::dialogs::tool_body::ToolBody;
++use crate::selection::{BODY_OR_FEATURE, SelInput};
++use crate::tool_form::Field;
++
++/// The input for the parts to check against, shown while Check against is Chosen parts.
++const CHOSEN: &str = "ui.interference_chosen";
++
++/// What Check against offers, in its order.
++const EVERYTHING_ELSE: usize = 0;
++const CHOSEN_PARTS: usize = 1;
++const EACH_OTHER: usize = 2;
++
++/// What Skip pairs in offers after Nothing, as `skip_within` takes it.
++const SKIP: [Option<&str>; 3] = [None, Some("component"), Some("occurrence")];
++
++/// How the window is set: what a check under way, or its result, was asked for.
++#[derive(Clone, Debug, Default, PartialEq)]
++pub struct Asked {
++    /// The parts picked (none: every body), and those to check them against.
++    pub parts: Vec<Sel>,
++    pub others: Vec<Sel>,
++    /// Pairs closer than this, as typed, are listed too.
++    pub clearance: String,
++    pub setup: Setup,
++}
++
++/// The choices below the parts.
++#[derive(Clone, Copy, Debug, Default, PartialEq)]
++pub struct Setup {
++    /// One of [`EVERYTHING_ELSE`], [`CHOSEN_PARTS`] and [`EACH_OTHER`].
++    against: usize,
++    /// Which of [`SKIP`].
++    skip: usize,
++    /// Leave out a screw in a tapped hole of its own thread.
++    leave_threads: bool,
++}
++
++impl Asked {
++    pub(super) fn now(inputs: &[SelInput], clearance: &str, setup: Setup) -> Asked {
++        let picked = |i: usize| inputs.get(i).map(|i| i.items.clone()).unwrap_or_default();
++        Asked { parts: picked(0), others: picked(1), clearance: clearance.to_string(), setup }
++    }
++
++    /// Whether there is something to check against.
++    pub(super) fn ready(&self) -> bool {
++        self.setup.against != CHOSEN_PARTS || !self.others.is_empty()
++    }
++
++    /// The parameters of `inspect.clearance` for a clearance of `clearance` mm; `None` when the parts picked
++    /// have no body.
++    pub(super) fn params(&self, app: &SolveApp, world: &ModelState, clearance: f64) -> Option<Value> {
++        let names = |picks: &[Sel]| crate::dialogs::resolve_sel_body_names(&app.session.doc, world, picks);
++        let mut p = json!({ "clearance": clearance, "nearest": 1 });
++        let parts = names(&self.parts);
++        if !self.parts.is_empty() {
++            if parts.is_empty() {
++                return None;
++            }
++            p["bodies"] = json!(parts);
++        }
++        match self.setup.against {
++            CHOSEN_PARTS => {
++                let others = names(&self.others);
++                if others.is_empty() {
++                    return None;
++                }
++                p["against"] = json!(others);
++            }
++            EVERYTHING_ELSE if !parts.is_empty() => {
++                let parts: std::collections::HashSet<&str> = parts.iter().map(String::as_str).collect();
++                // The command leaves component envelopes out unless they are named.
++                let rest = world.bodies.iter().filter(|b| !b.envelope && !parts.contains(b.name.as_str()));
++                p["against"] = json!(rest.map(|b| b.name.as_str()).collect::<Vec<_>>());
++            }
++            _ => {}
++        }
++        if let Some(within) = SKIP.get(self.setup.skip).copied().flatten() {
++            p["skip_within"] = json!(within);
++        }
++        if self.setup.leave_threads {
++            p["ignore_thread_engagement"] = json!(true);
++        }
++        Some(p)
++    }
++
++    /// Whether several parts are picked whose pairs with each other are not checked: a clash between them is not in
++    /// the list.
++    pub(super) fn not_within(&self, r: &Value) -> bool {
++        self.setup.against != EACH_OTHER && !self.parts.is_empty() && r["bodies"].as_u64().is_some_and(|n| n > 1)
++    }
++
++    /// Why nothing was checked, for a reply that says so.
++    pub(super) fn nothing_checked(&self, r: &Value) -> &'static str {
++        if r["pairs_skipped"].as_u64().is_some_and(|n| n > 0) {
++            tr!("dialog.interference_all_skipped")
++        } else if self.setup.against == EACH_OTHER && !self.parts.is_empty() {
++            tr!("dialog.interference_select_second")
++        } else {
++            tr!("dialog.interference_nothing_checked")
++        }
++    }
++
++    /// The pairs the check left out of its lists, a line for each reason.
++    pub(super) fn left_out(&self, r: &Value) -> String {
++        let listed = |key: &str| r[key].as_array().map_or(0, Vec::len) as u64;
++        let line = |n: u64, one: &'static str, other: fn(&str) -> String| match n {
++            0 => None,
++            1 => Some(one.to_string()),
++            n => Some(other(&n.to_string())),
++        };
++        let skipped = r["pairs_skipped"].as_u64().unwrap_or(0);
++        let skipped = match SKIP.get(self.setup.skip).copied().flatten() {
++            Some("component") => line(skipped, tr!("dialog.left_out_component_one"), |n| tr!("dialog.left_out_component_other", count = n)),
++            Some(_) => line(skipped, tr!("dialog.left_out_occurrence_one"), |n| tr!("dialog.left_out_occurrence_other", count = n)),
++            None => None,
++        };
++        let threads = if self.setup.leave_threads { listed("thread_engagements") } else { 0 };
++        let threads = line(threads, tr!("dialog.left_out_thread_one"), |n| tr!("dialog.left_out_thread_other", count = n));
++        let intended = line(listed("intended"), tr!("dialog.left_out_intended_one"), |n| tr!("dialog.left_out_intended_other", count = n));
++        let unchecked = line(listed("unchecked"), tr!("dialog.left_out_unchecked_one"), |n| tr!("dialog.left_out_unchecked_other", count = n));
++        [skipped, threads, intended, unchecked].into_iter().flatten().collect::<Vec<_>>().join("\n")
++    }
++}
++
++/// The input for the parts to check against comes and goes with the choice; its picks are kept meanwhile.
++fn sync_chosen(setup: Setup, draft: &mut Option<SelInput>, inputs: &mut Vec<SelInput>, active: &mut usize) {
++    let (wanted, there) = (setup.against == CHOSEN_PARTS, inputs.len() > 1);
++    if wanted && !there {
++        let new = || SelInput::new(CHOSEN, BODY_OR_FEATURE, true).tip("ui.interference_chosen_tip").follows_control();
++        inputs.push(draft.take().unwrap_or_else(new));
++        *active = inputs.len().saturating_sub(1);
++    } else if !wanted && there {
++        *draft = inputs.pop();
++        *active = 0;
++    }
++}
++
++/// The rows that say what is checked: Check against with its parts, Clearance and what is left out. True when a
++/// field asks to run.
++pub(super) fn rows(
++    app: &SolveApp,
++    host: &mut impl ToolBody,
++    setup: &mut Setup,
++    clearance: &mut String,
++    draft: &mut Option<SelInput>,
++    inputs: &mut Vec<SelInput>,
++    active: &mut usize,
++) -> bool {
++    let against = [tr!("dialog.against_everything_else"), tr!("dialog.against_chosen"), tr!("dialog.against_each_other")];
++    host.show([Field::choice("check_against", tr!("dialog.check_against"), &mut setup.against, &against)
++        .reveals(&[CHOSEN])
++        .with_help(tr!("dialog.check_against_tip"))]);
++    sync_chosen(*setup, draft, inputs, active);
++    if setup.against == CHOSEN_PARTS {
++        let world = crate::open_meshing::session_world(&app.session);
++        let names =
++            |i: usize| inputs.get(i).map(|input| crate::dialogs::resolve_sel_body_names(&app.session.doc, &world, &input.items)).unwrap_or_default();
++        let (parts, others) = (names(0), names(1));
++        let others_of: std::collections::HashSet<&str> = others.iter().map(String::as_str).collect();
++        let both: Vec<&str> = parts.iter().map(String::as_str).filter(|n| others_of.contains(n)).collect();
++        match both.as_slice() {
++            [] => {}
++            [one] => {
++                host.show([Field::warning("in_both_groups", &tr!("dialog.in_both_groups_one", part = one))]);
++            }
++            more => {
++                host.show([Field::warning("in_both_groups", &tr!("dialog.in_both_groups_other", parts = &more.join(", ")))]);
++            }
++        }
++    }
++    let skip = [tr!("dialog.skip_nothing"), tr!("dialog.skip_component"), tr!("dialog.skip_occurrence")];
++    host.show([
++        Field::expr("clearance", "Clearance", clearance, ""),
++        Field::choice("skip_within", tr!("dialog.skip_pairs_in"), &mut setup.skip, &skip).with_help(tr!("dialog.skip_pairs_in_tip")),
++        Field::toggle("leave_threads", "dialog.leave_out_threads", &mut setup.leave_threads).with_help(tr!("dialog.leave_out_threads_tip")),
++    ])
++}
+diff --git a/crates/ui-egui/tests/scenarios/interference_against_everything_else_or_chosen_parts.json b/crates/ui-egui/tests/scenarios/interference_against_everything_else_or_chosen_parts.json
+new file mode 100644
+index 0000000000..8a145e5565
+--- /dev/null
++++ b/crates/ui-egui/tests/scenarios/interference_against_everything_else_or_chosen_parts.json
+@@ -0,0 +1,28 @@
++[
++  {"note": "#39277: Interference checks the picked parts against everything else, against chosen parts or among themselves. The Clash shares 10 × 10 × 5 mm = 500 mm³ with the Plate and the Stop is 0.3 mm beside it. Each other with the Plate alone makes no pair, so the window says that nothing was checked; Chosen parts waits for a part, then finds the gap to the Stop and no overlap."},
++  {"call": "engine.execute", "params": {"command": "solid.box", "params": {"length": 60, "width": 40, "height": 10, "body_name": "Plate"}}},
++  {"call": "engine.execute", "params": {"command": "solid.box", "params": {"length": 10, "width": 10, "height": 10, "corner": [60.3, 0, 0], "operation": "new", "body_name": "Stop"}}},
++  {"call": "engine.execute", "params": {"command": "solid.box", "params": {"length": 10, "width": 10, "height": 10, "corner": [50, 30, 5], "operation": "new", "body_name": "Clash"}}},
++  {"call": "ui.view", "params": {"view": "top"}},
++  {"start": "inspect.interference"},
++  {"click": {"world": [10, 10, 10]}},
++  {"widget": "Compute"},
++  {"until": {"shown": "Interferes"}},
++  {"expect": {"shown": "Pairs checked", "not_shown": "no interference"}},
++  {"click": {"handle": "dialog:Check against"}},
++  {"click": {"handle": "dialog:Check against:dialog.against_each_other"}},
++  {"widget": "Compute again"},
++  {"until": {"shown": "Nothing was checked. Select a second part, or check against everything else."}},
++  {"expect": {"not_shown": "no interference"}},
++  {"click": {"handle": "dialog:Check against"}},
++  {"click": {"handle": "dialog:Check against:dialog.against_chosen"}},
++  {"expect": {"shown": "Select the parts to check against."}},
++  {"click": {"world": [65, 5, 10]}},
++  {"expect": {"not_shown": "Select the parts to check against."}},
++  {"click": {"handle": "dialog:Clearance"}},
++  {"key": "a", "cmd": true},
++  {"text": "0.5"},
++  {"widget": "Compute again"},
++  {"until": {"shown": "Too close"}},
++  {"expect": {"not_shown": "Interferes", "errors": 0}}
++]
+diff --git a/docs/book/src/guide/assemblies.md b/docs/book/src/guide/assemblies.md
+index 703340cf3d..a7107a37c3 100644
+--- a/docs/book/src/guide/assemblies.md
++++ b/docs/book/src/guide/assemblies.md
+@@ -419,7 +419,16 @@ decision, and so does each copy of a part. A body that is suppressed or whose fe
+ check of other bodies or with a smaller clearance, or one that could not finish never makes a pair
+ `fixed`. `assembly.clash_review.list` lists every decision.
+ 
+-In the Interference window, **Copy as CSV** under the results puts the overlapping, too close and
++In the Interference window, **Check against** says what the selected parts are checked against:
++**Everything else** (as it opens), **Chosen parts** (pick them in the second box; only pairs with one
++part from each group are checked) or **Each other**. With nothing selected, every body is checked.
++**Skip pairs in** leaves out pairs inside one component or one occurrence, and **Leave out screws in
++their thread** a screw in the tapped hole of its own thread. The window says how many pairs it checked
++and how many it left out for each reason, so an empty list is not misread. It sends
++`inspect.clearance`, which measures 200 000 pairs at most in one call: beyond that the window says so,
++and smaller groups help. **Cancel** stops the check, and the window then says **Stopped**.
++
++**Copy as CSV** under the results puts the overlapping, too close and
+ unchecked pairs on the clipboard, with volume, distance and location in millimetres.
+ 
+ Mesh bodies (STL, 3MF and OBJ imports) are not checked by either command: each is listed in
