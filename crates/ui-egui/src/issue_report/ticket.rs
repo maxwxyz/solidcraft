@@ -150,7 +150,7 @@ fn start_kernel_case(session: &solidcraft_engine::Session, failing: Option<&payl
     let scratch = session.scratch_until(stop.clone());
     let within = stop.clone();
     let work = move || within.within(|| solidcraft_engine::kernel_case::rebuild(&scratch, &command, &params, crate::help::commit()));
-    match crate::starting::Worker::spawn("report-kernel-case", ctx.clone(), work) {
+    match crate::starting::Worker::spawn_for_kernel("report-kernel-case", ctx.clone(), work) {
         Ok(worker) => KernelCaseBuild::Building { worker, stop },
         Err(e) => {
             log::warn!(target: "report", "no thread to build the kernel case on: {e}");

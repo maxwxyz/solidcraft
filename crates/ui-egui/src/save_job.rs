@@ -983,6 +983,47 @@ pub(crate) fn say_unlanded(app: &mut SolveApp, refused: Option<String>) {
     }
 }
 
+/// Write each design of Save All to its file. One asked to stop is not written, and neither are the
+/// ones after it.
+#[cfg(not(target_arch = "wasm32"))]
+fn save_each(
+    targets: Vec<SaveAllTarget>,
+    params: &Value,
+    preferred: u8,
+    progress: &std::sync::Arc<solidcraft_engine::doc::progress::Progress>,
+) -> Vec<SaveAllOutcome> {
+    let mut outcomes = Vec::with_capacity(targets.len());
+    for mut target in targets {
+        progress.next_save();
+        if progress.is_cancelled() {
+            outcomes.push(SaveAllOutcome {
+                uid: target.uid,
+                document_id: target.document_id,
+                previous_path: target.previous_path,
+                name: target.name,
+                copy: target.copy,
+                result: Err("save cancelled".into()),
+                cancelled: true,
+            });
+            continue;
+        }
+        let mut each = params.clone();
+        window_defaults(&mut each, &target.copy, preferred);
+        let r = solidcraft_engine::doc::progress::watch(progress.clone(), || target.copy.execute("file.save", &each));
+        let cancelled = matches!(&r, Err(solidcraft_engine::EngineError::Cancelled(_)));
+        outcomes.push(SaveAllOutcome {
+            uid: target.uid,
+            document_id: target.document_id,
+            previous_path: target.previous_path,
+            name: target.name,
+            copy: target.copy,
+            result: r.map_err(|e| e.to_string()),
+            cancelled,
+        });
+    }
+    outcomes
+}
+
 /// Save every open tab (active + background) that has unsaved changes and a writable file path,
 /// without opening Save As prompts for untitled tabs or overwriting read-only or conflicting files.
 /// Returns true while asynchronous writes are under way.
@@ -1011,51 +1052,20 @@ pub fn start_all(app: &mut SolveApp) -> bool {
     {
         let (tx, rx) = std::sync::mpsc::channel();
         let progress = std::sync::Arc::new(solidcraft_engine::doc::progress::Progress::default());
-        let watching = progress.clone();
-        let given = params.clone();
-        let job = solidcraft_engine::kernel::kernel_thread("save").spawn(move || {
-            let mut outcomes = Vec::with_capacity(targets.len());
-            for mut target in targets {
-                watching.next_save();
-                if watching.is_cancelled() {
-                    outcomes.push(SaveAllOutcome {
-                        uid: target.uid,
-                        document_id: target.document_id,
-                        previous_path: target.previous_path,
-                        name: target.name,
-                        copy: target.copy,
-                        result: Err("save cancelled".into()),
-                        cancelled: true,
-                    });
-                    continue;
-                }
-                let mut each = given.clone();
-                window_defaults(&mut each, &target.copy, preferred);
-                let r = solidcraft_engine::doc::progress::watch(watching.clone(), || target.copy.execute("file.save", &each));
-                let cancelled = matches!(&r, Err(solidcraft_engine::EngineError::Cancelled(_)));
-                outcomes.push(SaveAllOutcome {
-                    uid: target.uid,
-                    document_id: target.document_id,
-                    previous_path: target.previous_path,
-                    name: target.name,
-                    copy: target.copy,
-                    result: r.map_err(|e| e.to_string()),
-                    cancelled,
-                });
-            }
-            let _ = tx.send(outcomes);
+        let job = (targets, params.clone(), progress.clone(), tx);
+        let started = crate::worker::spawn_job("save", job, move |(targets, params, progress, tx)| {
+            let _ = tx.send(save_each(targets, &params, preferred, &progress));
         });
-        if job.is_ok() {
-            app.saving = Some(Saving {
-                command: "file.save_all",
-                done: SaveDone::All { done: rx, skipped, unlanded },
-                progress,
-                request: None,
-                save_as: None,
-            });
-            return true;
+        if let Err(((targets, params, progress, _), _)) = started {
+            // No thread: saved here, as a Save of one design is.
+            let outcomes = save_each(targets, &params, preferred, &progress);
+            finish_save_all(app, outcomes, skipped);
+            say_unlanded(app, unlanded);
+            return false;
         }
-        false
+        app.saving =
+            Some(Saving { command: "file.save_all", done: SaveDone::All { done: rx, skipped, unlanded }, progress, request: None, save_as: None });
+        true
     }
     #[cfg(target_arch = "wasm32")]
     {
@@ -2210,6 +2220,34 @@ mod tests {
         let (status, _, is_error) = h.app.status.as_ref().expect("status set");
         assert!(!is_error);
         assert!(status.contains("3"), "{status}");
+    }
+
+    /// Without a thread to save on, Save All saves here instead of leaving every design unsaved (#44949).
+    #[test]
+    fn save_all_without_a_thread_saves_the_designs_at_once() {
+        let mut h = crate::scenario::Harness::new();
+        h.app.home.open = false;
+        let paths = ["tab_a.sc", "tab_b.sc"].map(|name| h.dir.join(name));
+        for (i, path) in paths.iter().enumerate() {
+            if i > 0 {
+                crate::documents::new_tab(&mut h.app);
+            }
+            h.app.run("solid.box", json!({"length": 10, "width": 10, "height": 10})).unwrap();
+            h.app.run("file.save_as", json!({"path": path.to_string_lossy()})).unwrap();
+            h.app.run("solid.sphere", json!({"diameter": 4})).unwrap();
+            assert!(h.app.session.is_dirty());
+        }
+
+        assert!(!crate::worker::refused(|| super::start_all(&mut h.app)), "nothing is under way");
+        assert!(h.app.saving.is_none());
+        let sessions = crate::documents::open_sessions(&h.app);
+        for (session, path) in sessions.iter().zip(&paths) {
+            assert!(!session.is_dirty(), "{} is saved", path.display());
+            assert_eq!(solidcraft_engine::io::read_design(&std::fs::read(path).unwrap()).unwrap().features.len(), 2);
+        }
+        assert_eq!(sessions.len(), 2);
+        let (status, _, is_error) = h.app.status.clone().expect("it says what it saved");
+        assert!(!is_error && status.contains('2'), "{status}");
     }
 
     #[test]

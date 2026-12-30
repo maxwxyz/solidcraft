@@ -404,23 +404,23 @@ impl Placement {
             if changed {
                 self.preview = None;
                 let (tx, rx) = std::sync::mpsc::channel();
-                if self.starter.wait().is_none() {
+                // The start says whether it runs, not a second look at the wait, which may end meanwhile.
+                let started = self.starter.wait().is_none() && {
                     let job = (app.session.scratch(), key.1.clone(), ctx.clone());
                     let started = self.starter.start("drawing placement preview", job, move |(session, request, repaint)| {
                         let preview = snapshot_marks(session, &request);
                         let _ = tx.send(preview);
                         repaint.request_repaint();
                     });
-                    if started.is_ok() {
-                        self.worker = Some(rx);
-                    }
-                }
-                if let Some(wait) = self.starter.wait() {
-                    // Not started: nothing is shown for any key, so the next try is for what is asked then.
+                    started.is_ok()
+                };
+                if !started {
+                    // Nothing is shown for any key, so the next try is for what is asked then.
                     self.key = None;
-                    ctx.request_repaint_after(wait);
+                    ctx.request_repaint_after(self.starter.wait().unwrap_or_default());
                     return;
                 }
+                self.worker = Some(rx);
             }
         }
         #[cfg(target_arch = "wasm32")]
