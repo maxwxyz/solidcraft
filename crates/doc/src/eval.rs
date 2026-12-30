@@ -13866,7 +13866,13 @@ impl Model {
         if let Some(e) = param_names(f).into_iter().find_map(|n| perr.get(&n).map(|e| format!("parameter `{n}`: {e}"))) {
             return Some(Err(DocError::Invalid(e)));
         }
-        Some(surface::offset_marks(doc, &vals, &st, f))
+        // its faces where their names find them, as the feature itself is built
+        let merged = merged_pieces_resolved(doc, &st, f);
+        let f = merged.as_ref().unwrap_or(f);
+        Some(with_named_face_points(doc, &vals, &st, f).and_then(|named| {
+            let f = named.as_ref().map_or(f, |(f, _)| f);
+            surface::offset_marks(doc, &vals, &st, f)
+        }))
     }
 
     /// Where Combine `id`'s placement moves its first tool's copy, as a transform of that tool

@@ -1540,18 +1540,29 @@ pub fn straight_direction(doc: &Document, vals: &BTreeMap<String, Value>, st: &M
     straight_line(doc, vals, st, g).map(|(_, d)| d)
 }
 
-/// The curve of the edge `g` picks ([`kernel::edge_guide`]) where that edge is not straight;
-/// `None` for a straight one, for any other reference and for an edge that is not found, which
-/// [`straight_direction`] reads or refuses.
-pub(crate) fn curved_edge(st: &ModelState, g: &GeoRef) -> Result<Option<Vec<Vec<[f64; 4]>>>> {
-    let GeoRef::Edge { at, name } = g else { return Ok(None) };
-    match supporting_edge(st, *at, name) {
-        Ok((b, i)) if kernel::datum::edge_line(&b.body, i).is_err() => {}
-        _ => return Ok(None),
+/// How the edge picked at `at` with `name` runs ([`edge_way`]).
+pub(crate) enum EdgeWay {
+    /// Straight: its direction, pointed as [`canonical_dir`] points one.
+    Straight(Vec3),
+    /// Curved: its curve ([`kernel::edge_guide`]).
+    Along(Vec<Vec<[f64; 4]>>),
+}
+
+/// How the edge itself runs that is picked at `at` with `name`: its own curve and ends, never the
+/// rim it meets there or another piece of its line. One that is not found any more, whose line an
+/// edge still lies on, runs as that line ([`straight_direction`]).
+pub(crate) fn edge_way(st: &ModelState, at: Vec3, name: &Option<String>) -> Result<EdgeWay> {
+    let line = |b: &ModelBody, i: usize| kernel::datum::edge_line(&b.body, i).map(|(_, d)| d).ok().and_then(crate::unit_direction);
+    match edge_pick(st, at, name) {
+        Ok((b, i, _)) => match line(b, i) {
+            Some(d) => Ok(EdgeWay::Straight(canonical_dir(d))),
+            None => Ok(EdgeWay::Along(kernel::edge_guide(&b.body, i)?)),
+        },
+        Err(gone) => {
+            let supported = supporting_edge(st, at, name).ok().and_then(|(b, i)| line(b, i));
+            supported.map(|d| EdgeWay::Straight(canonical_dir(d))).ok_or(gone)
+        }
     }
-    // the edge itself, whose own ends count, not another piece of its curve
-    let (b, i, _) = edge_pick(st, *at, name)?;
-    Ok(Some(kernel::edge_guide(&b.body, i)?))
 }
 
 /// [`straight_direction`], with a point on the line.

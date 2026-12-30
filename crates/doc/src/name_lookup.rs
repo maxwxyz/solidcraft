@@ -5966,6 +5966,39 @@ mod tests {
         assert_eq!(Some(hit.point), solidcraft_kernel::edge_middle(&body.body, i).unwrap());
     }
 
+    /// A distance that changes along a cylinder's straight seam runs along it, also where the pick is
+    /// the seam's end on the rim (#40206): an axis picked there is the rim's.
+    #[test]
+    fn a_seam_picked_at_its_end_runs_straight_and_the_rim_there_round() {
+        use crate::construct::{EdgeWay, GeoRef, edge_way, straight_direction};
+        use crate::{Document, Model, dir_expr, point_expr};
+        let mut doc = Document::default();
+        let can = FeatureKind::Cylinder {
+            base: point_expr(Vec3::ZERO),
+            axis: dir_expr(Vec3::Z),
+            radius: "10".into(),
+            height: "30".into(),
+            operation: Operation::NewBody,
+            references: Vec::new(),
+        };
+        doc.add_feature(can, None).unwrap();
+        let mut model = Model::new();
+        model.evaluate(&doc);
+        let st = model.state();
+        let body = &st.bodies[0];
+        let topology = body.body.topology();
+        let seam = (0..topology.edge_count()).find(|&i| topology.edge_faces(i).len() == 1).unwrap();
+        let rim = (0..topology.edge_count()).find(|&i| topology.edge_faces(i).len() == 2).unwrap();
+        let names = edge_name_index(body);
+        let end = *body.body.edge_polylines(0.1).unwrap()[seam].last().unwrap();
+        let seam = (end, Some(names.names[seam].clone()));
+        assert!(matches!(edge_way(&st, seam.0, &seam.1), Ok(EdgeWay::Straight(d)) if (d - Vec3::Z).len() < 1e-9), "{seam:?}");
+        assert!(matches!(edge_way(&st, end, &Some(names.names[rim].clone())), Ok(EdgeWay::Along(_))));
+        // the rim's own line would be asked for: the axis of a round edge
+        let picked = GeoRef::Edge { at: seam.0, name: seam.1 };
+        assert!(straight_direction(&doc, &Default::default(), &st, &picked).is_err());
+    }
+
     #[test]
     fn a_numbered_edge_keeps_its_pick_when_the_exact_distance_query_fails() {
         use solidcraft_kernel::api::{BackendError, BackendId, Exported, HeldBody, HeldMesh, HeldTopology, topology::of_record};

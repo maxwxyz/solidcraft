@@ -88,6 +88,37 @@ fn a_copied_offset_that_changes_along_a_line_follows_the_copied_line() {
     near(got(&mut s, copied), area(40.0));
 }
 
+/// An offset whose distance changes along a sketch line of another component (#40206): a copy in the
+/// design goes on along that line and says so. It is not pasted into another design, which can have a
+/// sketch of the same number that is another one, and says what it uses.
+#[test]
+fn a_changing_offset_along_a_sketch_outside_the_component_says_so() {
+    let way = |s: &mut Session, end: [i32; 2]| {
+        run(s, "sketch.create", json!({"plane":"XY","name":"Way"}));
+        run(s, "sketch.line", json!({"points":[[0,0],end],"ids":["way"]}));
+        run(s, "sketch.finish", json!({}));
+    };
+    let mut source = Session::default();
+    way(&mut source, [40, 0]);
+    let part = component(&mut source, "Part");
+    let occurrence = source.doc.occurrence_of(part).unwrap().id;
+    run(&mut source, "solid.box", json!({"length":40,"width":20,"height":10,"corner":[0,0,0],"body_name":"Block"}));
+    let distance = json!({"along":{"sketch":"Way","curve":"way"},"at":[[0,2],[1,4]]});
+    run(&mut source, "surface.offset", json!({"body":"Block","faces":[[20,10,10]],"distance":distance,"name":"Off"}));
+    let copied = copy(&mut source, part);
+    let said = copied["notices"].to_string();
+    assert!(said.contains("Off retains an external sketch reference to 1"), "{said}");
+    let mut target = Session {
+        foreign_copy: Some(std::sync::Arc::new(crate::ForeignCopy::of(&source, Vec::new(), vec![vec![occurrence]]).unwrap())),
+        ..Session::default()
+    };
+    way(&mut target, [0, 20]);
+    let before = target.doc.to_json();
+    let said = target.execute("component.paste_from_design", &json!({"translate":[0,80,0]})).unwrap_err().to_string();
+    assert!(said.contains("Off uses a sketch reference to 1"), "{said}");
+    assert_eq!(target.doc.to_json(), before);
+}
+
 #[test]
 fn nested_definition_dag_and_histories_are_independent() {
     let mut s = Session::default();

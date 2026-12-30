@@ -517,11 +517,27 @@ fn sizes_it_had(kind: &FeatureKind) -> String {
 ///
 /// A varying thickness always is: its sheets are told by the ids of the features that made them,
 /// every design counts those from 1, and nothing says which design they are of. An offset's changing
-/// distance goes with any faces, so it is kept while its first distance is the one it was saved with.
-pub fn settle_recorded(feature: &mut Feature, saved_with: SavedWith) -> Option<String> {
+/// distance goes with any faces, so it is kept while its first distance is the one it was saved with
+/// and its lengths read in the units of `design`, which it goes into, as in those it was saved in;
+/// `brought` are the parameters that come with it.
+pub fn settle_recorded(feature: &mut Feature, saved_with: SavedWith, design: &Document, brought: &[crate::Param]) -> Option<String> {
     if let FeatureKind::SurfaceOffset { changing: Some(_), .. } = &feature.kind {
+        let saved = saved_with.inputs.clone().filter(|saved| saved.units != design.units);
         put_note(&mut feature.kind, saved_with);
-        return settle_one(feature, &[]);
+        let dropped = settle_one(feature, &[]);
+        let Some(saved) = saved.filter(|_| dropped.is_none()) else { return dropped };
+        let mut into = design.clone();
+        into.params.retain(|own| brought.iter().all(|p| p.name != own.name));
+        into.params.extend(brought.iter().cloned());
+        into.features.push(feature.clone());
+        let last = into.features.len() - 1;
+        let otherwise = !read_otherwise(&into, &[(last, saved.clone())]).is_empty();
+        return otherwise.then(|| {
+            let why = format!("saved in {}, whose lengths read otherwise in {}", saved.units, design.units);
+            let sizes = sizes_it_had(&feature.kind);
+            take(&mut feature.kind, true);
+            format!("{why}: {sizes} are dropped, and it is offset by its first distance everywhere; give them again with surface.offset")
+        });
     }
     let FeatureKind::Thicken { thickness, varying: Some(_), distances_saved_with, .. } = &mut feature.kind else { return None };
     let everywhere = shown(thickness);

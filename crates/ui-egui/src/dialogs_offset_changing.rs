@@ -80,7 +80,7 @@ fn distances(app: &SolveApp, host: &mut impl ToolBody, start: &mut String, extra
             heading,
             "ui.offset_between_distance",
             vec![
-                Field::numeric(position_id, Numeric::Number("Position", position, 0.01..=0.99, 0.01, "")).with_help(tr!("ui.offset_position_tip")),
+                Field::numeric(position_id, Numeric::Number("Position", position, 0.0..=1.0, 0.01, "")).with_help(tr!("ui.offset_position_tip")),
                 Field::expr(distance_id, "Distance", value, ""),
             ],
             solidcraft_ui_intent::form::CardDelete { tooltip: solidcraft_ui_text::tr_label("Remove this point"), target, clicked },
@@ -98,14 +98,22 @@ fn distances(app: &SolveApp, host: &mut impl ToolBody, start: &mut String, extra
         ids.remove(i);
     }
     if add {
-        let last = between.iter().map(|(at, _)| *at).fold(0.0, f64::max);
-        between.push((((last + 1.0) * 0.5).min(0.99), start.clone()));
+        between.push((free_position(&between), start.clone()));
         ids.push(Default::default());
     }
     extra.insert(END.into(), json!(end));
     extra.insert("mid".into(), json!(between));
     extra.insert("smooth".into(), json!(smooth));
     enter
+}
+
+/// The middle of the widest stretch between the start, the positions of `between` and the end; of
+/// two as wide, the one farther on.
+fn free_position(between: &[(f64, String)]) -> f64 {
+    let mut at: Vec<f64> = [0.0, 1.0].into_iter().chain(between.iter().map(|(at, _)| *at)).collect();
+    at.sort_by(f64::total_cmp);
+    let stretches = at.iter().zip(at.iter().skip(1));
+    stretches.max_by(|(a, b), (c, d)| (*b - *a).total_cmp(&(*d - *c))).map_or(0.5, |(a, b)| (a + b) * 0.5)
 }
 
 /// The distances of a changing one at their places in the view (#40206), while its dialog previews
@@ -129,7 +137,7 @@ pub(crate) fn show_marks(app: &SolveApp, painter: &egui::Painter, proj: &crate::
 }
 
 /// The command's `distance`, `start` being the dialog's one distance; `Err` while it lacks a
-/// direction.
+/// direction, or two distances are at one position.
 pub(crate) fn distance(app: &SolveApp, start: &str, inputs: &[SelInput], extra: &Map<String, Value>) -> Result<Value, String> {
     if !changes(extra) {
         return Ok(json!(start));
@@ -142,6 +150,13 @@ pub(crate) fn distance(app: &SolveApp, start: &str, inputs: &[SelInput], extra: 
     };
     let mut between = mid_points(extra);
     between.sort_by(|(a, _), (b, _)| a.total_cmp(b));
+    let mut before = 0.0;
+    for (at, _) in &between {
+        if *at <= before || *at >= 1.0 {
+            return Err(tr!("ui.offset_position_apart").to_string());
+        }
+        before = *at;
+    }
     let end = extra.get(END).cloned().unwrap_or_else(|| json!(length_default(&app.session, "4")));
     let at: Vec<Value> = std::iter::once(json!([0, start])).chain(between.iter().map(|at| json!(at))).chain([json!([1, end])]).collect();
     let smooth = !between.is_empty() && extra.get("smooth").and_then(Value::as_bool).unwrap_or(false);

@@ -5998,6 +5998,36 @@ fn offset_surface_dialog_takes_a_distance_that_changes() {
     assert!((area - 800.0).abs() < 1e-6, "{area}");
 }
 
+/// Offset Surface's dialog shown for an edit leaves positions near the ends as they were saved, and
+/// adds each further distance at a position of its own, as many as it takes (#40206). At the end
+/// or at another's position one is refused, saying why.
+#[test]
+fn offset_surface_dialog_keeps_positions_and_adds_free_ones() {
+    let mut h = crate::scenario::Harness::new();
+    h.app.run("solid.box", json!({"length": 40, "width": 20, "height": 10, "corner": [0, 0, 0]})).unwrap();
+    let at = json!([[0, "2 mm"], [0.005, "2.1 mm"], [0.995, "3.9 mm"], [1, "4 mm"]]);
+    h.app.run("surface.offset", json!({"faces": [[20, 10, 10]], "distance": {"along": [1, 0, 0], "at": at}})).unwrap();
+    let fid = h.app.session.doc.features.last().unwrap().id;
+    h.app.dialog = crate::dialogs::for_feature(&h.app, fid, None);
+    h.frames(3);
+    let sent = |h: &crate::scenario::Harness| {
+        apply_commands(&h.app, h.app.dialog.as_ref().unwrap()).map(|mut c| c.remove(0).1["params"]["distance"]["at"].take())
+    };
+    assert_eq!(sent(&h).unwrap(), at, "shown and not touched");
+    for count in 3..=20 {
+        h.step(&json!({"widget": "Add distance"})).unwrap();
+        h.frames(2);
+        let sent = sent(&h).unwrap();
+        let positions: Vec<f64> = sent.as_array().unwrap().iter().map(|e| e[0].as_f64().unwrap()).collect();
+        assert_eq!(positions.len(), count + 2, "{positions:?}");
+        assert!(positions.windows(2).all(|w| w[0] < w[1]), "{positions:?}");
+    }
+    for mid in [json!([[0.5, "3 mm"], [0.5, "4 mm"]]), json!([[0, "3 mm"]]), json!([[1.0, "3 mm"]])] {
+        h.app.dialog.as_mut().unwrap().extra.insert("mid".into(), mid);
+        assert!(sent(&h).unwrap_err().contains("a position of its own"));
+    }
+}
+
 /// Offset Surface's changing distance along a round edge (#40206): the dialog takes it as it takes
 /// a straight one, and an edit has it picked again. The side of a block 40 × 20 × 10 with its
 /// front corner rounded by 5, moved out by 2 where the round's top edge starts to 4 where it ends:

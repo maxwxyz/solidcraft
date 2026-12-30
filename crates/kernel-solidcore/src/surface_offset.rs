@@ -121,7 +121,7 @@ fn course_of(
     stations: Stations,
 ) -> Result<Course> {
     let what = "offset: how far the faces reach";
-    match path {
+    let course = match path {
         OffsetPath::Direction(direction) => ops.distance_over(order, picked, (*direction).into(), stations).map_err(|e| match e {
             solidcore_ops::Error::Argument => {
                 KernelError::Invalid("the picked faces have no length along the direction the distance changes in".into())
@@ -132,6 +132,14 @@ fn course_of(
             let course = ops.distance_by(order, picked, spans, stations).map_err(|e| crate::body::ops_failure(what, e))?;
             course.map_err(|why| KernelError::Invalid(no_guide(why)))
         }
+    }?;
+    let tolerance = ops.tolerance().map_err(|e| crate::body::ops_failure(what, e))?;
+    match course.sudden(tolerance) {
+        Some(index) => Err(KernelError::Invalid(format!(
+            "value {} of the changing distance is too near the one before it for so large a change; move its position away, or give it a nearer distance",
+            index.saturating_add(1)
+        ))),
+        None => Ok(course),
     }
 }
 
@@ -905,7 +913,7 @@ mod tests {
             }
             found += 1;
             for [x, y, z] in starts {
-                let off = ((x * x + y * y).sqrt() - 10.0).abs().max((y * y + (z - 15.0) * (z - 15.0)).sqrt() - 4.0);
+                let off = ((x * x + y * y).sqrt() - 10.0).abs().max(((y * y + (z - 15.0) * (z - 15.0)).sqrt() - 4.0).abs());
                 assert!(off < 1e-4, "{off} at {x} {y} {z}");
             }
         }

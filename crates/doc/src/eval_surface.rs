@@ -1788,11 +1788,11 @@ pub(super) fn eval(
             let corners = corners.unwrap_or(kernel::OffsetCorners::Apart);
             let placed = body.as_ref().filter(|_| *picks_on_bodies).map(|b| source_shown(doc, st, f, b)).transpose()?;
             let faces: Vec<Vec3> = crate::plain(faces).into_iter().map(|p| where_shown(placed.as_ref(), p)).collect();
-            let (made, said) = from_shown(doc, st, f, *shown_pick, |st| {
-                let (mb, picked) = offset_faces_picked(st, body, &faces, *chain)?;
+            let (made, said) = from_shown(doc, st, f, *shown_pick, |shown| {
+                let (mb, picked) = offset_faces_picked(shown, body, &faces, *chain)?;
                 // The same distance everywhere, as expressions can come to, is the one it is.
                 if let Some(changing) = changing.as_ref().filter(|_| then.iter().any(|[_, next]| *next != d)) {
-                    let along = offset_path(doc, vals, st, f.component, &changing.along)?;
+                    let along = offset_path(doc, vals, [st, shown], f.component, &changing.along)?;
                     let at = std::iter::once([0.0, d]).chain(then).collect();
                     let along = kernel::OffsetAlong { along, at, smooth: changing.smooth };
                     let (moved, kept_apart, seams) = kernel::offset_surface_along(&mb.body, &picked, &along, tol, corners)?;
@@ -4924,20 +4924,21 @@ pub(super) fn offset_marks(doc: &Document, vals: &BTreeMap<String, Value>, st: &
     }
     let placed = body.as_ref().filter(|_| *picks_on_bodies).map(|b| source_shown(doc, st, f, b)).transpose()?;
     let faces: Vec<Vec3> = crate::plain(faces).into_iter().map(|p| where_shown(placed.as_ref(), p)).collect();
-    from_shown(doc, st, f, *shown_pick, |st| {
-        let (mb, picked) = offset_faces_picked(st, body, &faces, *chain)?;
-        let along = offset_path(doc, vals, st, f.component, &changing.along)?;
+    from_shown(doc, st, f, *shown_pick, |shown| {
+        let (mb, picked) = offset_faces_picked(shown, body, &faces, *chain)?;
+        let along = offset_path(doc, vals, [st, shown], f.component, &changing.along)?;
         let Some(near) = faces.first() else { return Ok(Vec::new()) };
         Ok(kernel::offset_marks(&mb.body, &picked, &kernel::OffsetAlong { along, at, smooth: changing.smooth }, *near)?)
     })
 }
 
 /// What Surface Offset's distance changes along (#40206): a direction in the frame of `component`,
-/// or a curved edge.
+/// or a curved edge. An edge is one of the model `shown`, which the faces are picked in; anything
+/// else is read from `st`, the model as its components have it, and brought into the frame here.
 fn offset_path(
     doc: &Document,
     vals: &BTreeMap<String, Value>,
-    st: &ModelState,
+    [st, shown]: [&ModelState; 2],
     component: u64,
     along: &crate::RibGrowth,
 ) -> Result<kernel::OffsetPath> {
@@ -4945,14 +4946,14 @@ fn offset_path(
         crate::RibGrowth::Vector { dir } => {
             crate::unit_direction(dir.0).ok_or_else(|| DocError::Invalid("the direction the offset distance changes in must be nonzero".into()))
         }
-        crate::RibGrowth::Reference { line } => {
-            let curved = crate::construct::curved_edge(st, &line.0)
-                .map_err(|e| DocError::Invalid(format!("reselect the edge the offset distance changes along: {e}")))?;
-            if let Some(spans) = curved {
-                return Ok(kernel::OffsetPath::Edge(spans));
-            }
-            super::more::line_direction(doc, vals, st, component, line, "offset distance")
-        }
+        crate::RibGrowth::Reference { line } => match &line.0 {
+            crate::construct::GeoRef::Edge { at, name } => match crate::construct::edge_way(shown, *at, name) {
+                Ok(crate::construct::EdgeWay::Along(spans)) => return Ok(kernel::OffsetPath::Edge(spans)),
+                Ok(crate::construct::EdgeWay::Straight(dir)) => Ok(dir),
+                Err(e) => Err(DocError::Invalid(format!("reselect the edge the offset distance changes along: {e}"))),
+            },
+            _ => super::more::line_direction(doc, vals, st, component, line, "offset distance"),
+        },
     };
     direction.map(kernel::OffsetPath::Direction)
 }

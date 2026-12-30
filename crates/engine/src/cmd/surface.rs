@@ -115,7 +115,7 @@ pub static COMMANDS: &[CommandSpec] = &[
         .icon("surface_offset")
         .contract(&OFFSET_CONTRACT)
         .output(output_schema_for::<FeatureResult>)
-        .params(concat!("faces: [[x,y,z]] (points on the faces); body?; distance: expr (signed, along the faces' normals; 0 copies the faces) | {along: [x,y,z] (a direction)|{edge: [x,y,z]} (a straight edge's direction, or a curved edge the distance follows)|{sketch, curve} (a line)|{axis: name}, at: [[position, expr]…] (2…64 distances: position 0 is where the picked faces begin along the direction, 1 where they end; along a curved edge a point's position is that of the edge's point nearest it, as a share of the edge's length, and past the edge's ends the distance stays as it is there; a closed edge takes the same distance first and last; the first at 0, the last at 1), smooth?: bool (default false: the distance changes evenly from each to the next; true: smoothly through three or more)} (a distance that changes: each point moves along its normal by the distance at its position. A flat face stays flat, a cylinder or cone along whose axis it changes becomes a cone, each exactly, any other face a spline within the body's tolerance. Faces that meet smoothly stay joined, and a warning gives the angle where they then meet at one; across a sharp edge they come apart, with a warning. Refused with the place where the surface would fold over or pass through itself, and where a face has a point with no one nearest point on the curved edge); chain?: bool (each pick's whole smooth chain of faces); tolerance?: expr (how far apart the offsets of two neighbouring faces may lie along their shared edge and still be joined into one edge, default 0.01 mm; it does not change any face's shape; faces across a sharp edge are joined exactly, without it); corners?: extended|apart (default extended: picked faces that turn sharply across an edge they share move as one sheet, each extended until the offsets meet or trimmed where they cross; faces it cannot join (facing different ways, three on one edge, a face left with nothing) move apart, with a warning naming them; apart: each face moves on its own and they come apart there, as features saved before it build). By one distance every face moves to its exact offset, none is fitted: a sphere stays a sphere, a spline face keeps its exact offset surface, and an offset that would fold a face over is refused. A new surface body; stays_surface?: bool (default true: a result whose shells close stays a surface body, which Stitch makes a solid; false: it becomes a solid, as features saved before it keep)", feature_common_doc!())),
+        .params(concat!("faces: [[x,y,z]] (points on the faces); body?; distance: expr (signed, along the faces' normals; 0 copies the faces) | {along: [x,y,z] (a direction)|{edge: [x,y,z]} (a straight edge's direction, or a curved edge the distance follows)|{sketch, curve} (a line)|{axis: name}, at: [[position, expr]…] (2…64 distances: position 0 is where the picked faces begin along the direction, 1 where they end; along a curved edge a point's position is that of the edge's point nearest it, as a share of the edge's length, and past the edge's ends the distance stays as it is there; a closed edge takes the same distance first and last; the first at 0, the last at 1), smooth?: bool (default false: the distance changes evenly from each to the next; true: smoothly through three or more)} (a distance that changes: each point moves along its normal by the distance at its position. Where it changes evenly along a direction, a flat face stays flat and a cylinder or cone along whose axis it changes becomes a cone, each exactly; any other face, and every face whose distance changes smoothly or along a curved edge, becomes a spline within the body's tolerance. Faces that meet smoothly stay joined, and a warning gives the angle where they then meet at one; across a sharp edge they come apart, with a warning. Refused with the place where the surface would fold over or pass through itself, and where a face has a point with no one nearest point on the curved edge); chain?: bool (each pick's whole smooth chain of faces); tolerance?: expr (how far apart the offsets of two neighbouring faces may lie along their shared edge and still be joined into one edge, default 0.01 mm; it does not change any face's shape; faces across a sharp edge are joined exactly, without it); corners?: extended|apart (default extended: picked faces that turn sharply across an edge they share move as one sheet, each extended until the offsets meet or trimmed where they cross; faces it cannot join (facing different ways, three on one edge, a face left with nothing) move apart, with a warning naming them; apart: each face moves on its own and they come apart there, as features saved before it build). By one distance every face moves to its exact offset, none is fitted: a sphere stays a sphere, a spline face keeps its exact offset surface, and an offset that would fold a face over is refused. A new surface body; stays_surface?: bool (default true: a result whose shells close stays a surface body, which Stitch makes a solid; false: it becomes a solid, as features saved before it keep)", feature_common_doc!())),
     CommandSpec::new("surface.midsurface", "Midsurface", crate::checked!("surface.midsurface", midsurface)).begins_edit()
         .at("SURFACE", "CREATE")
         .icon("surface_midsurface")
@@ -11403,6 +11403,63 @@ mod tests {
         }
     }
 
+    /// A sketch line gives the direction where it is shown (#40206), whichever of the root and a
+    /// part, moved and turned a quarter about z, has the sketch and which the offset: the line runs
+    /// along the block's 40 long side, 20 √(40² + 2²). Turned twice it would run along the 20
+    /// long one.
+    #[cfg(feature = "solidcore")]
+    #[test]
+    fn an_offset_distance_that_changes_along_a_line_of_another_component() {
+        let mut s = Session::default();
+        run(&mut s, "component.create", json!({"name": "Part", "grounded": false}));
+        run(&mut s, "solid.box", json!({"length": 40, "width": 20, "height": 10, "corner": [0, 0, 0], "body_name": "Block"}));
+        let line = |s: &mut Session, name: &str, to: Value| {
+            run(s, "sketch.create", json!({"plane": "XY", "name": name}));
+            run(s, "sketch.line", json!({"points": [[0, 0], to]}));
+            run(s, "sketch.finish", json!({}));
+        };
+        line(&mut s, "Within", json!([10, 0]));
+        run(&mut s, "component.activate", json!({"component": "root"}));
+        let turn = json!({"occurrence": "Part:1", "space": "world", "axis": [0, 0, 1], "angle": "90 deg", "translate": [100, 0, 0]});
+        run(&mut s, "occurrence.move", turn);
+        line(&mut s, "Beside", json!([0, 10]));
+        let b = bbox(&s, "Block");
+        let middle = json!([(b.min.x + b.max.x) / 2.0, (b.min.y + b.max.y) / 2.0, b.max.z]);
+        for component in ["root", "Part"] {
+            run(&mut s, "component.activate", json!({"component": component}));
+            for sketch in ["Within", "Beside"] {
+                let name = format!("{sketch} from {component}");
+                let distance = json!({"along": {"sketch": sketch, "curve": "l1"}, "at": [[0, 2], [1, 4]]});
+                run(&mut s, "surface.offset", json!({"body": "Block", "faces": [middle], "distance": distance, "body_name": name}));
+                let (got, want) = (exact_area(&s, &name), 20.0 * 1604f64.sqrt());
+                assert!((got - want).abs() < 1e-6, "{name}: {got} for {want}");
+                // 2 where the line begins, which is at the block's end with the least y
+                let marks = s.model.offset_marks(&s.doc, s.doc.features.last().unwrap().id).unwrap().unwrap();
+                assert_eq!(marks.iter().map(|m| m.distance).collect::<Vec<_>>(), [2.0, 4.0], "{name}");
+                assert!((marks[0].at.dist(marks[1].at) - 40.0).abs() < 1e-3, "{name}: {marks:?}");
+            }
+        }
+    }
+
+    /// The marks of a changing distance are on the face the feature moves (#40206), which its name
+    /// finds: a block made 10 to 35 high has its top at 35, where the pick is 25 below.
+    #[cfg(feature = "solidcore")]
+    #[test]
+    fn an_offset_distance_that_changes_is_marked_on_its_named_face() {
+        let mut s = Session::default();
+        run(&mut s, "parameters.add", json!({"name": "high", "expression": "10 mm"}));
+        run(&mut s, "solid.box", json!({"length": 40, "width": 20, "height": "high", "corner": [0, 0, 0], "body_name": "Block"}));
+        let distance = json!({"along": [1, 0, 0], "at": [[0, 2], [1, 4]]});
+        run(&mut s, "surface.offset", json!({"body": "Block", "faces": [[20, 10, 10]], "distance": distance, "body_name": "Off"}));
+        let id = s.doc.features.last().unwrap().id;
+        for (high, moved) in [("10 mm", [12.0, 14.0]), ("35 mm", [37.0, 39.0])] {
+            run(&mut s, "parameters.change", json!({"name": "high", "expression": high}));
+            assert!((bbox(&s, "Off").max.z - moved[1]).abs() < 1e-9);
+            let marks = s.model.offset_marks(&s.doc, id).unwrap().unwrap();
+            assert!(marks.len() == 2 && marks.iter().zip(moved).all(|(m, z)| (m.moved.z - z).abs() < 1e-9), "{marks:?}");
+        }
+    }
+
     /// A changing distance that would fold a face over is refused with the place and leaves the design as it
     /// was (#40206), as one that can't be read is, with the parameters checked first or not.
     #[test]
@@ -11414,6 +11471,7 @@ mod tests {
             let before = s.doc.to_json();
             for (distance, says) in [
                 (json!({"along": [0, 0, 1], "at": [[0, -6], [1, -14]]}), "the face's radius of curvature on that side is 10 mm"),
+                (json!({"along": [0, 0, 1], "at": [[0, 1], [1e-9, 5], [1, 6]]}), "value 2 of the changing distance is too near the one before it"),
                 (json!({"along": [0, 0, 0], "at": [[0, 1], [1, 2]]}), "`distance.along`"),
                 (json!({"along": [0, 0, 1], "at": [[0, 1]]}), "`distance`: `at` must hold 2 to 64 distances"),
                 (json!({"along": [0, 0, 1], "at": [[0, 1], [1, "2 deg"]]}), "distance.at[1]"),

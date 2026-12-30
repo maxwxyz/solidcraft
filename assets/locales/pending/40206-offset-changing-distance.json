@@ -8,6 +8,7 @@
     "ui.offset_direction_pick": "Pick what the distance changes along: an axis, an edge or a sketch line",
     "ui.offset_distance_type": "Distance type",
     "ui.offset_end_distance": "End distance",
+    "ui.offset_position_apart": "Give each distance in between a position of its own, after 0 and before 1",
     "ui.offset_position_tip": "Position: 0 where the picked faces begin along the direction, 1 where they end. Along a curved edge: 0 at its start, 1 at its end",
     "ui.offset_smooth": "Smooth change",
     "ui.offset_start_distance": "Start distance"
@@ -21,6 +22,7 @@
     "ui.offset_direction_pick": "Wähle, woran entlang sich der Abstand ändert: eine Achse, eine Kante oder eine Skizzenlinie",
     "ui.offset_distance_type": "Abstandstyp",
     "ui.offset_end_distance": "Endabstand",
+    "ui.offset_position_apart": "Gib jedem Abstand dazwischen eine eigene Position, nach 0 und vor 1",
     "ui.offset_position_tip": "Position: 0, wo die gewählten Flächen entlang der Richtung beginnen, 1, wo sie enden. Entlang einer gekrümmten Kante: 0 an ihrem Anfang, 1 an ihrem Ende",
     "ui.offset_smooth": "Glatter Verlauf",
     "ui.offset_start_distance": "Startabstand"
@@ -34,6 +36,7 @@
     "ui.offset_direction_pick": "اختر ما تتغير المسافة على طوله: محورًا أو حافة أو خط رسم تخطيطي",
     "ui.offset_distance_type": "نوع المسافة",
     "ui.offset_end_distance": "مسافة النهاية",
+    "ui.offset_position_apart": "أعطِ كل مسافة بينية موضعًا خاصًا بها، بعد 0 وقبل 1",
     "ui.offset_position_tip": "الموضع: 0 حيث تبدأ الأوجه المحددة على طول الاتجاه، و1 حيث تنتهي. على طول حافة منحنية: 0 عند بدايتها و1 عند نهايتها",
     "ui.offset_smooth": "تغير سلس",
     "ui.offset_start_distance": "مسافة البداية"
@@ -47,6 +50,7 @@
     "ui.offset_direction_pick": "בחרו לאורך מה המרחק משתנה: ציר, קצה או קו סקיצה",
     "ui.offset_distance_type": "סוג מרחק",
     "ui.offset_end_distance": "מרחק בסוף",
+    "ui.offset_position_apart": "תן לכל מרחק ביניים מיקום משלו, אחרי 0 ולפני 1",
     "ui.offset_position_tip": "מיקום: 0 היכן שהפאות שנבחרו מתחילות לאורך הכיוון, 1 היכן שהן מסתיימות. לאורך קצה מעוקל: 0 בתחילתו, 1 בסופו",
     "ui.offset_smooth": "שינוי חלק",
     "ui.offset_start_distance": "מרחק בהתחלה"
@@ -60,6 +64,7 @@
     "ui.offset_direction_pick": "距離の変化が沿うものを選択してください: 軸、エッジ、またはスケッチ線",
     "ui.offset_distance_type": "距離タイプ",
     "ui.offset_end_distance": "終了距離",
+    "ui.offset_position_apart": "間の各距離に、0 より大きく 1 より小さい、それぞれ異なる位置を指定してください",
     "ui.offset_position_tip": "位置: 0 は方向に沿って選択した面の始まり、1 は終わり。曲線エッジに沿う場合: 0 はエッジの始点、1 は終点",
     "ui.offset_smooth": "滑らかに変化",
     "ui.offset_start_distance": "開始距離"
@@ -73,6 +78,7 @@
     "ui.offset_direction_pick": "거리가 따라 변할 대상을 선택하세요: 축, 모서리 또는 스케치 선",
     "ui.offset_distance_type": "거리 유형",
     "ui.offset_end_distance": "끝 거리",
+    "ui.offset_position_apart": "중간 거리마다 0보다 크고 1보다 작은 서로 다른 위치를 지정하세요",
     "ui.offset_position_tip": "위치: 0은 방향을 따라 선택한 면이 시작하는 곳, 1은 끝나는 곳. 곡선 모서리를 따르면: 0은 모서리의 시작, 1은 끝",
     "ui.offset_smooth": "부드러운 변화",
     "ui.offset_start_distance": "시작 거리"
@@ -86,6 +92,7 @@
     "ui.offset_direction_pick": "Chọn đối tượng mà khoảng cách thay đổi dọc theo: một trục, một cạnh hoặc một đường phác thảo",
     "ui.offset_distance_type": "Kiểu khoảng cách",
     "ui.offset_end_distance": "Khoảng cách cuối",
+    "ui.offset_position_apart": "Đặt cho mỗi khoảng cách ở giữa một vị trí riêng, sau 0 và trước 1",
     "ui.offset_position_tip": "Vị trí: 0 là nơi các mặt đã chọn bắt đầu dọc theo hướng, 1 là nơi chúng kết thúc. Dọc theo một cạnh cong: 0 ở đầu cạnh, 1 ở cuối cạnh",
     "ui.offset_smooth": "Thay đổi mượt",
     "ui.offset_start_distance": "Khoảng cách đầu"
@@ -99,6 +106,7 @@
     "ui.offset_direction_pick": "选择距离沿什么变化：轴、边或草图线",
     "ui.offset_distance_type": "距离类型",
     "ui.offset_end_distance": "终止距离",
+    "ui.offset_position_apart": "为每个中间距离指定各自的位置，大于 0 且小于 1",
     "ui.offset_position_tip": "位置：0 为所选面沿该方向的起点，1 为终点。沿曲线边时：0 为该边的起点，1 为终点",
     "ui.offset_smooth": "平滑变化",
     "ui.offset_start_distance": "起始距离"

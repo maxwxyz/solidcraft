@@ -2256,7 +2256,20 @@ fn build_to(
                 }
             }
         }
-        for id in feature.kind.input_sketches() {
+        // The sketch line a changing offset distance runs along is no input of the feature's.
+        let guide = match &feature.kind {
+            FeatureKind::SurfaceOffset {
+                changing: Some(solidcraft_doc::OffsetChange { along: solidcraft_doc::RibGrowth::Reference { line }, .. }),
+                ..
+            } => match &line.0 {
+                solidcraft_doc::construct::GeoRef::SketchPoint { sketch, .. } | solidcraft_doc::construct::GeoRef::SketchCurve { sketch, .. } => {
+                    Some(*sketch)
+                }
+                _ => None,
+            },
+            _ => None,
+        };
+        for id in feature.kind.input_sketches().into_iter().chain(guide) {
             if !features.contains_key(&id) {
                 notices.push(format!("{} retains an external sketch reference to {id}", feature.name));
             }
