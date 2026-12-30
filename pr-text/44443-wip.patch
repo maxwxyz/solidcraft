@@ -1,0 +1,416 @@
+diff --git a/crates/engine/src/cmd/file.rs b/crates/engine/src/cmd/file.rs
+index e4b2f30d68..63fb3b8e3b 100644
+--- a/crates/engine/src/cmd/file.rs
++++ b/crates/engine/src/cmd/file.rs
+@@ -3717,6 +3717,27 @@ fn check_design_name(cmd: &str, path: &str) -> Result<()> {
+     Err(bad(cmd, format!("{path}: a .{ext} file opens as {kind}, not as a design; save the design as .{}{export}", solidcraft_io::DESIGN_EXT)))
+ }
+ 
++/// The design as Save As writes it, to a name nothing has: one that something has by the time it is
++/// written stays as it is, and the save is refused.
++pub(super) fn save_new(s: &mut Session, path: &str, cmd: &str) -> Result<()> {
++    solidcraft_io::vfs::check(path).map_err(|e| EngineError::Other(e.to_string()))?;
++    check_design_name(cmd, path)?;
++    #[cfg(not(target_arch = "wasm32"))]
++    if let Some(folder) = missing_save_folder(path) {
++        return Err(bad(cmd, format!("the folder {folder} no longer exists: give another `path`, or create the folder")));
++    }
++    if !s.model.is_stale() {
++        s.pin_body_names();
++    }
++    let bytes = if default_design_format(path) == "json" {
++        solidcraft_io::write_design(&s.design_saved(Some(path)))
++    } else {
++        s.container_bytes(Some(path), solidcraft_io::DesignCompression::Fast, false, true, None, true)
++    };
++    let bytes = bytes.map_err(|e| EngineError::Other(format!("{path}: {e}")))?;
++    publish_export_file(path, &bytes, false)
++}
++
+ /// The folder a save of `path` would write into when it is gone, else `None`. A design path that
+ /// is a link is followed to where the write lands, so a link into a deleted folder is named
+ /// too; only a folder the system reports as not found counts, never one it refuses to show
+diff --git a/crates/engine/src/cmd/timeline_rebuild.rs b/crates/engine/src/cmd/timeline_rebuild.rs
+index 89a786dcd6..7cff4e569a 100644
+--- a/crates/engine/src/cmd/timeline_rebuild.rs
++++ b/crates/engine/src/cmd/timeline_rebuild.rs
+@@ -49,12 +49,14 @@ pub static COMMANDS: &[CommandSpec] = &[
+     CommandSpec::new("inspect.propose_timeline", "Propose Timeline", crate::checked!("inspect.propose_timeline", propose))
+         .icon("revolve")
+         .noundo()
++        .read_only()
+         .contract(&PROPOSE_CONTRACT)
+         .output(output_schema_for::<ProposedTimeline>)
+         .params(SOURCE_PARAMS),
+     CommandSpec::new("inspect.check_timeline", "Check Timeline", crate::checked!("inspect.check_timeline", check))
+         .icon("revolve")
+         .noundo()
++        .read_only()
+         .contract(&CHECK_CONTRACT)
+         .output(output_schema_for::<CheckedTimeline>)
+         .params(SOURCE_PARAMS),
+@@ -112,11 +114,21 @@ fn rebuild(s: &mut Session, p: &Value) -> Result<Value> {
+     }
+     let (mut made, mut reply) = rebuilt(s, p)?;
+     cancelled(REBUILD)?;
+-    made.execute("file.save_as", &json!({"path": path, "overwrite": true}))?;
++    save(&mut made, path, overwrite == Some(true))?;
+     reply.path = Some(path.to_owned());
+     serde_json::to_value(reply).map_err(|e| bad(REBUILD, e.to_string()))
+ }
+ 
++/// The new design to `path`: over a file there only with `overwrite`, one put there during the
++/// rebuild included.
++fn save(made: &mut Session, path: &str, overwrite: bool) -> Result<()> {
++    if overwrite {
++        made.execute("file.save_as", &json!({"path": path, "overwrite": true})).map(|_| ())
++    } else {
++        super::file::save_new(made, path, REBUILD)
++    }
++}
++
+ /// The new design `import.rebuild_timeline` makes with `p`, unsaved, for a window to open in a tab.
+ ///
+ /// # Errors
+diff --git a/crates/engine/tests/unit/cmd/timeline_rebuild_tests.rs b/crates/engine/tests/unit/cmd/timeline_rebuild_tests.rs
+index c0b83d5529..3c9a2d709c 100644
+--- a/crates/engine/tests/unit/cmd/timeline_rebuild_tests.rs
++++ b/crates/engine/tests/unit/cmd/timeline_rebuild_tests.rs
+@@ -303,3 +303,37 @@ fn the_new_design_keeps_to_the_callers_folders() {
+     over["overwrite"] = Value::Bool(true);
+     run(&mut s, "import.rebuild_timeline", over);
+ }
++
++/// A file put at the path while the body is being rebuilt stays, unless it may be replaced.
++#[test]
++fn a_file_made_meanwhile_is_not_replaced() {
++    let dir = tempfile::tempdir().unwrap();
++    let mut s = Session::default();
++    shaft(&mut s);
++    let (mut made, _) = super::rebuilt(&mut s, &json!({})).unwrap();
++    for name in ["part.solidcraft", "part.json"] {
++        let path = dir.path().join(name);
++        let text = path.to_str().unwrap();
++        std::fs::write(&path, "another's").unwrap();
++        assert!(super::save(&mut made, text, false).is_err(), "{name}");
++        assert_eq!(std::fs::read_to_string(&path).unwrap(), "another's", "{name}");
++        super::save(&mut made, text, true).unwrap();
++        std::fs::remove_file(&path).unwrap();
++        super::save(&mut made, text, false).unwrap();
++        let mut opened = Session::default();
++        run(&mut opened, "doc.open", json!({"path": text}));
++        assert!((volume(&mut opened) - 416.0 * PI).abs() < 1e-3, "{name}");
++    }
++    let gone = dir.path().join("gone/part.solidcraft");
++    assert!(super::save(&mut made, gone.to_str().unwrap(), false).unwrap_err().to_string().contains("no longer exists"));
++}
++
++/// A plugin that only listens may ask both questions; making the design is an edit.
++#[test]
++fn the_two_questions_only_read() {
++    let effect = |id: &str| crate::find_command(id).unwrap().effect;
++    for id in ["inspect.propose_timeline", "inspect.check_timeline"] {
++        assert_eq!(effect(id), craft_plugin::Effect::Read, "{id}");
++    }
++    assert_eq!(effect("import.rebuild_timeline"), craft_plugin::Effect::Edit);
++}
+diff --git a/crates/ui-egui/src/control_job.rs b/crates/ui-egui/src/control_job.rs
+index dc8161a6c7..0b4a43e912 100644
+--- a/crates/ui-egui/src/control_job.rs
++++ b/crates/ui-egui/src/control_job.rs
+@@ -513,6 +513,7 @@ fn copy_session_for_read(session: &solidcraft_engine::Session, id: &'static str)
+             | "inspect.compare"
+             | "inspect.check_timeline"
+             | "inspect.propose_timeline"
++            | "import.rebuild_timeline"
+             | "inspect.classify_points"
+             | "inspect.value_at"
+             | "inspect.hole_stacks"
+@@ -4023,6 +4024,9 @@ mod tests {
+             "inspect.center_of_mass",
+             "inspect.value_at",
+             "assembly.mass_properties",
++            "inspect.propose_timeline",
++            "inspect.check_timeline",
++            "import.rebuild_timeline",
+         ] {
+             assert_eq!(placed(&copy_session_for_read(&s, read)), placed(&s), "{read}");
+         }
+diff --git a/crates/ui-egui/src/dialogs_rebuild_timeline.rs b/crates/ui-egui/src/dialogs_rebuild_timeline.rs
+index 681c957c97..e5650e00f0 100644
+--- a/crates/ui-egui/src/dialogs_rebuild_timeline.rs
++++ b/crates/ui-egui/src/dialogs_rebuild_timeline.rs
+@@ -75,6 +75,8 @@ pub struct RebuildForm {
+     rows: Vec<Row>,
+     /// The body and axis the rows are for.
+     rows_for: Option<Value>,
++    /// The design they were read from.
++    rows_from: Weak<Document>,
+     job: Option<Arc<Job>>,
+     shown: Option<Shown>,
+ }
+@@ -139,7 +141,10 @@ fn read(app: &SolveApp, params: Value) -> Job {
+     let (stop, reply) = (Stop::new(), Reply::default());
+     let job =
+         Job { params: params.clone(), design: Arc::downgrade(&app.session.doc), reply: reply.clone(), stop: stop.clone(), started: crate::now_ms() };
+-    let copy = app.session.scratch();
++    let mut copy = app.session.scratch();
++    // Where the part shows now, as the command reads it.
++    copy.pending_poses.clone_from(&app.session.pending_poses);
++    copy.drag_preview.clone_from(&app.session.drag_preview);
+     let work = move || {
+         let answer = stop
+             .within(|| timeline_rebuild::prepared(&copy, &params))
+@@ -177,6 +182,25 @@ fn rows_of(app: &SolveApp, dimensions: &[ProposedDimension]) -> Vec<Row> {
+     dimensions.iter().map(&mut row).collect()
+ }
+ 
++/// The rows for what has been read again: the measured values are the new ones, and what was typed
++/// or ticked stays with its dimension.
++fn renewed(app: &SolveApp, rows: &[Row], dimensions: &[ProposedDimension]) -> Vec<Row> {
++    let mut new = rows_of(app, dimensions);
++    for row in &mut new {
++        let Some(old) = rows.iter().find(|r| r.id == row.id) else { continue };
++        let typed = old.text.trim() != old.proposed;
++        if !(old.keep || typed) {
++            continue;
++        }
++        // What came back for it is what was asked for, not what is proposed.
++        let measured = length(app, row.measured);
++        row.proposed = if length(app, old.measured) == measured { old.proposed.clone() } else { measured.clone() };
++        row.keep = old.keep;
++        row.text = if old.keep { measured } else { old.text.clone() };
++    }
++    new
++}
++
+ fn label(row: &Row) -> String {
+     let n = &row.nth.to_string();
+     match row.kind {
+@@ -229,11 +253,13 @@ pub(crate) fn fields(host: &mut impl ToolBody, app: &SolveApp, d: &mut Dialog) -
+     if let Some(Some(answer)) = answer
+         && let Some(job) = form.job.take()
+     {
+-        if form.rows.is_empty()
+-            && let Ok(a) = &answer
+-        {
+-            form.rows = rows_of(app, &a.check.proposal.dimensions);
++        match &answer {
++            Ok(a) => form.rows = renewed(app, &form.rows, &a.check.proposal.dimensions),
++            // A value for a dimension the changed body has no more: read it without.
++            Err(_) if !form.rows_from.ptr_eq(&job.design) => form.rows.clear(),
++            Err(_) => {}
+         }
++        form.rows_from = job.design.clone();
+         form.shown = Some(Shown { params: job.params.clone(), design: job.design.clone(), answer });
+     }
+ 
+@@ -259,7 +285,10 @@ pub(crate) fn fields(host: &mut impl ToolBody, app: &SolveApp, d: &mut Dialog) -
+         Ok(params) => {
+             let current = |p: &Value, design: &Weak<Document>| *p == params && same(design, app);
+             let reading = form.job.as_ref().is_some_and(|j| current(&j.params, &j.design));
+-            let known = form.job.is_none() && form.shown.as_ref().is_some_and(|s| current(&s.params, &s.design));
++            // A result that was taken but could not be opened is made again.
++            let taken = |a: &Answer| a.check.status == TimelineMatch::Matches && a.made.lock().is_ok_and(|m| m.is_none());
++            let whole = |s: &Shown| current(&s.params, &s.design) && !s.answer.as_ref().is_ok_and(|a| taken(a));
++            let known = form.job.is_none() && form.shown.as_ref().is_some_and(whole);
+             if !reading && !known {
+                 form.job = Some(Arc::new(read(app, params)));
+             }
+@@ -311,15 +340,20 @@ fn report(host: &mut impl ToolBody, app: &SolveApp, answer: &Result<Arc<Answer>,
+     }
+ }
+ 
++/// The host's answer to the command, as for any other that runs.
++fn allowed(app: &SolveApp, params: &Value) -> Result<(), String> {
++    let spec = solidcraft_engine::find_command("import.rebuild_timeline");
++    spec.map_or(Ok(()), |spec| app.session.check_command(spec, params)).map_err(|e| e.to_string())
++}
++
+ /// OK: the design that was compared opens in a tab of its own.
+ pub(crate) fn run(app: &mut SolveApp, form: &RebuildForm) -> Result<(), String> {
+-    let made = form
+-        .shown
+-        .as_ref()
+-        .filter(|_| form.ready(app))
+-        .and_then(|s| s.answer.as_ref().ok())
+-        .and_then(|a| a.made.lock().ok().and_then(|mut m| m.take()))
+-        .ok_or_else(|| tr!("rebuild_timeline.wait").to_string())?;
++    let wait = || tr!("rebuild_timeline.wait").to_string();
++    let shown = form.shown.as_ref().filter(|_| form.ready(app)).ok_or_else(wait)?;
++    allowed(app, &shown.params)?;
++    // Before the result is taken: it is still there once a tab is free.
++    crate::documents::tab_room(app)?;
++    let made = shown.answer.as_ref().ok().and_then(|a| a.made.lock().ok().and_then(|mut m| m.take())).ok_or_else(wait)?;
+     open(app, made.0)
+ }
+ 
+@@ -337,6 +371,7 @@ pub(crate) fn opens_a_tab(params: &Value) -> bool {
+ 
+ /// The command from a script or an agent, without a file: the new design in a tab.
+ pub(crate) fn run_command(app: &mut SolveApp, params: &Value) -> Result<Value, String> {
++    allowed(app, params)?;
+     crate::documents::tab_room(app)?;
+     let (made, reply) = timeline_rebuild::rebuilt(&mut app.session, params).map_err(|e| e.to_string())?;
+     open(app, made)?;
+diff --git a/crates/ui-egui/src/dialogs_rebuild_timeline_tests.rs b/crates/ui-egui/src/dialogs_rebuild_timeline_tests.rs
+index 45b47f3f1b..5ae8c1337e 100644
+--- a/crates/ui-egui/src/dialogs_rebuild_timeline_tests.rs
++++ b/crates/ui-egui/src/dialogs_rebuild_timeline_tests.rs
+@@ -135,3 +135,71 @@ fn rebuild_as_timeline_starts_from_coaxial_faces() {
+     assert_eq!(asked["faces"].as_array().map(Vec::len), Some(2), "{asked}");
+     assert!(form(&h).ready(&h.app));
+ }
++
++/// The body changes while the window is open: what is measured and proposed changes with it, and
++/// what was typed or ticked stays.
++#[test]
++fn rebuild_as_timeline_measures_a_changed_body_again() {
++    let mut h = Harness::new();
++    h.app.home.open = false;
++    h.app.run("parameters.add", json!({"name": "journal", "expression": "4 mm"})).unwrap();
++    for (z, r, high, operation) in [(0, json!(6), 10, "new"), (10, json!("journal"), 8, "join"), (0, json!(2), 18, "cut")] {
++        let part = json!({"base": [0, 0, z], "axis": [0, 0, 1], "radius": r, "height": high, "operation": operation});
++        h.app.run("solid.cylinder", part).unwrap();
++    }
++    let body = h.app.session.world_state().unwrap().bodies[0].name.clone();
++    h.frames(3);
++    opened(&mut h, &body);
++    let Some(Kind::RebuildTimeline(f)) = h.app.dialog.as_mut().map(|d| &mut d.kind) else { panic!("no window") };
++    f.rows[0].keep = true;
++    f.rows[4].text = "17.5 mm".into();
++    h.frames(1);
++    read_through(&mut h);
++    h.app.run("parameters.change", json!({"changes": {"journal": "5 mm"}})).unwrap();
++    h.frames(1);
++    read_through(&mut h);
++    let rows = &form(&h).rows;
++    // ⌀10 in place of ⌀8, and nothing else.
++    for (row, want) in rows.iter().zip([12.0, 10.0, 4.0, 10.0, 18.0]) {
++        assert!((row.measured - want).abs() < 1e-6, "{row:?}, not {want}");
++    }
++    assert!(rows[1].text == length(&h.app, 10.0) && !rows[1].keep, "{:?}", rows[1]);
++    assert!(rows[0].keep && rows[4].text == "17.5 mm", "{rows:?}");
++    let asked = &form(&h).shown.as_ref().unwrap().params;
++    assert_eq!((&asked["keep"], &asked["values"]), (&json!(["diameter_1"]), &json!({"total_length": 17.5})));
++}
++
++/// No tab free: the result waits, and opens once there is one.
++#[test]
++fn rebuild_as_timeline_keeps_its_result_until_a_tab_is_free() {
++    let mut h = Harness::new();
++    let body = shaft(&mut h);
++    opened(&mut h, &body);
++    while h.app.docs.count() < crate::documents::MAX_OPEN {
++        crate::documents::open_tab_behind(&mut h.app, Session::default()).unwrap();
++    }
++    let waiting = form(&h).clone();
++    let refused = run(&mut h.app, &waiting).unwrap_err();
++    assert!(refused.contains("designs can be open"), "{refused}");
++    assert!(form(&h).ready(&h.app));
++    h.app.docs.slots.pop();
++    run(&mut h.app, &waiting).unwrap();
++    assert!(h.app.session.doc.param("diameter_2").is_some(), "the new design is shown");
++}
++
++/// A host that refuses the command refuses it without a file too, from a script and from OK.
++#[test]
++fn a_host_can_refuse_rebuild_as_timeline() {
++    let mut h = Harness::new();
++    let body = shaft(&mut h);
++    opened(&mut h, &body);
++    let tabs = h.app.docs.count();
++    h.app.session.set_command_check(Some(Arc::new(|id, _, _| if id == "import.rebuild_timeline" { Err("not here".into()) } else { Ok(()) })));
++    let waiting = form(&h).clone();
++    assert!(run(&mut h.app, &waiting).unwrap_err().contains("not here"));
++    assert!(h.app.run("import.rebuild_timeline", json!({"body": body})).unwrap_err().contains("not here"));
++    assert_eq!(h.app.docs.count(), tabs);
++    h.app.session.set_command_check(None);
++    run(&mut h.app, &waiting).unwrap();
++    assert_eq!(h.app.docs.count(), tabs + 1);
++}
+diff --git a/solidcore/crates/cad-geom/src/turned.rs b/solidcore/crates/cad-geom/src/turned.rs
+index e49f88c65b..26bd700c55 100644
+--- a/solidcore/crates/cad-geom/src/turned.rs
++++ b/solidcore/crates/cad-geom/src/turned.rs
+@@ -455,14 +455,12 @@ pub fn stretch(faces: &[Face], candidate: &Suggested) -> Option<[Vec3; 2]> {
+ }
+ 
+ /// The least and the most of `values`; `None` for none, or one that is not finite.
+-fn reach(values: impl Iterator<Item = f64>) -> Option<[f64; 2]> {
+-    let [lo, hi] = values.fold([f64::INFINITY, f64::NEG_INFINITY], |[lo, hi], v| {
+-        if v.is_nan() {
+-            [f64::NAN; 2]
+-        } else {
+-            [lo.min(v), hi.max(v)]
+-        }
+-    });
++fn reach(mut values: impl Iterator<Item = f64>) -> Option<[f64; 2]> {
++    let none = [f64::INFINITY, f64::NEG_INFINITY];
++    // Stops at the first: the least and the most of a NaN and a number are the number.
++    let [lo, hi] = values.try_fold(none, |[lo, hi], v| {
++        v.is_finite().then(|| [lo.min(v), hi.max(v)])
++    })?;
+     (lo.is_finite() && hi.is_finite()).then_some([lo, hi])
+ }
+ 
+diff --git a/solidcore/crates/cad-geom/src/turned_tests.rs b/solidcore/crates/cad-geom/src/turned_tests.rs
+index 52ddf737ca..c5a2484c0c 100644
+--- a/solidcore/crates/cad-geom/src/turned_tests.rs
++++ b/solidcore/crates/cad-geom/src/turned_tests.rs
+@@ -360,19 +360,23 @@ fn a_meshs_corners_and_cuts_show_how_well_it_holds_the_section() {
+         );
+         assert!((one.sag(6.0) - 6.0 * (1.0 - (PI / 24.0).det_cos())).abs() < 1e-9);
+     }
+-    // Each cut runs through the middles of the sides, so the ⌀12 land is the farthest off.
++    // 24 cuts, the first at half a step, 7.5°: each runs through the middles of the sides, where the
++    // ⌀12 land is the farthest off. Its corners stand 6 from the axis and 15° apart, so the middle
++    // between two stands 6·cos 7.5° from it.
++    let sag = 6.0 * (1.0 - (PI / 24.0).det_cos());
++    assert!((sag - 0.051_330_831_757).abs() < 1e-9);
+     let cuts = angular_cuts(
+         &s,
+         &Triangles {
+             corners: corners.clone(),
+             sides: triangles.clone(),
+         },
+-        12,
++        24,
+     );
+-    assert_eq!(cuts.len(), 12);
++    assert_eq!(cuts.len(), 24);
+     for c in &cuts {
+         assert!(
+-            c.off <= 6.0 * (1.0 - (PI / 24.0).det_cos()) + 1e-9 && (c.covered - 1.0).abs() < 0.02,
++            (c.off - sag).abs() < 1e-9 && (c.covered - 1.0).abs() < 0.02,
+             "{c:?}"
+         );
+     }
+@@ -483,3 +487,27 @@ fn a_cylinders_side_is_read_from_its_normal() {
+     };
+     assert!(side(Vec3::new(1.0, 0.0, 0.0)) && !side(Vec3::new(-1.0, 0.0, 0.0)));
+ }
++
++/// A coordinate that is no number refuses, wherever among the others it stands.
++#[test]
++fn a_rim_with_no_number_in_it_is_refused() {
++    for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
++        for at in 0..3 {
++            let mut values = vec![0.0, 1.0];
++            values.insert(at, bad);
++            assert_eq!(reach(values.into_iter()), None, "{bad} at {at}");
++        }
++    }
++    assert_eq!(reach([1.0, 0.0].into_iter()), Some([0.0, 1.0]));
++    let whole = about(&shaft());
++    for at in [0, shaft()[2].rim.len()] {
++        let mut faces = shaft();
++        faces[2]
++            .rim
++            .insert(at, Vec3::new(f64::NAN, f64::NAN, f64::NAN));
++        match half_section(&faces, whole.axis, &TOL) {
++            Ok(s) => assert!(s.unresolved.iter().any(|(f, _)| *f == 2), "{at}"),
++            Err(open) => assert!(open.unresolved.iter().any(|(f, _)| *f == 2), "{at}"),
++        }
++    }
++}
