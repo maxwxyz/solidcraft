@@ -5812,11 +5812,12 @@ fn param_names(f: &Feature) -> Vec<String> {
 /// Hash a feature definition, its referenced values and the timeline prefix it evaluates against.
 /// Whether a feature of `doc` reads the record of an in-place Move at `at` in the timeline: a Mirror or
 /// Pattern of features after it (#32379), or a Pattern of components that follows a pattern of holes, which
-/// reads the Moves of its holes wherever it is in the timeline (#44337).
+/// reads the Moves of its holes wherever it is in the timeline, also in a design that links this one: its link
+/// keeps where the Moves took them (#44337).
 pub(crate) fn copier_after(doc: &Document, at: usize) -> bool {
     doc.features.iter().enumerate().any(|(i, g)| match &g.kind {
-        FeatureKind::Pattern { pattern: PatternKind::Follow { .. }, .. } => true,
-        FeatureKind::Pattern { features, .. } | FeatureKind::Mirror { features, .. } => i > at && !features.is_empty(),
+        FeatureKind::Pattern { pattern, features, .. } => !features.is_empty() || matches!(pattern, PatternKind::Follow { .. }),
+        FeatureKind::Mirror { features, .. } => i > at && !features.is_empty(),
         _ => false,
     })
 }
@@ -35796,7 +35797,10 @@ mod pattern_faces;
 #[path = "eval_pattern_follow.rs"]
 mod pattern_follow;
 pub(crate) use pattern_follow::PatternPlaces;
-pub use pattern_follow::{can_follow_pattern, follow_pattern};
+pub use pattern_follow::{HolePattern, can_follow_pattern, follow_pattern};
+#[path = "eval_linked_patterns.rs"]
+mod linked_patterns;
+pub use linked_patterns::{LinkedHole, LinkedPattern, PatternOfLink, linked_patterns};
 #[path = "eval_pattern_markers.rs"]
 mod pattern_markers;
 #[path = "eval_pattern_members.rs"]

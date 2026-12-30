@@ -2322,7 +2322,7 @@ fn path_required(schema: &mut Schema) {
     require(schema, "count");
 }
 
-/// Place components in every hole of a Rectangular or Circular Pattern of features (#39271): put one
+/// Place components in every hole of a pattern of features (#39271): put one
 /// screw in a hole, and the other holes get theirs. The pattern keeps no count or spacing of its own:
 /// more holes get their screws, fewer leave none behind, and a hole left out has none. Give `components`
 /// or `occurrences`. One undo step.
@@ -2338,10 +2338,14 @@ pub struct PatternFollowParams {
     /// inside one subassembly's first placement, none a copy a pattern places. Not with `components`.
     #[serde(default)]
     pub occurrences: Option<Vec<Vec<u64>>>,
-    /// The Rectangular or Circular Pattern of features that made the holes, by name or id. It must be a
-    /// feature of this design: one inside a linked part is refused, as are a Pattern on Path and a
-    /// pattern of bodies, faces, components or other patterns.
+    /// The Rectangular or Circular Pattern or Pattern on Path of features that made the holes, by name or
+    /// id: a feature of this design, or a pattern of a linked design by its name there, as the link last read
+    /// it. A pattern of bodies, faces, components or other patterns is refused.
     pub pattern: IdOrName,
+    /// The linked component whose design has the pattern, or the component inside it with the holes, by id
+    /// or name. Needed only when more than one linked part has a pattern of that name, or this design has one.
+    #[serde(default)]
+    pub part: Option<IdOrName>,
     #[serde(flatten, deserialize_with = "feature_common")]
     pub common: FeatureCommon,
 }
