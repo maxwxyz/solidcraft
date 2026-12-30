@@ -120,10 +120,11 @@ fn the_browser_menu_opens_the_list_where_a_reference_is_published_renamed_and_de
     let at = crate::scenario::handle_at("row:Spindle:1").expect("the Spindle's row");
     m.h.step(&json!({"click": [at.x, at.y], "button": "right"})).unwrap();
     m.h.frames(2);
-    let spindle = m.h.app.session.occurrence_placement(&[m.spindle_at]).unwrap().component;
-    super::open(&mut m.h.app, spindle, vec![m.spindle_at]);
-    m.h.app.menu.close();
+    m.h.call("ui.menuPick", json!({"item": "ui.publishedRefs"}));
     m.h.frames(3);
+    let spindle = m.h.app.session.occurrence_placement(&[m.spindle_at]).unwrap().component;
+    let opened = m.h.app.published_refs.as_ref().expect("the window opens on the row's placement");
+    assert_eq!((opened.component, opened.path.as_slice()), (spindle, &[m.spindle_at][..]));
     // Nothing selected: it says what to do.
     click(&mut m.h, "published:publish");
     assert!(m.h.app.published_refs.as_ref().unwrap().error.is_some());

@@ -7440,7 +7440,7 @@ fn numbered_references(s: &Session, index: Option<&OccurrenceComponents>, comp: 
     let joints = s.doc.assembly.joints.iter().filter(|j| on(&j.a) || on(&j.b)).map(|j| format!("joint {}", j.name));
     let origins = s.doc.assembly.origins.iter().filter(|o| on(&o.origin)).map(|o| format!("joint origin {}", o.name));
     let named = |n: &&String| n.trim_start_matches(solidcraft_doc::naming::LEGACY_MARK).starts_with(&numbered);
-    joints.chain(origins).chain(published_on(s, comp, |snap| snap.face_names().iter().any(|n| named(n)))).collect()
+    joints.chain(origins).chain(published_on(s, comp, |snap| snap.face_names().iter().any(&named))).collect()
 }
 
 /// The published references on the geometry of `comp` or of a component within it that `on` says

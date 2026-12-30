@@ -1659,7 +1659,7 @@ pub fn snap_of(s: &Session, sel: &Sel) -> Option<SnapPt> {
         };
         return Some(SnapPt {
             at: solidcraft_engine::doc::apply_point(&frame, Vec3::ZERO),
-            z: solidcraft_engine::doc::apply_vector(&frame, Vec3::Z).normalized().unwrap_or(Vec3::Z),
+            z: solidcraft_engine::doc::apply_vector(&frame, Vec3::Z),
             kind,
             param: json!({"published": id, "occurrence": path.last().copied().unwrap_or(0), "path": path}),
         });
