@@ -31,11 +31,17 @@ pub fn warm_clearance(bore: WarmPart, journal: WarmPart) -> Option<f64> {
 
 /// The longest bushing the short solution is given for, as a share of its diameter.
 pub const SHORT_LENGTH: f64 = 0.5;
-/// The farthest off centre it is given for, as a share of the way to the wall.
+/// The farthest off centre it is given for, as a share of the way to the wall: the place the short
+/// solution itself gives. The journal runs farther off, as that solution lets it carry too much.
 pub const SHORT_OFF_CENTRE: f64 = 0.7;
-/// The share by which its film comes out too thick at most within those two limits, against a
-/// solution of the whole Reynolds equation (`the_short_film_is_up_to_a_fifth_too_thick`).
-pub const SHORT_TOO_THICK: f64 = 0.2;
+/// The share by which its film counts as too thick within those two limits.
+///
+/// Under one load the short solution has the journal `s` off centre and the whole Reynolds equation
+/// has it `e`, so the film comes out too thick by `(1 − s)/(1 − e) − 1`. That grows with the length
+/// and with the load, so it is largest where both limits are reached: there `s` is 0.7 and `e` is
+/// 0.752, which makes 0.213 on a grid of 120 × 12, 0.212 on 240 × 24 and 0.211 on 480 × 48. A quarter
+/// covers that and what the grid is off by (`the_short_film_is_never_a_quarter_too_thick`).
+pub const SHORT_TOO_THICK: f64 = 0.25;
 
 /// A short plain bushing full of oil, with a journal that turns in it under a steady load.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -204,7 +210,7 @@ mod tests {
                 (film.off_centre - 0.5).abs() < 1e-12 && (film.thinnest - 0.025).abs() < 1e-13,
                 "{film:?}"
             );
-            assert!((film.at_least - 0.025 / 1.2).abs() < 1e-13, "{film:?}");
+            assert!((film.at_least - 0.02).abs() < 1e-13, "{film:?}");
         }
         let backwards = ShortBushing {
             rpm: -1200.0,
@@ -318,25 +324,46 @@ mod tests {
         det::hypot(along, across) / (share * share)
     }
 
-    /// Where the two agree the short bushing is very short; at its limits its film is the
-    /// thickest beside the whole solution's, and never a fifth too thick.
+    /// Where the two agree the bushing is very short. The short film is the more too thick beside
+    /// the whole solution's the longer the bushing and the farther off centre the journal, right up to the
+    /// last load a film is named for, which is past 0.7 by the whole solution.
     #[test]
-    fn the_short_film_is_up_to_a_fifth_too_thick() {
-        let one = 46.875 * PI;
+    fn the_short_film_is_never_a_quarter_too_thick() {
+        // `load_at` divided by its scale is the shape alone, for any length.
+        let film = |share: f64, e: f64| BUSHING.film(whole(e, share) * 46.875 * PI);
         let too_thick = |share: f64, e: f64| {
-            // `load_at` divided by its scale is the shape alone, for any length.
-            let film = BUSHING.film(whole(e, share) * one).unwrap();
-            (1.0 - film.off_centre) / (1.0 - e) - 1.0
+            let film = film(share, e).unwrap();
+            let more = (1.0 - film.off_centre) / (1.0 - e) - 1.0;
+            // What the film is said to be at least is no more than it is.
+            assert!(film.at_least < 0.05 * (1.0 - e), "{share} {e}: {film:?}");
+            more
         };
         assert!(too_thick(0.1, 0.4).abs() < 0.01);
-        let mut most = 0.0_f64;
-        for share in [0.25, SHORT_LENGTH] {
-            for e in [0.2, 0.5, SHORT_OFF_CENTRE] {
-                let more = too_thick(share, e);
-                assert!(more > 0.0 && more < SHORT_TOO_THICK, "{share} {e}: {more}");
-                most = most.max(more);
+        let mut shorter = 0.0;
+        for share in [0.1, 0.25, 0.4, SHORT_LENGTH] {
+            // The last place by the whole solution that a film is named for.
+            let (mut low, mut high) = (SHORT_OFF_CENTRE, 0.8);
+            for _ in 0..9 {
+                let middle = (low + high) / 2.0;
+                if film(share, middle).is_ok() {
+                    low = middle;
+                } else {
+                    high = middle;
+                }
             }
+            let mut last = 0.0;
+            for e in [0.2, 0.5, SHORT_OFF_CENTRE, low] {
+                let more = too_thick(share, e);
+                assert!(more > last && more < SHORT_TOO_THICK, "{share} {e}: {more}");
+                last = more;
+            }
+            assert!(last > shorter, "{share}: {last}");
+            shorter = last;
         }
-        assert!((0.15..0.18).contains(&most), "{most}");
+        assert!((0.205..0.215).contains(&shorter), "{shorter}");
+        // At 0.75 off centre 0.0125 mm are left of 0.05: 0.01255 mm must not be promised.
+        let film = BUSHING.film(1_398.143_833).unwrap();
+        assert!((film.thinnest - 0.015_117).abs() < 1e-6 && film.at_least < 0.0125);
+        assert!((whole(0.75, SHORT_LENGTH) * 46.875 * PI / 1_398.143_833 - 1.0).abs() < 0.01);
     }
 }

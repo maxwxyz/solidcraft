@@ -116,8 +116,10 @@ F = μ·U·l³/(4·c²) · e/(1 − e²)² · √(16·e² + π²·(1 − e²))
 ```
 
 and is `c·(1 − e)` thick where it is thinnest. Checked against a solution of the whole equation,
-this is up to a fifth too thick within `l/diameter` 0.5 and `e` 0.7, so `least_film_mm` is what is
-left after dividing by 1.2. Beyond those two limits no film is named, and `not_calculated` says why.
+this is the more too thick the longer the bushing is and the farther off centre the shaft runs. Up to
+`l/diameter` 0.5 and `off_centre` 0.7 that is about 21 % at most: at both limits the whole equation has
+the shaft at 0.752, and `(1 − 0.7)/(1 − 0.752)` = 1.21. `least_film_mm` is what is left after dividing
+by 1.25. Beyond those two limits no film is named, and `not_calculated` says why.
 How thick the film has to be for the roughness of both surfaces is yours to give as `film.required`.
 
 ### Bearings
@@ -162,8 +164,8 @@ from fatigue at a shoulder or groove, well below its static limit.
 
 Send the `basis` of an earlier reply as `previous`. `outdated` is true when a value it was worked
 out from has changed since, in the call or on the measured faces, or a choice such as `hypothesis`
-or `kind`. Typed values count to their last digit, measured ones to ten digits. Nothing is saved in
-the design.
+or `kind`, or when `bushing`, `clearance` or `film` was added to the call or left out of it. Typed
+values count to their last digit, measured ones to ten digits. Nothing is saved in the design.
 
 Send a STEP file with `pmi: true` and it carries the design's own diameter and length dimensions. A
 check on the part read back gives the same `basis`. The dimensions themselves are listed in

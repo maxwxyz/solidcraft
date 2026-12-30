@@ -1,6 +1,6 @@
 //! How long a rolling bearing lasts, from the load on it and the rating its supplier gives.
 
-use super::finite;
+use super::{finite, running_hours};
 use crate::det;
 
 /// What rolls in a bearing.
@@ -36,6 +36,21 @@ pub fn basic_rating_life(rating: f64, load: f64, element: RollingElement) -> Opt
     finite(life).filter(|life| *life > 0.0)
 }
 
+/// A basic rating life for another reliability and other conditions than it is rated for: each comes
+/// in as a factor. `None` when it is too large or too small for a number.
+#[must_use]
+pub fn adjusted_rating_life(basic: f64, reliability: f64, condition: f64) -> Option<f64> {
+    finite(basic * reliability * condition).filter(|life| *life > 0.0)
+}
+
+/// How many hours a life of `life` million turns takes at `rpm` turns a minute. `None` at a
+/// standstill, or when the hours are no finite number.
+#[must_use]
+pub fn life_hours(life: f64, rpm: f64) -> Option<f64> {
+    // The million comes last: the turns alone can be too many for a number when the hours aren't.
+    running_hours(life, rpm).and_then(|hours| finite(hours * 1e6))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -68,6 +83,22 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// By hand: 1000 million turns at 1000 a minute are 1e9/60 000 h, and half of them half of that.
+    /// 1e306 million at 1e12 a minute are 1e312/6e13 = 1.67e298 h, though 1e312 is no `f64`.
+    #[test]
+    fn a_life_is_adjusted_and_timed_as_long_as_the_result_is_a_number() {
+        let near = |got: Option<f64>, want: f64| {
+            assert!((got.unwrap() / want - 1.0).abs() < 1e-12, "{got:?} {want}");
+        };
+        near(adjusted_rating_life(1000.0, 0.5, 1.2), 600.0);
+        assert_eq!(adjusted_rating_life(1e306, 1.0, 1000.0), None);
+        assert_eq!(adjusted_rating_life(1e-300, 1e-300, 1.0), None);
+        near(life_hours(1000.0, -1000.0), 1e9 / 60_000.0);
+        near(life_hours(1e306, 1e12), 1e299 / 6.0);
+        assert_eq!(life_hours(1e306, 1.0), None);
+        assert_eq!(life_hours(1000.0, 0.0), None);
     }
 
     /// By hand: 0.5 · 1000 + 2 · 800 = 2100 N. With 100 N along the shaft the same factors

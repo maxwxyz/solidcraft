@@ -616,8 +616,8 @@ pub struct BushingResult {
     /// How far off centre the shaft runs in its film, as a share of the way to the wall.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub off_centre: Option<f64>,
-    /// The film where it is thinnest, mm: what the solution for short bushings gives, less the
-    /// sixth it can be too thick by.
+    /// The film where it is thinnest, mm: what the solution for short bushings gives, less a fifth,
+    /// as it can be up to about 21 % too thick.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub least_film_mm: Option<f64>,
 }

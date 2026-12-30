@@ -155,6 +155,9 @@ impl Sheet<'_> {
             let outer = self.size(&name("diameter"), Some(&given.diameter), Reading::Outside)?.ok_or_else(missing)?;
             let bore = self.size(&name("bore"), given.bore.as_ref(), Reading::Hole)?;
             let to = from + length;
+            if to <= from {
+                return Err(bad(CMD, format!("`{}`: {length} mm is too short to tell its ends apart at {from} mm", name("length"))));
+            }
             pieces.push(ShaftPiece { from, to, section: section(&name("bore"), outer, bore)? });
             from = to;
         }

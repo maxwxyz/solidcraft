@@ -1,6 +1,6 @@
 //! Ball and roller bearings: the equivalent load and the rating life, basic and adjusted.
 
-use cad_geom::machine_elements::{RollingElement, basic_rating_life, equivalent_load};
+use cad_geom::machine_elements::{RollingElement, adjusted_rating_life, basic_rating_life, equivalent_load, life_hours};
 
 use super::{CMD, Least, Limit, Sheet, too_large};
 use crate::Result;
@@ -15,8 +15,6 @@ const MAX_FACTOR: f64 = 1e3;
 const MAX_HOURS: f64 = 1e9;
 /// A load above this share of the rating is pointed out.
 const HEAVY: f64 = 0.5;
-/// Revolutions in a million.
-const MILLION: f64 = 1e6;
 
 impl Sheet<'_> {
     pub(super) fn bearings(&mut self, bearings: &[BearingParams], shaft: Option<&ShaftResult>) -> Result<Vec<BearingResult>> {
@@ -62,7 +60,9 @@ impl Sheet<'_> {
         }
         out.basic_life_h = self.life_hours(&name("basic_life_h"), out.basic_life_mrev, "the basic life", speed);
         match (out.basic_life_mrev, reliability, condition) {
-            (Some(life), Some(reliability), Some(condition)) => out.adjusted_life_mrev = Some(life * reliability * condition),
+            (Some(life), Some(reliability), Some(condition)) => {
+                out.adjusted_life_mrev = Some(adjusted_rating_life(life, reliability, condition).ok_or_else(too_large)?);
+            }
             (life, ..) => self.left_out(
                 &name("adjusted_life_mrev"),
                 &[
@@ -85,7 +85,7 @@ impl Sheet<'_> {
     /// The hours a life takes, named as not calculated when there are none.
     fn life_hours(&mut self, what: &str, life: Option<f64>, name: &str, speed: Option<f64>) -> Option<f64> {
         if let (Some(life), Some(speed)) = (life, speed) {
-            return self.hours(what, life * MILLION, speed);
+            return self.hours(what, life_hours(life, speed), speed);
         }
         self.left_out(what, &[(life.is_none(), name), (speed.is_none(), "`speed`")]);
         None

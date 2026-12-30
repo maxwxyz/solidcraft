@@ -17,7 +17,9 @@ pub use journal::{
     NoFilm, OilFilm, SHORT_LENGTH, SHORT_OFF_CENTRE, SHORT_TOO_THICK, ShortBushing, WarmPart,
     warm_clearance,
 };
-pub use rolling::{RollingElement, basic_rating_life, equivalent_load};
+pub use rolling::{
+    RollingElement, adjusted_rating_life, basic_rating_life, equivalent_load, life_hours,
+};
 pub use shaft::{BentShaft, CarriedShaft, ShaftLoad, ShaftPiece};
 
 /// A round section, solid or with a round bore on the same axis.

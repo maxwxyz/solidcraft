@@ -41,7 +41,7 @@ impl Scope {
             ),
             (
                 self.film,
-                "The film is that of a bushing no longer than half its diameter, full of oil of one viscosity, with a steady load, no tilt and smooth flow; the shaft turns and the bushing stands still. Beside a solution of the whole flow equation it comes out up to a fifth too thick, so a sixth is taken off.",
+                "The film is that of a bushing no longer than half its diameter, full of oil of one viscosity, with a steady load, no tilt and smooth flow; the shaft turns and the bushing stands still. Beside a solution of the whole flow equation it comes out up to about 21 % too thick, so a fifth is taken off.",
             ),
             (self.bearings, "A bearing's load and speed are steady, and it is mounted and lubricated as its supplier's rating supposes."),
         ];

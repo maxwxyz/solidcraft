@@ -28,6 +28,9 @@ struct Given {
 
 impl Sheet<'_> {
     pub(super) fn bushing(&mut self, params: &BushingParams) -> Result<BushingResult> {
+        // What is asked for counts, even with nothing given for it: it adds results that are missing.
+        let asked = [(true, "bushing"), (params.clearance.is_some(), "clearance"), (params.film.is_some(), "film")];
+        self.choices.extend(asked.iter().filter(|(on, _)| *on).map(|(_, part)| (*part).to_string()));
         let given = Given {
             force: params.force.as_ref().map(|f| self.typed("bushing.force", ForceQuantity::UNIT, &f.0)),
             diameter: self.size("bushing.diameter", params.diameter.as_ref(), Reading::Diameter)?,
@@ -54,7 +57,9 @@ impl Sheet<'_> {
             _ => self.left_out("bushing.sliding_speed_m_s", &[no_diameter, (speed.is_none(), "`speed`")]),
         }
         match (revolutions, speed) {
-            (Some(revolutions), Some(speed)) => out.running_hours = self.hours("bushing.running_hours", revolutions, speed),
+            (Some(revolutions), Some(speed)) => {
+                out.running_hours = self.hours("bushing.running_hours", running_hours(revolutions, speed), speed);
+            }
             _ => self.left_out("bushing.running_hours", &[(speed.is_none(), "`speed`"), (revolutions.is_none(), "`revolutions`")]),
         }
         let pressure = self.allowable("bushing.allowable_pressure", MPA, params.allowable_pressure.as_ref().map(|a| &a.0))?;
@@ -74,14 +79,13 @@ impl Sheet<'_> {
         Ok(out)
     }
 
-    /// How many hours a number of revolutions takes; named as not calculated when none do.
-    pub(super) fn hours(&mut self, what: &str, revolutions: f64, speed: f64) -> Option<f64> {
-        let hours = running_hours(revolutions, speed);
+    /// The hours worked out at `speed`; named as not calculated when there are none.
+    pub(super) fn hours(&mut self, what: &str, hours: Option<f64>, speed: f64) -> Option<f64> {
         if hours.is_none() {
             let why = if speed == 0.0 {
                 "the speed is 0: at a standstill no number of hours gives any revolutions"
             } else {
-                "the speed is so low that the hours are no finite number"
+                "the speed is so low, or the revolutions so many, that the hours are no finite number"
             };
             self.no_result(what, why);
         }

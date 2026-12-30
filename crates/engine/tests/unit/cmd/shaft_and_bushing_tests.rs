@@ -403,6 +403,7 @@ fn hostile_values_are_refused_and_the_design_stays_as_it_is() {
         json!({"shaft": {"sections": [{"length": 10}]}}),
         json!({"shaft": {"sections": [{"length": 0, "diameter": 20}]}}),
         json!({"shaft": {"sections": [{"length": 10, "diameter": 20, "bore": 20}]}}),
+        json!({"shaft": {"sections_from": 1, "sections": [{"length": 1e-20, "diameter": 20}]}}),
         json!({"shaft": {"sections": vec![json!({"length": 1, "diameter": 20}); 101]}}),
         json!({"shaft": {"axial_support": "third"}}),
         json!({"shaft": {"elastic_modulus": 0}}),
@@ -422,6 +423,7 @@ fn hostile_values_are_refused_and_the_design_stays_as_it_is() {
         json!({"bearings": [{"condition_factor": 0}]}),
         json!({"bearings": [{"required_hours": -5}]}),
         json!({"bearings": [{"kind": "ball", "rating": 1e12, "equivalent_load": 1e-300}]}),
+        json!({"bearings": [{"kind": "ball", "rating": 1e12, "equivalent_load": 1e-90, "reliability_factor": 1, "condition_factor": 1000}]}),
     ] {
         refusal(&mut s, bad);
     }
@@ -590,19 +592,25 @@ fn a_warm_bushing_and_shaft_leave_another_clearance() {
 /// By hand from the solution for a short bushing: 10 mm long on 20 mm, 0.1 mm of clearance, 50 mPa·s
 /// and 3000 rpm (π m/s = 1000π mm/s) with the shaft halfway to the wall carry
 /// `μ·U·l³/(4c²) · e/(1 − e²)² · √(16e² + π²(1 − e²))` with c 0.05 mm, and leave 0.05 · (1 − 0.5) mm of
-/// film, less the sixth it may be too thick by.
+/// film. A fifth is taken off, as this solution can be up to about 21 % too thick.
 #[test]
 fn a_short_bushings_film_and_where_none_is_named() {
     let mut s = crate::session();
     let load = 50e-9 * 1000.0 * PI * 1000.0 / 0.01 * (0.5 / 0.5625) * (4.0 + PI * PI * 0.75).sqrt();
     assert!((load - 47.15).abs() < 0.01, "{load}");
     let clearance = json!({"bore": 20.1, "shaft": 20, "bushing_rise": 0, "shaft_rise": 0});
-    let film = json!({"viscosity": "0.05 Pa·s", "required": 0.02});
+    let film = json!({"viscosity": "0.05 Pa·s", "required": 0.019});
     let base = json!({"force": load, "diameter": 20, "length": 10, "speed": -3000, "clearance": clearance, "film": film});
     let r = bushing(&mut s, base.clone());
     close(&r["bushing"]["off_centre"], 0.5);
-    close(&r["bushing"]["least_film_mm"], 0.025 / 1.2);
+    close(&r["bushing"]["least_film_mm"], 0.02);
     assert_eq!(check(&r, "bushing.least_film_mm")["status"], "within_allowable");
+    // Near both limits: the whole flow equation leaves 0.0125 mm here, so 0.01255 mm are not there.
+    let clearance = json!({"bore": 50.1, "shaft": 50, "bushing_rise": 0, "shaft_rise": 0});
+    let film = json!({"viscosity": 30, "required": 0.01255});
+    let near = bushing(&mut s, json!({"force": 1398.143833, "diameter": 50, "length": 25, "speed": 1200, "clearance": clearance, "film": film}));
+    assert!(near["bushing"]["least_film_mm"].as_f64().unwrap() < 0.0125, "{near}");
+    assert_eq!((&near["status"], &check(&near, "bushing.least_film_mm")["status"]), (&json!("under_required"), &json!("under_required")));
     let assumed = r["assumptions"].as_array().unwrap().iter().any(|a| a.as_str().unwrap().contains("no longer than half its diameter"));
     assert!(assumed, "{}", r["assumptions"]);
     for (field, value, part) in [
@@ -644,6 +652,9 @@ fn a_bearings_basic_and_adjusted_life() {
     assert_eq!((&r["status"], &check(&r, "bearings[0].adjusted_life_h")["status"]), (&json!("under_required"), &json!("under_required")));
     let r = bearing(&mut s, json!({"kind": "roller", "radial": -1000, "axial": 0, "rating": 8000, "speed": 60}));
     close(&r["bearings"][0]["basic_life_mrev"], 1024.0);
+    // 1e306 million turns are more than a number holds as turns, but not as hours: 1e312/6e13.
+    let r = bearing(&mut s, json!({"kind": "ball", "equivalent_load": 1e-90, "rating": 1e12, "speed": 1e12}));
+    assert!((r["bearings"][0]["basic_life_h"].as_f64().unwrap() / (1e299 / 6.0) - 1.0).abs() < 1e-9, "{r}");
 }
 
 /// By hand with factors of 0.5 and 2: 0.5·900 + 2·500 = 1450 N; of 100 N along the shaft they would
@@ -744,6 +755,17 @@ fn another_choice_outdates_the_result() {
         let on = if part == "shaft" { &mut other["shaft"] } else { &mut other["bearings"][0] };
         on[field] = json!(value);
         assert_eq!(run(&mut s, CMD, other)["outdated"], true, "{field}");
+    }
+    // Another part of the check adds results that are missing, though it gives no value itself.
+    for part in [json!({}), json!({"clearance": {}}), json!({"film": {}})] {
+        let mut more = p.clone();
+        more["bushing"] = part;
+        let r = run(&mut s, CMD, more.clone());
+        assert_eq!((&r["outdated"], &r["status"]), (&json!(true), &json!("not_checked")), "{more}");
+        more["previous"] = r["basis"].clone();
+        assert_eq!(run(&mut s, CMD, more.clone())["outdated"], false, "{more}");
+        p["previous"] = r["basis"].clone();
+        assert_eq!(run(&mut s, CMD, p.clone())["outdated"], true, "without it again");
     }
 }
 
