@@ -4,7 +4,7 @@
 //! in. A point 12 mm along X and 16 mm along Y from another, held 20 mm from it, has z² = 20² - 12² -
 //! 16² = 0: moving it along Z changes the distance only to second order, yet it cannot move at all.
 //! A rank of the first derivatives counts that direction as free. [`isolated`] finds the directions
-//! the second derivatives close, and [`turning_point`] the turning point an iteration nears slowly.
+//! the second derivatives close, and [`land`] goes to a turning point an iteration nears slowly.
 //!
 //! The equations come in blocks (a constraint's), each with one or more rows.
 
@@ -542,16 +542,52 @@ pub fn isolated(solution: &Solution, null_basis: &[Vec<f64>], blocks: &mut dyn B
     Isolated { rank: locked_d.len(), blocks: locking_blocks, free: remaining_null }
 }
 
-/// How far along a step the turning point is that the equations near, in steps: 1 where the step
-/// leads, -1 where it came from. `before`, `here` and `after` are the residuals at those places and
-/// between them. `stiff` takes out of a change of the residuals what moving the other unknowns can
-/// make up for: of the rows' bend it leaves the combination that only this step changes, which is
-/// c·(s - t)². `None` where that does not bend.
+/// Where an iteration that came to `x` by `step` and nears a turning point slowly is going: Newton's
+/// step to a double root goes half the way, so an iteration gets there by halves and stops where the
+/// residual is below its tolerance, which is far from the root. For the point above, 1e-10 mm of
+/// distance is 6e-5 mm of height.
 ///
-/// Newton's step to a double root goes half the way, so an iteration gets there by halves and stops
-/// where the residual is below its tolerance, which is far from the root: for the point above,
-/// 1e-10 mm of distance is 6e-5 mm of height.
-pub fn turning_point(before: &[f64], here: &[f64], after: &[f64], stiff: impl FnOnce(&[f64]) -> Option<Vec<f64>>) -> Option<f64> {
+/// `rows` are the first derivatives at `x`: the unknowns each row reads, and its derivative by each.
+/// `solve` gives the y of (JᵀJ + `damp`)y = its argument, with `damp` far above the curvature of the
+/// directions the iteration is slow in and far below that of the others. `residuals` gives every
+/// row's residual. The other unknowns are off by the square of the way gone, which one more step of
+/// the iteration takes away. `None` where nothing turns along the step.
+pub fn land(
+    x: &[f64],
+    step: &[f64],
+    rows: &[(&[usize], &[f64])],
+    damp: f64,
+    mut solve: impl FnMut(&[f64]) -> Option<Vec<f64>>,
+    residuals: impl Fn(&[f64]) -> Vec<f64>,
+) -> Option<Vec<f64>> {
+    // The step leads there, less what it moved for the other rows.
+    let slow: Vec<f64> = step.iter().map(|d| damp * d).collect();
+    let step = solve(&slow)?;
+    let along = |t: f64| -> Vec<f64> { x.iter().zip(&step).map(|(x, d)| x + t * d).collect() };
+    // What is left of a change of the residuals once the unknowns make up for what they can.
+    let stiff = |change: &[f64]| -> Option<Vec<f64>> {
+        let mut pull = vec![0.0; x.len()];
+        for ((cols, row), v) in rows.iter().zip(change) {
+            for (c, d) in cols.iter().zip(*row) {
+                if let Some(slot) = pull.get_mut(*c) {
+                    *slot += d * v;
+                }
+            }
+        }
+        let made_up = solve(&pull)?;
+        let moved = |(cols, row): &(&[usize], &[f64])| -> f64 { cols.iter().zip(*row).filter_map(|(c, d)| Some(d * made_up.get(*c)?)).sum() };
+        Some(rows.iter().zip(change).map(|(row, v)| v - moved(row)).collect())
+    };
+    let t = turning_point(&residuals(&along(-1.0)), &residuals(x), &residuals(&along(1.0)), stiff)?;
+    Some(along(t))
+}
+
+/// How far along a step the turning point is, in steps: 1 where the step leads, -1 where it came
+/// from. `before`, `here` and `after` are the residuals at those places and between them. `stiff`
+/// takes out of a change of the residuals what moving the other unknowns can make up for: of the
+/// rows' bend it leaves the combination that only this step changes, which is c·(s - t)². `None`
+/// where that does not bend.
+fn turning_point(before: &[f64], here: &[f64], after: &[f64], stiff: impl FnOnce(&[f64]) -> Option<Vec<f64>>) -> Option<f64> {
     let slope: Vec<f64> = before.iter().zip(after).map(|(b, a)| 0.5 * (a - b)).collect();
     let bend: Vec<f64> = before.iter().zip(here).zip(after).map(|((b, h), a)| 0.5 * (a + b) - h).collect();
     let across = stiff(&bend)?;
@@ -752,6 +788,29 @@ mod tests {
         assert!((t - 1.0).abs() < 1e-12, "{t}");
         let t = turning_point(&rows(-1.0), &rows(0.0), &rows(1.0), |v| Some(v.to_vec())).unwrap();
         assert!((t - 0.85).abs() < 1e-12, "{t}");
+    }
+
+    /// A point 12 mm along X from another and held 12 mm from it, 2 µm too high after a step that
+    /// halved its height: y is 0 where the distance is 12. The step also moved it 1e-9 mm along X.
+    #[test]
+    fn an_iteration_that_halves_what_is_left_lands_on_the_turning_point() {
+        let residuals = |x: &[f64]| vec![x[0] - 12.0, x[0].hypot(x[1]) - 12.0];
+        let x = [12.0, 2e-3];
+        let slope = [12.0 / 12.0_f64.hypot(2e-3), 2e-3 / 12.0_f64.hypot(2e-3)];
+        let rows: [(&[usize], &[f64]); 2] = [(&[0], &[1.0]), (&[0, 1], &slope)];
+        let damp = 1e-4;
+        // (JᵀJ + damp)y = b by Cramer's rule.
+        let solve = |b: &[f64]| {
+            let (a, c, d) = (1.0 + slope[0] * slope[0] + damp, slope[0] * slope[1], slope[1] * slope[1] + damp);
+            let det = a * d - c * c;
+            Some(vec![(d * b[0] - c * b[1]) / det, (a * b[1] - c * b[0]) / det])
+        };
+        let there = land(&x, &[1e-9, -2e-3], &rows, damp, solve, residuals).unwrap();
+        assert!(there[1].abs() < 1e-6, "{there:?}");
+        assert!((there[0] - 12.0).abs() < 1e-6, "{there:?}");
+        // No step leads nowhere, and neither does a system without a solution.
+        assert_eq!(land(&x, &[0.0, 0.0], &rows, damp, solve, residuals), None);
+        assert_eq!(land(&x, &[1e-9, -2e-3], &rows, damp, |_| None, residuals), None);
     }
 
     #[test]

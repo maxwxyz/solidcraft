@@ -2789,22 +2789,6 @@ enum NormalSystem {
     Sparse(Box<WireSparse>),
 }
 
-impl NormalSystem {
-    /// The unknowns the matrix with `damp` added to its diagonal takes to `rhs`.
-    fn solve(&mut self, damp: f64, rhs: &[f64], work: &mut f64) -> Option<Vec<f64>> {
-        match self {
-            NormalSystem::Sparse(sys) => sys.solve(damp, rhs, work),
-            NormalSystem::Dense(a) => {
-                let mut damped = a.clone();
-                for c in 0..a.rows {
-                    damped.add(c, c, damp);
-                }
-                linalg::solve_counted(damped, rhs.to_vec(), work)
-            }
-        }
-    }
-}
-
 /// Levenberg–Marquardt on one connected group of `n` unknowns from `x0`; with `hold`, that
 /// unknown point is also pulled to where it starts. The damping is the same for every unknown
 /// (so a step moves the points as little as it can) and scales with the largest curvature (so a
@@ -2855,6 +2839,17 @@ fn lm_with_threshold(blocks: &[Block], n: usize, x0: &[f64], hold: Option<usize>
         }
         out
     };
+    // The unknowns that the system with `damp` on its diagonal takes to `rhs`.
+    let solve = |system: &mut NormalSystem, damp: f64, rhs: &[f64], work: &mut f64| match system {
+        NormalSystem::Sparse(sys) => sys.solve(damp, rhs, work),
+        NormalSystem::Dense(a) => {
+            let mut damped = a.clone();
+            for c in 0..n {
+                damped.add(c, c, damp);
+            }
+            linalg::solve_counted(damped, rhs.to_vec(), work)
+        }
+    };
     let mut costs = vec![cost(&r)];
     let mut lambda = 1e-3;
     let mut nudges = 0;
@@ -2863,11 +2858,17 @@ fn lm_with_threshold(blocks: &[Block], n: usize, x0: &[f64], hold: Option<usize>
     let mut top = 0.0;
     for _ in 0..MAX_ITERS {
         if r.iter().all(|v| v.abs() < TOL) {
-            // Solved, but maybe slowly, near a turning point (see [`land`]). One more step then takes what
-            // is off beside it.
+            // Solved, but maybe slowly: near a turning point each step only halves what is left, and the
+            // residual says little of how much that is. Landing on it leaves the rest a little off, which
+            // one more step takes away.
             let slow = matches!(costs.as_slice(), [.., was, now] if *now > SLOW_DECREASE * was);
             let Some(step) = last.take().filter(|_| slow && !landed && hold.is_none()) else { break };
-            let Some((there, rt)) = land(blocks, &block_cols, &mut system, LANDING * top, (&x, &r), &step, work) else { break };
+            let jacobians: Vec<(Vec<Dual>, &Vec<usize>)> = blocks.iter().map(|b| b.jacobian(&x)).zip(&block_cols).collect();
+            let rows: Vec<(&[usize], &[f64])> =
+                jacobians.iter().flat_map(|(rows, cols)| rows.iter().map(|row| (cols.as_slice(), &row.d[..]))).collect();
+            let damp = LANDING * top;
+            let there = isolated::land(&x, &step, &rows, damp, |rhs| solve(&mut system, damp, rhs, work), residuals);
+            let Some((rt, there)) = there.map(|x| (residuals(&x), x)).filter(|(rt, _)| rt.iter().all(|v| v.abs() <= ACCEPT)) else { break };
             (x, r) = (there, rt);
             landed = true;
         }
@@ -2931,7 +2932,7 @@ fn lm_with_threshold(blocks: &[Block], n: usize, x0: &[f64], hold: Option<usize>
                 return if r.iter().all(|v| v.abs() <= ACCEPT) { Lm::Done(x) } else { Lm::OutOfTime };
             }
             let damp = lambda * (top + 1e-12);
-            let step = system.solve(damp, &g, work);
+            let step = solve(&mut system, damp, &g, work);
             let Some(mut dx) = step else {
                 lambda *= 10.0;
                 continue;
@@ -2982,57 +2983,12 @@ fn lm_with_threshold(blocks: &[Block], n: usize, x0: &[f64], hold: Option<usize>
     if x.iter().all(|v| v.is_finite()) { Lm::Done(x) } else { Lm::Diverged }
 }
 
-/// The turning point that a solve of `blocks` nears slowly, and its residuals: near one each step only
-/// halves what is left, and the residual says little of how much that is. The solve is at `x` with
-/// the residuals `r`, came there by `step`, and `system` is its matrix, with `damp` telling the
-/// directions it is slow in from the others. `None` when there is no such point or it does not solve
-/// the blocks.
-fn land(
-    blocks: &[Block],
-    block_cols: &[Vec<usize>],
-    system: &mut NormalSystem,
-    damp: f64,
-    (x, r): (&[f64], &[f64]),
-    step: &[f64],
-    work: &mut f64,
-) -> Option<(Vec<f64>, Vec<f64>)> {
-    // The step leads there, less what it moved for the other constraints.
-    let rhs: Vec<f64> = step.iter().map(|d| damp * d).collect();
-    let step = system.solve(damp, &rhs, work)?;
-    let along = |t: f64| -> Vec<f64> { x.iter().zip(&step).map(|(x, d)| x + t * d).collect() };
-    let residuals = |x: &[f64]| -> Vec<f64> {
-        let mut out = Vec::with_capacity(r.len());
-        for b in blocks {
-            b.residuals(x, &mut out);
-        }
-        out
-    };
-    // Each row's derivatives, with the unknowns they are for.
-    let rows: Vec<(Dual, &Vec<usize>)> =
-        blocks.iter().zip(block_cols).flat_map(|(b, cols)| b.jacobian(x).into_iter().map(move |row| (row, cols))).collect();
-    // What is left of a change of the residuals once the unknowns make up for what they can.
-    let stiff = |change: &[f64]| -> Option<Vec<f64>> {
-        let mut rhs = vec![0.0; x.len()];
-        for ((row, cols), v) in rows.iter().zip(change) {
-            for (c, d) in cols.iter().zip(&row.d) {
-                if let Some(slot) = rhs.get_mut(*c) {
-                    *slot += d * v;
-                }
-            }
-        }
-        let made_up = system.solve(damp, &rhs, work)?;
-        let moved = |(row, cols): &(Dual, &Vec<usize>)| -> f64 { cols.iter().zip(&row.d).filter_map(|(c, d)| Some(d * made_up.get(*c)?)).sum() };
-        Some(rows.iter().zip(change).map(|(row, v)| v - moved(row)).collect())
-    };
-    let there = isolated::turning_point(&residuals(&along(-1.0)), r, &residuals(&along(1.0)), stiff).map(along)?;
-    let r = residuals(&there);
-    r.iter().all(|v| v.abs() <= ACCEPT).then_some((there, r))
-}
-
 /// A step that leaves more than this share of the squares of the residuals makes slow progress: one
 /// to a double root leaves a sixteenth, one to a single root next to nothing.
 const SLOW_DECREASE: f64 = 1e-3;
-/// The share of the largest curvature below which a solve is slow in a direction ([`land`]): 20 mm to a point 6e-5 mm from level curve by (6e-5 / 20)² = 1e-11 along its height.
+/// The share of the largest curvature below which a solve is slow in a direction
+/// ([`isolated::land`]): 20 mm to a point 6e-5 mm from level curve by (6e-5 / 20)² = 1e-11 along its
+/// height.
 const LANDING: f64 = 1e-7;
 /// Most times one run nudges a stalled start (see [`nudge`]).
 const MAX_NUDGES: usize = 3;
