@@ -22,7 +22,7 @@ pub use review::step_read_callout_text;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use solidcore_step::p21::{self, Entity, Exchange, Param};
+use solidcore_step::p21::{Entity, Exchange, Param};
 use solidcraft_kernel_api::step_export::PmiDatumIds;
 
 use super::ImportedBody;

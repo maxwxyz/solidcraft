@@ -101,8 +101,9 @@ mod tests {
     /// message says how much came in, the part has the browser's mark, and Close closes it.
     #[test]
     fn a_cut_off_file_opens_with_the_message_and_the_browsers_mark() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("plate.step");
+        let dir = std::env::temp_dir().join(format!("sc-incomplete-file-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("plate.step");
         let mut author = solidcraft_engine::Session::default();
         author.execute("solid.box", &serde_json::json!({"length": 40, "width": 24, "height": 10})).unwrap();
         author.execute("file.export_step", &serde_json::json!({"path": path})).unwrap();
@@ -112,7 +113,7 @@ mod tests {
 
         let mut h = crate::scenario::Harness::new();
         h.app.home.open = false;
-        h.app.open_path(path.to_str().unwrap()).unwrap();
+        h.app.open_path(path.to_str().unwrap());
         let shown = h.app.incomplete_file.as_ref().unwrap();
         assert_eq!(shown.title, "plate.step was not complete");
         let line = text[..last_face + 20].lines().count();
@@ -128,8 +129,10 @@ mod tests {
         h.app.run("doc.new", serde_json::json!({})).unwrap();
         std::fs::write(&path, &text).unwrap();
         h.app.incomplete_file = None;
-        h.app.open_path(path.to_str().unwrap()).unwrap();
+        h.app.open_path(path.to_str().unwrap());
+        assert_eq!(h.app.session.model.results.iter().filter_map(|r| r.import_report.as_ref()).count(), 1, "the whole file opened");
         assert!(h.app.incomplete_file.is_none(), "a whole file has no message");
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]
