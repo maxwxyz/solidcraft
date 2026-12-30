@@ -62,10 +62,13 @@ pub const TABLE: &[(&str, Class)] = &[
     ("bookmarks", Class::Standalone),
     // the profiler: timed spans for every layer, the kernel's calls to commands (no workspace dependencies)
     ("profile", Class::Standalone),
-    // a saved design's picture and summary for file browsers, read without the kernel (no workspace dependencies)
-    ("design-preview", Class::Standalone),
+    // a saved design's picture and summary for file browsers, read without the kernel (format only)
+    ("design-preview", Class::Layer(0)),
     // a picture file's header and EXIF orientation, for doc and render alike (no workspace dependencies)
     ("image-orientation", Class::Standalone),
+    // the memory a program can still take, a container's file cache counted as free, for the kernel and render
+    // alike (no workspace dependencies; #44748)
+    ("host-memory", Class::Standalone),
     ("sketch", Class::Layer(1)),
     // one crate a feature area: SolidCraft's own code on plain values and the shared maths, reaching the
     // kernel only through the adapter's router (above it in the same layer, INTRA_LAYER_ORDER)

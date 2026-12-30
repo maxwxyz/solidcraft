@@ -149,6 +149,37 @@ impl JsonSchema for ScaleFactors {
     }
 }
 
+/// Scale's `size`: three lengths, along X, Y and Z, each a [`LengthExpr`], or null for an axis that
+/// keeps its size.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ScaleSize(pub [Option<LengthExpr>; 3]);
+
+impl<'de> Deserialize<'de> for ScaleSize {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let Value::Array(given) = Value::deserialize(d)? else {
+            return Err(D::Error::custom("must be three lengths, null for an axis that keeps its size"));
+        };
+        let lengths = given.into_iter().map(|v| Option::<LengthExpr>::deserialize(v).map_err(D::Error::custom)).collect::<Result<Vec<_>, _>>()?;
+        <[Option<LengthExpr>; 3]>::try_from(lengths).map(ScaleSize).map_err(|_| D::Error::custom(whole("`size` must have three values")))
+    }
+}
+
+impl JsonSchema for ScaleSize {
+    fn schema_name() -> Cow<'static, str> {
+        "ScaleSize".into()
+    }
+    fn json_schema(generator: &mut SchemaGenerator) -> Schema {
+        let length = generator.subschema_for::<LengthExpr>();
+        json_schema!({
+            "description": "Sizes along X, Y and Z: three lengths, null for an axis that keeps its size.",
+            "type": "array",
+            "items": {"anyOf": [length, {"type": "null"}]},
+            "minItems": 3,
+            "maxItems": 3
+        })
+    }
+}
+
 /// A point in mm: `[x, y, z]` or `{x, y, z}` of finite numbers (read by `params::vec3`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Point3(pub Vec3);
@@ -1434,23 +1465,6 @@ impl JsonSchema for DraftCornerParam {
     }
 }
 
-keyword_param!(
-    /// `wall_ends` of a thin wall.
-    WallEndsParam,
-    "wall ends",
-    &["square", "round"],
-    "square or round",
-    "How a thin wall ends where no other curve meets it: square (the default), cut at the curve's end, or round, a half circle over the wall's thickness that reaches half of it past the curve's end. Matching ignores case."
-);
-keyword_param!(
-    /// `wall_corners` of a thin wall.
-    WallCornersParam,
-    "wall corners",
-    &["mitre", "miter", "round"],
-    "mitre or round",
-    "How a thin wall turns the outer side of a corner between its curves: mitre (the default; miter is an alias) or round, an arc about the corner as far from it as the wall lies on that side. The inner side stays sharp, and so does an outer side that lies on the curves. Matching ignores case."
-);
-
 /// A thin wall's side, as `ThinSide::parse` reads it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ThinSideParam(pub ThinSide);
@@ -2671,7 +2685,7 @@ pub struct FeatureCommon {
 /// theirs, including a missing key.
 pub fn feature_common<'de, D: Deserializer<'de>, T: serde::de::DeserializeOwned>(d: D) -> Result<T, D::Error> {
     let v = Value::deserialize(d)?;
-    serde_path_to_error::deserialize(&v).map_err(|e| D::Error::custom(super::check::located(&e)))
+    super::path_de::deserialize_value(&v).map_err(|e| D::Error::custom(super::check::located(&e)))
 }
 
 /// Deserializes any flattened part of a contract as [`feature_common`] does `FeatureCommon`:

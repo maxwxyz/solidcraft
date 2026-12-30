@@ -89,6 +89,7 @@ fn schemas_and_the_key_check_agree() {
             "new_component",
             "operation",
             "participants",
+            "profile_offset",
             "profiles",
             "side",
             "sketch",
@@ -110,8 +111,6 @@ fn schemas_and_the_key_check_agree() {
             "to_offset",
             "to_offset2",
             "touching",
-            "wall_corners",
-            "wall_ends",
             "whole_curves",
         ],
     );
@@ -127,7 +126,6 @@ fn schemas_and_the_key_check_agree() {
             "body_names",
             "component_name",
             "convention",
-            "curves",
             "direction",
             "exact_regions",
             "face",
@@ -141,18 +139,12 @@ fn schemas_and_the_key_check_agree() {
             "operation",
             "participants",
             "profiles",
-            "side",
             "sketch",
             "symmetric",
             "target_features",
             "targets",
-            "thickness",
-            "thickness2",
-            "thin",
             "to",
             "touching",
-            "wall_corners",
-            "wall_ends",
         ],
     );
     assert_keys(
@@ -265,7 +257,10 @@ fn schemas_and_the_key_check_agree() {
         input_schema_for::<BoundingSolidParams>(),
         &["bodies", "body_features", "body_name", "body_names", "component", "margin", "margins", "name", "participants"],
     );
-    assert_keys(input_schema_for::<ScaleParams>(), &["about", "bodies", "body_features", "factor", "factors", "name", "origin", "participants"]);
+    assert_keys(
+        input_schema_for::<ScaleParams>(),
+        &["about", "bodies", "body_features", "factor", "factors", "name", "origin", "participants", "size"],
+    );
     assert_keys(input_schema_for::<OffsetPlaneParams>(), &["base", "centred", "name", "offset", "participants", "reverse", "through"]);
     assert_keys(
         input_schema_for::<PlaneAtAngleParams>(),
@@ -509,6 +504,8 @@ fn strict_keeps_todays_errors() {
         ("solid.mirror", json!({"plane": "XY"})),
         ("solid.mirror", json!({"features": 5, "plane": "XY"})),
         ("solid.mirror", json!({"features": ["Nope"], "plane": "XY"})),
+        ("solid.mirror", json!({"features": [99, true], "plane": "XY"})),
+        ("solid.mirror", json!({"features": [99], "plane": "XY"})),
         ("solid.mirror", json!({"bodies": 5, "plane": "XY"})),
         ("solid.mirror", json!({"bodies": ["B", 1], "plane": "XY"})),
         ("solid.mirror", json!({"bodies": ["B"], "plane": true})),
@@ -701,7 +698,6 @@ fn sweep_schemas_and_the_key_check_agree() {
         "body_name",
         "body_names",
         "component_name",
-        "curves",
         "exact_regions",
         "face",
         "face_body",
@@ -716,16 +712,10 @@ fn sweep_schemas_and_the_key_check_agree() {
         "path_edges",
         "path_sketch",
         "profiles",
-        "side",
         "sketch",
         "target_features",
         "targets",
-        "thickness",
-        "thickness2",
-        "thin",
         "touching",
-        "wall_corners",
-        "wall_ends",
         "whole_curves",
     ];
     solid.extend(shape);
@@ -2017,7 +2007,9 @@ fn the_pattern_checks_take_what_the_schemas_allow() {
         (with(row(), json!({"count2": false})), false),
         (with(row(), json!({"alignment2": "middle"})), false),
         (with(row(), json!({"reversed2": null})), false),
-        (with(row(), json!({"features": [5]})), false),
+        (with(row(), json!({"features": [5, "Hole1"]})), true),
+        (with(row(), json!({"features": [true]})), false),
+        (with(row(), json!({"features": [-1]})), false),
     ] {
         let issues = crate::schema::issues("solid.pattern.rectangular", &p);
         assert_eq!(issues.is_empty(), takes, "{p}: {issues:?}");
