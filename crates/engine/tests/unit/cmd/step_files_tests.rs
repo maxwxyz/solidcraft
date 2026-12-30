@@ -237,7 +237,7 @@ fn a_packed_step_xml_takes_its_parts_from_the_archive() {
     let mut s = Session::default();
     let alone = s.execute("file.insert_step", &json!({"path": dir.path("alone.stpxZ")}));
     let said = alone.map_or_else(|e| e.to_string(), |reply| reply.to_string());
-    assert!(said.contains("block.stp") && said.contains("not in the archive"), "{said}");
+    assert!(said.contains("could be read from the archive") && said.contains("not found: `block.stp`"), "{said}");
     assert!(shown(&s).is_empty());
 }
 
