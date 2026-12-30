@@ -33,6 +33,17 @@ pub struct FourBar {
     pub left: bool,
 }
 
+/// The members of a four-bar ([`FourBar::of_members`]), each by its two pins, and the marker's
+/// place beside the coupler's.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Members {
+    pub ground: [Vec2; 2],
+    pub driven: [Vec2; 2],
+    pub coupler: [Vec2; 2],
+    pub other: [Vec2; 2],
+    pub marker: Vec2,
+}
+
 /// A four-bar at one input.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Pose {
@@ -103,6 +114,44 @@ impl FourBar {
         ground
             && plain.iter().all(|v| v.is_finite())
             && self.lengths.iter().all(|l| l.is_finite() && *l > 1e-9)
+    }
+
+    /// The linkage of four members as they stand at `input`, each given by its two pins where it
+    /// has them: the ground's and the driven arm's from the driven joint on, the coupler's from the
+    /// driven arm on, the other arm's from the coupler on. `None` for a member without a length, or
+    /// with the coupler and the other arm in line, where its branch cannot be told.
+    #[must_use]
+    pub fn of_members(members: &Members, input: f64) -> Option<FourBar> {
+        let Members {
+            ground,
+            driven,
+            coupler,
+            other,
+            marker,
+        } = *members;
+        let length = |[p, q]: [Vec2; 2]| p.dist(q);
+        let [[from, to], [near, far]] = [driven, coupler];
+        let [_, hub] = ground;
+        let (arm, along) = (to - from, (far - near).normalized()?);
+        let off = marker - near;
+        let bar = FourBar {
+            ground,
+            lengths: [length(driven), length(coupler), length(other)],
+            marker: Vec2::new(off.dot(along), along.cross(off)),
+            zero: wrapped(arm.y.det_atan2(arm.x) - input),
+            left: (hub - to).cross(far - near) > 0.0,
+        };
+        let stands = bar.pose(input)?;
+        (stands.transmission > 1e-6).then_some(bar)
+    }
+
+    /// The least transmission angle from one input to another, where the loop closes all the way.
+    #[must_use]
+    pub fn least_transmission(&self, inputs: [f64; 2]) -> Option<f64> {
+        let [x, y] = self
+            .extremes(inputs)
+            .map(|v| self.pose(v).map(|p| p.transmission));
+        Some(x?.min(y?))
     }
 
     fn span(&self) -> (f64, f64) {
@@ -879,6 +928,31 @@ mod tests {
             zero: PI / 2.0,
             left: true,
         }
+    }
+
+    /// Read from its members where they stand, also from ones set apart from each other: only the
+    /// marker's place beside the coupler, the lengths and the arm's direction count.
+    #[test]
+    fn members_make_the_linkage() {
+        let v = |x: f64, y: f64| Vec2::new(x, y);
+        let up = Members {
+            ground: [v(0.0, 0.0), v(60.0, 0.0)],
+            driven: [v(0.0, 0.0), v(0.0, 20.0)],
+            coupler: [v(5.0, 27.0), v(65.0, 27.0)],
+            other: [v(60.0, 20.0), v(60.0, 0.0)],
+            marker: v(35.0, 27.0),
+        };
+        let bar = FourBar::of_members(&up, 0.0).unwrap();
+        assert_eq!(bar, parallelogram(20.0));
+        let least = bar.least_transmission([0.0, 60_f64.to_radians()]).unwrap();
+        assert!((least - 30_f64.to_radians()).abs() < 1e-9);
+        // Level, all four pins are in line.
+        let level = Members {
+            driven: [v(0.0, 0.0), v(-20.0, 0.0)],
+            coupler: [v(-20.0, 0.0), v(40.0, 0.0)],
+            ..up
+        };
+        assert!(FourBar::of_members(&level, 0.0).is_none());
     }
 
     /// Both arms as one value.
