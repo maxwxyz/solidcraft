@@ -1344,11 +1344,24 @@ impl Document {
         }
         let marker = self.marker.unwrap_or(self.features.len());
         let mut inactive = std::collections::BTreeSet::new();
+        // The components of the patterns that wait for the one they follow, and of the patterns that copy those.
+        let mut waiting = std::collections::HashMap::<u64, std::collections::BTreeSet<u64>>::new();
         for (index, feature) in self.features.iter().enumerate() {
-            let crate::FeatureKind::Pattern { occurrences, .. } = &feature.kind else { continue };
-            // Components that take their places from a pattern have none while it gives none (#39271).
-            if index >= marker || feature.suppressed || self.followed_pattern_problem(feature).is_some() {
+            let crate::FeatureKind::Pattern { occurrences, components, features, .. } = &feature.kind else { continue };
+            if index >= marker || feature.suppressed {
                 inactive.extend(occurrences.iter().copied());
+                continue;
+            }
+            // Components that take their places from a pattern have none while it gives none (#39271).
+            let waits: std::collections::BTreeSet<u64> = if self.followed_pattern_problem(feature).is_some() {
+                components.iter().copied().collect()
+            } else {
+                features.iter().filter_map(|f| waiting.get(&f.0)).flatten().copied().collect()
+            };
+            if !waits.is_empty() {
+                let copies: std::collections::HashSet<u64> = occurrences.iter().copied().collect();
+                inactive.extend(self.occurrences.iter().filter(|o| copies.contains(&o.id) && waits.contains(&o.component)).map(|o| o.id));
+                waiting.insert(feature.id, waits);
             } else {
                 inactive.extend(self.waiting_pattern_seeds(feature));
             }

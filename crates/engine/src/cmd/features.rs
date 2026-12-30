@@ -360,7 +360,8 @@ pub static COMMANDS: &[CommandSpec] = &[
         .output(output_schema_for::<PatternResult>)
         .params(concat!(
             "components: [names] | occurrences: [occurrence paths] (the parts in one hole: a screw, its washer); ",
-            "pattern: name or id of the Rectangular or Circular Pattern of features that made the holes, in this design; ",
+            "pattern: the Rectangular or Circular Pattern or Pattern on Path of features that made the holes, by name or id, or one of a linked part by its name there or by [its ids]; ",
+            "part?: the linked component with that pattern, or the one inside it with the holes, by name or id (needed where more than one linked part has a pattern of that name, or this design has one); ",
             "each copy that pattern makes of the hole they sit in gets one, wherever the first one sits: count, spacing, direction and left out copies are that pattern's, now and after it changes",
             feature_common_doc!(),
         )),
@@ -7025,7 +7026,10 @@ fn pattern_follow(s: &mut Session, p: &Value) -> Result<Value> {
     let holes = followed_pattern(s, p, cmd)?;
     let same_pattern = |id: &solidcraft_doc::FeatureId, linked: Option<&solidcraft_doc::LinkedHole>| match (&holes, linked) {
         (solidcraft_doc::HolePattern::Here(now), None) => now == id,
-        (solidcraft_doc::HolePattern::Linked { import, id: now }, Some(hole)) => import == id && *now == hole.pattern,
+        // One of another design by now is a new choice, though its ids are the same.
+        (solidcraft_doc::HolePattern::Linked { import, id: now }, Some(hole)) => {
+            import == id && *now == hole.pattern && hole.pattern_in(&s.doc, id.0).is_some()
+        }
         _ => false,
     };
     let previous = s.redefining.and_then(|id| s.doc.feature(id)).map(|feature| &feature.kind);
@@ -7042,12 +7046,38 @@ fn pattern_follow(s: &mut Session, p: &Value) -> Result<Value> {
         }
         _ => None,
     });
-    let blend_copies_together = previous.is_none_or(|k| matches!(k, FeatureKind::Pattern { blend_copies_together: true, .. }));
     let pattern = match kept {
         Some(pattern) => pattern,
-        None => solidcraft_doc::follow_pattern(&s.doc, &s.model.state(), s.active_component, &holes, &components, &seeds)
+        None => solidcraft_doc::follow_pattern(&s.doc, &s.model.state(), s.active_component, &holes, (&components, &seeds), None)
             .map_err(|e| bad(cmd, e.to_string()))?,
     };
+    place_by_pattern(s, p, pattern, (components, seeds), cmd)
+}
+
+/// Place component `component`, which sits in hole `seat` of pattern `holes`, in the others that pattern makes of
+/// that hole, as [`pattern_follow`] does (`parts.insert`).
+pub(super) fn place_in_holes(
+    s: &mut Session,
+    component: u64,
+    holes: &solidcraft_doc::HolePattern,
+    seat: &solidcraft_doc::PatternHole,
+    cmd: &str,
+) -> Result<Value> {
+    let components = vec![component];
+    let pattern = solidcraft_doc::follow_pattern(&s.doc, &s.model.state(), s.active_component, holes, (&components, &[]), Some(seat))
+        .map_err(|e| bad(cmd, e.to_string()))?;
+    place_by_pattern(s, &json!({}), pattern, (components, Vec::new()), cmd)
+}
+
+fn place_by_pattern(
+    s: &mut Session,
+    p: &Value,
+    pattern: solidcraft_doc::PatternKind,
+    (components, seeds): (Vec<u64>, Vec<u64>),
+    cmd: &str,
+) -> Result<Value> {
+    let previous = s.redefining.and_then(|id| s.doc.feature(id)).map(|feature| &feature.kind);
+    let blend_copies_together = previous.is_none_or(|k| matches!(k, FeatureKind::Pattern { blend_copies_together: true, .. }));
     let mats = solidcraft_doc::pattern_matrices(&s.doc, &s.model.state(), &pattern).map_err(|e| bad(cmd, e.to_string()))?;
     // An edit takes the room of the copies it had.
     let had = match previous {
@@ -7081,24 +7111,18 @@ fn pattern_follow(s: &mut Session, p: &Value) -> Result<Value> {
     Ok(reply)
 }
 
-/// The parameters by which [`FOLLOW_PATTERN`] finds `holes` again ([`followed_pattern`]).
-pub(super) fn followed_pattern_params(doc: &solidcraft_doc::Document, holes: &solidcraft_doc::HolePattern) -> Option<Value> {
-    match holes {
-        solidcraft_doc::HolePattern::Here(id) => Some(json!({"pattern": id.0})),
-        solidcraft_doc::HolePattern::Linked { import, id } => {
-            let found = doc.patterns_of_links().find(|found| found.import == import.0 && found.pattern.id == *id)?;
-            Some(json!({"pattern": found.pattern.name, "part": found.component}))
-        }
-    }
-}
-
-/// The pattern `pattern` (a name or id) names, for components to follow: a feature of this design, or else a
-/// pattern of a design it links (#44337). `part`, a linked component or one inside it, says which linked design.
+/// The pattern `pattern` (a name or id, or the ids that lead to one of a linked design) names, for components to
+/// follow: a feature of this design, or else a pattern of a design it links (#44337). `part`, a linked component or
+/// one inside it, says which linked design.
 fn followed_pattern(s: &Session, p: &Value, cmd: &str) -> Result<solidcraft_doc::HolePattern> {
-    let given = p.get("pattern").filter(|v| v.is_number() || v.as_str().is_some_and(|name| !name.trim().is_empty()));
+    let names_one = |v: &&Value| match v {
+        Value::Array(ids) => !ids.is_empty() && ids.iter().all(Value::is_u64),
+        v => v.is_number() || v.as_str().is_some_and(|name| !name.trim().is_empty()),
+    };
+    let given = p.get("pattern").filter(names_one);
     let given = given.ok_or_else(|| bad(cmd, "`pattern` must be the name or id of the pattern that made the holes"))?;
     let part = p.get("part").filter(|v| !v.is_null()).map(|_| super::component_link::component_key(s, p, "part", cmd)).transpose()?;
-    let missing = if part.is_some() {
+    let missing = if part.is_some() || given.is_array() {
         None
     } else {
         match super::edit::feature_id(s, Some(given), cmd) {
@@ -7109,19 +7133,23 @@ fn followed_pattern(s: &Session, p: &Value, cmd: &str) -> Result<solidcraft_doc:
     let called = |pattern: &solidcraft_doc::LinkedPattern| match given {
         // An id is one of the linked design: it says nothing without the part.
         Value::Number(id) => part.is_some() && pattern.id.last().copied() == id.as_u64(),
+        Value::Array(ids) => ids.iter().map(Value::as_u64).eq(pattern.id.iter().copied().map(Some)),
         name => name.as_str().is_some_and(|name| name.trim() == pattern.name),
     };
-    let inside =
-        |found: &solidcraft_doc::PatternOfLink<'_>| part.is_none_or(|part| found.top == part || s.doc.component_within(found.component, part));
+    let inside = |found: &solidcraft_doc::PatternOfLink<'_>| part.is_none_or(|part| found.is_in(&s.doc, part));
     let name_of = |id: u64| s.doc.components.iter().find(|c| c.id == id).map_or("", |c| c.name.as_str());
     let mut found = s.doc.patterns_of_links().filter(|found| called(found.pattern) && inside(found));
     match (found.next(), found.next()) {
         (Some(only), None) => Ok(only.hole_pattern()),
         (Some(one), Some(other)) => {
-            let (one, other) = (name_of(one.component), name_of(other.component));
+            let called = |found: &solidcraft_doc::PatternOfLink<'_>| format!("`{}` ({:?})", name_of(found.component), found.pattern.id);
             Err(bad(
                 cmd,
-                format!("more than one linked part has a pattern {given}, as `{one}` and `{other}`: give the component with the holes as `part`"),
+                format!(
+                    "more than one pattern of the linked parts is {given}, as in {} and {}: give the component with the holes as `part`, or the pattern's ids as `pattern`",
+                    called(&one),
+                    called(&other)
+                ),
             ))
         }
         _ => {
@@ -7138,7 +7166,10 @@ fn followed_pattern(s: &Session, p: &Value, cmd: &str) -> Result<solidcraft_doc:
                     ),
                 ),
                 (None, Some(e)) => e,
-                (None, None) => bad(cmd, format!("linked part `{}` has no pattern {given}", part.map_or("", name_of))),
+                (None, None) => match part {
+                    Some(part) => bad(cmd, format!("linked part `{}` has no pattern {given}", name_of(part))),
+                    None => bad(cmd, format!("no linked part has a pattern {given}")),
+                },
             })
         }
     }

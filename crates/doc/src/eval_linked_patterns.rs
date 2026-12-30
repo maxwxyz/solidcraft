@@ -4,9 +4,8 @@
 
 use std::collections::BTreeSet;
 
-use super::pattern_follow::{HolePattern, Opening, can_follow_pattern, carried, instances, openings, refused};
+use super::pattern_follow::{HolePattern, HolePlace, Opening, can_follow_pattern, carried, instances, openings, refused};
 use super::{BTreeMap, Document, Feature, FeatureKind, ModelState, Result, Value, motion_of};
-use cad_values::Vec3;
 
 use crate::{DesignLink, FeatureId, Mat, PatternAddress, PatternMemberKey, is_identity};
 
@@ -20,6 +19,10 @@ pub struct LinkedPattern {
     /// never gives an id twice, so the pattern is found again by it after an update.
     pub id: Vec<u64>,
     pub name: String,
+    /// The file of each design between the linked one and the one with the pattern, as a digest: an id says
+    /// nothing in another design.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    from: Vec<String>,
     /// The component of the linked design its places are in (0: the design itself).
     #[serde(default, skip_serializing_if = "is_design")]
     component: u64,
@@ -35,6 +38,10 @@ pub struct LinkedPattern {
     /// Every copy the pattern has, and the original's own address first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     copies: Vec<(PatternAddress, CopyPlace)>,
+    /// The faces of its holes, by their names in the linked design and in order, for a pattern of a design linked
+    /// there: this design has no other names of them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    faces: Vec<String>,
     /// Why components can't take their places from it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     problem: Option<String>,
@@ -51,8 +58,8 @@ struct LinkedOpening {
     /// The feature that makes it, by its id in the linked design, and which of its openings it is.
     source: u64,
     key: PatternMemberKey,
-    at: Vec3,
-    axis: Vec3,
+    #[serde(flatten)]
+    place: HolePlace,
     /// The copies the pattern leaves out of this opening alone.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     left_out: Vec<PatternAddress>,
@@ -86,18 +93,44 @@ impl CopyPlace {
 pub struct LinkedHole {
     /// [`LinkedPattern::id`].
     pub pattern: Vec<u64>,
-    /// The pattern's name when it was picked, for the message when it is gone.
+    /// The pattern's name when it was last found, for the message when it is gone.
     pub name: String,
+    /// [`LinkedPattern::from`] when it was last found.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    from: Vec<String>,
     pub(super) source: u64,
     pub(super) key: PatternMemberKey,
 }
 
 impl crate::walk::Walk for LinkedHole {}
 
+impl LinkedHole {
+    pub(super) fn of(pattern: &LinkedPattern, source: u64, key: PatternMemberKey) -> Self {
+        Self { pattern: pattern.id.clone(), name: pattern.name.clone(), from: pattern.from.clone(), source, key }
+    }
+
+    /// Its pattern, as the link of the bodies feature `import` holds last read it. One of another design than
+    /// before, because a design between was linked to another file, is the same only under the same name
+    /// ([`Document::keep_linked_holes_by_name`]).
+    pub fn pattern_in<'a>(&self, doc: &'a Document, import: u64) -> Option<&'a LinkedPattern> {
+        let (_, link) = link_of(doc, import)?;
+        link.patterns.iter().flatten().find(|p| p.id == self.pattern && (p.from == self.from || p.name == self.name))
+    }
+}
+
 impl LinkedPattern {
     /// Why components can't take their places from it, as the link last read it.
     pub fn problem(&self) -> Option<&str> {
         self.problem.as_deref()
+    }
+
+    /// Whether it made the face the linked design calls `name`: the wall of a hole it copied, or of one it copies.
+    fn made_face(&self, name: &str) -> bool {
+        if self.id.len() > 1 {
+            return self.faces.binary_search_by(|face| face.as_str().cmp(name)).is_ok();
+        }
+        let Ok(name) = crate::persistent_name::FaceName::parse(name) else { return false };
+        name.feature().is_some_and(|made_by| self.id == [made_by.0] || !name.is_copy() && self.copies_feature(made_by.0))
     }
 
     /// Whether feature `source` of the linked design (the last of the ids that lead to it) is one it copies.
@@ -116,25 +149,23 @@ impl LinkedPattern {
         self.copies.iter().filter(|(address, _)| !left_out.contains(address)).map(|(address, at)| (address.clone(), at.mat())).collect()
     }
 
-    /// How far `at`, a point of its component, is from the axis of its nearest opening.
-    fn nearest_axis(&self, at: Vec3) -> Option<f64> {
-        let axes = self.openings.iter().flat_map(|o| {
-            self.copies.iter().map(move |(_, place)| {
-                let m = crate::mat_mul(&self.frame, &place.mat());
-                cad_geom::vec_geom::line_point_distance(crate::apply_point(&m, o.at), crate::apply_vector(&m, o.axis), at)
-            })
-        });
-        axes.filter(|off| off.is_finite()).min_by(f64::total_cmp)
-    }
-
     pub(super) fn openings(&self) -> Vec<Opening> {
-        self.openings.iter().map(|o| Opening { source: o.source, key: o.key.clone(), at: o.at, axis: o.axis }).collect()
+        self.openings.iter().map(|o| Opening { source: o.source, key: o.key.clone(), line: o.place.line() }).collect()
     }
 }
 
 /// The link whose bodies feature `import` holds, with its component.
 pub(super) fn link_of(doc: &Document, import: u64) -> Option<(u64, &DesignLink)> {
     doc.links.iter().find(|(_, link)| link.feature == import).map(|(component, link)| (*component, link))
+}
+
+/// The one pattern of `link` that made the face its design calls `name`.
+fn pattern_of_face<'a>(link: &'a DesignLink, name: &str) -> Option<&'a LinkedPattern> {
+    let mut patterns = link.patterns.iter().flatten().filter(|p| p.problem.is_none() && p.made_face(name));
+    match (patterns.next(), patterns.next()) {
+        (Some(only), None) => Some(only),
+        _ => None,
+    }
 }
 
 /// The component of this design that the component of `pattern`, one of the design `link` of component `top`
@@ -158,6 +189,11 @@ pub struct PatternOfLink<'a> {
 }
 
 impl PatternOfLink<'_> {
+    /// Whether component `part` of `doc` is the linked one, the one with the holes, or one that holds that.
+    pub fn is_in(&self, doc: &Document, part: u64) -> bool {
+        self.top == part || doc.component_within(self.component, part)
+    }
+
     /// The pattern for [`super::follow_pattern`].
     pub fn hole_pattern(&self) -> HolePattern {
         HolePattern::Linked { import: FeatureId(self.import), id: self.pattern.id.clone() }
@@ -174,34 +210,16 @@ impl Document {
         })
     }
 
-    /// The pattern of a linked design that made the face named `name`: the wall of a hole it copied, or of the
-    /// hole it copies. `at`: a point of the face in the frame of its component, which tells the patterns of a
-    /// design linked in the linked one apart, whose own names are not kept here.
-    pub fn pattern_of_linked_face(&self, name: &str, component: u64, at: Vec3) -> Option<PatternOfLink<'_>> {
+    /// The one pattern of a linked design that made the face named `name` of component `component`: the wall of a
+    /// hole it copied, or of the hole it copies.
+    pub fn pattern_of_linked_face(&self, name: &str, component: u64) -> Option<PatternOfLink<'_>> {
         let import = crate::persistent_name::FaceName::parse(name).ok()?.made_by()?.0;
         let role = name.strip_prefix(&format!("F{import}:"))?;
         let carried = &self.feature(import)?.link_faces;
         let source = carried.iter().flatten().find(|source| !source.is_empty() && crate::lineage::link_role(import, source, 0) == role)?;
-        let source = crate::persistent_name::FaceName::parse(source).ok()?;
-        let made_by = source.feature()?.0;
-        let follows = |p: &PatternOfLink<'_>| p.import == import && p.component == component && p.pattern.problem.is_none();
-        let known =
-            |p: &PatternOfLink<'_>| p.pattern.id == [made_by] || !source.is_copy() && p.pattern.id.len() == 1 && p.pattern.copies_feature(made_by);
-        let mut patterns = self.patterns_of_links().filter(|p| follows(p) && known(p));
-        match (patterns.next(), patterns.next()) {
-            (Some(only), None) => return Some(only),
-            (Some(_), Some(_)) => return None,
-            (None, _) => {}
-        }
-        let nested = self.links.values().find(|link| link.feature == import)?.patterns.iter().flatten().any(|p| p.id.len() > 1);
-        if !nested || !matches!(source.made_by(), Some(id) if source.to_string().starts_with(&format!("F{}:link:", id.0))) {
-            return None;
-        }
-        self.patterns_of_links()
-            .filter(|p| follows(p) && p.pattern.id.len() > 1)
-            .filter_map(|p| Some((p, p.pattern.nearest_axis(at)?)))
-            .min_by(|(_, a), (_, b)| a.total_cmp(b))
-            .map(|(p, _)| p)
+        let (top, link) = link_of(self, import)?;
+        let pattern = pattern_of_face(link, source)?;
+        (component_here(top, link, pattern) == Some(component)).then_some(PatternOfLink { top, component, import, pattern })
     }
 }
 
@@ -211,14 +229,14 @@ fn component_name(doc: &Document, id: u64) -> &str {
 
 /// The pattern `hole` names in the design whose bodies feature `import` holds; the reason when it is not there.
 pub(super) fn linked_pattern<'a>(doc: &'a Document, import: u64, hole: &LinkedHole) -> Result<&'a LinkedPattern> {
-    let Some((component, link)) = link_of(doc, import) else {
+    let Some((component, _)) = link_of(doc, import) else {
         return Err(refused(format!(
             "the link to the design with `{}`, the pattern these components follow, is broken: edit this pattern and pick the pattern to follow again",
             hole.name
         )));
     };
     let part = component_name(doc, component);
-    let pattern = link.patterns.iter().flatten().find(|p| p.id == hole.pattern).ok_or_else(|| {
+    let pattern = hole.pattern_in(doc, import).ok_or_else(|| {
         refused(format!(
             "linked part `{part}` no longer has `{}`, the pattern these components follow: edit this pattern and pick another one, or delete it with its copies",
             hole.name
@@ -305,15 +323,21 @@ pub fn linked_patterns(doc: &Document, st: &ModelState) -> Vec<LinkedPattern> {
         c => doc.component_placement_paths(c).filter(|paths| paths.len() == 1).map(|_| doc.component_transform(c)),
     };
     let mut out = Vec::new();
-    let mut left = MAX_LINKED_PLACES;
+    let (mut left, mut faces_left) = (MAX_LINKED_PLACES, MAX_LINKED_PLACES);
     let mut keep = |mut pattern: LinkedPattern| {
         match left.checked_sub(pattern.copies.len().saturating_add(pattern.openings.len())) {
             Some(rest) => left = rest,
             None => {
                 pattern.copies.clear();
                 pattern.openings.clear();
+                pattern.faces.clear();
                 pattern.problem = Some(format!("`{}` has more copies than a link keeps: components can't follow it", pattern.name));
             }
+        }
+        // Without its faces a hole of it can't be picked, but it is still followed.
+        match faces_left.checked_sub(pattern.faces.len()) {
+            Some(rest) => faces_left = rest,
+            None => pattern.faces.clear(),
         }
         out.push(pattern);
     };
@@ -321,11 +345,13 @@ pub fn linked_patterns(doc: &Document, st: &ModelState) -> Vec<LinkedPattern> {
         let mut pattern = LinkedPattern {
             id: vec![f.id],
             name: f.name.clone(),
+            from: Vec::new(),
             component: f.component,
             frame: crate::IDENTITY,
             placed: once(f.component),
             openings: Vec::new(),
             copies: Vec::new(),
+            faces: Vec::new(),
             problem: None,
         };
         if let Err(why) = read(doc, &vals, st, f, &mut pattern) {
@@ -339,9 +365,22 @@ pub fn linked_patterns(doc: &Document, st: &ModelState) -> Vec<LinkedPattern> {
     }
     for (top, link) in &doc.links {
         let Some(import) = doc.feature(link.feature) else { continue };
+        if link.patterns.iter().flatten().next().is_none() {
+            continue;
+        }
+        let mut faces: BTreeMap<&[u64], Vec<String>> = BTreeMap::new();
+        for source in import.link_faces.iter().flatten().filter(|source| !source.is_empty()) {
+            if let Some(inner) = pattern_of_face(link, source) {
+                faces.entry(&inner.id).or_default().push(format!("F{}:{}", import.id, crate::lineage::link_role(import.id, source, 0)));
+            }
+        }
         for inner in link.patterns.iter().flatten() {
             let mut pattern = inner.clone();
             pattern.id.insert(0, *top);
+            pattern.from.insert(0, crate::lineage::digest(&link.path));
+            pattern.faces = faces.remove(inner.id.as_slice()).unwrap_or_default();
+            pattern.faces.sort_unstable();
+            pattern.faces.dedup();
             pattern.component = *top;
             if pattern.problem.is_none() {
                 match place(doc, st, *top, link, import, inner) {
@@ -349,6 +388,7 @@ pub fn linked_patterns(doc: &Document, st: &ModelState) -> Vec<LinkedPattern> {
                     Err(why) => {
                         pattern.openings.clear();
                         pattern.copies.clear();
+                        pattern.faces.clear();
                         pattern.problem = Some(why.to_string());
                     }
                 }
@@ -387,7 +427,7 @@ fn read(doc: &Document, vals: &BTreeMap<String, Value>, st: &ModelState, f: &Fea
     }
     for (opening, has) in found {
         let left_out = all.iter().map(|(address, _)| address).filter(|address| !has.contains(address)).cloned().collect();
-        pattern.openings.push(LinkedOpening { source: opening.source, key: opening.key, at: opening.at, axis: opening.axis, left_out });
+        pattern.openings.push(LinkedOpening { source: opening.source, key: opening.key, place: opening.line.into(), left_out });
     }
     pattern.copies = all.into_iter().map(|(address, m)| (address, CopyPlace::of(&m))).collect();
     Ok(())

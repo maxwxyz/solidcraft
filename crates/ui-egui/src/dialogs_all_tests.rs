@@ -8635,7 +8635,7 @@ fn hole_wall_pick(h: &Harness, x: f64) -> Sel {
 fn follow_pattern_takes_a_hole_of_a_linked_part() {
     let (mut h, dir) = linked_hole_row("pick");
     let pin = h.app.run("component.create", json!({"name": "Pin"})).unwrap()["component"].as_u64().unwrap();
-    h.app.run("solid.cylinder", json!({"radius": 2, "height": 10, "origin": [45, 10, 0]})).unwrap();
+    h.app.run("solid.cylinder", json!({"radius": 2, "height": 10, "base": [45, 10, 0]})).unwrap();
     h.app.run("component.activate", json!({"component": "root"})).unwrap();
     let first = h.app.session.doc.occurrence_of(pin).unwrap().id;
     let import = h.app.session.doc.links.values().next().unwrap().feature;
@@ -8659,7 +8659,15 @@ fn follow_pattern_takes_a_hole_of_a_linked_part() {
     assert_eq!(commands, [("solid.pattern.follow".to_string(), json!({"pattern": "Hole row", "part": part, "components": ["Pin"]}))]);
     h.app.session.param_check = solidcraft_engine::schema::ParamCheck::Strict;
     let made = h.app.run(&commands[0].0, commands[0].1.clone()).unwrap();
-    assert_eq!(h.app.session.doc.occurrences.iter().filter(|o| o.component == pin).count(), 4);
+    let s = &h.app.session;
+    let mut at: Vec<[f64; 3]> =
+        s.doc.occurrences.iter().filter(|o| o.component == pin).map(|o| [o.transform[3][0], o.transform[3][1], o.transform[3][2]]).collect();
+    at.sort_by(|a, b| a[0].total_cmp(&b[0]));
+    let want = [15.0, 45.0, 75.0, 105.0].map(|x| [x - 45.0, 0.0, 0.0]);
+    assert!(
+        at.len() == 4 && at.iter().zip(want).all(|(at, want)| at.iter().zip(want).all(|(a, b)| (a - b).abs() < 1e-9)),
+        "one in each hole: {at:?}"
+    );
 
     let before = h.app.session.doc.occurrences.clone();
     let d = for_feature(&h.app, made["feature"].as_u64().unwrap(), None).unwrap();
@@ -8668,6 +8676,17 @@ fn follow_pattern_takes_a_hole_of_a_linked_part() {
     assert_eq!(commands[0].1["params"]["part"], json!(part), "{commands:?}");
     h.app.run(&commands[0].0, commands[0].1.clone()).unwrap();
     assert_eq!(h.app.session.doc.occurrences, before, "the same placements");
+
+    // A second pattern of that name in the part: the name says nothing any more, the ids do.
+    let mut twin = h.app.session.doc.links[&part].patterns.as_ref().unwrap()[0].clone();
+    let id = twin.id.clone();
+    twin.id = vec![9999];
+    h.app.session.doc_mut().links.get_mut(&part).unwrap().patterns.as_mut().unwrap().push(twin);
+    let d = for_feature(&h.app, made["feature"].as_u64().unwrap(), None).unwrap();
+    let commands = apply_commands(&h.app, &d).unwrap();
+    assert_eq!((&commands[0].1["params"]["pattern"], &commands[0].1["params"]["part"]), (&json!(id), &serde_json::Value::Null), "{commands:?}");
+    h.app.run(&commands[0].0, commands[0].1.clone()).unwrap();
+    assert_eq!(h.app.session.doc.occurrences, before, "the same pattern");
     std::fs::remove_dir_all(&dir).ok();
 }
 

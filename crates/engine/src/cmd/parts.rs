@@ -2846,6 +2846,21 @@ fn screw_at(s: &Session, wall: &HoleWall) -> Option<(thread_forms::ScrewThread, 
     })
 }
 
+/// The hole a point of `at` is on: on its wall, its rim or its countersink, or at the centre of one that
+/// something stands in, as `insert` seats the part there.
+fn hole_at(s: &Session, scene: Option<&HoleScene>, at: Vec3) -> Result<Option<(HoleWall, Vec<u64>)>> {
+    if let Ok(Some(found)) = countersink_wall_in(scene, at) {
+        return Ok(Some(found));
+    }
+    if let Some(found) = hole_wall_in(scene, at)? {
+        return Ok(Some(found));
+    }
+    if super::joints::placement_at(s, at).is_some_and(|path| outward_normal(s, &path, at).is_none()) {
+        return hole_centred_at(scene, at);
+    }
+    Ok(None)
+}
+
 /// The size the first picked hole was made for, for a `parts.insert` given no `size`: what the
 /// hole's own thread feature names, else the thread its drill is, else what it clears.
 fn first_hole_size(s: &Session, family: &str, p: &Value, cmd: &str) -> Result<String> {
@@ -2858,18 +2873,7 @@ fn first_hole_size(s: &Session, family: &str, p: &Value, cmd: &str) -> Result<St
         (2.0 * wall.radius, picked_screw(s, &pick.body, &pick))
     } else if p.get("at").is_some_and(|v| !v.is_null()) {
         let at = hole_picks(p, cmd)?.first().copied().ok_or_else(none)?;
-        let scene = hole_scene(s);
-        let found = match countersink_wall_in(scene.as_ref(), at) {
-            Ok(Some(found)) => Some(found),
-            _ => match hole_wall_in(scene.as_ref(), at)? {
-                Some(found) => Some(found),
-                // The centre of a hole that something stands in, as `insert` seats the part there.
-                None if super::joints::placement_at(s, at).is_some_and(|path| outward_normal(s, &path, at).is_none()) => {
-                    hole_centred_at(scene.as_ref(), at)?
-                }
-                None => None,
-            },
-        };
+        let found = hole_at(s, hole_scene(s).as_ref(), at)?;
         let (wall, _) = found.ok_or_else(|| bad(cmd, "the point at `at` is on no hole: give `size`"))?;
         // By `at` a tapped hole sizes a part without a thread of its own by its diameter, as before.
         (2.0 * wall.radius, screw_at(s, &wall).filter(|t| !t.1 || screws_into(family)))
@@ -2911,7 +2915,7 @@ fn hole_size(s: &mut Session, p: &Value) -> Result<Value> {
         size: size_in_hole(&family, hole, screw.as_ref().map(|t| (&t.0, t.1))),
         // The thread a hole is tapped with; a clearance hole's bolt is none.
         thread: screw.filter(|t| t.1).map(|t| t.0.designation),
-        pattern: pattern_of_picks(s, &world, &args.picks).and_then(|holes| pattern_name(s, &holes)),
+        pattern: pattern_of_picks(s, &world, &args.picks).and_then(|holes| pattern_name(s, &holes.pattern)),
         param_warnings: Vec::new(),
     };
     reply(cmd, answer)
@@ -2926,45 +2930,58 @@ fn pattern_name(s: &Session, holes: &solidcraft_doc::HolePattern) -> Option<Stri
     }
 }
 
-/// The one pattern that made every hole of `holes`, each a face of a placed body and a point on it, all in one
-/// placement: a part in one of them can be placed in the others by it (#44337).
-fn common_pattern<'a>(s: &Session, holes: impl Iterator<Item = (&'a str, Vec<usize>, Vec3)>) -> Option<solidcraft_doc::HolePattern> {
+/// Holes that one pattern places a part in, once it sits in the first of them.
+struct FollowedHoles {
+    pattern: solidcraft_doc::HolePattern,
+    first: solidcraft_doc::PatternHole,
+}
+
+/// The one pattern that made every hole of `holes`, each a placed body, faces of the hole and a point on its axis:
+/// all the copies of one hole, in one placement, so a part in one of them can be placed in the others by it
+/// (#44337).
+fn common_pattern<'a>(s: &Session, holes: impl Iterator<Item = (&'a str, Vec<usize>, Vec3)>) -> Option<FollowedHoles> {
     let st = s.model.state();
     let placed = s.placed_document();
     let placements = placed.body_frames_with_source(&st);
-    let mut common: Option<(&Vec<u64>, solidcraft_doc::HolePattern)> = None;
-    for (body, faces, point) in holes {
+    let mut common: Option<(solidcraft_doc::PatternHoles<'_>, FollowedHoles)> = None;
+    for (body, faces, on_axis) in holes {
         let (_, source, component, path, _) = placements.iter().find(|(name, ..)| name == body)?;
         let names = solidcraft_doc::naming::face_names(st.body(source)?);
-        let at = solidcraft_doc::apply_point(&solidcraft_doc::mat_inverse(&placed.path_transform(*component, path)?)?, point);
-        let pattern = faces.iter().filter_map(|face| names.get(*face)).find_map(|name| s.doc.pattern_of_hole(name, *component, at))?;
+        let pattern = faces.iter().filter_map(|face| names.get(*face)).find_map(|name| s.doc.pattern_of_hole(name, *component))?;
         match &common {
-            None => common = Some((path, pattern)),
-            Some((first, holes)) if *first == path && *holes == pattern => {}
-            Some(_) => return None,
+            None => {
+                let has = solidcraft_doc::PatternHoles::of(&placed, &st, 0, &pattern).ok()?;
+                let first = has.nearest_to(on_axis, path)?;
+                common = Some((has, FollowedHoles { pattern, first }));
+            }
+            Some((has, holes)) => {
+                if holes.pattern != pattern || !has.nearest_to(on_axis, path)?.same_opening(&holes.first) {
+                    return None;
+                }
+            }
         }
     }
     common.map(|(_, holes)| holes)
 }
 
 /// [`common_pattern`] of the holes `picks` are on.
-fn pattern_of_picks(s: &Session, world: &solidcraft_doc::ModelState, picks: &[BorePick]) -> Option<solidcraft_doc::HolePattern> {
+fn pattern_of_picks(s: &Session, world: &solidcraft_doc::ModelState, picks: &[BorePick]) -> Option<FollowedHoles> {
     let mut holes = Vec::with_capacity(picks.len());
     for pick in picks {
         let body = world.body(&pick.body)?;
-        let faces = match picked_wall(body, pick, true) {
-            Some((_, face)) => vec![face],
+        let (faces, at) = match picked_wall(body, pick, true) {
+            Some((wall, face)) => (vec![face], wall.seat),
             // The floor or the rim of a recess, which has no wall of its own under it.
-            None if matches!(pick.kind, BorePickKind::Face) => vec![pick.index],
-            None => body.body.topology().edge_faces(pick.index),
+            None if matches!(pick.kind, BorePickKind::Face) => (vec![pick.index], pick.point.0),
+            None => (body.body.topology().edge_faces(pick.index), pick.point.0),
         };
-        holes.push((pick.body.as_str(), faces, pick.point.0));
+        holes.push((pick.body.as_str(), faces, at));
     }
     common_pattern(s, holes.into_iter())
 }
 
 /// The pattern `parts.insert` is told to follow with `follow_pattern`: that of every hole picked.
-fn pattern_to_follow(s: &Session, p: &Value, cmd: &str) -> Result<solidcraft_doc::HolePattern> {
+fn pattern_to_follow(s: &Session, p: &Value, cmd: &str) -> Result<FollowedHoles> {
     let found = if p.get("picks").is_some_and(|v| !v.is_null()) {
         let world = s.world_state()?;
         pattern_of_picks(s, &world, &structured_picks(p, cmd)?)
@@ -2972,7 +2989,7 @@ fn pattern_to_follow(s: &Session, p: &Value, cmd: &str) -> Result<solidcraft_doc
         let scene = hole_scene(s);
         let mut walls = Vec::new();
         for at in hole_picks(p, cmd)? {
-            walls.push(hole_wall_in(scene.as_ref(), at)?.and_then(|(wall, _)| Some((wall.face?, wall.at))));
+            walls.push(hole_at(s, scene.as_ref(), at)?.and_then(|(wall, _)| Some((wall.face?, wall.seat))));
         }
         let (world, _) =
             scene.as_ref().filter(|_| !walls.is_empty()).ok_or_else(|| bad(cmd, "`follow_pattern` needs holes: give `at` or `picks`"))?;
@@ -2981,7 +2998,10 @@ fn pattern_to_follow(s: &Session, p: &Value, cmd: &str) -> Result<solidcraft_doc
         holes.and_then(|holes| common_pattern(s, holes.into_iter()))
     };
     found.ok_or_else(|| {
-        bad(cmd, "`follow_pattern`: the holes are not all made by one pattern that components can follow, in one placement of its part")
+        bad(
+            cmd,
+            "`follow_pattern`: the holes are not all copies of one hole made by one pattern that components can follow, in one placement of its part",
+        )
     })
 }
 
@@ -3263,13 +3283,11 @@ fn insert(s: &mut Session, p: &Value) -> Result<Value> {
 
 /// Place component `comp`, seated in one hole of `holes`, in the pattern's other holes with a Component Pattern
 /// made in component `own`: its feature, and the placements it made.
-fn place_in_other_holes(s: &mut Session, holes: &solidcraft_doc::HolePattern, comp: u64, own: u64, cmd: &str) -> Result<(u64, Vec<u64>)> {
+fn place_in_other_holes(s: &mut Session, holes: &FollowedHoles, comp: u64, own: u64, cmd: &str) -> Result<(u64, Vec<u64>)> {
     if s.active_component != own {
         run(s, "component.activate", json!({"component": own}))?;
     }
-    let mut params = super::features::followed_pattern_params(&s.doc, holes).ok_or_else(|| bad(cmd, "the pattern of the holes is gone"))?;
-    params["components"] = json!([comp.to_string()]);
-    let made = run(s, super::features::FOLLOW_PATTERN, params)?;
+    let made = super::features::place_in_holes(s, comp, &holes.pattern, &holes.first, cmd)?;
     let feature = made["feature"].as_u64().ok_or_else(|| bad(cmd, "the pattern has no feature"))?;
     let copies = match s.doc.feature(feature).map(|f| &f.kind) {
         Some(solidcraft_doc::FeatureKind::Pattern { occurrences, .. }) => occurrences.clone(),
@@ -4088,18 +4106,19 @@ fn countersink_wall_in(scene: Option<&HoleScene>, a: Vec3) -> Result<Option<(Hol
         return Ok(None);
     };
     let mut hits = Vec::new();
-    for b in world.bodies.iter().filter(|b| !b.body.is_mesh()) {
+    for (index, b) in world.bodies.iter().enumerate().filter(|(_, b)| !b.body.is_mesh()) {
         let tol = b.display_tol().max(1e-3);
         if b.body.exact_bounds().is_ok_and(|bb| !bb.inflated(tol + 2.0 * b.body.tolerance()).contains(a)) {
             continue;
         }
         let Ok(near_faces) = b.body.faces_within(a, tol) else { continue };
         for (face, dist) in near_faces {
-            let Some((_, bore, _)) = countersink_bore(&b.body, face) else { continue };
+            let Some((wall, bore, _)) = countersink_bore(&b.body, face) else { continue };
             // A point on the bore's wall just below the countersink: its circle is the seat.
             let q = cad_geom::cylinder::wall_point(a.into(), bore.axis_point.into(), Vec3::from(bore.axis).into(), bore.radius, bore.start, bore.end);
             if let Some(q) = q.map(Vec3::from) {
-                hits.push((dist, wall_from_cylinder(&b.body, bore, q), body_paths.get(&b.name).cloned().unwrap_or_default()));
+                let wall = HoleWall { face: Some((index, wall)), ..wall_from_cylinder(&b.body, bore, q) };
+                hits.push((dist, wall, body_paths.get(&b.name).cloned().unwrap_or_default()));
             }
         }
     }
