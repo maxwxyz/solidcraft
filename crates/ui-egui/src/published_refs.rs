@@ -179,11 +179,6 @@ pub(crate) fn picker(
     let was = picked.as_ref().and_then(|p| choices.iter().position(|c| c == p)).map_or(0, |i| i + 1);
     let mut selected = was;
     host.show([Field::choice("published", tr!("published.reference"), &mut selected, &names)]);
-    if let Some((path, id)) = &picked
-        && let Some(line) = source_line(&app.session, path, *id)
-    {
-        host.show([Field::hint("published_source", &tr!("published.source_line", source = &line))]);
-    }
     if selected != was {
         input.items = match selected.checked_sub(1).and_then(|i| choices.get(i)) {
             Some((path, id)) => vec![Sel::Published { path: path.clone(), id: *id }],
@@ -196,6 +191,20 @@ pub(crate) fn picker(
             *active = next;
         }
     }
+    // Where each picked one comes from, also while the other side is being picked.
+    for row in sides {
+        if let Some(Sel::Published { path, id }) = inputs.get(*row).and_then(|i| i.items.first())
+            && let Some(line) = source_line(&app.session, path, *id)
+        {
+            host.show([Field::hint(&format!("published_source_{row}"), &tr!("published.source_line", source = &line))]);
+        }
+    }
+}
+
+/// Whether [`lit`] can have something without an open dialog: a reference is selected, or picked
+/// in the Published References window.
+pub(crate) fn lights(app: &SolveApp) -> bool {
+    app.published_refs.as_ref().is_some_and(|w| w.picked.is_some()) || app.session.selection.iter().any(|s| matches!(s, Sel::Published { .. }))
 }
 
 /// The geometry the view lights for the published picks: those of the open dialog, those

@@ -11893,6 +11893,7 @@ fn highlighted_cow(app: &SolveApp) -> std::borrow::Cow<'_, [Sel]> {
         && crate::joint_handles::began_on(app).is_none()
         && crate::agent_chat::hovered_chip(app).is_empty()
         && crate::sketch_tools::highlighted(app).is_empty()
+        && !crate::published_refs::lights(app)
     {
         std::borrow::Cow::Borrowed(&app.session.selection)
     } else {

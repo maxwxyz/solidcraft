@@ -81,6 +81,8 @@ fn the_joint_dialog_lists_published_items_only_and_lights_the_source_of_the_pick
     let lit = super::lit(&m.h.app);
     assert!(!lit.is_empty() && lit.iter().all(|s| matches!(s, Sel::Face { body, .. } if bodies.contains(body))), "{lit:?} not on {bodies:?}");
     assert_eq!(super::source_line(&m.h.app.session, &[m.cartridge_at], output(&m)).unwrap(), "Cartridge:1 / Bearing:2 / Seat");
+    // The path stays in the dialog while the other side is picked.
+    assert!(crate::scenario::handle_at("dialog:hint:published_source_0").is_some());
     // Both bearings' seats, and the cartridge's output: nothing else the parts have.
     assert_eq!(super::choices(&m.h.app.session).len(), 3);
 
@@ -140,7 +142,12 @@ fn the_browser_menu_opens_the_list_where_a_reference_is_published_renamed_and_de
     let made = m.h.app.session.doc.assembly.published.last().unwrap().clone();
     assert_eq!((made.component, made.name.as_str()), (spindle, "End"));
 
+    run(&mut m.h, "select.set", json!({"items": []}));
+    let dark = crate::viewport::highlight_key(&m.h.app);
     choose(&mut m.h, "Published reference", "End · Plane");
+    // The view lights the face it is on, with no dialog open and nothing selected.
+    assert!(matches!(super::lit(&m.h.app)[..], [Sel::Face { .. }]));
+    assert_ne!(crate::viewport::highlight_key(&m.h.app), dark);
     m.h.app.published_refs.as_mut().unwrap().name = "Tail".into();
     m.h.frames(2);
     click(&mut m.h, "published:rename");
