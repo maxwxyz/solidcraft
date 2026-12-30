@@ -40,7 +40,21 @@ Alles lief auf `819d169834`, soweit nicht anders vermerkt.
 
 Der eine Fehlschlag ist `a_failed_save_keeps_a_drawing_files_link_and_what_it_cannot_read`. Der Test macht einen Ordner schreibgeschützt und erwartet, dass Speichern scheitert. Der Container läuft als root, für den der Schutz nicht gilt. Mit dieser Änderung hat er nichts zu tun.
 
-**Gegenprobe** (neue Engine-Tests mit dem Code von `275878638a`): läuft noch, das Ergebnis trage ich nach.
+**Gegenprobe** (die neuen Engine-Tests mit dem Code von `275878638a`, Filter `patterns_tests component_clone`): 687 bestanden, 13 fehlgeschlagen. Alle 13 gehören zu den Hinweisen und bestehen auf `819d169834`:
+
+- `a_copied_subassembly_with_a_linked_plate_keeps_the_places_of_its_pins`
+- `a_joint_that_undo_brought_back_is_not_reported`
+- `a_linked_pattern_of_a_name_used_twice_is_found_by_its_ids`
+- `a_linked_plate_later_in_the_timeline_gives_no_places`
+- `a_single_hole_two_links_away_belongs_to_no_pattern`
+- `copies_of_pins_whose_holes_are_gone_are_hidden_too`
+- `insert_part_follows_the_pattern_of_a_countersink_that_is_picked`
+- `insert_part_tells_two_holes_of_one_pattern_apart`
+- `parts_in_the_holes_of_two_stacked_plates_are_told_apart`
+- `pins_go_with_the_hole_their_pattern_copies`
+- `pins_stay_when_their_cut_only_gets_deeper`
+- `screws_do_not_follow_the_pattern_of_another_design_two_links_away`
+- `screws_follow_a_linked_plate_whose_body_was_moved_after_its_holes`
 
 ## Sätze der Beschreibung, die sich ändern
 
