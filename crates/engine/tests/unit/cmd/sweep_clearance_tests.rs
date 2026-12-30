@@ -747,27 +747,56 @@ fn an_overlap_of_triangles_is_not_exact() {
 /// wall have their corners on the circle and their sides nearer the axis, so they measure less.
 /// The name of the bar and the occurrence of the bore are given too.
 fn bar_in_a_bore(test: &str) -> (Session, String, u64) {
+    bore_with(test, [[-3, -4, -5], [3, 4, 15]])
+}
+
+/// As [`bar_in_a_bore`], with the mesh box `ends` for the bar.
+fn bore_with(test: &str, ends: [[i32; 3]; 2]) -> (Session, String, u64) {
     let mut s = crate::session();
     run(&mut s, "component.create", json!({"name": "Sleeves"}));
     run(&mut s, "solid.box", json!({"length": 20, "width": 20, "height": 4, "corner": [-10, -10, 0], "body_name": "Sleeve"}));
     run(&mut s, "solid.cylinder", json!({"base": [0, 0, -1], "radius": 6, "height": 6, "operation": "cut", "targets": ["Sleeve"]}));
-    let bar = scan(&mut s, test, &[[[-3, -4, -5], [3, 4, 15]]]);
+    let bar = scan(&mut s, test, &[ends]);
     let o = occurrence(&s, "Sleeves");
     (s, bar, o)
 }
 
-/// The range the reply gives for the bar in the bore holds the 1 mm that the triangles do not
-/// measure: from less than a tolerance below what they do to at most half a tolerance above it.
+/// The triangles of a curved face are held against it in a few places only, so what they measure to a
+/// mesh body is told but never certain, however far it is from the clearance: the round wall of the bore,
+/// 1 mm from the bar, and a wall that waves along x between y = 0 and 5, with a mesh box in the trough at
+/// x = 20, 2 mm above its lowest point and at least 1 mm from its sides. Their boxes meet, so these show
+/// nothing either.
 #[test]
-fn the_range_of_a_gap_measured_on_triangles_holds_the_true_one() {
-    let (mut s, bar, o) = bar_in_a_bore("bore");
-    let r = run(&mut s, SWEEP, json!({"occurrence": o, "direction": [0, 0, 1], "from": 0, "to": 1, "step": 1, "gap_tolerance": 0.1}));
+fn a_mesh_beside_a_curved_face_is_measured_but_not_certain() {
+    let (mut bore, bar, sleeves) = bar_in_a_bore("bore");
+    let mut waves = crate::session();
+    run(&mut waves, "component.create", json!({"name": "Walls"}));
+    run(&mut waves, "sketch.create", json!({"plane": "XY", "name": "Outline"}));
+    run(&mut waves, "sketch.spline.fit_point", json!({"points": [[0, 0], [10, 5], [20, 0], [30, 5], [40, 0]]}));
+    run(&mut waves, "sketch.line", json!({"points": [[40, 0], [40, -10], [0, -10], [0, 0]]}));
+    run(&mut waves, "sketch.finish", json!({}));
+    run(&mut waves, "solid.extrude", json!({"sketch": "Outline", "distance": 10, "body_name": "Wave"}));
+    let shape = scan(&mut waves, "waves", &[[[19, 2, 2], [21, 4, 8]]]);
+    let walls = occurrence(&waves, "Walls");
+    for (s, o, body, mesh, gap, room) in [(&mut bore, sleeves, "Sleeve", &bar, 1.0, 0.1), (&mut waves, walls, "Wave", &shape, 1.5, 0.5)] {
+        let r =
+            run(s, SWEEP, json!({"occurrence": o, "direction": [0, 0, 1], "from": 0, "to": 1, "step": 1, "gap_tolerance": 0.1, "clearance": 0.5}));
+        let p = pair(&r, body, mesh);
+        assert!((f(&p["min_clearance"]) - gap).abs() <= room, "{p}");
+        assert_eq!((&p["min_clearance_at_least"], p.get("min_clearance_at_most")), (&json!(0.0), None), "nothing bounds it: {p}");
+        assert_eq!((&p["exact"], &p["certain"], &r["certain"], stretches(p).len()), (&json!(false), &json!(false), &json!(false), 0), "{r}");
+        assert!(p["uncertain"].as_str().unwrap_or_default().contains("curved faces"), "{p}");
+    }
+}
+
+/// A mesh bar pushed through the wall of the bore overlaps the sleeve for certain: a point inside both is
+/// found, and no distance of the triangles from the round wall changes that.
+#[test]
+fn a_mesh_through_a_curved_face_overlaps_for_certain() {
+    let (mut s, bar, o) = bore_with("through-the-bore", [[4, -1, 1], [8, 1, 3]]);
+    let r = run(&mut s, SWEEP, json!({"occurrence": o, "direction": [0, 0, 1], "from": 0, "to": 0.5, "step": 0.5, "gap_tolerance": 0.1}));
     let p = pair(&r, "Sleeve", &bar);
-    let [least, floor, most] = ["min_clearance", "min_clearance_at_least", "min_clearance_at_most"].map(|k| f(&p[k]));
-    assert!(least < 1.0 - 1e-5, "the triangles measure less than there is: {p}");
-    assert!(floor <= 1.0 && 1.0 <= most, "{p}");
-    assert!(least - floor <= 0.1 + 1e-5 && most - least <= 0.05 + 1e-5, "{p}");
-    assert_eq!((&p["exact"], &p["certain"], stretches(p).len()), (&json!(false), &json!(true), 0), "{p}");
+    assert_eq!((f(&p["min_clearance"]), &p["certain"], stretches(p)), (0.0, &json!(true), vec![[0.0, 0.5]]), "{p}");
 }
 
 /// A rail stands 0.9995 mm beside the sleeve (x up to 10), nearer than the bar is to the wall of
@@ -788,16 +817,17 @@ fn a_nearer_pair_is_not_left_out_for_a_gap_measured_on_triangles() {
     assert_eq!((&p["certain"], p.get("exact")), (&json!(true), None), "{p}");
 }
 
-/// The bar is 1 mm from the wall of the bore all the way, the triangles measure up to 0.029 mm (the
-/// sleeve's display tolerance: its diagonal of 28.6 mm / 1000) less. Asked for 1 mm, they do not
-/// tell that it is not too close, and the reply says so; for 0.5 or 1.5 mm they do.
+/// A mesh bar 1 mm beside `Block` (y 0 to 10) all the way. `Block`'s own triangles may stand off its
+/// faces by some hundredths of a millimetre as far as they were asked to, so with a clearance of 1 mm
+/// they do not tell that it is not too close, and the reply says so; with 0.5 or 1.5 mm they do.
 #[test]
 fn a_gap_on_triangles_right_at_the_clearance_is_not_certain() {
-    let (mut s, bar, o) = bar_in_a_bore("bore-at-the-clearance");
-    for (clearance, certain, close) in [(0.5, true, Some(vec![])), (1.0, false, None), (1.5, true, Some(vec![[0.0, 1.0]]))] {
-        let call = json!({"occurrence": o, "direction": [0, 0, 1], "from": 0, "to": 1, "step": 1, "gap_tolerance": 0.1, "clearance": clearance});
+    let (mut s, bar) = carriage_and_scan("at-the-clearance", &[[[30, 11, 2], [60, 13, 8]]]);
+    let o = occurrence(&s, "Carriage");
+    for (clearance, certain, close) in [(0.5, true, Some(vec![])), (1.0, false, None), (1.5, true, Some(vec![[36.0, 37.0]]))] {
+        let call = json!({"occurrence": o, "direction": [1, 0, 0], "from": 36, "to": 37, "step": 1, "gap_tolerance": 0.1, "clearance": clearance});
         let r = run(&mut s, SWEEP, call);
-        let p = pair(&r, "Sleeve", &bar);
+        let p = pair(&r, "Block", &bar);
         assert_eq!((&p["certain"], &r["certain"]), (&json!(certain), &json!(certain)), "clearance {clearance}: {r}");
         assert!(close.is_none_or(|close| stretches(p) == close), "clearance {clearance}: {p}");
         let why = p["uncertain"].as_str().unwrap_or_default();

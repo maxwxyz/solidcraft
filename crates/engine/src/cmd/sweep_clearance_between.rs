@@ -41,7 +41,9 @@ use solidcraft_doc::{Mat, ModelBody, mat_inverse};
 use solidcraft_geom::mesh_distance::{MeshClosest, TriangleSet, box_gap};
 use solidcraft_geom::{Aabb3, Mesh};
 use solidcraft_kernel::api::record::Vec3;
-use solidcraft_kernel::{Body, CurvedFaces, DisplayShare, FaceModes, MeshSpec, PlanStats, PlanarFaces, PointClass, WeakBodyIdentity, placed_mesh};
+use solidcraft_kernel::{
+    Body, CurvedFaces, DisplayShare, FaceKind, FaceModes, MeshSpec, PlanStats, PlanarFaces, PointClass, WeakBodyIdentity, placed_mesh,
+};
 
 use super::super::clearance::{pair_shape_budget, shape_cache_budget};
 use super::super::interference::Declared;
@@ -105,7 +107,7 @@ pub(super) struct Between {
     /// The gap is nowhere less than this.
     pub at_least: Option<f64>,
     /// The least gap is no more than this. `None` where that is `least` itself, measured on exact
-    /// faces.
+    /// faces, and where it is not known: see [`FACES_NOT_BOUNDED`].
     pub at_most: Option<f64>,
     /// The stretches where the pair is closer than the clearance, in sweep order.
     pub too_close: Vec<[f64; 2]>,
@@ -154,6 +156,9 @@ pub(super) const TOO_MANY_UNKNOWN: &str =
 
 /// Why a pair with a position that could not be measured is not certain.
 const NOT_MEASURED: &str = "some positions could not be measured";
+/// Why a pair of a mesh body and a solid with a curved face is not certain.
+const FACES_NOT_BOUNDED: &str =
+    "measured on triangles, which are held against the curved faces in a few places only: how far they stand off them in between is not known";
 
 impl Gaps {
     /// Takes that pair `i`, of the bodies `a` and `b`, could not be measured at `x`, where its
@@ -536,9 +541,15 @@ impl Point {
         }
     }
 
+    /// Whether it was measured on triangles that may stand farther off the faces than they were
+    /// found to. A point found inside both bodies tells that they overlap all the same.
+    fn unbounded(&self) -> bool {
+        matches!(self.seen, Some(Seen::Gap(Gap { bounded: false, .. }) | Seen::MeshOverlap { bounded: false, sure: false, .. }))
+    }
+
     /// Whether the pair is too close, where that is certain.
     fn known_close(&self, threshold: f64) -> Option<bool> {
-        self.close(threshold).filter(|_| !self.undecided(threshold))
+        self.close(threshold).filter(|_| !self.undecided(threshold) && !self.unbounded())
     }
 }
 
@@ -613,8 +624,19 @@ impl Track {
     fn floor(&self, course: &Course, p: &Point, q: &Point) -> f64 {
         let Some(travel) = self.travel(p, q) else { return f64::NEG_INFINITY };
         let floor = gap_floor(p.lo, q.lo, travel);
-        let boxes = course.apart(&self.a, &self.b, p.at, q.at).map(|apart| gap_range(apart, SLACK));
-        boxes.map_or(floor, |[apart, _]| floor.max(apart))
+        self.boxes_apart(course, p, q).map_or(floor, |apart| floor.max(apart))
+    }
+
+    /// The least the gap is between the positions `p` and `q` by the boxes alone, where they tell.
+    fn boxes_apart(&self, course: &Course, p: &Point, q: &Point) -> Option<f64> {
+        course.apart(&self.a, &self.b, p.at, q.at).map(|apart| gap_range(apart, SLACK)[0])
+    }
+
+    /// The least the gap is over the whole sweep by the boxes alone, 0 where they do not tell.
+    fn boxes_floor(&self, course: &Course) -> f64 {
+        let apart = |p: &Point, q: &Point| self.boxes_apart(course, p, q).unwrap_or(0.0);
+        let one = self.points.first().map_or(0.0, |p| apart(p, p));
+        self.points.iter().zip(self.points.iter().skip(1)).map(|(p, q)| apart(p, q)).fold(one, f64::min)
     }
 
     /// How far one body goes past the other from `p` to `q` at most. `None`: not known.
@@ -700,7 +722,11 @@ impl Track {
             Some(last) if last[1] == from => last[1] = to,
             _ => out.open.push([from, to]),
         };
-        let passes = |p: &Point, q: &Point| self.floor(course, p, q) >= aim.threshold - 2.0 * SLACK;
+        let passes = |p: &Point, q: &Point| {
+            // A gap that is not bounded tells nothing of what lies beside it: only the boxes do.
+            let floor = if p.unbounded() || q.unbounded() { self.boxes_apart(course, p, q) } else { Some(self.floor(course, p, q)) };
+            floor.is_some_and(|floor| floor >= aim.threshold - 2.0 * SLACK)
+        };
         let (mut before, mut last_clear): (Option<&Point>, Option<&Point>) = (None, None);
         for p in &self.points {
             let clear = before.filter(|q| q.known_close(aim.threshold) == Some(false));
@@ -773,10 +799,14 @@ impl Track {
         too_close.extend(run);
         let off = self.points.iter().map(Point::off).fold(0.0, f64::max);
         let exact = !self.points.iter().any(Point::on_triangles);
+        let unbounded = self.points.iter().any(Point::unbounded);
+        let floor = if unbounded { self.boxes_floor(course) } else { floor };
         let uncertain = if self.rate.is_none() {
             Some("how a body moves between the positions measured is not known")
         } else if self.missed() > 0 {
             Some(NOT_MEASURED)
+        } else if unbounded {
+            Some(FACES_NOT_BOUNDED)
         } else if open || self.late > 0 {
             Some("the measurements or the time ran out before every stretch was settled")
         } else if self.undecided(aim) && exact {
@@ -803,7 +833,7 @@ impl Track {
                 Some((least, p.at, if let Some(Seen::Gap(g)) = p.seen { g.near } else { None }))
             }),
             at_least: least.map(|least| if floor.is_nan() { 0.0 } else { floor.clamp(0.0, least) }),
-            at_most: most.filter(|_| !exact),
+            at_most: most.filter(|_| !exact && !unbounded),
             too_close,
             uncertain,
             exact,
@@ -930,7 +960,7 @@ pub(super) fn measure_solids(t: &mut Session, pairs: &[(String, String)]) -> Res
                 SharedPart::Open => Seen::MaybeOverlap { off: error },
                 SharedPart::Touch => {
                     let near = point(row.get("center").or_else(|| row.get("from"))).map(|p| [p, p]);
-                    Seen::Gap(Gap { distance: 0.0, near, off: 0.0, exact: true })
+                    Seen::Gap(Gap { distance: 0.0, near, off: 0.0, bounded: true, exact: true })
                 }
             }
         });
@@ -1290,18 +1320,20 @@ struct Kept {
 /// One body's triangles in the world.
 struct Side {
     set: TriangleSet,
-    /// How far they stand off its faces at most.
+    /// How far they stand off its faces at most, by the mesher's report.
     off: f64,
+    /// Whether they cannot be farther off: see [`flat_all_round`]. A mesh body is its triangles.
+    bounded: bool,
     parts: OnceLock<Vec<TrianglePart>>,
     /// The most room there was when they could not be worked out in it (bytes).
     too_little: AtomicUsize,
 }
 
 impl Side {
-    fn new(set: TriangleSet, off: f64) -> Self {
+    fn new(set: TriangleSet, off: f64, bounded: bool) -> Self {
         #[cfg(test)]
         super::pose_counts::record_triangles(set.len());
-        Side { set, off, parts: OnceLock::new(), too_little: AtomicUsize::new(0) }
+        Side { set, off, bounded, parts: OnceLock::new(), too_little: AtomicUsize::new(0) }
     }
 
     /// Its connected parts, worked out once. `None` where that takes more than `room` bytes, which
@@ -1382,21 +1414,22 @@ impl MeshSides {
         let ended = move || solidcraft_kernel::watch::cancelled() || deadline.is_some_and(|end| web_time::Instant::now() >= end);
         let Some(d) = closest_triangles(&of_a.set, &of_b.set, Effort::new(NEAREST_PAIRS_TRIED, ended)) else { return Seen::Unchecked };
         let off = gap_error(of_a.off, of_b.off);
+        let bounded = of_a.bounded && of_b.bounded;
         if d.distance <= SLACK {
             // Bodies `off` apart are too close all the same with a larger clearance.
-            let sure = self.aim.threshold <= gap_error(off, SLACK) && share_room([a, b], [of_a, of_b], ended);
-            return Seen::MeshOverlap { off, sure };
+            let sure = (!bounded || self.aim.threshold <= gap_error(off, SLACK)) && share_room([a, b], [of_a, of_b], ended);
+            return Seen::MeshOverlap { off, sure, bounded };
         }
         for (outer, bounds, inner) in [(a, of_a, of_b), (b, of_b, of_a)] {
             // The connected parts are worked out in what the pair leaves of its room.
             let room = self.room.pair.saturating_sub(of_a.bytes().saturating_add(of_b.bytes()));
             match holds(outer, bounds, inner, d.distance > off, room, ended) {
-                Some(true) => return Seen::MeshOverlap { off, sure: d.distance > off },
+                Some(true) => return Seen::MeshOverlap { off, sure: d.distance > off, bounded },
                 Some(false) => {}
                 None => return Seen::Unchecked,
             }
         }
-        Seen::Gap(Gap { distance: d.distance, near: Some([d.a, d.b]), off, exact: false })
+        Seen::Gap(Gap { distance: d.distance, near: Some([d.a, d.b]), off, bounded, exact: false })
     }
 
     /// The triangles of body `b`, one of the `pair` being measured.
@@ -1410,12 +1443,12 @@ impl MeshSides {
         let most = self.room.pair;
         let side = if let Some((corners, triangles)) = b.body.triangle_mesh() {
             // A mesh body's own triangles, read where they are: `measure` has seen that they fit.
-            TriangleSet::try_from_indexed(corners, triangles, &[], None).ok().map(|set| Side::new(set, 0.0))
+            TriangleSet::try_from_indexed(corners, triangles, &[], None).ok().map(|set| Side::new(set, 0.0, true))
         } else {
             let shown = b.display_tol();
             let chord = (self.aim.tolerance / 4.0).clamp(shown / 20.0, shown);
             let made = self.meshed(&b.body, chord).filter(|(mesh, _)| TriangleSet::bytes_for(mesh.triangle_count()) <= most);
-            made.map(|(mesh, off)| Side::new(TriangleSet::new(&mesh), off))
+            made.map(|(mesh, off)| Side::new(TriangleSet::new(&mesh), off, flat_all_round(b)))
         };
         let side = side.map(Arc::new);
         self.kept.insert(b.name.clone(), Kept { of: b.body.weak_identity(), side: side.clone(), bytes: 0 });
@@ -1487,6 +1520,15 @@ impl MeshSides {
             None => reported(body, chord),
         }
     }
+}
+
+/// Whether the solid `b` is shut in by flat faces alone. Two of them meet in a straight line, or lie
+/// in one plane, so its triangles are its faces and stand nowhere off them. On a curved face the
+/// mesher looks in a few places of each triangle only, and an open flat face may have a round edge
+/// that they cut short.
+fn flat_all_round(b: &ModelBody) -> bool {
+    let flat = |kind: &FaceKind| matches!(kind, FaceKind::Plane | FaceKind::PlaneThrough);
+    b.is_closed() && solidcraft_kernel::face_kinds(&b.body).iter().all(flat)
 }
 
 /// The triangles of the solid `body`, asked to stand no more than `chord` off its faces, and how
