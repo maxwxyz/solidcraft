@@ -27,4 +27,12 @@ Alle Erwartungswerte sind von Hand gerechnet.
 - `solidcraft-sketch`, Tests mit `thin`: 84 bestanden, 1 ignoriert (in dieser Auswahl sind auch andere Tests mit "thin" im Namen).
 - Gegenprobe mit dem alten `thin.rs`: die ersten beiden Tests scheitern (`(1, 4)` statt `(1, 3)`). Der dritte besteht auch dort, er sichert nur die Ausnahme ab.
 - `rustfmt` auf den drei Dateien.
-- Clippy und die Engine-Tests laufen noch, Ergebnis folgt.
+- Clippy mit `-D warnings` für `solidcraft-sketch`, alle Ziele: sauber.
+
+## Noch offen (Stand 30.12., 20:25 UTC)
+
+- Engine-Tests `thin_extrude` mit dem neuen Test `the_stem_of_a_t_stays_straight_on_the_bar`: noch kein Ergebnis. Der erste Bau der Engine wurde nach etwa 40 Minuten wegen Speichermangel im Container beendet (kein Fehler im Code), er läuft mit einem Auftrag erneut. Das Ergebnis trage ich nach.
+
+## Nicht gelaufen
+
+- Clippy für die Engine (dort ist nur eine Testdatei geändert), die übrige Engine-Suite, Fenstertests, wasm, `cargo xtask ci`.
