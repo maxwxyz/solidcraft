@@ -663,10 +663,13 @@ pub(super) fn bring_built_in_contacts<'a>(scratch: &mut Session, source: &Docume
     }
 }
 
-/// What the body `old` is drawn with (`body.edge_lines`, `body.triangle_edges`) and its plastic
+/// The visual style and edge settings of the body `old` and its plastic
 /// rule, for its copy `new`. A rule the source design made or edited comes along where this
 /// design has none of its name, naming the parameters by their names here.
 fn copy_body_settings(scratch: &mut Session, source: &Document, old: &str, new: &str, parameters: &BTreeMap<String, String>) {
+    if let Some(&style) = source.body_visual_styles.get(old) {
+        scratch.doc_mut().body_visual_styles.insert(new.to_string(), style);
+    }
     if source.edgeless_bodies.contains(old) {
         scratch.doc_mut().edgeless_bodies.insert(new.to_string());
     }
@@ -1734,16 +1737,10 @@ fn build_to(
         };
         let feature_comp = f.component;
         if let (
-            FeatureKind::Sketch { plane, .. }
-            | FeatureKind::ConstructionPlane { plane }
-            | FeatureKind::FramePlate { plane, .. }
-            | FeatureKind::Draft { neutral: plane, .. }
-            | FeatureKind::PartingDraft { plane, .. },
+            FeatureKind::Sketch { plane, .. } | FeatureKind::ConstructionPlane { plane } | FeatureKind::FramePlate { plane, .. },
             FeatureKind::Sketch { plane: old_plane, .. }
             | FeatureKind::ConstructionPlane { plane: old_plane }
-            | FeatureKind::FramePlate { plane: old_plane, .. }
-            | FeatureKind::Draft { neutral: old_plane, .. }
-            | FeatureKind::PartingDraft { plane: old_plane, .. },
+            | FeatureKind::FramePlate { plane: old_plane, .. },
         ) = (&mut f.kind, &old.kind)
             && let (Some(anchor), Some(original)) = (super::sketch::face::anchor_mut(plane), super::sketch::face::anchor(old_plane))
         {
@@ -1982,6 +1979,7 @@ fn build_to(
         bodies: &bodies,
         parameters: &parameters,
         frozen: &frozen_info_by_body,
+        state: &state,
     };
     let mut left_out_images = Vec::new();
     let mut used_images: BTreeSet<String> = scratch.doc.canvases.iter().map(|c| c.name.clone()).collect();
@@ -2278,11 +2276,9 @@ fn build_to(
             }
         }
         let (sketch_plane, attached): (_, Vec<&solidcraft_doc::PlaneRef>) = match &feature.kind {
-            FeatureKind::Sketch { plane, .. }
-            | FeatureKind::ConstructionPlane { plane }
-            | FeatureKind::FramePlate { plane, .. }
-            | FeatureKind::Draft { neutral: plane, .. }
-            | FeatureKind::PartingDraft { plane, .. } => (Some(plane), Vec::new()),
+            FeatureKind::Sketch { plane, .. } | FeatureKind::ConstructionPlane { plane } | FeatureKind::FramePlate { plane, .. } => {
+                (Some(plane), Vec::new())
+            }
             FeatureKind::Revolve { to_ref: Some(solidcraft_doc::ObjectRef(solidcraft_doc::construct::GeoRef::Plane { plane })), .. } => {
                 (Some(plane), Vec::new())
             }

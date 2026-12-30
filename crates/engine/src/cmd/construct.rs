@@ -7,7 +7,6 @@
 //! persistent names.
 
 use cad_values::Vec3;
-use cad_values::curve_query::KeptMeet;
 use serde_json::Value;
 use solidcraft_doc::construct::{AxisDef, DatumItem, GeoRef, PointDef};
 use solidcraft_doc::{FeatureKind, PlaneRef};
@@ -91,7 +90,7 @@ pub static COMMANDS: &[CommandSpec] = &[
         .icon("point_two_edges")
         .contract(&POINT_TWO_EDGES_CONTRACT)
         .output(output_schema_for::<FeatureResult>)
-        .params("a, b: edge, curve or line refs (where two lines meet, or come closest; where two curves cross); crossing?: which place the curves themselves cross at, counted from 1 along a; name?"),
+        .params("a, b: edge or line refs (where they meet, or come closest); name?"),
     CommandSpec::new("construct.point.three_planes", "Point Through Three Planes", crate::checked!("construct.point.three_planes", point_planes)).begins_edit()
         .at("SOLID", "CONSTRUCT")
         .icon("point_three_planes")
@@ -109,7 +108,7 @@ pub static COMMANDS: &[CommandSpec] = &[
         .icon("point_edge_plane")
         .contract(&POINT_EDGE_PLANE_CONTRACT)
         .output(output_schema_for::<FeatureResult>)
-        .params("edge: edge, curve or line ref; plane: plane or face ref (a curved face is crossed within its bounds); other_side?: bool (the other of two crossings of a plane, as of a round edge); crossing?: which crossing, counted from 1 along the edge; name?"),
+        .params("edge: edge or line ref; plane: plane or planar face ref; other_side?: bool (the other of two crossings, as of a round edge); name?"),
     CommandSpec::new("construct.point.along_path", "Point Along Path", crate::checked!("construct.point.along_path", point_along)).begins_edit()
         .at("SOLID", "CONSTRUCT")
         .icon("point_along_path")
@@ -127,44 +126,44 @@ pub static COMMANDS: &[CommandSpec] = &[
         .icon("plane_midplane")
         .contract(&PLANE_MIDPLANE_CONTRACT)
         .output(output_schema_for::<FeatureResult>)
-        .params("a, b: plane or planar face refs (halfway between; bisecting when they meet at an angle); other_bisector?: bool (planes that meet: halve the larger angle between them, not the smaller; default false); reverse?: bool (Reverse normal: the plane faces the other way, in the same place; default false); name?"),
+        .params("attachment?: as sketch.create (applied after reverse); a, b: plane or planar face refs (halfway between; bisecting when they meet at an angle); other_bisector?: bool (planes that meet: halve the larger angle between them, not the smaller; default false); reverse?: bool (Reverse normal: the plane faces the other way, in the same place; default false); name?"),
     CommandSpec::new("construct.plane.two_edges", "Plane Through Two Edges", crate::checked!("construct.plane.two_edges", plane_edges)).begins_edit()
         .at("SOLID", "CONSTRUCT")
         .icon("plane_two_edges")
         .contract(&PLANE_TWO_EDGES_CONTRACT)
         .output(output_schema_for::<FeatureResult>)
-        .params("a, b: straight edge or line refs in one plane; reverse?: bool (Reverse normal: the plane faces the other way, in the same place; default false); name?"),
+        .params("attachment?: as sketch.create (applied after reverse); a, b: straight edge or line refs in one plane; reverse?: bool (Reverse normal: the plane faces the other way, in the same place; default false); name?"),
     CommandSpec::new("construct.plane.axis_point", "Plane Through Axis And Point", crate::checked!("construct.plane.axis_point", plane_axis_point)).begins_edit()
         .at("SOLID", "CONSTRUCT")
         .icon("plane_axis_point")
         .contract(&PLANE_AXIS_POINT_CONTRACT)
         .output(output_schema_for::<FeatureResult>)
-        .params("axis: origin axis, construction axis, straight edge or sketch line ref; point: off-axis point ref; reverse?: bool (Reverse normal: the plane faces the other way, in the same place; default false); name?"),
+        .params("attachment?: as sketch.create (applied after reverse); axis: origin axis, construction axis, straight edge or sketch line ref; point: off-axis point ref; reverse?: bool (Reverse normal: the plane faces the other way, in the same place; default false); name?"),
     CommandSpec::new("construct.plane.three_points", "Plane Through Three Points", crate::checked!("construct.plane.three_points", plane_points)).begins_edit()
         .at("SOLID", "CONSTRUCT")
         .icon("plane_three_points")
         .contract(&PLANE_THREE_POINTS_CONTRACT)
         .output(output_schema_for::<FeatureResult>)
-        .params("a, b, c: point refs; reverse?: bool (Reverse normal: the plane faces the other way, in the same place; default false); name?"),
+        .params("attachment?: as sketch.create (applied after reverse); a, b, c: point refs; reverse?: bool (Reverse normal: the plane faces the other way, in the same place; default false); name?"),
     CommandSpec::new("construct.plane.tangent", "Tangent Plane", crate::checked!("construct.plane.tangent", plane_tangent)).begins_edit()
         .at("SOLID", "CONSTRUCT")
         .icon("plane_tangent")
         .contract(&PLANE_TANGENT_CONTRACT)
         .output(output_schema_for::<FeatureResult>)
-        .params("face: ref (any face: a cylinder, cone, sphere or torus, or another curved face such as a loft's, a sweep's or a patch's); at?: [x,y,z] where it touches (the point of the face nearest it; default: the face pick; with `point`, only kept as the face pick); reference?: plane or planar face ref (on a cylinder, cone, sphere or torus only: the plane touches where the face turns towards it: parallel to it, on the side of `at`); angle?: expr (with reference, default 0 deg: turned that far about the face's axis; not on a sphere); point?: point ref (a construction point, sketch point or vertex, found again on each change: the plane touches where it is, on the face or a face joined smoothly to it, so it follows the point round a smooth side; a point off those faces is refused; not with reference); reverse?: bool (Reverse normal: the plane faces the other way, in the same place; default false); name?"),
+        .params("attachment?: as sketch.create (applied after reverse); face: ref (any face: a cylinder, cone, sphere or torus, or another curved face such as a loft's, a sweep's or a patch's); at?: [x,y,z] where it touches (the point of the face nearest it; default: the face pick; with `point`, only kept as the face pick); reference?: plane or planar face ref (on a cylinder, cone, sphere or torus only: the plane touches where the face turns towards it: parallel to it, on the side of `at`); angle?: expr (with reference, default 0 deg: turned that far about the face's axis; not on a sphere); point?: point ref (a construction point, sketch point or vertex, found again on each change: the plane touches where it is, on the face or a face joined smoothly to it, so it follows the point round a smooth side; a point off those faces is refused; not with reference); reverse?: bool (Reverse normal: the plane faces the other way, in the same place; default false); name?"),
     CommandSpec::new("construct.plane.along_path", "Plane Along Path", crate::checked!("construct.plane.along_path", plane_along)).begins_edit()
         .at("SOLID", "CONSTRUCT")
         .icon("plane_along_path")
         .contract(&PLANE_ALONG_PATH_CONTRACT)
         .output(output_schema_for::<FeatureResult>)
-        .params("path: edge or sketch curve ref; t: expr, 0…1 along it (default 0.5); chain?: bool (the path runs along its whole tangent chain, an edge's or a sketch curve's; default false); orientation?: \"across\" | \"along\" (across, the default, is square to the path there; along holds the path's tangent, square to the path's own plane, against an upright wall beside a body's edge); reverse?: bool (Reverse normal: the plane faces the other way, in the same place; default false); name?"),
+        .params("attachment?: as sketch.create (applied after reverse); path: edge or sketch curve ref; t: expr, 0…1 along it (default 0.5); chain?: bool (the path runs along its whole tangent chain, an edge's or a sketch curve's; default false); orientation?: \"across\" | \"along\" (across, the default, is square to the path there; along holds the path's tangent, square to the path's own plane, against an upright wall beside a body's edge); reverse?: bool (Reverse normal: the plane faces the other way, in the same place; default false); name?"),
     CommandSpec::new("construct.plane.perpendicular", "Perpendicular Plane", crate::checked!("construct.plane.perpendicular", plane_perpendicular)).begins_edit()
         .at("SOLID", "CONSTRUCT")
         .icon("plane_perpendicular")
         .contract(&PLANE_PERPENDICULAR_CONTRACT)
         .output(output_schema_for::<FeatureResult>)
         .params(
-            "plane: plane or planar face ref; line: straight edge, sketch line or axis ref; reverse?: bool (Reverse normal: the plane faces the other way, in the same place; default false); name? The plane holds the line and is square to the plane",
+            "attachment?: as sketch.create (applied after reverse); plane: plane or planar face ref; line: straight edge, sketch line or axis ref; reverse?: bool (Reverse normal: the plane faces the other way, in the same place; default false); name? The plane holds the line and is square to the plane",
         ),
     CommandSpec::new("construct.plane.square_to_line", "Plane Through Point, Square To Line", crate::checked!("construct.plane.square_to_line", plane_square_to_line))
         .at("SOLID", "CONSTRUCT")
@@ -172,7 +171,7 @@ pub static COMMANDS: &[CommandSpec] = &[
         .contract(&PLANE_SQUARE_TO_LINE_CONTRACT)
         .output(output_schema_for::<FeatureResult>)
         .params(
-            "line: straight edge, sketch line or axis ref; point: vertex, sketch point, construction point or fixed point; reverse?: bool (Reverse normal: the plane faces the other way, in the same place; default false); name? The plane passes through the point and is square to the line",
+            "attachment?: as sketch.create (applied after reverse); line: straight edge, sketch line or axis ref; point: vertex, sketch point, construction point or fixed point; reverse?: bool (Reverse normal: the plane faces the other way, in the same place; default false); name? The plane passes through the point and is square to the line",
         ),
 ];
 
@@ -488,6 +487,46 @@ fn plane(s: &mut Session, p: &Value, plane: PlaneRef) -> Result<Value> {
     add_feature(s, p, FeatureKind::ConstructionPlane { plane })
 }
 
+/// Attach to a support already in the author's coordinates. As with other construction
+/// geometry, name the picks where they were made before moving them into that frame.
+pub(super) fn attach(s: &Session, p: &Value, cmd: &str, plane: &mut PlaneRef) -> Result<()> {
+    use crate::schema::construct::{AttachmentAxis, AttachmentParams};
+    use solidcraft_doc::construct::{AttachmentDirection, PlaneAttachment};
+    let Some(value) = p.get("attachment").filter(|v| !v.is_null()) else { return Ok(()) };
+    let input: AttachmentParams = crate::schema::path_de::deserialize_value(value).map_err(|e| {
+        let at = if e.path().is_empty() { String::new() } else { format!("{}: ", e.path()) };
+        bad(cmd, format!("attachment: {at}{}", e.inner()))
+    })?;
+    // frames maps the support of a sketch or edited plane, but never these independent picks.
+    let frame = s.active_component_frame();
+    let moved = s.active_component != 0 && !solidcraft_doc::is_identity(&frame);
+    let names = if moved { s.world_state()? } else { s.model.state() };
+    let pick = |g: &crate::schema::types::GeoRefParam, key: &str| geo_in(s, Some(&g.0), cmd, key, &names);
+    let direction = match (&input.along, &input.toward) {
+        (Some(_), Some(_)) => return Err(bad(cmd, "choose either attachment.along or attachment.toward")),
+        (Some(g), None) => Some(AttachmentDirection::Along(pick(g, "attachment.along")?)),
+        (None, Some(g)) => Some(AttachmentDirection::Toward(pick(g, "attachment.toward")?)),
+        (None, None) if input.axis.is_some() => return Err(bad(cmd, "attachment.axis needs along or toward")),
+        (None, None) => None,
+    };
+    let mut attachment = PlaneAttachment {
+        origin: input.origin.as_ref().map(|g| pick(g, "attachment.origin")).transpose()?,
+        direction,
+        align_y: input.axis == Some(AttachmentAxis::Y),
+        offset: input.offset.map(|xyz| xyz.map(|e| s.doc.with_design_unit(&e.0, solidcraft_doc::expr::Kind::Length).into())),
+        rotation: input.rotation.map(|xyz| xyz.map(|e| e.0)),
+    };
+    if attachment.refs().next().is_none() && attachment.offset.is_none() && attachment.rotation.is_none() {
+        return Err(bad(cmd, "give an attachment origin, direction, offset or rotation"));
+    }
+    if moved {
+        let inv = solidcraft_doc::mat_inverse(&frame).ok_or_else(|| bad(cmd, "invalid component frame"))?;
+        attachment.transform_geometry(&inv);
+    }
+    *plane = PlaneRef::Attached { base: Box::new(plane.clone()), attachment: Box::new(attachment) };
+    Ok(())
+}
+
 /// A construction command's reference, as [`geo`] reads it, with its picks named in
 /// [`pick_names`].
 pub(super) fn pick_ref(s: &Session, v: Option<&Value>, cmd: &str, what: &str) -> Result<GeoRef> {
@@ -533,80 +572,8 @@ fn axis_edge(s: &mut Session, p: &Value) -> Result<Value> {
 }
 
 fn point_of_picks(s: &mut Session, p: &Value, cmd: &str) -> Result<Value> {
-    let mut def = picked_point(s, cmd, p)?.ok_or_else(|| bad(cmd, "not a point made of picks"))?;
-    choose_crossing(s, cmd, p, &mut def)?;
+    let def = picked_point(s, cmd, p)?.ok_or_else(|| bad(cmd, "not a point made of picks"))?;
     point(s, p, def)
-}
-
-/// A `crossing` as a point keeps it, given back by an edit that leaves it alone; `None` for none and
-/// for a number, which [`choose_crossing`] reads.
-fn kept_crossing(p: &Value, cmd: &str) -> Result<Option<KeptMeet>> {
-    match p.get("crossing") {
-        Some(kept @ Value::Object(_)) => crate::schema::types::saved_crossing(kept).map(Some).map_err(|e| bad(cmd, format!("`crossing`: {e}"))),
-        _ => Ok(None),
-    }
-}
-
-/// Has the point `def` read from `p` keep the crossing `p` asks for by its number, or the first of
-/// the curves' own (#36620, [`solidcraft_doc::construct::keep_crossing`]). It is found where the
-/// point is made, in the active component's frame, and kept in the frame `def` is in.
-fn choose_crossing(s: &Session, cmd: &str, p: &Value, def: &mut PointDef) -> Result<()> {
-    let choice = match p.get("crossing") {
-        Some(Value::Object(_)) => return Ok(()),
-        None | Some(Value::Null) => None,
-        Some(n) => {
-            let place = n.as_u64().and_then(|n| usize::try_from(n).ok()).and_then(|n| n.checked_sub(1));
-            Some(place.ok_or_else(|| bad(cmd, "`crossing` must be a whole number from 1"))?)
-        }
-    };
-    if !matches!(def, PointDef::TwoEdges { .. } | PointDef::EdgeAndPlane { .. }) {
-        return Ok(());
-    }
-    let component = s.active_component;
-    let frame = super::component::moves_into_active_frame(s).then(|| s.active_component_frame());
-    let (doc, seen) = (s.placed_document(), state_of(s, component)?);
-    let Some(frame) = frame else {
-        return Ok(solidcraft_doc::construct::keep_crossing(&doc, &seen, component, def, choice)?);
-    };
-    let back = solidcraft_doc::mat_inverse(&frame).ok_or_else(|| bad(cmd, "the component's placement cannot be undone"))?;
-    let mut own = in_frame(def.clone(), &back);
-    solidcraft_doc::construct::keep_crossing(&doc, &seen, component, &mut own, choice)?;
-    if let (
-        PointDef::TwoEdges { crossing, .. } | PointDef::EdgeAndPlane { crossing, .. },
-        PointDef::TwoEdges { crossing: kept, .. } | PointDef::EdgeAndPlane { crossing: kept, .. },
-    ) = (def, in_frame(own, &frame))
-    {
-        *crossing = kept;
-    }
-    Ok(())
-}
-
-/// The point `def` with its geometry moved by `m`.
-fn in_frame(def: PointDef, m: &solidcraft_doc::Mat) -> PointDef {
-    let mut kind = FeatureKind::ConstructionPoint { def: def.clone() };
-    kind.transform_geometry(m);
-    match kind {
-        FeatureKind::ConstructionPoint { def } => def,
-        _ => def,
-    }
-}
-
-/// Where `component` is shown.
-fn shown_frame(s: &Session, component: u64) -> solidcraft_doc::Mat {
-    if component == s.active_component { s.active_component_frame() } else { s.placed_document().component_transform(component) }
-}
-
-/// The model as a feature of `component` sees it, in its own frame.
-fn state_of(s: &Session, component: u64) -> Result<std::sync::Arc<solidcraft_doc::ModelState>> {
-    if component == 0 {
-        return s.world_state();
-    }
-    let model = s.model.state();
-    let own = match solidcraft_doc::state_in_frame_at(&s.placed_document(), &model, component, shown_frame(s, component))? {
-        std::borrow::Cow::Owned(own) => Some(own),
-        std::borrow::Cow::Borrowed(_) => None,
-    };
-    Ok(own.map_or(model, std::sync::Arc::new))
 }
 
 fn point_at(s: &mut Session, p: &Value) -> Result<Value> {
@@ -670,12 +637,11 @@ pub(crate) fn picked_point_in(s: &Session, cmd: &str, p: &Value, st: &solidcraft
     let pick = |key: &str| geo_in(s, p.get(key), cmd, key, st);
     Ok(Some(match cmd {
         "construct.point.vertex" => PointDef::At { point: pick("point")? },
-        "construct.point.two_edges" => PointDef::TwoEdges { a: pick("a")?, b: pick("b")?, crossing: kept_crossing(p, cmd)? },
+        "construct.point.two_edges" => PointDef::TwoEdges { a: pick("a")?, b: pick("b")? },
         "construct.point.three_planes" => PointDef::ThreePlanes { a: pick("a")?, b: pick("b")?, c: pick("c")? },
         "construct.point.center" => PointDef::Center { of: pick("of")? },
         "construct.point.edge_plane" => {
-            let other_side = flag_param(p, "other_side", cmd)?;
-            PointDef::EdgeAndPlane { edge: pick("edge")?, plane: pick("plane")?, other_side, crossing: kept_crossing(p, cmd)? }
+            PointDef::EdgeAndPlane { edge: pick("edge")?, plane: pick("plane")?, other_side: flag_param(p, "other_side", cmd)? }
         }
         "construct.point.along_path" => PointDef::AlongPath { path: pick("path")?, t: t_param(s, p, cmd)?, chain: chain_param(p, cmd)? },
         "construct.point.average" => PointDef::Average { points: average_points(s, cmd, p, st)? },
@@ -691,32 +657,20 @@ pub fn point_has_other_side(s: &Session, p: &Value, component: u64) -> bool {
 }
 
 fn crossing_twice(s: &Session, p: &Value, component: u64) -> Option<bool> {
-    let (def, seen) = own_point(s, "construct.point.edge_plane", p, component)?;
-    Some(solidcraft_doc::construct::has_other_side(&s.placed_document(), &seen, component, &def))
-}
-
-/// The crossings the point `cmd` makes of `p`'s picks, given in the world, can be chosen at, and
-/// which one it is at (#36620); `None` where there is nothing to choose. `component` as for
-/// [`point_has_other_side`].
-pub fn point_crossings(s: &Session, cmd: &str, p: &Value, component: u64) -> Option<solidcraft_doc::construct::Crossings> {
-    let (def, seen) = own_point(s, cmd, p, component)?;
-    let mut found = solidcraft_doc::construct::crossings(&s.placed_document(), &seen, component, &def)?;
-    if let Some(n) = p.get("crossing").and_then(Value::as_u64) {
-        found.chosen = usize::try_from(n).ok().and_then(|n| n.checked_sub(1)).filter(|n| *n < found.count);
-    }
-    Some(found)
-}
-
-/// The point `cmd` makes of `p`'s picks, given in the world, in the frame of its own `component`,
-/// and the model as that sees it.
-fn own_point(s: &Session, cmd: &str, p: &Value, component: u64) -> Option<(PointDef, std::sync::Arc<solidcraft_doc::ModelState>)> {
+    use solidcraft_doc::construct::has_other_side;
     let world = s.world_state().ok()?;
-    let def = picked_point_in(s, cmd, p, &world).ok()??;
+    let def = picked_point_in(s, "construct.point.edge_plane", p, &world).ok()??;
+    let doc = s.placed_document();
     if component == 0 {
-        return Some((def, world));
+        return Some(has_other_side(&doc, &world, 0, &def));
     }
-    let back = solidcraft_doc::mat_inverse(&shown_frame(s, component))?;
-    Some((in_frame(def, &back), state_of(s, component).ok()?))
+    let frame = if component == s.active_component { s.active_component_frame() } else { doc.component_transform(component) };
+    let mut kind = FeatureKind::ConstructionPoint { def };
+    kind.transform_geometry(&solidcraft_doc::mat_inverse(&frame)?);
+    let FeatureKind::ConstructionPoint { def } = &kind else { return None };
+    let model = s.model.state();
+    let seen = solidcraft_doc::state_in_frame_at(&doc, &model, component, frame).ok()?;
+    Some(has_other_side(&doc, &seen, component, def))
 }
 
 /// A point made of picks as its command and saved references, each under the parameter of the
@@ -726,7 +680,7 @@ fn own_point(s: &Session, cmd: &str, p: &Value, component: u64) -> Option<(Point
 pub fn picked_point_refs(def: &PointDef) -> Option<(&'static str, Vec<(&'static str, &GeoRef)>)> {
     Some(match def {
         PointDef::At { point } => ("construct.point.vertex", vec![("point", point)]),
-        PointDef::TwoEdges { a, b, .. } => ("construct.point.two_edges", vec![("a", a), ("b", b)]),
+        PointDef::TwoEdges { a, b } => ("construct.point.two_edges", vec![("a", a), ("b", b)]),
         PointDef::ThreePlanes { a, b, c } => ("construct.point.three_planes", vec![("a", a), ("b", b), ("c", c)]),
         PointDef::Center { of } => ("construct.point.center", vec![("of", of)]),
         PointDef::EdgeAndPlane { edge, plane, .. } => ("construct.point.edge_plane", vec![("edge", edge), ("plane", plane)]),

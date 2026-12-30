@@ -22,7 +22,8 @@ pub(super) fn fixtures() -> Vec<(&'static str, Value)> {
     let sk = serde_json::to_value(solidcraft_sketch::Sketch::new()).unwrap();
     let extent = |n: &str| {
         json!({"distance": format!("{n}.distance"), "distance2": format!("{n}.distance2"), "start_offset": format!("{n}.start_offset"),
-            "taper": format!("{n}.taper"), "taper2": format!("{n}.taper2"), "to_offset": format!("{n}.to_offset")})
+            "taper": format!("{n}.taper"), "taper2": format!("{n}.taper2"), "to_offset": format!("{n}.to_offset"),
+            "profile_offset": format!("{n}.profile_offset")})
     };
     let fillet = |style: Value| json!({"type": "fillet", "edges": [o], "radius": "fillet.radius", "style": style});
     let pattern = |p: Value| json!({"type": "pattern", "features": [7], "pattern": p});
@@ -266,10 +267,6 @@ pub(super) fn fixtures() -> Vec<(&'static str, Value)> {
         (
             "construction_point_planes",
             json!({"type": "construction_point", "def": {"type": "three_planes", "a": geo_plane("pt_a"), "b": geo_plane("pt_b"), "c": geo_plane("pt_c")}}),
-        ),
-        (
-            "construction_point_crossing",
-            json!({"type": "construction_point", "def": {"type": "edge_and_plane", "edge": {"type": "edge", "at": o}, "plane": {"type": "face", "at": o}, "crossing": {"at": o, "along": [1, 0, 0], "across": [0, 0, 1], "place": 1, "of": 2, "facing": [[0, 0, 0], [0, 0, 1]]}}}),
         ),
         (
             "construction_point_along",

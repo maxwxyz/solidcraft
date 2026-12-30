@@ -842,35 +842,6 @@ pub fn curve_plane_parameters(
     point: Point3,
     normal: Vec3,
 ) -> Result<Vec<f64>> {
-    let found = curve_plane_contacts(k, curve, interval, point, normal)?;
-    let mut parameters = found.points;
-    parameters.extend(found.stretches.into_iter().flatten());
-    parameters.sort_by(f64::total_cmp);
-    parameters.dedup_by(|a, b| (*a - *b).abs() <= EFF_ZERO);
-    Ok(parameters)
-}
-
-/// [`curve_plane_contacts`]'s answer, by the curve's parameters, each in curve order.
-#[derive(Debug, Default, Clone, PartialEq)]
-pub struct PlaneContacts {
-    /// The isolated crossings and touches.
-    pub points: Vec<f64>,
-    /// The start and end of each part of the curve that lies in the plane.
-    pub stretches: Vec<[f64; 2]>,
-}
-
-/// [`curve_plane_parameters`] with the isolated crossings and the parts in the plane apart: from
-/// the parameters alone a whole circle in the plane looks like two points at its seam.
-///
-/// # Errors
-/// As [`curve_plane_parameters`].
-pub fn curve_plane_contacts(
-    k: &Kernel,
-    curve: &Curve,
-    interval: &Extent1d,
-    point: Point3,
-    normal: Vec3,
-) -> Result<PlaneContacts> {
     if !interval.min().is_finite()
         || !interval.max().is_finite()
         || interval.min() > interval.max()
@@ -893,21 +864,20 @@ pub fn curve_plane_contacts(
         interval,
         tolerance,
     )?;
-    let mut found = PlaneContacts::default();
+    let mut parameters = Vec::new();
     for solution in solutions.as_slice() {
         match solution.solution_type {
-            SolutionType::SingleValue => found.points.push(solution.start.param(0)?),
+            SolutionType::SingleValue => parameters.push(solution.start.param(0)?),
             SolutionType::RangeOfValues => {
-                let (a, b) = (solution.start.param(0)?, solution.end.param(0)?);
-                found.stretches.push([a.min(b), a.max(b)]);
+                parameters.push(solution.start.param(0)?);
+                parameters.push(solution.end.param(0)?);
             }
             _ => {}
         }
     }
-    found.points.sort_by(f64::total_cmp);
-    found.points.dedup_by(|a, b| (*a - *b).abs() <= EFF_ZERO);
-    found.stretches.sort_by(|[a, _], [b, _]| a.total_cmp(b));
-    Ok(found)
+    parameters.sort_by(f64::total_cmp);
+    parameters.dedup_by(|a, b| (*a - *b).abs() <= EFF_ZERO);
+    Ok(parameters)
 }
 
 /// Where a curve meets a plane ([`curve_plane_section`]).

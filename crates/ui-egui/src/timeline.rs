@@ -715,8 +715,8 @@ pub(crate) fn folder_kind_icon(app: &SolveApp, id: ObjectId) -> Option<&'static 
 }
 
 fn construction_plane_icon(plane: &PlaneRef) -> &'static str {
-    // A reversed plane (#30164) shows how it is made.
-    match plane.unreversed().0 {
+    // A reversed (#30164) or attached plane shows how it is made.
+    match plane.support().unreversed().0 {
         PlaneRef::AtAngle { .. } => "plane_angle",
         PlaneRef::Midplane { .. } => "plane_midplane",
         PlaneRef::TwoEdges { .. } => "plane_two_edges",
@@ -2752,10 +2752,10 @@ mod tests {
         }
         for (id, def) in [
             ("vertex", PointDef::At { point: point() }),
-            ("two_edges", PointDef::TwoEdges { a: point(), b: point(), crossing: None }),
+            ("two_edges", PointDef::TwoEdges { a: point(), b: point() }),
             ("three_planes", PointDef::ThreePlanes { a: point(), b: point(), c: point() }),
             ("center", PointDef::Center { of: point() }),
-            ("edge_plane", PointDef::EdgeAndPlane { edge: point(), plane: point(), other_side: false, crossing: None }),
+            ("edge_plane", PointDef::EdgeAndPlane { edge: point(), plane: point(), other_side: false }),
             ("along_path", PointDef::AlongPath { path: point(), t: "0.5".into(), chain: false }),
             ("average", PointDef::Average { points: vec![point(), point()] }),
         ] {

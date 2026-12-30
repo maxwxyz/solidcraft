@@ -601,6 +601,14 @@ impl Body {
         refused("the faces within reach of a point")
     }
 
+    /// Every edge within `reach` of `p`, by its exact distance to the edge's own curve.
+    ///
+    /// # Errors
+    /// Always, in the stub build: it measures no edge.
+    pub fn edges_within(&self, _p: Vec3, _reach: f64) -> Result<Vec<(usize, f64)>> {
+        refused("the edges within reach of a point")
+    }
+
     /// The faces among `among` flush with face `face`: one plane, their outward sides the same way
     /// round.
     ///
@@ -1063,18 +1071,6 @@ impl Body {
     /// Always, in the stub build.
     pub fn face_normal_at(&self, _face_index: usize, _point: Vec3) -> Result<Option<Vec3>> {
         refused("face normal")
-    }
-
-    /// Where the curve of `pieces` crosses or touches face `face_index`.
-    ///
-    /// # Errors
-    /// Always, in the stub build.
-    pub fn curve_meets_face(
-        &self,
-        _face_index: usize,
-        _pieces: &[(&solidcraft_kernel_api::record::brep::Curve, [f64; 2])],
-    ) -> Result<solidcraft_kernel_api::record::curve_query::Meets> {
-        refused("curve through a face")
     }
 
     /// Outward normals of faces at points, in `queries`'s order.
@@ -1588,6 +1584,14 @@ impl Body {
     /// Always: the stub build numbers no faces.
     pub fn point_inside_face(&self, _face: usize) -> Result<Vec3> {
         refused("Body::point_inside_face")
+    }
+
+    /// A point inside each of `faces`, with the outward normal there.
+    ///
+    /// # Errors
+    /// Always: the stub build numbers no faces.
+    pub fn points_inside_faces(&self, _faces: &[usize]) -> Result<Vec<Option<(Vec3, Vec3)>>> {
+        refused("Body::points_inside_faces")
     }
 
     /// The polylines of face `face`'s edges: none in the stub build.

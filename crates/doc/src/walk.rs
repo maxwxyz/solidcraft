@@ -535,6 +535,19 @@ impl Walk for PlaneRef {
                 // A plane seen from behind keeps its base's expressions (a sketch made with
                 // `flip` on an offset plane did not follow the offset's parameter).
                 PlaneRef::Flipped { base, .. } | PlaneRef::ThroughPoint { base, .. } => p = base,
+                PlaneRef::Attached { base, attachment } => {
+                    if let Some(values) = &attachment.offset {
+                        for (label, e) in ["Offset X", "Offset Y", "Offset Z"].into_iter().zip(values) {
+                            f((label, e, Kind::Length, ExprRole::Input));
+                        }
+                    }
+                    if let Some(values) = &attachment.rotation {
+                        for (label, e) in ["Rotation X", "Rotation Y", "Rotation Z"].into_iter().zip(values) {
+                            f((label, e, Kind::Angle, ExprRole::Input));
+                        }
+                    }
+                    p = base;
+                }
                 PlaneRef::Placed { origin, .. } => {
                     for (label, e) in ["X", "Y", "Z"].into_iter().zip(origin) {
                         f((label, e, Kind::Length, ExprRole::Placement));
@@ -565,6 +578,19 @@ impl Walk for PlaneRef {
                 // A plane seen from behind keeps its base's expressions (a sketch made with
                 // `flip` on an offset plane did not follow the offset's parameter).
                 PlaneRef::Flipped { base, .. } | PlaneRef::ThroughPoint { base, .. } => p = base,
+                PlaneRef::Attached { base, attachment } => {
+                    if let Some(values) = &mut attachment.offset {
+                        for (label, e) in ["Offset X", "Offset Y", "Offset Z"].into_iter().zip(values) {
+                            f((label, e, Kind::Length, ExprRole::Input));
+                        }
+                    }
+                    if let Some(values) = &mut attachment.rotation {
+                        for (label, e) in ["Rotation X", "Rotation Y", "Rotation Z"].into_iter().zip(values) {
+                            f((label, e, Kind::Angle, ExprRole::Input));
+                        }
+                    }
+                    p = base;
+                }
                 PlaneRef::Placed { origin, .. } => {
                     for (label, e) in ["X", "Y", "Z"].into_iter().zip(origin) {
                         f((label, e, Kind::Length, ExprRole::Placement));
@@ -597,6 +623,12 @@ impl PlaneRef {
         match self {
             Self::Construction { feature, .. } => f(Ref::Feature(feature)),
             Self::Offset { base, .. } | Self::Flipped { base, .. } => base.walk_feature_refs(f, depth + 1),
+            Self::Attached { base, attachment } => {
+                base.walk_feature_refs(f, depth + 1);
+                for point in attachment.refs() {
+                    point.walk_feature_refs(f, depth + 1);
+                }
+            }
             Self::ThroughPoint { base, point } => {
                 base.walk_feature_refs(f, depth + 1);
                 point.walk_feature_refs(f, depth + 1);
@@ -642,6 +674,12 @@ impl PlaneRef {
         match self {
             Self::Construction { feature, .. } => f(Ref::Feature(feature)),
             Self::Offset { base, .. } | Self::Flipped { base, .. } => base.walk_feature_refs_mut(f, depth + 1),
+            Self::Attached { base, attachment } => {
+                base.walk_feature_refs_mut(f, depth + 1);
+                for point in attachment.refs_mut() {
+                    point.walk_feature_refs_mut(f, depth + 1);
+                }
+            }
             Self::ThroughPoint { base, point } => {
                 base.walk_feature_refs_mut(f, depth + 1);
                 point.walk_feature_refs_mut(f, depth + 1);
@@ -740,6 +778,7 @@ impl PlaneRef {
         let geo = |g: &GeoRef| g.picks_named(sketch, face, depth + 1);
         match self {
             Self::Offset { base, .. } | Self::Flipped { base, .. } => base.picks_named(sketch, face, depth + 1),
+            Self::Attached { base, attachment } => base.picks_named(sketch, face, depth + 1) || attachment.refs().any(geo),
             Self::ThroughPoint { base, point } => base.picks_named(sketch, face, depth + 1) || geo(point),
             Self::AtAngle { base, line, pivot, .. } => {
                 base.picks_named(sketch, face, depth + 1) || line.as_deref().into_iter().chain(pivot.as_deref()).any(geo)
@@ -984,41 +1023,5 @@ impl Walk for PointDef {
             other => plane_exprs_mut(other.refs_mut(), f),
         }
     }
-    fn walk_refs<'a>(&'a self, f: &mut dyn FnMut(RefItem<'a>)) {
-        for r in self.refs() {
-            r.walk_feature_refs(f, 0);
-        }
-    }
-    fn walk_refs_mut<'a>(&'a mut self, f: &mut dyn FnMut(RefItemMut<'a>)) {
-        for r in self.refs_mut() {
-            r.walk_feature_refs_mut(f, 0);
-        }
-    }
-    /// A chosen crossing is where the picks were and how they ran there: it moves with them.
-    fn walk_geometry<'a>(&'a self, f: &mut dyn FnMut(GeoItem<'a>)) {
-        match self {
-            PointDef::TwoEdges { a, b, crossing: Some(c) } | PointDef::EdgeAndPlane { edge: a, plane: b, crossing: Some(c), .. } => {
-                f(Geo::Construct(a));
-                f(Geo::Construct(b));
-                f(Geo::Pos(&c.at));
-                f(Geo::Dir(&c.along));
-                f(Geo::Dir(&c.across));
-                c.facing.iter().for_each(|n| f(Geo::Dir(n)));
-            }
-            other => other.refs().into_iter().for_each(|r| f(Geo::Construct(r))),
-        }
-    }
-    fn walk_geometry_mut<'a>(&'a mut self, f: &mut dyn FnMut(GeoItemMut<'a>)) {
-        match self {
-            PointDef::TwoEdges { a, b, crossing: Some(c) } | PointDef::EdgeAndPlane { edge: a, plane: b, crossing: Some(c), .. } => {
-                f(Geo::Construct(a));
-                f(Geo::Construct(b));
-                f(Geo::Pos(&mut c.at));
-                f(Geo::Dir(&mut c.along));
-                f(Geo::Dir(&mut c.across));
-                c.facing.iter_mut().for_each(|n| f(Geo::Dir(n)));
-            }
-            other => other.refs_mut().into_iter().for_each(|r| f(Geo::Construct(r))),
-        }
-    }
+    construct_geometry!();
 }

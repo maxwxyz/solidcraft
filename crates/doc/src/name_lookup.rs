@@ -219,7 +219,7 @@ fn locate_edge_for(b: &ModelBody, name: &str, near: Vec3, line_only: bool) -> Re
         let point = if on { Some(near) } else { lookup.middle(i) };
         point.map(|point| EdgeHit { edge: i, point, verified: verified(i), on_point: on }).ok_or_else(|| "edge".into())
     };
-    if let Some(i) = edges.find_exact(name) {
+    if let Some(i) = edges.find_exact(name).or_else(|| naming::legacy_rim_edge(b, name)) {
         return exact(i, on_edge(i)?);
     }
     // By the faces it separates: the best way any edge matches.
@@ -6629,7 +6629,6 @@ mod tests {
                     sketch: Some(SketchId(split_sk_id)),
                     loops: true,
                     wires: Vec::new(),
-                    direction_ref: None,
                     direction: None,
                     drawn_polylines: false,
                     whole_curves: false,
@@ -6822,7 +6821,6 @@ mod tests {
                     sketch: Some(SketchId(top_split_sk)),
                     loops: true,
                     wires: Vec::new(),
-                    direction_ref: None,
                     direction: None,
                     drawn_polylines: false,
                     whole_curves: false,

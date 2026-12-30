@@ -210,7 +210,7 @@ pub(super) fn for_edit(d: &mut Dialog) {
 fn carried(d: &Dialog) -> (Vec<Sel>, Vec<(Sel, Value)>) {
     let mut picks = Vec::new();
     let mut saved = Vec::new();
-    for (i, input) in d.inputs.iter().enumerate() {
+    for (i, input) in d.inputs.iter().take(d.support_count()).enumerate() {
         let key = super::stored_input_reference_key(d, i);
         let mut rows = match key {
             Some(key) if input.multi => super::saved_rows(d, key),
@@ -279,7 +279,8 @@ pub(super) fn sync(app: &SolveApp, d: &mut Dialog) {
     if d.editing.is_some() && a.asked.is_some() && !a.dirty {
         return;
     }
-    let items = d.items();
+    // Local frame references never choose the plane construction method.
+    let items: Vec<_> = d.inputs.iter().take(d.support_count()).flat_map(|i| i.items.iter().cloned()).collect();
     if !a.dirty && items == a.placed {
         return;
     }
@@ -296,6 +297,11 @@ pub(super) fn sync(app: &SolveApp, d: &mut Dialog) {
     let mut was = std::mem::replace(d, Dialog::new(Kind::ConstructAuto { command: tool }, Vec::new()));
     let undo = std::mem::take(&mut was.drag_undo);
     *d = choose(app, tool, picks, Some(&was));
+    let support = was.support_count();
+    if let Some(form) = was.attachment {
+        d.attachment = Some(form);
+        d.inputs.extend(was.inputs.into_iter().skip(support));
+    }
     // The same window, chosen again: its drags and picks still go back with Undo.
     d.drag_undo = undo;
 }
@@ -415,8 +421,6 @@ fn choose(app: &SolveApp, tool: &'static str, picks: Vec<Sel>, was: Option<&Dial
         }
         // Reverse stays ticked whichever method the picks or the Type row choose.
         d.reverse = w.reverse;
-        // A chosen crossing is let go once it finds other picks than it was chosen for.
-        d.crossing_choice.clone_from(&w.crossing_choice);
     }
     // A method the window was not before: its rows that hold a saved pick send its reference.
     if was.is_some_and(|w| w.command() != d.command()) {
