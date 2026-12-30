@@ -52,7 +52,7 @@ pub static COMMANDS: &[CommandSpec] = &[CommandSpec::new(CMD, "Sweep Clearance",
          overlap_intervals: [[first, last]…] (runs of consecutive positions in contact, in sweep order), first_contact (the first position in contact, refined with contact_tolerance; null when never), unchecked_steps, \
          from, to (where the two bodies are nearest at `at`: the point on a and on b, in world coordinates; absent when they overlap there); \
          with gap_tolerance also min_clearance_at_least (nowhere on the sweep are they closer than this), min_clearance_at_most? (only with exact false: the least gap is no more than this; it may be more than min_clearance, which was measured on the triangles), too_close: [[first, last]…] (every stretch of the sweep where they overlap, by however small a volume, or are closer than `clearance`, in sweep order; a shared part shown to be no thicker than how exactly the two bodies are known, in each of its pieces, is a touch, not an overlap. Each end is at most gap_tolerance outside the true one; two with less than ten times gap_tolerance free between them may be given as one; one no longer than gap_tolerance that goes below `clearance` by less than half of it may be missing, min_clearance_at_least is then below `clearance`, or 0; with exact false an end may be off by twice gap_tolerance, and one of three times that length be missing), \
-         certain (false: the least gap lies between min_clearance_at_least and min_clearance, or min_clearance_at_most where that is given, and a stretch may be missing, too long or free somewhere within; also false where they may come as near before `at`, the measurements having run out before that was looked at; where a gap measured on triangles stays so near `clearance` for longer than gap_tolerance that it may be below it or not: without `clearance`, a touch; where the two share, for longer than gap_tolerance, a part that may be no thicker than that but is not shown to be, so that they overlap or only touch; and for a pair in unchecked), uncertain? (why), exact? (false: a pair with a mesh body, measured on triangles)}] (the nearest first); \
+         certain (false: the least gap lies between min_clearance_at_least and min_clearance, or min_clearance_at_most where that is given, and a stretch may be missing, too long or free somewhere within; also false where they may come as near before `at`, the measurements having run out before that was looked at; where a gap measured on triangles stays so near `clearance` for longer than gap_tolerance that it may be below it or not: without `clearance`, a touch; where the two share, for longer than gap_tolerance, a part that may be no thicker than that but is not shown to be, so that they overlap or only touch; for a mesh body against a solid with a curved face, whose triangles are held against it in a few places only: min_clearance_at_least is then what their boxes alone show, or 0, and there is no min_clearance_at_most; and for a pair in unchecked), uncertain? (why), exact? (false: a pair with a mesh body, measured on triangles)}] (the nearest first); \
          with gap_tolerance also certain (every pair is; false as soon as one is not or is unchecked, and for a joint that turns: then the sweep is not shown to be clear) and unchecked: [{a, b, reason}] (pairs that could not be measured at some position, two solids on their exact faces: never counted as clear); \
          not_checked?: [bodies of the moving occurrence that `bodies` left out: they move with it but none of their pairs was tested; omitted when none]; intended?: [{a, b, reason}] (pairs declared intended, for the session or saved in the design with assembly.intended_contact.add: not tested); steps (positions tried); pairs_tested; pairs_culled (left out: their boxes, swept over the whole travel, stay farther apart than the clearance); measurements; refinement_truncated (only when true: the measurements ran out before every first_contact reached contact_tolerance, so some are the middle of a wider interval); elapsed_ms. \
          Each position is tried on a copy: the design is not changed; contact sets do not stop a joint",
@@ -194,6 +194,8 @@ enum Seen {
     MeshOverlap {
         off: f64,
         sure: bool,
+        /// As [`Gap::bounded`].
+        bounded: bool,
     },
     /// A shared part that may be no thicker than how exactly the two bodies are known: whether they
     /// overlap or only touch is open. They may be up to `off` (mm) apart. Only with `gap_tolerance`.
@@ -215,6 +217,8 @@ struct Gap {
     /// The true distance may be this much more or less: how far the triangles stand off the faces
     /// where it was measured on them. Infinite where that is not known.
     off: f64,
+    /// `off` is shown to be the most they stand off, and not only found so in a few places.
+    bounded: bool,
     /// Measured on the exact faces and edges.
     exact: bool,
 }
@@ -290,7 +294,7 @@ fn seen_in(reply: &Value) -> HashMap<(String, String), Seen> {
             let exact = n.get("exact").and_then(Value::as_bool) != Some(false);
             // The reply does not say how far the display triangles stand off the faces.
             let off = if exact { 0.0 } else { f64::INFINITY };
-            seen.entry(key(&a, &b)).or_insert(Seen::Gap(Gap { distance, near, off, exact }));
+            seen.entry(key(&a, &b)).or_insert(Seen::Gap(Gap { distance, near, off, bounded: exact, exact }));
         }
     }
     for u in rows(reply, "unchecked") {
@@ -1236,7 +1240,7 @@ fn answer(s: &Session, sweep: &Sweep, tried: Tried, started: web_time::Instant) 
                 positions.len()
             ),
             Some(false) => format!(
-                "Measured at the {} positions tried and between them, but not every pair is settled: where `certain` is false the least gap lies between `min_clearance_at_least` and `min_clearance` (`min_clearance_at_most` where `exact` is false), and a pair in `unchecked` is not known to be clear.{left_out}",
+                "Measured at the {} positions tried and between them, but not every pair is settled: where `certain` is false the least gap lies between `min_clearance_at_least` and `min_clearance` (`min_clearance_at_most` where that is given), and a pair in `unchecked` is not known to be clear.{left_out}",
                 positions.len()
             ),
         },

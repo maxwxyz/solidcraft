@@ -292,7 +292,8 @@ pub struct SweepPair {
     /// With `gap_tolerance`, where `exact` is false: the least gap is no more than this, in mm.
     /// `min_clearance` is then the least distance of the triangles, and the faces may be farther
     /// apart, by as much as the triangles stand off them. Absent where every gap was measured on
-    /// exact faces: `min_clearance` is then the most it can be.
+    /// exact faces: `min_clearance` is then the most it can be. Absent as well for a mesh body
+    /// against a solid with a curved face, of which nothing is certain (`uncertain` says so).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub min_clearance_at_most: Option<f64>,
     /// With `gap_tolerance`: every stretch of the sweep where they overlap or are closer than
@@ -315,7 +316,10 @@ pub struct SweepPair {
     /// that the faces may be closer than it or not. Without a `clearance` that is a touch, which
     /// triangles do not tell from a slight overlap. The same goes for two solids that share, for as
     /// long, a part that may be no thicker than how exactly they are known but is not shown to be.
-    /// A pair in `unchecked` is never certain.
+    /// A mesh body against a solid that has a curved face is not certain, at whatever distance they
+    /// were measured: how far the triangles stand off such a face is looked at in a few places only,
+    /// so `min_clearance_at_least` is what their boxes alone show, or 0. The two are certain to overlap
+    /// where a point inside both was found. A pair in `unchecked` is never certain.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub certain: Option<bool>,
     /// Why `certain` is false.

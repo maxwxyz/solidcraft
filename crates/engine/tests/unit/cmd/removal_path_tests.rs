@@ -567,6 +567,54 @@ fn a_mesh_in_the_way_is_never_passed() {
     assert!(near(&block["at"], hit, 0.1), "{hit}: {r}");
 }
 
+/// A mesh post, x and y from 3 to 5, beside the way of a rod along z, whose clearance is 0.1 mm. A square
+/// rod with a corner cut off at 2.5 is free, 0.5 mm away. A round one of radius 4 is √(3² + 3²) - 4 =
+/// 0.243 mm away and not told clear: nothing bounds how far its triangles stand off it, and its box meets
+/// the post's. Past the same post as a solid, measured on the faces, it is free, and so it is past a mesh
+/// that is farther off than the clearance by their boxes. It runs into a mesh in its way as any rod does.
+#[test]
+fn a_round_part_is_not_told_clear_of_a_mesh() {
+    let rod = |round: bool| {
+        let mut s = crate::session();
+        part(&mut s, "Ground", "Stand", [1.0; 3], [-100.0, 0.0, 0.0]);
+        run(&mut s, "component.create", json!({"name": "Rod"}));
+        if round {
+            run(&mut s, "solid.cylinder", json!({"base": [0, 0, 0], "radius": 4, "height": 10, "operation": "new", "body_name": "Bar"}));
+        } else {
+            solid(&mut s, "Bar", [8.0, 8.0, 10.0], [-4.0, -4.0, 0.0]);
+            let corner = json!({"length": 5, "width": 5, "height": 12, "corner": [2.5, 2.5, -1], "operation": "cut", "targets": ["Bar"]});
+            run(&mut s, "solid.box", corner);
+        }
+        run(&mut s, "component.activate", json!({"component": 0}));
+        s
+    };
+    let along = |z: f64| json!({"occurrences": ["Rod"], "route": [{"move": [0, 0, z]}], "clearance": 0.1});
+    let post = [[3, 3, -5], [5, 5, 20]];
+    let round_gap = 18.0_f64.sqrt() - 4.0;
+    for (round, mesh, result, gap) in [
+        (false, Some(post), "free", 0.5),
+        (true, Some(post), "undecided", round_gap),
+        (true, None, "free", round_gap),
+        (true, Some([[5, -4, -5], [7, 4, 20]]), "free", 1.0),
+    ] {
+        let mut s = rod(round);
+        match mesh {
+            Some(ends) => _ = scan(&mut s, &format!("beside-{round}-{}", ends[0][0]), ends),
+            None => part(&mut s, "Scan", "Post", [2.0, 2.0, 25.0], [3.0, 3.0, -5.0]),
+        }
+        let r = run(&mut s, PATH, along(0.5));
+        let least = &r["min_clearance"];
+        assert!(r["result"] == result && (f(&least["distance"]) - gap).abs() <= 0.02, "round {round}, mesh {mesh:?}: {r}");
+        assert_eq!(f(&least["at_least"]) == 0.0, result != "free", "round {round}, mesh {mesh:?}: {r}");
+        let why = r["unsettled"][0]["reason"].as_str().unwrap_or_default();
+        assert_eq!(why.contains("curved faces"), result != "free", "round {round}, mesh {mesh:?}: {r}");
+    }
+    let mut s = rod(true);
+    let mesh = scan(&mut s, "in-the-way", [[-1, -10, 11], [1, 10, 13]]);
+    let r = run(&mut s, PATH, along(1.5));
+    assert_eq!((&r["result"], &r["blocked_by"]["b"]), (&json!("blocked"), &json!(mesh)), "{r}");
+}
+
 /// An open surface across the way, or far from it: `across` is a wall of no thickness at x = 10, from
 /// y = 5 to 20 and z = 0 to 20, which the rod's end goes through in its turn.
 fn wall(s: &mut Session, x: f64) {
