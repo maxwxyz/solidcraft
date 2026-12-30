@@ -335,7 +335,8 @@ fn show_list(app: &mut SolveApp, ctx: &egui::Context) {
                 }
             }
             let kinds = KINDS.map(kind_label);
-            if w.picked.is_none() {
+            // A forwarded reference is of the kind it has there.
+            if w.picked.is_none() && w.from == 0 {
                 ui_kit::choice_row(ui, tr!("published.kind"), "published_kind", &mut w.kind, &kinds);
             }
             ui_kit::text_row(ui, solidcraft_ui_text::tr_label("Name"), &mut w.name, "");

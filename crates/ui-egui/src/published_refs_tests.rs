@@ -158,6 +158,22 @@ fn the_browser_menu_opens_the_list_where_a_reference_is_published_renamed_and_de
 }
 
 #[test]
+fn a_reference_passed_on_has_the_kind_it_comes_with() {
+    let mut m = machine();
+    let (cartridge, at) = (m.cartridge, m.cartridge_at);
+    super::open(&mut m.h.app, cartridge, vec![at]);
+    m.h.frames(3);
+    assert!(crate::scenario::handle_at("dialog:Kind").is_some());
+    choose(&mut m.h, "From", "Seat (Bearing:1)");
+    assert!(crate::scenario::handle_at("dialog:Kind").is_none());
+    m.h.app.published_refs.as_mut().unwrap().name = "Input".into();
+    m.h.frames(2);
+    click(&mut m.h, "published:publish");
+    let made = m.h.app.session.doc.assembly.published.last().unwrap();
+    assert_eq!((made.component, made.name.as_str()), (cartridge, "Input"));
+}
+
+#[test]
 fn replace_component_waits_for_a_choice_and_shows_what_moves() {
     let mut m = machine();
     let b = json!({"occurrence": m.spindle_at, "frame": {"origin": [0, 0, 0], "z": [0, 0, 1], "x": [1, 0, 0]}});
