@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 use solidcraft_geom::prelude::*;
 use solidcraft_kernel::api::record::Vec3;
 
-use crate::linalg::{self, Mat};
+use crate::linalg::{self, Mat, Reduced};
 use crate::model::{CEILING_CONSTRAINTS, Result, Sketch, SketchError, in_range3};
 use crate::sparse::{Normal, Pattern, Slots};
 use crate::union_find::{find, union};
@@ -30,6 +30,7 @@ use crate::wire::{Wire, arc_from_3_points, arc_polyline};
 mod dual;
 use cad_geom::constraint::values::{arc_circle_points, circle_points, plane_abs_distance, plane_normal, plane_point, point_to_curve_distance_sq};
 use cad_geom::constraint::{self, circumcenter, circumradius, size, unit, weight};
+use cad_geom::isolated;
 use dual::{Dual, Num, V};
 
 /// Every residual below this (mm) ends the solve.
@@ -2788,6 +2789,22 @@ enum NormalSystem {
     Sparse(Box<WireSparse>),
 }
 
+impl NormalSystem {
+    /// The unknowns the matrix with `damp` added to its diagonal takes to `rhs`.
+    fn solve(&mut self, damp: f64, rhs: &[f64], work: &mut f64) -> Option<Vec<f64>> {
+        match self {
+            NormalSystem::Sparse(sys) => sys.solve(damp, rhs, work),
+            NormalSystem::Dense(a) => {
+                let mut damped = a.clone();
+                for c in 0..a.rows {
+                    damped.add(c, c, damp);
+                }
+                linalg::solve_counted(damped, rhs.to_vec(), work)
+            }
+        }
+    }
+}
+
 /// Levenberg–Marquardt on one connected group of `n` unknowns from `x0`; with `hold`, that
 /// unknown point is also pulled to where it starts. The damping is the same for every unknown
 /// (so a step moves the points as little as it can) and scales with the largest curvature (so a
@@ -2841,9 +2858,41 @@ fn lm_with_threshold(blocks: &[Block], n: usize, x0: &[f64], hold: Option<usize>
     let mut costs = vec![cost(&r)];
     let mut lambda = 1e-3;
     let mut nudges = 0;
+    let mut last: Option<Vec<f64>> = None;
+    let mut landed = false;
+    let mut top = 0.0;
     for _ in 0..MAX_ITERS {
         if r.iter().all(|v| v.abs() < TOL) {
-            break;
+            // Solved, but maybe slowly: a constraint is near its turning point, where each step only
+            // halves what is left and the residual says little of it. The last step leads there, less
+            // what it moved for the other constraints. One more step then takes what is off beside it.
+            let slow = matches!(costs.as_slice(), [.., was, now] if *now > SLOW_DECREASE * was);
+            let Some(step) = last.take().filter(|_| slow && !landed && hold.is_none()) else { break };
+            let damp = LANDING * top;
+            let rhs: Vec<f64> = step.iter().map(|d| damp * d).collect();
+            let Some(step) = system.solve(damp, &rhs, work) else { break };
+            let along = |t: f64| -> Vec<f64> { x.iter().zip(&step).map(|(x, d)| x + t * d).collect() };
+            let rows: Vec<Dual> = blocks.iter().flat_map(|b| b.jacobian(&x)).collect();
+            let cols: Vec<&Vec<usize>> = blocks.iter().zip(&block_cols).flat_map(|(b, cols)| vec![cols; b.kind.rows(b.pts.len())]).collect();
+            let by_row =
+                |row: &Dual, cols: &[usize], v: &[f64]| -> f64 { cols.iter().zip(&row.d).map(|(c, d)| d * v.get(*c).copied().unwrap_or(0.0)).sum() };
+            // What is left of a change of the residuals once the unknowns make up for what they can.
+            let stiff = |change: &[f64]| -> Option<Vec<f64>> {
+                let mut rhs = vec![0.0; n];
+                for ((row, cols), v) in rows.iter().zip(&cols).zip(change) {
+                    for (c, d) in cols.iter().zip(&row.d) {
+                        if let Some(slot) = rhs.get_mut(*c) {
+                            *slot += d * v;
+                        }
+                    }
+                }
+                let made_up = system.solve(damp, &rhs, work)?;
+                Some(rows.iter().zip(&cols).zip(change).map(|((row, cols), v)| v - by_row(row, cols, &made_up)).collect())
+            };
+            let there = isolated::turning_point(&residuals(&along(-1.0)), &r, &residuals(&along(1.0)), stiff).map(along);
+            let Some((rt, there)) = there.map(|x| (residuals(&x), x)).filter(|(rt, _)| rt.iter().all(|v| v.abs() <= ACCEPT)) else { break };
+            (x, r) = (there, rt);
+            landed = true;
         }
         if let Some(was) = costs.len().checked_sub(STALL_ITERS + 1).and_then(|i| costs.get(i)) {
             let now = costs.last().copied().unwrap_or(0.0);
@@ -2853,7 +2902,7 @@ fn lm_with_threshold(blocks: &[Block], n: usize, x0: &[f64], hold: Option<usize>
         }
         // (JᵀJ + λI) dx = −Jᵀr, built constraint by constraint over the unknowns each reads.
         g.fill(0.0);
-        let top = match &mut system {
+        top = match &mut system {
             NormalSystem::Sparse(sys) => {
                 sys.fill(blocks, &block_cols, &x, hold, target, &mut g);
                 sys.max_diag()
@@ -2905,16 +2954,7 @@ fn lm_with_threshold(blocks: &[Block], n: usize, x0: &[f64], hold: Option<usize>
                 return if r.iter().all(|v| v.abs() <= ACCEPT) { Lm::Done(x) } else { Lm::OutOfTime };
             }
             let damp = lambda * (top + 1e-12);
-            let step = match &mut system {
-                NormalSystem::Sparse(sys) => sys.solve(damp, &g, work),
-                NormalSystem::Dense(a) => {
-                    let mut damped = a.clone();
-                    for c in 0..n {
-                        damped.add(c, c, damp);
-                    }
-                    linalg::solve_counted(damped, g.clone(), work)
-                }
-            };
+            let step = system.solve(damp, &g, work);
             let Some(mut dx) = step else {
                 lambda *= 10.0;
                 continue;
@@ -2932,6 +2972,7 @@ fn lm_with_threshold(blocks: &[Block], n: usize, x0: &[f64], hold: Option<usize>
                 let trial_cost = cost(&rt);
                 if trial_cost < cur_cost {
                     x = trial;
+                    last = Some(dx);
                     r = rt;
                     cur_cost = trial_cost;
                     lambda = (lambda / 3.0).max(1e-12);
@@ -2955,6 +2996,7 @@ fn lm_with_threshold(blocks: &[Block], n: usize, x0: &[f64], hold: Option<usize>
                 costs.clear();
                 costs.push(cost(&r));
                 lambda = 1e-3;
+                last = None;
                 continue;
             }
             break;
@@ -2963,6 +3005,12 @@ fn lm_with_threshold(blocks: &[Block], n: usize, x0: &[f64], hold: Option<usize>
     if x.iter().all(|v| v.is_finite()) { Lm::Done(x) } else { Lm::Diverged }
 }
 
+/// A step that leaves more than this share of the squares of the residuals makes slow progress: one
+/// to a double root leaves a sixteenth, one to a single root next to nothing.
+const SLOW_DECREASE: f64 = 1e-3;
+/// The share of the largest curvature below which a direction counts as the slow one in the step to a
+/// turning point: 20 mm to a point 6e-5 mm from level curve by (6e-5 / 20)² = 1e-11 along its height.
+const LANDING: f64 = 1e-7;
 /// Most times one run nudges a stalled start (see [`nudge`]).
 const MAX_NUDGES: usize = 3;
 
@@ -3214,25 +3262,70 @@ fn xyz(p: Vec3) -> [f64; 3] {
     [p.x, p.y, p.z]
 }
 
+/// A group's constraints as equations of its unknowns, for [`isolated::isolated`].
+struct Equations<'s, 'a>(&'s [Block<'a>]);
+
+impl isolated::Blocks for Equations<'_, '_> {
+    fn columns(&self, block: usize) -> Vec<usize> {
+        self.0.get(block).iter().flat_map(|b| &b.vars).flat_map(|v| [3 * v, 3 * v + 1, 3 * v + 2]).collect()
+    }
+
+    fn residuals(&mut self, x: &[f64], blocks: &[usize]) -> Vec<Vec<f64>> {
+        blocks
+            .iter()
+            .map(|b| {
+                let mut out = Vec::new();
+                if let Some(b) = self.0.get(*b) {
+                    b.residuals(x, &mut out);
+                }
+                out
+            })
+            .collect()
+    }
+}
+
+/// Below this a pivot of a group's Jacobian is zero, and its row takes no freedom.
+const RANK_TOL: f64 = 1e-8;
+
 /// The rank of a solved group's constraints, the freedoms they take, its work added to `work`;
-/// `None` when the solve's work runs out.
+/// `None` when the solve's work runs out. A constraint at a turning point takes the freedom it
+/// turns in, though its derivative there does not say so: a point 12 mm along X and 16 mm along Y
+/// from another is at its shortest distance, 20 mm, only level with it ([`isolated`]).
 fn group_rank(blocks: &[Block], n: usize, rows: usize, x: &[f64], work: &mut f64) -> Option<usize> {
     if *work > WORK_BUDGET {
         return None;
     }
     let mut j = Mat::zeros(rows, n);
+    let (mut residuals, mut owner) = (Vec::with_capacity(rows), Vec::with_capacity(rows));
     let mut row = 0;
-    for b in blocks {
+    for (k, b) in blocks.iter().enumerate() {
         for r in b.jacobian(x) {
             for (i, v) in b.vars.iter().enumerate() {
                 for axis in 0..3 {
                     j.set(row, 3 * v + axis, r.d.get(3 * i + axis).copied().unwrap_or(0.0));
                 }
             }
+            residuals.push(r.v);
+            owner.push(k);
             row += 1;
         }
     }
-    linalg::rank_counted(&j, 1e-8, work, WORK_BUDGET)
+    let rank = linalg::rank_counted(&j, RANK_TOL, work, WORK_BUDGET)?;
+    // Only a row that takes no freedom to first order can take one to second order.
+    if rank >= n || rows <= rank || n > isolated::MAX_UNKNOWNS {
+        return Some(rank);
+    }
+    // The null space and the rows' combinations, each about a reduction of the whole matrix.
+    *work += 2.0 * rows as f64 * (n as f64).powi(2);
+    if *work > WORK_BUDGET {
+        return None;
+    }
+    let open = Reduced::of(&j, RANK_TOL).null_basis();
+    if open.len() != n - rank {
+        return Some(rank);
+    }
+    let solution = isolated::Solution { x, jacobian: &j.data, residuals: &residuals, owner: &owner, accept: ACCEPT };
+    Some(rank + isolated::isolated(&solution, &open, &mut Equations(blocks)).rank)
 }
 
 #[cfg(test)]
