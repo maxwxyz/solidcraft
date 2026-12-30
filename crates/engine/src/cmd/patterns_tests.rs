@@ -18560,3 +18560,109 @@ fn components_refuse_to_follow_a_pattern_inside_a_linked_part() {
     std::fs::remove_dir_all(&dir).ok();
     assert!(e.contains("linked"), "{e}");
 }
+
+/// The placements of the shown screws `component`: where each stands and which way its axis (its z) points.
+fn axes_of(s: &Session, component: u64) -> Vec<(cad_values::Vec3, cad_values::Vec3)> {
+    let hidden = s.doc.inactive_pattern_occurrences();
+    let shown = s.doc.occurrences.iter().filter(|o| o.component == component && !hidden.contains(&o.id));
+    let (origin, up) = (cad_values::Vec3::new(0.0, 0.0, 0.0), cad_values::Vec3::new(0.0, 0.0, 1.0));
+    shown.map(|o| (solidcraft_doc::apply_point(&o.transform, origin), solidcraft_doc::apply_vector(&o.transform, up))).collect()
+}
+
+/// #44337: a screw in each hole of a Pattern on Path. Six holes evenly over a quarter of a circle of
+/// radius 80 mm about the origin are 18° apart, eight are 90/7° apart: each screw stands on the axis of its
+/// hole, (80 cos a, 80 sin a) along z, whether the pattern turns its copies along the curve or not.
+#[test]
+fn screws_follow_holes_along_an_arc() {
+    for orientation in ["path", "identical"] {
+        let mut s = Session::default();
+        run(&mut s, "component.create", json!({"name": "Plate", "grounded": true}));
+        run(&mut s, "parameters.add", json!({"name": "holes", "expression": "6", "unit": ""}));
+        run(&mut s, "solid.box", json!({"length": 120, "width": 120, "height": 10, "corner": [-20, -20, 0], "body_name": "Plate"}));
+        let hole = json!({"position": [80, 0, 10], "diameter": 6.6, "extent": "through_all", "direction": [0, 0, -1], "body": "Plate", "name": "Clearance"});
+        run(&mut s, "solid.hole", hole);
+        run(&mut s, "sketch.create", json!({"plane": "XY", "name": "Arc"}));
+        run(&mut s, "sketch.arc.center_point", json!({"center": [0, 0], "start": [80, 0], "sweep": 90, "id": "a1"}));
+        run(&mut s, "sketch.finish", json!({}));
+        let along = json!({"features": ["Clearance"], "path_sketch": "Arc", "path": ["a1"], "count": "holes", "even_spacing": true,
+            "orientation": orientation, "name": "Hole arc"});
+        run(&mut s, "solid.pattern.path", along);
+        at_top(&mut s);
+        let made = run(&mut s, "parts.insert", json!({"family": "socket_head_cap_screw", "size": "M6", "length": 20, "at": [83.3, 0, 10]}));
+        let screw = made["component"].as_u64().expect("a screw");
+        run(&mut s, "solid.pattern.follow", json!({"components": [screw.to_string()], "pattern": "Hole arc"}));
+        for count in [6_usize, 8, 3] {
+            let label = format!("{orientation}, {count} holes");
+            run(&mut s, "parameters.change", json!({"name": "holes", "expression": count.to_string()}));
+            let axes = axes_of(&s, screw);
+            assert_eq!(axes.len(), count, "{label}");
+            for k in 0..count {
+                let a = (90.0 * k as f64 / (count - 1) as f64).to_radians();
+                let want = cad_values::Vec3::new(80.0 * a.det_cos(), 80.0 * a.det_sin(), 0.0);
+                let on_axis = |p: cad_values::Vec3, z: cad_values::Vec3| {
+                    (p.x - want.x).hypot(p.y - want.y) < 1e-6 && z.x.hypot(z.y) < 1e-9
+                };
+                assert_eq!(axes.iter().filter(|(p, z)| on_axis(*p, *z)).count(), 1, "{label}, hole {k} at {want:?}: {axes:?}");
+            }
+            assert_eq!(screws_in_bom(&mut s), count as u64, "{label}");
+            assert_fits(&mut s, &label);
+        }
+    }
+}
+
+/// #44337: holes drilled into the side of a disc of radius 80 mm, 60° apart along its top edge, by a
+/// pattern that turns them with the edge: pins put into them point at the middle of the disc, each in its
+/// hole. That edge is chamfered away afterwards and the disc moved, and they still do, also in the design saved
+/// and opened again.
+#[test]
+fn pins_follow_holes_along_an_edge_that_is_chamfered_and_moved_afterwards() {
+    let dir = std::env::temp_dir().join(format!("solidcraft-follow-edge-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut s = Session::default();
+    run(&mut s, "component.create", json!({"name": "Disc", "grounded": true}));
+    run(&mut s, "parameters.add", json!({"name": "holes", "expression": "6", "unit": ""}));
+    run(&mut s, "solid.cylinder", json!({"radius": 80, "height": 30, "body_name": "Disc"}));
+    run(&mut s, "solid.hole", json!({"position": [80, 0, 15], "direction": [-1, 0, 0], "diameter": 6, "depth": 20, "body": "Disc", "name": "Side hole"}));
+    let along = json!({"features": ["Side hole"], "path_body": "Disc", "path_edges": [[80, 0, 30]], "count": "holes", "even_spacing": true,
+        "orientation": "path", "name": "Side holes"});
+    run(&mut s, "solid.pattern.path", along);
+    at_top(&mut s);
+    run(&mut s, "component.create", json!({"name": "Pin"}));
+    run(&mut s, "solid.box", json!({"length": 10, "width": 2, "height": 2, "center": [72, 0, 15]}));
+    at_top(&mut s);
+    let pin = s.doc.components.iter().find(|c| c.name == "Pin").expect("the pin").id;
+    let made = run(&mut s, "solid.pattern.follow", json!({"components": ["Pin"], "pattern": "Side holes"}));
+    let id = made["feature"].as_u64().expect("a feature");
+    let in_holes = |s: &Session, middle: cad_values::Vec3, count: usize, label: &str| {
+        assert_eq!(s.model.result(id).and_then(|r| r.error.clone()).map(|e| e.to_string()), None, "{label}");
+        let placed: Vec<_> = s.doc.occurrences.iter().filter(|o| o.component == pin).map(|o| o.transform).collect();
+        assert_eq!(placed.len(), count, "{label}");
+        for k in 0..count {
+            let a = 2.0 * PI * k as f64 / count as f64;
+            let at = |r: f64| middle + cad_values::Vec3::new(r * a.det_cos(), r * a.det_sin(), 15.0);
+            let ends = |m: &solidcraft_doc::Mat| [67.0, 77.0].map(|x| solidcraft_doc::apply_point(m, cad_values::Vec3::new(x, 0.0, 15.0)));
+            let there = placed.iter().filter(|m| ends(m).iter().zip([67.0, 77.0]).all(|(p, r)| p.dist(at(r)) < 1e-6)).count();
+            assert_eq!(there, 1, "{label}, hole {k}: {placed:?}");
+        }
+    };
+    let origin = cad_values::Vec3::new(0.0, 0.0, 0.0);
+    in_holes(&s, origin, 6, "made");
+    run(&mut s, "component.activate", json!({"component": "Disc"}));
+    run(&mut s, "solid.chamfer", json!({"body": "Disc", "edges": [[80, 0, 30]], "distance": 2}));
+    in_holes(&s, origin, 6, "the edge chamfered");
+    run(&mut s, "parameters.change", json!({"name": "holes", "expression": "4"}));
+    in_holes(&s, origin, 4, "four holes");
+    run(&mut s, "solid.move", json!({"bodies": ["Disc"], "translate": [5, 7, 11]}));
+    let moved = cad_values::Vec3::new(5.0, 7.0, 11.0);
+    in_holes(&s, moved, 4, "moved");
+    at_top(&mut s);
+    assert_fits(&mut s, "moved");
+    let path = dir.join("disc.sc").to_string_lossy().to_string();
+    run(&mut s, "doc.save", json!({"path": path}));
+    let mut opened = Session::default();
+    run(&mut opened, "doc.open", json!({"path": path}));
+    in_holes(&opened, moved, 4, "opened again");
+    run(&mut opened, "parameters.change", json!({"name": "holes", "expression": "5"}));
+    in_holes(&opened, moved, 5, "five holes in the design opened again");
+    std::fs::remove_dir_all(&dir).ok();
+}

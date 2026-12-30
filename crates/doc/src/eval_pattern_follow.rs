@@ -4,8 +4,8 @@
 
 use super::{
     BTreeMap, Document, Feature, FeatureKind, HoleSpot, ModelState, PatternSlot, Result, Value, carried_once, component_in, copied_scope,
-    fixed_pattern, frame_in_own, hole_spots_before_moves, motion_after, moved_in, moves_since, new_body_frame, own_copies, pattern_hole_direction,
-    pattern_hole_side, pattern_members, pattern_slots, pattern_tool_positions, skipped_members,
+    fixed_pattern, frame_in_own, hole_spots_before_moves, looped_copies, motion_after, moved_in, moves_since, new_body_frame, pattern_hole_direction, pattern_hole_side,
+    pattern_members, pattern_slots, pattern_tool_positions, skipped_members,
 };
 use cad_values::Vec3;
 
@@ -17,6 +17,24 @@ const MAX_OPENINGS: usize = 1_000_000;
 /// How much farther from the axis of its hole than from another a component may be and still sit in
 /// it (mm): openings on one axis are told apart by their place along it.
 const SAME_AXIS: f64 = 1e-6;
+
+/// Where a Pattern of features laid out along or about model geometry placed its copies, in the frame
+/// of its component, when it was made: a path along an edge a later fillet takes away is not found
+/// again, and one of a body moved since is elsewhere (#44337).
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct PatternPlaces {
+    /// Every copy's transform, also those of the copies left out.
+    mats: Vec<Mat>,
+    /// The copies left out: excluded, or back on the original of a closed path.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    left_out: Vec<PatternAddress>,
+}
+
+impl PatternPlaces {
+    pub(super) fn new(mats: &[Mat], pattern: &PatternKind) -> Self {
+        PatternPlaces { mats: mats.to_vec(), left_out: pattern.skips().to_vec() }
+    }
+}
 
 fn refused(why: String) -> DocError {
     DocError::Invalid(why)
@@ -37,11 +55,10 @@ pub fn can_follow_pattern(doc: &Document, f: &Feature) -> Result<()> {
         )));
     }
     let FeatureKind::Pattern { features, pattern, faces, bodies, components, .. } = &f.kind else {
-        return Err(refused(format!("`{name}` is not a pattern: pick the Rectangular or Circular Pattern that made the holes")));
+        return Err(refused(format!("`{name}` is not a pattern: pick the pattern that made the holes")));
     };
     let kind = match pattern {
-        PatternKind::Rectangular { .. } | PatternKind::Circular { .. } => None,
-        PatternKind::Path { .. } => Some("a Pattern on Path"),
+        PatternKind::Rectangular { .. } | PatternKind::Circular { .. } | PatternKind::Path { .. } => None,
         PatternKind::Follow { .. } => Some("a pattern of components"),
     };
     let kind = kind.or(if !components.is_empty() || doc.is_component_pattern(f.id) {
@@ -54,7 +71,7 @@ pub fn can_follow_pattern(doc: &Document, f: &Feature) -> Result<()> {
         None
     });
     if let Some(kind) = kind {
-        return Err(refused(format!("`{name}` is {kind}: components can follow a Rectangular or Circular Pattern of features")));
+        return Err(refused(format!("`{name}` is {kind}: components can follow a pattern of features")));
     }
     let nested = |id: &FeatureId| doc.feature(id.0).filter(|g| matches!(g.kind, FeatureKind::Pattern { .. } | FeatureKind::Mirror { .. }));
     if let Some(inner) = features.iter().find_map(nested) {
@@ -153,9 +170,18 @@ fn instances(
     key: &PatternMemberKey,
 ) -> Result<Vec<(PatternAddress, Mat)>> {
     let FeatureKind::Pattern { pattern, .. } = &holes.kind else { return Ok(Vec::new()) };
-    let slots = pattern_slots(vals, &own_copies(doc, vals, st, holes)?, Some(pattern), FeatureId::DANGLING, false)?;
-    let left_out: std::collections::BTreeSet<&PatternAddress> =
-        skipped_members(pattern).iter().filter(|m| m.1 == src && m.2 == *key).map(|m| &m.0).collect();
+    let worked_out;
+    let places = match st.pattern_places.get(&holes.id) {
+        Some(places) => places.as_ref(),
+        None => {
+            let (mats, looped) = looped_copies(doc, vals, st, holes)?;
+            worked_out = PatternPlaces::new(&mats, looped.as_ref().map_or(pattern, |(kept, _)| kept));
+            &worked_out
+        }
+    };
+    let slots = pattern_slots(vals, &places.mats, Some(pattern), FeatureId::DANGLING, true)?;
+    let members = skipped_members(pattern).iter().filter(|m| m.1 == src && m.2 == *key).map(|m| &m.0);
+    let left_out: std::collections::BTreeSet<&PatternAddress> = places.left_out.iter().chain(members).collect();
     let copies = slots.iter().filter_map(|slot: &PatternSlot| Some((slot.address(0), slot.transform?)));
     Ok(std::iter::once((original(), crate::IDENTITY)).chain(copies).filter(|(address, _)| !left_out.contains(address)).collect())
 }
@@ -163,7 +189,6 @@ fn instances(
 /// The frame of pattern `holes`' openings, in component `own`'s frame: that of its component, at
 /// `placement` (its first when empty), and what the Moves and body transfers after it did to the body.
 fn frame(doc: &Document, st: &ModelState, holes: &Feature, placement: &[u64], own: u64) -> Result<Mat> {
-    let FeatureKind::Pattern { pattern, .. } = &holes.kind else { return Ok(crate::IDENTITY) };
     let from = doc.feature_index(holes.id).unwrap_or(0);
     let until = doc.marker.unwrap_or(doc.features.len());
     let bodies = copied_scope(doc, st, holes, 0);
@@ -190,6 +215,10 @@ fn frame(doc: &Document, st: &ModelState, holes: &Feature, placement: &[u64], ow
             ))
         })
     };
+    // Without a record of its places, a pattern along or about model geometry is found where the Moves
+    // took that geometry.
+    let at_its_place = st.pattern_places.contains_key(&holes.id)
+        || matches!(&holes.kind, FeatureKind::Pattern { pattern, .. } if fixed_pattern(pattern) || matches!(pattern, PatternKind::Path { path_body: None, .. }));
     let (motion, component) = match carried {
         Some((transform, to)) => {
             if later().any(|g| st.moved.get(&g.id).is_some_and(|r| r.bodies.iter().any(|b| on(b)))) {
@@ -200,8 +229,7 @@ fn frame(doc: &Document, st: &ModelState, holes: &Feature, placement: &[u64], ow
             }
             (Some(transform), to)
         }
-        // A pattern along or about model geometry is found where the Moves took that geometry.
-        None if fixed_pattern(pattern) => (motion_after(doc, st, holes, holes.component, from, None), holes.component),
+        None if at_its_place => (motion_after(doc, st, holes, holes.component, from, None), holes.component),
         None => (None, holes.component),
     };
     Ok(match (placed(component)?, motion) {

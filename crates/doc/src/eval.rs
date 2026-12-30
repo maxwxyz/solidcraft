@@ -2806,6 +2806,9 @@ pub struct ModelState {
     pub(crate) pattern_left_out: BTreeMap<u64, Vec<usize>>,
     /// The in-place Moves so far, by feature id ([`MoveRecord`]).
     pub(crate) moved: BTreeMap<u64, MoveRecord>,
+    /// Where each Pattern of features laid out along or about model geometry placed its copies (by
+    /// feature id), as it found that geometry: a later feature can change it (#44337).
+    pattern_places: BTreeMap<u64, Arc<pattern_follow::PatternPlaces>>,
     /// The original slots of the bodies a pattern made when individual copies were omitted.
     pattern_body_layouts: BTreeMap<u64, PatternBodyLayout>,
     /// How each Frame Member feature finished its members' ends (by feature id, #4003): each body it made with its
@@ -3022,6 +3025,7 @@ impl ModelState {
             grown_pick,
             pattern_left_out,
             moved,
+            pattern_places,
             pattern_body_layouts,
             member_ends,
             legacy_picks,
@@ -3072,6 +3076,7 @@ impl ModelState {
             grown_pick: grown_pick.clone(),
             pattern_left_out: pattern_left_out.clone(),
             moved: moved.clone(),
+            pattern_places: pattern_places.clone(),
             pattern_body_layouts: pattern_body_layouts.clone(),
             member_ends: member_ends.clone(),
             legacy_picks: legacy_picks.clone(),
@@ -5805,13 +5810,15 @@ fn param_names(f: &Feature) -> Vec<String> {
 }
 
 /// Hash a feature definition, its referenced values and the timeline prefix it evaluates against.
-/// Whether a Mirror or Pattern of features comes after the feature at `at` in `doc`'s timeline:
-/// such a copier reads the in-place Moves before it (#32379).
+/// Whether a feature of `doc` reads the record of an in-place Move at `at` in the timeline: a Mirror or
+/// Pattern of features after it (#32379), or a Pattern of components that follows a pattern of holes, which
+/// reads the Moves of its holes wherever it is in the timeline (#44337).
 pub(crate) fn copier_after(doc: &Document, at: usize) -> bool {
-    doc.features
-        .iter()
-        .skip(at + 1)
-        .any(|g| matches!(&g.kind, FeatureKind::Pattern { features, .. } | FeatureKind::Mirror { features, .. } if !features.is_empty()))
+    doc.features.iter().enumerate().any(|(i, g)| match &g.kind {
+        FeatureKind::Pattern { pattern: PatternKind::Follow { .. }, .. } => true,
+        FeatureKind::Pattern { features, .. } | FeatureKind::Mirror { features, .. } => i > at && !features.is_empty(),
+        _ => false,
+    })
 }
 
 /// Whether copying `features` copies a Fillet or a Chamfer, also one that a copied Pattern or
@@ -10286,6 +10293,8 @@ struct ModelChange {
     pattern_left_out: Option<Vec<usize>>,
     /// An in-place Move's record.
     moved: Option<MoveRecord>,
+    /// Where a Pattern of features placed its copies.
+    pattern_places: Option<Arc<pattern_follow::PatternPlaces>>,
     pattern_body_layout: Option<PatternBodyLayout>,
     /// A Frame Member's members' ends.
     member_ends: Option<Vec<crate::frame_corners::MemberEnds>>,
@@ -10789,6 +10798,7 @@ impl ModelState {
             && self.grown_pick == before.grown_pick
             && self.pattern_left_out == before.pattern_left_out
             && self.moved == before.moved
+            && self.pattern_places == before.pattern_places
             && self.member_ends == before.member_ends
             && self.named_faces == before.named_faces
             && self.rib_bounds == before.rib_bounds
@@ -10854,6 +10864,7 @@ impl ModelState {
             && others_same(&self.name_kept_by, &before.name_kept_by, feature)
             && others_same(&self.pattern_left_out, &before.pattern_left_out, feature)
             && others_same(&self.moved, &before.moved, feature)
+            && others_same(&self.pattern_places, &before.pattern_places, feature)
             && others_same(&self.pattern_body_layouts, &before.pattern_body_layouts, feature)
             && others_same(&self.member_ends, &before.member_ends, feature)
             && others_same(&self.named_faces, &before.named_faces, feature)
@@ -10939,6 +10950,7 @@ impl ModelState {
             name_kept_by: self.name_kept_by.get(&feature).cloned(),
             pattern_left_out: self.pattern_left_out.get(&feature).cloned(),
             moved: self.moved.get(&feature).cloned(),
+            pattern_places: self.pattern_places.get(&feature).cloned(),
             pattern_body_layout: self.pattern_body_layouts.get(&feature).cloned(),
             member_ends: self.member_ends.get(&feature).cloned(),
             named_faces: self.named_faces.get(&feature).cloned(),
@@ -11121,6 +11133,10 @@ impl ModelState {
         next.moved.remove(&feature);
         if let Some(m) = &change.moved {
             next.moved.insert(feature, m.clone());
+        }
+        next.pattern_places.remove(&feature);
+        if let Some(places) = &change.pattern_places {
+            next.pattern_places.insert(feature, places.clone());
         }
         next.pattern_body_layouts.remove(&feature);
         if let Some(layout) = &change.pattern_body_layout {
@@ -35779,6 +35795,7 @@ pub use copy_places::copy_places_to_keep;
 mod pattern_faces;
 #[path = "eval_pattern_follow.rs"]
 mod pattern_follow;
+pub(crate) use pattern_follow::PatternPlaces;
 pub use pattern_follow::{can_follow_pattern, follow_pattern};
 #[path = "eval_pattern_markers.rs"]
 mod pattern_markers;
@@ -44214,6 +44231,11 @@ fn eval_feature_kind(
             let (mats, looped) = looped_copies(doc, vals, st, f)?;
             if !faces.is_empty() {
                 return pattern_faces::evaluate(doc, f, st, faces, faces_body, &mats, warning);
+            }
+            st.pattern_places.remove(&f.id);
+            if bodies.is_empty() && !fixed_pattern(pattern) {
+                let places = pattern_follow::PatternPlaces::new(&mats, looped.as_ref().map_or(pattern, |(kept, _)| kept));
+                st.pattern_places.insert(f.id, Arc::new(places));
             }
             warn_inactive_pattern_skips(doc, st, f, warning)?;
             let pattern = match &looped {
