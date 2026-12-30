@@ -1,0 +1,754 @@
+diff --git a/assets/locales/pending/39321-follow-the-model.json b/assets/locales/pending/39321-follow-the-model.json
+index 92cead1c45..3f65cf7937 100644
+--- a/assets/locales/pending/39321-follow-the-model.json
++++ b/assets/locales/pending/39321-follow-the-model.json
+@@ -1,34 +1,34 @@
+ {
+   "en": {
+     "ui.follow_model": "Follow the model",
+-    "ui.follow_model_tip": "The feature follows the picked edge, face or line when the model changes. Off: it keeps the place the pick has now. For every tool with this option, and kept after SolidCraft restarts."
++    "ui.follow_model_tip": "The feature follows the picked edge, face or line when the model changes. Off: it keeps the place the pick has now. A face picked for To Object in Revolve that is square to the axis is always kept as the picked point. For every tool with this option, and kept after SolidCraft restarts."
+   },
+   "de": {
+     "ui.follow_model": "Dem Modell folgen",
+-    "ui.follow_model_tip": "Das Feature folgt der gewählten Kante, Fläche oder Linie, wenn sich das Modell ändert. Aus: Es behält die Lage, die die Auswahl jetzt hat. Gilt für jedes Werkzeug mit dieser Option und bleibt nach einem Neustart von SolidCraft erhalten."
++    "ui.follow_model_tip": "Das Feature folgt der gewählten Kante, Fläche oder Linie, wenn sich das Modell ändert. Aus: Es behält die Lage, die die Auswahl jetzt hat. Eine beim Drehen für „Bis Objekt“ gewählte Fläche rechtwinklig zur Achse zählt immer nur als gewählter Punkt. Gilt für jedes Werkzeug mit dieser Option und bleibt nach einem Neustart von SolidCraft erhalten."
+   },
+   "ja": {
+     "ui.follow_model": "モデルに追従",
+-    "ui.follow_model_tip": "モデルが変わると、フィーチャは選択したエッジ、面、線に追従します。オフ: 選択した時点の位置を保ちます。このオプションがあるすべてのツールに適用され、SolidCraft を再起動しても保持されます。"
++    "ui.follow_model_tip": "モデルが変わると、フィーチャは選択したエッジ、面、線に追従します。オフ: 選択した時点の位置を保ちます。回転の「オブジェクトまで」で選択した面が軸に垂直な場合は、常に選択した点だけが保持されます。このオプションがあるすべてのツールに適用され、SolidCraft を再起動しても保持されます。"
+   },
+   "zh": {
+     "ui.follow_model": "跟随模型",
+-    "ui.follow_model_tip": "模型更改时，特征会跟随所选的边、面或线。关闭：保持所选对象当前的位置。适用于所有带此选项的工具，重启 SolidCraft 后仍会保留。"
++    "ui.follow_model_tip": "模型更改时，特征会跟随所选的边、面或线。关闭：保持所选对象当前的位置。旋转时，为“到对象”选择的面若与轴垂直，则始终只保留所选的点。适用于所有带此选项的工具，重启 SolidCraft 后仍会保留。"
+   },
+   "ar": {
+     "ui.follow_model": "اتباع النموذج",
+-    "ui.follow_model_tip": "تتبع الميزة الحافة أو الوجه أو الخط المحدد عندما يتغير النموذج. عند الإيقاف: تحتفظ بالموضع الحالي للتحديد. ينطبق على كل أداة فيها هذا الخيار، ويبقى محفوظًا بعد إعادة تشغيل SolidCraft."
++    "ui.follow_model_tip": "تتبع الميزة الحافة أو الوجه أو الخط المحدد عندما يتغير النموذج. عند الإيقاف: تحتفظ بالموضع الحالي للتحديد. الوجه المحدد لخيار «إلى كائن» في الدوران والعمودي على المحور يُحفظ دائمًا كنقطة التحديد فقط. ينطبق على كل أداة فيها هذا الخيار، ويبقى محفوظًا بعد إعادة تشغيل SolidCraft."
+   },
+   "he": {
+     "ui.follow_model": "מעקב אחרי המודל",
+-    "ui.follow_model_tip": "התכונה עוקבת אחרי הקצה, הפאה או הקו שנבחרו כשהמודל משתנה. כבוי: היא שומרת על המקום הנוכחי של הבחירה. חל על כל כלי שיש בו אפשרות זו, ונשמר גם אחרי הפעלה מחדש של SolidCraft."
++    "ui.follow_model_tip": "התכונה עוקבת אחרי הקצה, הפאה או הקו שנבחרו כשהמודל משתנה. כבוי: היא שומרת על המקום הנוכחי של הבחירה. פאה שנבחרה עבור ״עד אובייקט״ בסיבוב וניצבת לציר נשמרת תמיד רק כנקודה שנבחרה. חל על כל כלי שיש בו אפשרות זו, ונשמר גם אחרי הפעלה מחדש של SolidCraft."
+   },
+   "vi": {
+     "ui.follow_model": "Đi theo mô hình",
+-    "ui.follow_model_tip": "Tính năng đi theo cạnh, mặt hoặc đường đã chọn khi mô hình thay đổi. Tắt: tính năng giữ vị trí hiện tại của lựa chọn. Áp dụng cho mọi công cụ có tùy chọn này và vẫn được giữ sau khi khởi động lại SolidCraft."
++    "ui.follow_model_tip": "Tính năng đi theo cạnh, mặt hoặc đường đã chọn khi mô hình thay đổi. Tắt: tính năng giữ vị trí hiện tại của lựa chọn. Mặt được chọn cho “Tới đối tượng” khi xoay mà vuông góc với trục luôn chỉ được giữ dưới dạng điểm đã chọn. Áp dụng cho mọi công cụ có tùy chọn này và vẫn được giữ sau khi khởi động lại SolidCraft."
+   },
+   "ko": {
+     "ui.follow_model": "모델 따라가기",
+-    "ui.follow_model_tip": "모델이 바뀌면 피처가 선택한 모서리, 면 또는 선을 따라갑니다. 끔: 선택한 대상의 현재 위치를 유지합니다. 이 옵션이 있는 모든 도구에 적용되며 SolidCraft를 다시 시작해도 유지됩니다."
++    "ui.follow_model_tip": "모델이 바뀌면 피처가 선택한 모서리, 면 또는 선을 따라갑니다. 끔: 선택한 대상의 현재 위치를 유지합니다. 회전의 ‘객체까지’에서 선택한 면이 축에 수직이면 항상 선택한 점만 유지합니다. 이 옵션이 있는 모든 도구에 적용되며 SolidCraft를 다시 시작해도 유지됩니다."
+   }
+ }
+diff --git a/crates/doc/src/draft_plane.rs b/crates/doc/src/draft_plane.rs
+index 6132749cee..cfc001b404 100644
+--- a/crates/doc/src/draft_plane.rs
++++ b/crates/doc/src/draft_plane.rs
+@@ -38,9 +38,15 @@ pub fn resolve(
+ /// turns with the face; any other, and one with a plane that follows no face, stays as given.
+ pub fn pull(plane: &PlaneRef, now: &Plane, pull: Vec3) -> Vec3 {
+     let PlaneRef::Face { plane: saved, anchor: Some(_), .. } = plane else { return pull };
++    turned(saved.normal(), now, pull)
++}
++
++/// `pull` turned with a plane whose normal was `was` and that is `now`: along its normal, or against
++/// it, when it was before; as given otherwise.
++pub fn turned(was: Vec3, now: &Plane, pull: Vec3) -> Vec3 {
+     // Along the face's normal, or against it, but for the rounding of the frames both were mapped
+     // through.
+-    match cad_geom::vector::parallel_sense(pull.into(), saved.normal().into(), 1e-7, f64::MIN_POSITIVE) {
++    match cad_geom::vector::parallel_sense(pull.into(), was.into(), 1e-7, f64::MIN_POSITIVE) {
+         (true, Some(against)) => now.normal() * if against { -1.0 } else { 1.0 },
+         _ => pull,
+     }
+diff --git a/crates/doc/src/feature_refs.rs b/crates/doc/src/feature_refs.rs
+index c77a6e2840..0291b251e5 100644
+--- a/crates/doc/src/feature_refs.rs
++++ b/crates/doc/src/feature_refs.rs
+@@ -498,6 +498,14 @@ impl FeatureKind {
+         if let FeatureKind::Revolve { axis, .. } | FeatureKind::SurfaceRevolve { axis, .. } | FeatureKind::Coil { axis_ref: Some(axis), .. } = self {
+             axis.remap_owner(ids);
+         }
++        // Nor does it list the construction axis a direction follows.
++        for line in self.followed_directions_mut() {
++            if let crate::construct::GeoRef::Axis { feature } = line
++                && let Some(n) = ids.get(&feature.0)
++            {
++                *feature = FeatureId(*n);
++            }
++        }
+     }
+ 
+     /// Point references to bodies (by name) at their copies.
+diff --git a/crates/engine/src/cmd/clipboard.rs b/crates/engine/src/cmd/clipboard.rs
+index 33838493fd..d9dad8dad9 100644
+--- a/crates/engine/src/cmd/clipboard.rs
++++ b/crates/engine/src/cmd/clipboard.rs
+@@ -348,6 +348,15 @@ impl AnchorPaste<'_> {
+         anchor.author_path = self.author_path.to_vec();
+         Ok(())
+     }
++
++    /// An attachment to a face the paste leaves behind, on a feature pasted into another component:
++    /// the face stays, seen from the placement the copy is in. `reframe` takes the original's frame
++    /// into it.
++    fn author(&self, anchor: &mut solidcraft_doc::FaceAnchor, reframe: &solidcraft_doc::Mat) -> Result<()> {
++        anchor.reframe_placement(reframe, &solidcraft_doc::IDENTITY)?;
++        anchor.author_path = self.author_path.to_vec();
++        Ok(())
++    }
+ }
+ 
+ /// The body names features after the rolled-back marker give their bodies. A copy pasted at the
+@@ -750,10 +759,12 @@ fn paste(s: &mut Session, p: &Value) -> Result<Value> {
+         | FeatureKind::Draft { neutral: plane, .. }
+         | FeatureKind::PartingDraft { plane, .. } = &mut kind
+             && let Some(anchor) = super::sketch::face::anchor_mut(plane)
+-            && bodies.contains_key(&anchor.target.body)
+-            && sketches.contains_key(&anchor.target.origin_feature)
+         {
+-            anchors.apply(anchor, "plane", &mut notices)?;
++            if bodies.contains_key(&anchor.target.body) && sketches.contains_key(&anchor.target.origin_feature) {
++                anchors.apply(anchor, "plane", &mut notices)?;
++            } else if f.component != comp {
++                anchors.author(anchor, frame)?;
++            }
+         }
+         // So are a joint plate's faces, one per joint: the copy sits on the pasted members.
+         if let FeatureKind::FrameJointPlate { joints, .. } = &mut kind {
+diff --git a/crates/engine/src/cmd/features.rs b/crates/engine/src/cmd/features.rs
+index d4b3b0281b..9439aa86c2 100644
+--- a/crates/engine/src/cmd/features.rs
++++ b/crates/engine/src/cmd/features.rs
+@@ -10711,23 +10711,41 @@ pub(super) fn draft_plane(
+     body: Option<&str>,
+ ) -> Result<(solidcraft_doc::PlaneRef, Option<&'static str>)> {
+     use solidcraft_doc::PlaneRef;
++    const ELSEWHERE: &str =
++        "the drafted body is in another component, so the plane stays where the picked face is now; activate that component to follow the face";
+     let Some(face) = p.get(key).filter(|v| v.get("face").is_some() && explicit_plane(v, Vec3::ZERO).is_none()) else {
+-        return Ok((plane_param_named(s, p.get(key), cmd, key)?, None));
++        let unfollowed = p.get(key).is_some_and(|v| v.get(crate::frames::UNFOLLOWED).is_some());
++        return Ok((plane_param_named(s, p.get(key), cmd, key)?, unfollowed.then_some(ELSEWHERE)));
+     };
+     let (plane, note) = super::sketch::face::capture_or_fixed(s, face, cmd)?;
+     let state = s.model.state();
+     let drafted = body.map_or_else(|| state.bodies.first(), |name| state.body(name));
+     match plane {
+-        PlaneRef::Face { plane, .. } if drafted.is_some_and(|b| s.doc.model_body_component(b) != s.active_component) => Ok((
+-            PlaneRef::Custom { plane },
+-            Some(
+-                "the drafted body is in another component, so the plane stays where the picked face is now; activate that component to follow the face",
+-            ),
+-        )),
++        PlaneRef::Face { plane, .. } if drafted.is_some_and(|b| s.doc.model_body_component(b) != s.active_component) => {
++            Ok((PlaneRef::Custom { plane }, Some(ELSEWHERE)))
++        }
+         plane => Ok((plane, note)),
+     }
+ }
+ 
++/// `found`, where the plane `plane` of a draft of `body` is in `state` in the active component's
++/// frame, in the coordinates of that body. Only a plane that follows a face is in that frame: any
++/// other is the body's already ([`draft_plane`]).
++pub(super) fn on_drafted_body(
++    s: &Session,
++    state: &solidcraft_doc::ModelState,
++    plane: &solidcraft_doc::PlaneRef,
++    found: cad_values::Plane,
++    body: Option<&str>,
++) -> cad_values::Plane {
++    if super::sketch::face::anchor(plane).is_none() {
++        return found;
++    }
++    let drafted = body.map_or_else(|| state.bodies.first(), |name| state.body(name));
++    let offset = drafted.and_then(|b| s.doc.model_body_offset(b));
++    offset.and_then(solidcraft_doc::mat_inverse).and_then(|own| solidcraft_doc::map_plane(&own, &found)).unwrap_or(found)
++}
++
+ /// The plane of the flat face `value` picks as it is now, in the active component's frame.
+ pub(crate) fn picked_face_plane(s: &Session, value: &Value, cmd: &str) -> Result<cad_values::Plane> {
+     let mut fixed = value.clone();
+@@ -10778,10 +10796,12 @@ fn draft(s: &mut Session, p: &Value) -> Result<Value> {
+         v => v.and_then(direction3),
+     };
+     let square = pl.normal();
+-    let pull = given.unwrap_or(square);
++    let own = on_drafted_body(s, &s.model.state(), &neutral, pl, picked.body.as_deref());
+     if tangent {
+-        cad_geom::tangent_draft::direction(&pl, pull, radians).map_err(|why| bad(cmd, format!("invalid tangent draft `angle` or `pull`: {why}")))?;
++        cad_geom::tangent_draft::direction(&own, given.unwrap_or_else(|| own.normal()), radians).map_err(|why| bad(cmd, format!("invalid tangent draft `angle` or `pull`: {why}")))?;
+     }
++    // One along the face is saved along the face's plane as saved, which it turns with.
++    let pull = given.map_or(square, |given| if own == pl { given } else { solidcraft_doc::draft_plane::turned(own.normal(), &pl, given) });
+     let kind = FeatureKind::Draft {
+         faces: faces.into_iter().map(FacePick).collect(),
+         angle,
+diff --git a/crates/engine/src/cmd/parting_draft.rs b/crates/engine/src/cmd/parting_draft.rs
+index 9748e56c06..0a00b030e4 100644
+--- a/crates/engine/src/cmd/parting_draft.rs
++++ b/crates/engine/src/cmd/parting_draft.rs
+@@ -79,7 +79,9 @@ fn parting_draft(s: &mut Session, p: &Value) -> Result<Value> {
+     let (plane, fixed_note) = super::features::draft_plane(s, p, cmd, "plane", str_(p, "body"))?;
+     // The plane's normal as it is now names the two sides from here on.
+     let (vals, _) = s.doc.param_values();
+-    let normal = s.doc.resolve_plane_in(&vals, &plane, 0, s.active_component, Some(&s.model.state()))?.normal();
++    let state = s.model.state();
++    let found = s.doc.resolve_plane_in(&vals, &plane, 0, s.active_component, Some(&state))?;
++    let normal = super::features::on_drafted_body(s, &state, &plane, found, str_(p, "body")).normal();
+     let body = match str_(p, "body") {
+         Some(b) if s.model.state().body(b).is_none() => return Err(bad(cmd, format!("no body `{b}`"))),
+         Some(b) => Some(BodyName(b.to_string())),
+@@ -172,7 +174,8 @@ impl Session {
+             Some(id) => self.model.state_before(id),
+             None => self.model.state(),
+         };
+-        let Ok(plane) = self.doc.resolve_plane_in(&vals, &plane, 0, self.active_component, Some(&st)) else { return false };
++        let Ok(found) = self.doc.resolve_plane_in(&vals, &plane, 0, self.active_component, Some(&st)) else { return false };
++        let plane = super::features::on_drafted_body(self, &st, &plane, found, body);
+         let b = match body {
+             Some(name) => st.body(name),
+             None => match st.bodies.as_slice() {
+diff --git a/crates/engine/src/frames.rs b/crates/engine/src/frames.rs
+index 21def35d2e..0d749de53d 100644
+--- a/crates/engine/src/frames.rs
++++ b/crates/engine/src/frames.rs
+@@ -1236,12 +1236,18 @@ impl Mapper<'_> {
+     }
+ 
+     /// A face picked as a draft's plane (#39321). It stays as it was picked where the drafted body
+-    /// stands in the active component's frame. The draft of a body placed otherwise keeps its plane
+-    /// in that body's frame, where no attachment is found: it gets the plane the face has now.
++    /// is the active component's, also one moved in it (`body_offsets`), or stands in its frame. The
++    /// draft of a body placed otherwise keeps its plane in that body's frame, where no attachment is
++    /// found: it gets the plane the face has now, marked [`UNFOLLOWED`] unless the pick is `fixed`.
+     fn draft_face(&mut self, cmd: &str, v: &Value, body: Option<&str>) -> Option<Value> {
+         let frame = self.limit_frame(body)?;
+         let alike = |a: &Mat, b: &Mat| a.iter().flatten().zip(b.iter().flatten()).all(|(x, y)| (x - y).abs() <= 1e-9);
+-        if alike(&frame, &self.f.active) {
++        let (doc, state) = (&self.s.doc, self.s.model.state());
++        let ours = |own: &str| {
++            let body = state.body(own).filter(|b| doc.model_body_component(b) == self.s.active_component);
++            body.is_some_and(|b| alike(&frame, &doc.placed_body_frame(b, &self.f.active)))
++        };
++        if alike(&frame, &self.f.active) || self.f.bodies(self.s).iter().any(|(_, own, at)| alike(at, &frame) && ours(own)) {
+             return None;
+         }
+         let plane = match crate::cmd::picked_face_plane(self.s, v, cmd) {
+@@ -1252,11 +1258,14 @@ impl Mapper<'_> {
+             }
+         };
+         let to_world = |d| pt(apply_vector(&self.f.active, d));
+-        let shown = serde_json::json!({
++        let mut shown = serde_json::json!({
+             "origin": pt(apply_point(&self.f.active, plane.origin)),
+             "x_dir": to_world(plane.x),
+             "y_dir": to_world(plane.y),
+         });
++        if v.get("fixed").and_then(Value::as_bool) != Some(true) {
++            shown[UNFOLLOWED] = Value::Bool(true);
++        }
+         Some(self.limit(&shown, body).unwrap_or(shown))
+     }
+ 
+@@ -1406,6 +1415,10 @@ impl Mapper<'_> {
+     }
+ }
+ 
++/// On the plane this module puts in place of a face a draft cannot follow, never a parameter of
++/// its own: the command says in its reply that the plane stays where it is.
++pub(crate) const UNFOLLOWED: &str = "_unfollowed";
++
+ thread_local! {
+     /// Why the running command's coordinates cannot be mapped (the command is then refused).
+     static REFUSAL: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+diff --git a/crates/engine/tests/unit/cmd/model_axis_tests.rs b/crates/engine/tests/unit/cmd/model_axis_tests.rs
+index 84b6341c70..c7eb4b9853 100644
+--- a/crates/engine/tests/unit/cmd/model_axis_tests.rs
++++ b/crates/engine/tests/unit/cmd/model_axis_tests.rs
+@@ -1274,3 +1274,140 @@ fn picks_in_a_turned_component_are_followed_where_the_part_is() {
+         assert!(rel(got, want) < 1e-6, "{degrees}: {got} against {want}");
+     }
+ }
++
++/// A 20 × 20 bar from x = 0 to 110 drafted by `angles` (degrees) away from a plane at x = `at`: beyond
++/// it, and before it. The integral of (20 − 2 d tan a)² over the distance d from the plane.
++fn parted_bar(at: f64, angles: [f64; 2]) -> f64 {
++    let half = |h: f64, degrees: f64| {
++        let t = degrees.to_radians().det_tan();
++        400.0 * h - 40.0 * t * h * h + 4.0 / 3.0 * t * t * h * h * h
++    };
++    half(110.0 - at, angles[0]) + half(at, angles[1])
++}
++
++/// The same bar with one side drafted 5° about a plane at x = `at`, as [`drafted_block`].
++fn drafted_bar(at: f64) -> f64 {
++    let wedge = |from: f64| from * from / 2.0 * 20.0 * 5f64.to_radians().det_tan();
++    110.0 * 400.0 + wedge(at) - wedge(110.0 - at)
++}
++
++/// A draft and a parting draft of the bar from (0, 50, 0) to (110, 70, 20), about the end face of
++/// [`growing_block`], with the volume each leaves for the block's length.
++fn bar_drafts() -> [(&'static str, &'static str, Value, fn(f64) -> f64); 2] {
++    [
++        ("solid.draft", "neutral", json!({"faces": [[20, 50, 10]], "body": "Bar", "angle": "5 deg", "name": "Lean"}), drafted_bar),
++        (
++            "solid.parting_draft",
++            "plane",
++            json!({"angle": "3 deg", "angle2": "5 deg", "method": "shrink", "body": "Bar", "name": "Lean"}),
++            |at| parted_bar(at, [3.0, 5.0]),
++        ),
++    ]
++}
++
++fn with(mut p: Value, key: &str, value: Value) -> Value {
++    p[key] = value;
++    p
++}
++
++/// A body an older design keeps moved in its component (`body_offsets`), here by a half turn: its
++/// draft follows the face too, and a parting draft's two angles stay on their sides.
++#[test]
++fn a_draft_of_a_body_moved_in_its_component_follows_the_face() {
++    for (command, key, params, want) in bar_drafts() {
++        let mut s = growing_block();
++        run(&mut s, "solid.box", json!({"length": 110, "width": 20, "height": 20, "corner": [0, -70, 0], "body_name": "Bar"}));
++        let half_turn = solidcraft_doc::rigid(Vec3::new(110.0, 0.0, 0.0), Vec3::ZERO, Vec3::Z, PI);
++        s.doc_mut().body_offsets.insert("Bar".into(), half_turn);
++        s.refresh();
++        let made = run(&mut s, command, with(params, key, json!({"face": [40, 15, 10]})));
++        assert!(made["note"].is_null() && made["warning"].is_null(), "{command}: {made}");
++        assert!(rel(body_volume(&s, "Bar"), want(40.0)) < 1e-6, "{command}: {} against {}", body_volume(&s, "Bar"), want(40.0));
++        make_60_long(&mut s);
++        assert!(rel(body_volume(&s, "Bar"), want(60.0)) < 1e-6, "{command}: {} against {}", body_volume(&s, "Bar"), want(60.0));
++    }
++}
++
++/// The draft of a body in another component placed elsewhere keeps the plane the face has now, and
++/// says so; one asked for a fixed plane, by the face or in numbers, has nothing to say.
++#[test]
++fn a_draft_that_cannot_follow_the_face_says_so() {
++    let fixed = json!({"face": [40, 15, 10], "fixed": true});
++    let numbers = json!({"origin": [40, 0, 0], "normal": [1, 0, 0]});
++    for (command, key, params, want) in bar_drafts() {
++        for (plane, says) in [(json!({"face": [40, 15, 10]}), true), (fixed.clone(), false), (numbers.clone(), false)] {
++            let mut s = growing_block();
++            let part = run(&mut s, "component.create", json!({"name": "Part", "grounded": false}))["component"].as_u64().unwrap();
++            run(&mut s, "solid.box", json!({"length": 110, "width": 20, "height": 20, "corner": [0, 50, 0], "body_name": "Bar"}));
++            // Placed 5 up: elsewhere, and still beside the block.
++            let occurrence = s.doc.occurrence_of(part).unwrap().id;
++            run(&mut s, "occurrence.move", json!({"occurrence": occurrence, "translate": [0, 0, 5]}));
++            run(&mut s, "component.activate", json!({"component": "root"}));
++            s.param_check = solidcraft_engine::schema::ParamCheck::Strict;
++            let made = run(&mut s, command, with(params.clone(), key, plane.clone()));
++            let told = [&made["warning"], &made["note"]].iter().any(|v| v.to_string().contains("in another component"));
++            assert_eq!(told, says, "{command} {plane}: {made}");
++            make_60_long(&mut s);
++            assert!(rel(body_volume(&s, "Bar"), want(40.0)) < 1e-6, "{command} {plane}: {}", body_volume(&s, "Bar"));
++        }
++    }
++}
++
++/// Copied without the block into a part, or from a part into the root, a draft goes on following the
++/// block's face from where the copy is.
++#[test]
++fn a_draft_pasted_into_another_component_follows_the_face_left_behind() {
++    for (command, key, params, want) in bar_drafts() {
++        for (from_part, turned) in [(false, false), (false, true), (true, false)] {
++            let mut s = growing_block();
++            let part = run(&mut s, "component.create", json!({"name": "Part", "grounded": false}))["component"].as_u64().unwrap();
++            if turned {
++                let occurrence = s.doc.occurrence_of(part).unwrap().id;
++                run(&mut s, "occurrence.move", json!({"occurrence": occurrence, "axis": [0, 0, 1], "angle": "90 deg"}));
++            }
++            let place = |in_part: bool| if in_part { json!(part) } else { json!("root") };
++            run(&mut s, "component.activate", json!({"component": place(from_part)}));
++            run(&mut s, "solid.box", json!({"length": 110, "width": 20, "height": 20, "corner": [0, 50, 0], "body_name": "Bar", "name": "Rail"}));
++            run(&mut s, command, with(params.clone(), key, json!({"face": [40, 15, 10]})));
++            run(&mut s, "timeline.copy", json!({"features": ["Rail", "Lean"]}));
++            run(&mut s, "component.activate", json!({"component": place(!from_part)}));
++            run(&mut s, "timeline.paste", json!({}));
++            for x in [40.0, 60.0] {
++                run(&mut s, "parameters.change", json!({"name": "len", "expression": format!("{x} mm")}));
++                assert!(s.model.results.iter().all(|r| r.error.is_none()), "{command}, from part {from_part}, turned {turned}: {:?}", s.model.results);
++                let st = s.world_state().unwrap();
++                let bars: Vec<f64> = st
++                    .bodies
++                    .iter()
++                    .filter(|b| b.name.starts_with("Bar"))
++                    .map(|b| solidcraft_kernel::measure(&b.body).unwrap().volume)
++                    .collect();
++                assert_eq!(bars.len(), 2, "{command}");
++                assert!(bars.iter().all(|v| rel(*v, want(x)) < 1e-6), "{command}, from part {from_part}, turned {turned}: {bars:?} against {}", want(x));
++            }
++        }
++    }
++}
++
++/// A pattern copied with the axis its direction follows runs along the copy of that axis: turning the
++/// original changes the original alone.
++#[test]
++fn a_pattern_copied_with_its_axis_follows_the_copied_axis() {
++    let mut s = Session::default();
++    run(&mut s, "construct.axis.two_points", json!({"a": {"point": [0, 0, 0]}, "b": {"point": [10, 0, 0]}, "name": "Way"}));
++    run(&mut s, "solid.box", json!({"length": 1, "width": 1, "height": 1, "corner": [0, 0, 0], "body_name": "Cube", "name": "Made"}));
++    run(
++        &mut s,
++        "solid.pattern.rectangular",
++        json!({"bodies": ["Cube"], "dir1": [1, 0, 0], "dir1_ref": {"axis": "Way"}, "count1": 2, "spacing1": 20, "name": "Row"}),
++    );
++    run(&mut s, "timeline.copy", json!({"features": ["Way", "Made", "Row"]}));
++    run(&mut s, "timeline.paste", json!({"translate": [0, 0, 50]}));
++    let copies = |s: &Session, z: f64| [Vec3::new(20.5, 0.5, z), Vec3::new(0.5, 20.5, z)].map(|at| cube_at(s, at));
++    assert_eq!([copies(&s, 0.5), copies(&s, 50.5)], [[1, 0], [1, 0]]);
++    let turned = json!({"a": {"point": [0, 0, 0]}, "b": {"point": [0, 10, 0]}});
++    run(&mut s, "timeline.redefine", json!({"feature": "Way", "command": "construct.axis.two_points", "params": turned}));
++    let [original, copy] = [copies(&s, 0.5), copies(&s, 50.5)];
++    assert_eq!(copy, [1, 0], "the copy still runs along its own axis");
++    assert_eq!(original, [0, 1], "the original turns with its axis");
++}
+diff --git a/crates/ui-egui/src/dialogs.rs b/crates/ui-egui/src/dialogs.rs
+index d40a15a7ad..95f11082cc 100644
+--- a/crates/ui-egui/src/dialogs.rs
++++ b/crates/ui-egui/src/dialogs.rs
+@@ -13000,11 +13000,17 @@ fn feature_commands(app: &SolveApp, d: &Dialog, preview: bool) -> Result<Vec<(St
+                 let face =
+                     to.filter(|x| !square_to_axis(app, x, sels(d, 1).first())).and_then(|x| crate::sketch_attachment_ui::followed_face(app, x));
+                 let kept = d.extra.get(REVOLVE_TO_FACE).filter(|k| k.get("shown") == Some(&p["to"])).and_then(|k| k.get("send"));
+-                if let Some(kept) = kept.filter(|_| follow || face.is_none()) {
+-                    p["to"] = kept.clone();
+-                } else if let Some(face) = face.filter(|_| follow) {
++                match (face, kept) {
+                     // A flat face picked: the revolve ends in its plane and follows it (#39321).
+-                    p["to"] = face;
++                    (Some(face), _) if follow => p["to"] = face,
++                    // The face the revolve follows, let go: it ends in the plane the face has now. The
++                    // point alone would bring the face back (`timeline.redefine`).
++                    (Some(mut face), Some(_)) => {
++                        face["fixed"] = json!(true);
++                        p["to"] = face;
++                    }
++                    (None, Some(kept)) => p["to"] = kept.clone(),
++                    _ => {}
+                 }
+             }
+             ("solid.revolve", p)
+@@ -15188,7 +15194,7 @@ pub(crate) fn direction_ref(app: &SolveApp, sel: &Sel) -> Option<Value> {
+ }
+ 
+ /// Edit state, never a command parameter: the directions of the feature being edited that follow a
+-/// line of the model, by place, each as `{dir, line}` in the world.
++/// line of the model, by place, each as `{dir, line, pick}` in the world.
+ pub(crate) const FOLLOWED_DIRECTIONS: &str = "_followed_directions";
+ 
+ /// A saved direction that follows `line`, as its dialog holds it.
+@@ -15214,7 +15220,9 @@ pub(crate) fn followed_direction(
+     let state = crate::open_meshing::session_world(s);
+     let dir = solidcraft_engine::doc::construct::model_axis_in(Some(&s.doc), &state, &line, 0)
+         .map_or(was, |(_, along)| solidcraft_engine::doc::followed_direction::towards(along, was));
+-    FollowedDirection { dir, pick: line_pick(s, &line), saved: json!({"dir": pt(dir), "line": line}) }
++    let pick = line_pick(s, &line);
++    let saved = json!({"dir": pt(dir), "line": line, "pick": pick});
++    FollowedDirection { dir, pick, saved }
+ }
+ 
+ /// Keep `followed` in the dialog's `extra` as the direction at `place`.
+@@ -15226,8 +15234,8 @@ pub(crate) fn keep_followed_direction(extra: &mut Map<String, Value>, place: usi
+ }
+ 
+ /// The direction a dialog's input gives, in the world, with the line of the model it follows: the pick
+-/// `sel`, else `fixed`, the one Edit Feature kept. An edge that is picked again keeps the way the
+-/// feature runs along it. No line when the tool keeps its picks in place ([`crate::follow_model`]).
++/// `sel`, else `fixed`, the one Edit Feature kept. The line it follows keeps the way the feature runs
++/// along it, also picked again; another line runs its own way. No line when the tool keeps its picks in place ([`crate::follow_model`]).
+ /// `None` when the pick gives no direction, or there is none.
+ pub(crate) fn input_direction(
+     app: &SolveApp,
+@@ -15243,7 +15251,8 @@ pub(crate) fn input_direction(
+     };
+     let drawn = picked_axis(app, sel)?.1;
+     let line = direction_ref(app, sel);
+-    let was = saved.and_then(|kept| kept.get("dir")).and_then(vec3_of).filter(|_| line.is_some());
++    let same = |kept: &Value| Sel::deserialize(kept).is_ok_and(|kept| crate::selection::same_pick(false, &kept, sel));
++    let was = saved.filter(|kept| kept.get("pick").is_some_and(same)).and_then(|kept| kept.get("dir")).and_then(vec3_of);
+     let against = was.is_some_and(|was| cad_geom::vector::parallel_sense(was.into(), drawn.into(), 1e-4, f64::MIN_POSITIVE) == (true, Some(true)));
+     Some((if against { -drawn } else { drawn }, line.filter(|_| follow)))
+ }
+@@ -16491,17 +16500,28 @@ fn refill_plane_input(s: &Session, d: &mut Dialog, component: u64, base: &PlaneR
+     }
+ }
+ 
+-/// Refill the face a draft's plane follows with that face where it is now, found by its name: the
+-/// point it was picked at can be off it once the model has changed.
+-fn refill_followed_face(s: &Session, d: &mut Dialog, plane: &PlaneRef, input_index: usize) {
+-    if let PlaneRef::Face { anchor: Some(anchor), name: Some(name), at, .. } = plane
+-        && let Some(face) = named_refill_on_body(s, &anchor.target.body, name, *at)
++/// Refill the face that a feature of `component` follows with that face where it is now: the point it
++/// was picked at can be off it, or on another face, once the model has changed. Without a pick when the
++/// face is gone, so OK waits for another one.
++fn refill_followed_face(s: &Session, d: &mut Dialog, component: u64, plane: &PlaneRef, input_index: usize) {
++    if let PlaneRef::Face { anchor: Some(anchor), name, at, .. } = plane
+         && let Some(input) = d.inputs.get_mut(input_index)
+     {
+-        input.items = vec![face];
++        input.items = followed_face_pick(s, component, anchor, name.as_deref(), *at).into_iter().collect();
+     }
+ }
+ 
++/// The face the attachment `anchor` holds, as a pick: at the point `at` it was picked at (in the frame
++/// of `component`) while that is on it, else at a point the name gives, else at its middle.
++fn followed_face_pick(s: &Session, component: u64, anchor: &solidcraft_engine::doc::FaceAnchor, name: Option<&str>, at: Vec3) -> Option<Sel> {
++    let held = crate::sketch_attachment_ui::anchored_faces(s, anchor);
++    let named = name.and_then(|name| named_refill_on_body(s, &anchor.target.body, name, at));
++    let Some(first @ Sel::Face { body, .. }) = held.first() else { return named };
++    let holds = |pick: &Sel| held.iter().any(|face| crate::selection::same_pick(false, face, pick));
++    let shown = solidcraft_engine::doc::apply_point(&feature_frame(s, component), at);
++    face_sel_on(s, Some(body), shown).filter(holds).or_else(|| named.filter(holds)).or_else(|| Some(first.clone()))
++}
++
+ fn refill_offset_base(s: &Session, d: &mut Dialog, component: u64, base: &PlaneRef) {
+     refill_plane_input(s, d, component, base, 0, "base");
+     // A face plane made before planes took the face's middle keeps its origin while the same
+@@ -16860,7 +16880,17 @@ fn for_feature_filled(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<
+             }
+             if let Some(point) = to {
+                 set_to_object(&mut d.inputs, &mut d.active, true);
+-                if let Some(input) = d.inputs.iter_mut().find(|i| i.label == TO_OBJECT) {
++                // The flat face it follows shows as that face (#39321).
++                let face = match to_ref.as_ref().map(|r| &r.0) {
++                    Some(GeoRef::Plane { plane: plane @ PlaneRef::Face { anchor: Some(_), .. } }) => Some(plane),
++                    _ => None,
++                };
++                if let (Some(plane), Some(at)) = (face, d.inputs.iter().position(|i| i.label == TO_OBJECT)) {
++                    refill_followed_face(s, &mut d, f.component, plane, at);
++                    if let Some(Sel::Face { point, .. }) = d.inputs.get(at).and_then(|i| i.items.first()) {
++                        d.extra.insert(REVOLVE_TO_FACE.into(), json!({"shown": pt(*point), "send": {"face": pt(*point)}}));
++                    }
++                } else if let Some(input) = d.inputs.iter_mut().find(|i| i.label == TO_OBJECT) {
+                     // A plane or construction point To Object shows as itself (#8527).
+                     let pick = to_ref.as_ref().and_then(|r| reference_pick(s, r));
+                     let shown = solidcraft_engine::doc::apply_point(&frame, point.0);
+@@ -17190,7 +17220,7 @@ fn for_feature_filled(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<
+             // An explicit plane (one given by its origin and axes) is kept as it was until another
+             // plane is picked; it need not lie on a face.
+             refill_plane_input(s, &mut d, f.component, plane, 0, "plane");
+-            refill_followed_face(s, &mut d, plane, 0);
++            refill_followed_face(s, &mut d, f.component, plane, 0);
+             if let (Some(inp), Some(name)) = (d.inputs.get_mut(1), body) {
+                 inp.items = vec![Sel::Body { name: name.0.clone() }];
+             }
+@@ -17224,7 +17254,7 @@ fn for_feature_filled(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<
+             } else if let Some(inp) = d.inputs.get_mut(1) {
+                 inp.items = plane_sel(s, neutral).into_iter().collect();
+             }
+-            refill_followed_face(s, &mut d, neutral, 1);
++            refill_followed_face(s, &mut d, f.component, neutral, 1);
+             // The pull turns with the part, as the neutral plane does, and the command maps it
+             // back from the world into the feature's component. One square to a face the draft
+             // follows is where that face has turned it to.
+diff --git a/crates/ui-egui/src/round_pick_tests.rs b/crates/ui-egui/src/round_pick_tests.rs
+index 1e98529c1c..6acb536768 100644
+--- a/crates/ui-egui/src/round_pick_tests.rs
++++ b/crates/ui-egui/src/round_pick_tests.rs
+@@ -800,3 +800,133 @@ fn follow_the_model_is_one_option_shown_with_a_pick_it_applies_to() {
+     let saved = serde_json::to_value(&h.app.preferences).unwrap();
+     assert!(!crate::prefs::lenient(&saved).picks_follow_model, "kept across restarts");
+ }
++
++/// Open Edit Feature on `feature`, with the model rolled back to just before it.
++fn open_edit(h: &mut Harness, feature: &str) {
++    h.step(&json!({"call": "ui.editFeature", "params": {"feature": feature}})).unwrap();
++    h.frames(4);
++    assert!(h.app.dialog.is_some(), "{feature}");
++}
++
++/// What OK would send for the open edit.
++fn edit_params(h: &Harness) -> Value {
++    let sent = crate::dialogs::apply_commands(&h.app, h.app.dialog.as_ref().unwrap()).unwrap();
++    sent.iter().find_map(|(_, p)| p.get("params")).cloned().unwrap()
++}
++
++fn volume_of(h: &Harness, body: &str) -> f64 {
++    let st = h.app.session.world_state().unwrap();
++    solidcraft_engine::kernel::measure(&st.body(body).unwrap().body).unwrap().volume
++}
++
++/// The place in `h`'s open dialog of the pick each of [`bar_features`] follows.
++fn followed_input(h: &Harness, command: &str) -> usize {
++    let inputs = &h.app.dialog.as_ref().unwrap().inputs;
++    match command {
++        "solid.revolve" => inputs.iter().position(|i| i.label == crate::dialogs::TO_OBJECT).unwrap(),
++        "solid.draft" => 1,
++        _ => 0,
++    }
++}
++
++/// [`block`] with a bar beside it, and a feature `Made` that ends in or turns about the block's far
++/// end face: a revolve about Y, a draft or a parting draft.
++fn follows_the_end(command: &str) -> Harness {
++    let mut h = block();
++    // A box that touches the end face has a flat face of its own through the point picked.
++    for (name, length, width, corner) in [("Other", 5, 30, [40, 0, 0]), ("Bar", 110, 20, [0, 50, 0])] {
++        h.app.run("solid.box", json!({"length": length, "width": width, "height": 20, "corner": corner, "body_name": name, "name": name})).unwrap();
++    }
++    let Sel::Face { index, .. } = face_at(&h, Vec3::X, Vec3::new(40.0, 15.0, 10.0)) else { panic!("a face") };
++    let end = json!({"face": [40, 15, 10], "body": "Block", "index": index, "path": []});
++    let params = match command {
++        "solid.revolve" => json!({"sketch": "Profile", "axis": "Y", "to": end, "operation": "new", "body_name": "Ring", "name": "Made"}),
++        "solid.draft" => json!({"faces": [[20, 50, 10]], "body": "Bar", "angle": "5 deg", "neutral": end, "name": "Made"}),
++        _ => json!({"plane": end, "angle": "3 deg", "method": "shrink", "body": "Bar", "name": "Made"}),
++    };
++    h.app.run(command, params).unwrap();
++    h.frames(2);
++    h
++}
++
++/// #39321: when the face a feature follows is gone, Edit Feature shows no pick and waits for one, also
++/// with another flat face where the lost one was picked. OK never puts that face in its place.
++#[test]
++fn an_edit_never_replaces_a_lost_face_with_the_one_beside_it() {
++    for command in ["solid.revolve", "solid.draft", "solid.parting_draft"] {
++        let mut h = follows_the_end(command);
++        let kind = |h: &Harness| h.app.session.doc.find_feature("Made").unwrap().kind.clone();
++        let made = kind(&h);
++        open_edit(&mut h, "Made");
++        let at = followed_input(&h, command);
++        let shown = &h.app.dialog.as_ref().unwrap().inputs[at].items;
++        assert!(matches!(shown.as_slice(), [Sel::Face { body, .. }] if body == "Block"), "{command} shows the face it follows: {shown:?}");
++        h.step(&json!({"widget": "OK"})).unwrap();
++        assert_eq!(kind(&h), made, "{command}: an unchanged edit");
++
++        h.app.run("timeline.suppress", json!({"feature": "Base", "suppressed": true, "allow_errors": true})).unwrap();
++        open_edit(&mut h, "Made");
++        let at = followed_input(&h, command);
++        let shown = &h.app.dialog.as_ref().unwrap().inputs[at].items;
++        assert!(shown.is_empty(), "{command}: {shown:?}");
++        assert!(crate::dialogs::apply_commands(&h.app, h.app.dialog.as_ref().unwrap()).is_err(), "{command}: OK waits for a pick");
++        crate::dialogs::cancel(&mut h.app);
++        assert_eq!(kind(&h), made, "{command}: the lost face stays what it follows");
++    }
++}
++
++/// #39321: Follow the model unticked in the edit of a Revolve To Object on a flat face lets go of the
++/// face: the revolve ends where it ended then. The option shows with a fixed axis too.
++#[test]
++fn follow_the_model_off_lets_go_of_the_face_a_revolve_ends_in() {
++    for keep in [true, false] {
++        let mut h = follows_the_end("solid.revolve");
++        let before = volume_of(&h, "Ring");
++        open_edit(&mut h, "Made");
++        assert!(h.widget("Follow the model").is_some());
++        if !keep {
++            h.step(&json!({"widget": "Follow the model"})).unwrap();
++            h.frames(2);
++        }
++        h.step(&json!({"widget": "OK"})).unwrap();
++        assert!(h.app.dialog.is_none(), "{:?}", h.app.dialog.as_ref().and_then(|d| d.error.clone()));
++        assert!((volume_of(&h, "Ring") - before).abs() < 1e-6 * before, "the edit alone moves nothing");
++        // The other box makes way for the longer block, whose end then stands at x = 45.
++        h.app.run("parameters.change", json!({"name": "len", "expression": "45 mm"})).unwrap();
++        let moved = (volume_of(&h, "Ring") - before).abs() > 1e-3 * before;
++        assert_eq!(moved, keep, "{before} became {}", volume_of(&h, "Ring"));
++        // Opened again, it still ends there.
++        let now = volume_of(&h, "Ring");
++        open_edit(&mut h, "Made");
++        h.step(&json!({"widget": "OK"})).unwrap();
++        assert!((volume_of(&h, "Ring") - now).abs() < 1e-6 * now);
++    }
++}
++
++/// #39321: the way a pattern runs along the edge it follows is that edge's alone. Another edge picked
++/// in the edit runs as it does in a new pattern; the same edge picked again keeps its way.
++#[test]
++fn a_new_direction_does_not_take_the_way_of_the_one_before() {
++    let mut h = block();
++    let (kept, other) = (edge_at(&h, Vec3::new(40.0, 15.0, 20.0)), edge_at(&h, Vec3::new(0.0, 15.0, 20.0)));
++    let body = Sel::Body { name: "Block".into() };
++    let mut fresh = |pick: &Sel| {
++        let params = command_with(&mut h, "solid.pattern.rectangular", 1, pick, |d| d.inputs[0].items = vec![body.clone()]);
++        crate::dialogs::vec3_of(&params["dir1"]).unwrap()
++    };
++    let (own, new) = (fresh(&kept), fresh(&other));
++    // Saved against the way a new pattern along the other edge runs.
++    let was = -new;
++    let params = json!({
++        "bodies": ["Block"], "dir1": [was.x, was.y, was.z], "dir1_ref": {"edge": [40, 15, 20]}, "count1": 2, "spacing1": 50, "name": "Row",
++    });
++    h.app.run("solid.pattern.rectangular", params).unwrap();
++    open_edit(&mut h, "Row");
++    let sent = |h: &Harness| crate::dialogs::vec3_of(&edit_params(h)["dir1"]).unwrap();
++    assert!(sent(&h).dist(was) < 1e-9);
++    for (pick, want) in [(&other, new), (&kept, was)] {
++        crate::dialogs::clear_input(h.app.dialog.as_mut().unwrap(), 1);
++        h.app.dialog.as_mut().unwrap().inputs[1].items = vec![pick.clone()];
++        assert!(sent(&h).dist(want) < 1e-9, "{pick:?}: {:?} against {want:?} (a new one: {own:?})", sent(&h));
++    }
++}
+diff --git a/crates/ui-egui/src/sketch_attachment_ui.rs b/crates/ui-egui/src/sketch_attachment_ui.rs
+index 2525859be6..a0afb44bbb 100644
+--- a/crates/ui-egui/src/sketch_attachment_ui.rs
++++ b/crates/ui-egui/src/sketch_attachment_ui.rs
+@@ -192,7 +192,7 @@ fn current_plane(app: &SolveApp, sketch: u64) -> Vec<Sel> {
+             .map(|(plane, name, _)| Sel::Plane { name, feature: Some(plane) })
+             .into_iter()
+             .collect(),
+-        PlaneRef::Face { anchor: Some(anchor), .. } => anchored_faces(app, anchor),
++        PlaneRef::Face { anchor: Some(anchor), .. } => anchored_faces(&app.session, anchor),
+         _ => Vec::new(),
+     }
+ }
+@@ -205,15 +205,15 @@ fn current_plane(app: &SolveApp, sketch: u64) -> Vec<Sel> {
+ /// its sketch replaced ([`solidcraft_engine::doc::Document::anchored_face_indices`]'s note),
+ /// which the sketch is placed on too, so it is lit. Empty when the sketch keeps only its saved
+ /// plane: no face holds it then, and nothing is lit rather than a guess.
+-fn anchored_faces(app: &SolveApp, anchor: &solidcraft_engine::doc::FaceAnchor) -> Vec<Sel> {
+-    let doc = app.session.placed_document();
++pub(crate) fn anchored_faces(s: &Session, anchor: &solidcraft_engine::doc::FaceAnchor) -> Vec<Sel> {
++    let doc = s.placed_document();
+     let placement: std::collections::HashSet<String> = doc
+-        .body_frames_with_source(&app.session.model.state())
++        .body_frames_with_source(&s.model.state())
+         .into_iter()
+         .filter(|(_, _, _, path, _)| *path == anchor.path)
+         .map(|(world, _, _, _, _)| world)
+         .collect();
+-    let world = crate::open_meshing::session_world(&app.session);
++    let world = crate::open_meshing::session_world(s);
+     let target = &anchor.target;
+     let faces = |body: &solidcraft_engine::doc::ModelBody| doc.anchored_face_indices(&world, body, target).ok().map(|(indices, _)| indices);
+     let ours: Vec<&solidcraft_engine::doc::ModelBody> = world.bodies.iter().filter(|body| placement.contains(&body.name)).collect();
+diff --git a/docs/book/src/guide/features.md b/docs/book/src/guide/features.md
+index 0d736d0cbd..a25a2ec441 100644
+--- a/docs/book/src/guide/features.md
++++ b/docs/book/src/guide/features.md
+@@ -1006,8 +1006,8 @@ axis picked as a direction in Rectangular Pattern, Sweep, Surface Sweep, Ruled S
+ Face. Make the block longer, and the feature moves with its end. If the edge, face or line is gone,
+ the feature reports it and does not jump to another place.
+ 
+-**Follow the model**, in the tool's form while such a pick is there, turns this off: the feature
+-then keeps the place the pick has now. It is one option for all of these tools and stays as you set
++**Follow the model**, in the tool's form while such a pick is there, is on by default. Turn it off
++to keep the place the pick has now. It is one option for all of these tools and stays as you set
+ it. A design saved before references were kept opens with its fixed axes, planes and directions and
+ builds as before; pick the edge or face again in Edit Feature to follow it.
+ 
+diff --git a/docs/feature-patterns.md b/docs/feature-patterns.md
+index bd191a33d5..f5d32b6c6a 100644
+--- a/docs/feature-patterns.md
++++ b/docs/feature-patterns.md
+@@ -41,8 +41,8 @@ Directions can meet at any angle. A missing second direction
+ produces a single row. A direction picked on an edge, a sketch line or an axis built
+ in the design is saved with it, and the pattern follows it when the model changes; a
+ direction of a design saved before this stays as it was. **Follow the model**, in the
+-form while such a pick is there, keeps the direction as it is now instead. If the edge
+-or line is gone, the pattern reports it.
++form while such a pick is there, is on by default. Turn it off to keep the direction as
++it is now. If the edge or line is gone, the pattern reports it.
+ 
+ **To Object** uses a straight edge perpendicular to the pattern direction, a
+ planar face, or a plane to set the last copy's position for features and bodies.
