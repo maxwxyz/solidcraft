@@ -5812,14 +5812,17 @@ fn param_names(f: &Feature) -> Vec<String> {
 /// Hash a feature definition, its referenced values and the timeline prefix it evaluates against.
 /// Whether a feature of `doc` reads the record of an in-place Move at `at` in the timeline: a Mirror or
 /// Pattern of features after it (#32379), or a Pattern of components that follows a pattern of holes, which
-/// reads the Moves of its holes wherever it is in the timeline, also in a design that
-/// links this one: its link keeps where the Moves took them (#39271, #44337).
+/// reads the Moves of its holes wherever it is in the timeline. That one may be in a design that links this
+/// one, whose link keeps where the Moves took the holes: so a pattern of features before the Move, and one
+/// of a design linked here, count too (#39271, #44337).
 pub(crate) fn copier_after(doc: &Document, at: usize) -> bool {
-    doc.features.iter().enumerate().any(|(i, g)| match &g.kind {
-        FeatureKind::Pattern { pattern: PatternKind::Follow { .. }, .. } => true,
-        FeatureKind::Pattern { features, .. } | FeatureKind::Mirror { features, .. } => i > at && !features.is_empty(),
-        _ => false,
-    })
+    doc.links.values().any(|link| link.patterns.as_ref().is_some_and(|patterns| !patterns.is_empty()))
+        || doc.features.iter().enumerate().any(|(i, g)| match &g.kind {
+            FeatureKind::Pattern { pattern: PatternKind::Follow { .. }, .. } => true,
+            FeatureKind::Pattern { features, .. } => !features.is_empty(),
+            FeatureKind::Mirror { features, .. } => i > at && !features.is_empty(),
+            _ => false,
+        })
 }
 
 /// Whether copying `features` copies a Fillet or a Chamfer, also one that a copied Pattern or
@@ -31860,7 +31863,7 @@ pub fn pattern_marker_info_within(
             budget(markers.len().checked_add(unavailable_members))?;
         } else {
             let body_undo_from = copies.first().and_then(|c| c.body_undo_from);
-            let mut seed = pattern_tool_positions(doc, &vals, st, component, src, body_undo_from, copier)?;
+            let mut seed = pattern_tool_positions(doc, &vals, st, component, src, body_undo_from, copier, pattern_markers::tool_positions)?;
             if let Some(at) = new_body_frame(doc, component, src) {
                 for (_, anchors) in &mut seed {
                     *anchors = anchors.map(|point| crate::apply_point(&at, point));
@@ -35820,7 +35823,7 @@ mod pattern_faces;
 #[path = "eval_pattern_follow.rs"]
 mod pattern_follow;
 pub(crate) use pattern_follow::PatternPlaces;
-pub use pattern_follow::{HolePattern, can_follow_pattern, follow_pattern};
+pub use pattern_follow::{HolePattern, HolePlace, PatternHole, PatternHoles, can_follow_pattern, follow_pattern};
 #[path = "eval_linked_patterns.rs"]
 mod linked_patterns;
 pub use linked_patterns::{LinkedHole, LinkedPattern, PatternOfLink, linked_patterns};
@@ -35861,6 +35864,7 @@ fn pattern_tool_positions(
     src: &Feature,
     body_undo_from: Option<usize>,
     top: Option<usize>,
+    ends: impl Fn(&Document, &ModelState, &Feature, &Body) -> Result<[Vec3; 2]>,
 ) -> Result<Vec<PatternToolAnchor>> {
     let single = Some(PatternMemberKey::Stable(PatternMemberIdentity::Single));
     let centre = |points: &[Vec3]| {
@@ -35899,7 +35903,7 @@ fn pattern_tool_positions(
             .iter()
             .filter(|body| body.feature == src.id)
             .map(|body| {
-                let positions = pattern_markers::tool_positions(doc, st, src, &body.body)?;
+                let positions = ends(doc, st, src, &body.body)?;
                 let undo = body_undo_motion(doc, st, src, own, body_undo_from, top, &body.name);
                 let positions = undo.map_or(positions, |u| positions.map(|p| crate::apply_point(&u, p)));
                 Ok((Some(pattern_members::body_key(&body.name, &[])), positions))
@@ -35908,7 +35912,7 @@ fn pattern_tool_positions(
         FeatureKind::Rib { .. } => {
             let tools = more::rib_source_tools(doc, vals, st, src)?;
             let keys = pattern_members::tool_keys(st, src, &tools);
-            tools.iter().zip(keys).map(|(tool, key)| Ok((key, pattern_markers::tool_positions(doc, st, src, &tool.body)?))).collect()
+            tools.iter().zip(keys).map(|(tool, key)| Ok((key, ends(doc, st, src, &tool.body)?))).collect()
         }
         // No tool of a Combine is selectable on its own, so none is drawn: its keys are counted.
         FeatureKind::Combine { .. } => Ok(pattern_members::combine_keys(doc, st, src)?.into_iter().map(|key| (key, [Vec3::ZERO; 2])).collect()),
@@ -35926,7 +35930,7 @@ fn pattern_tool_positions(
                 false,
             )?;
             let keys = pattern_members::tool_keys(st, src, &tools);
-            tools.iter().zip(keys).map(|(tool, key)| Ok((key, pattern_markers::tool_positions(doc, st, src, &tool.body)?))).collect()
+            tools.iter().zip(keys).map(|(tool, key)| Ok((key, ends(doc, st, src, &tool.body)?))).collect()
         }
     }
 }

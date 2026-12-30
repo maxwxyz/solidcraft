@@ -3630,3 +3630,55 @@ fn a_copied_subassembly_keeps_its_pins_in_the_holes_of_its_own_plate() {
     assert!(s.model.results.iter().all(|r| r.error.is_none()));
     assert_eq!(pins(&s), [[0.0, 25.0], [30.0, 25.0], [60.0, 25.0]], "they go with the copy's plate");
 }
+
+/// #44337: Paste New of a subassembly with a linked plate and pins that follow its holes. The copy of the plate is
+/// not linked, so nothing in it says where the holes are: the pins are pasted where they stand, once each, without
+/// the pattern, and the reply says so. What the pattern hid stays out of the copy.
+#[test]
+fn a_copied_subassembly_with_a_linked_plate_keeps_the_places_of_its_pins() {
+    let dir = std::env::temp_dir().join(format!("solidcraft-paste-new-follow-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("plate.sc");
+    let mut part = Session::default();
+    run(&mut part, "solid.box", json!({"length": 100, "width": 20, "height": 5, "corner": [0, 0, 0], "body_name": "Plate"}));
+    let hole = json!({"position": [10, 10, 5], "diameter": 6, "extent": "through_all", "direction": [0, 0, -1], "name": "Clearance"});
+    run(&mut part, "solid.hole", hole);
+    run(
+        &mut part,
+        "solid.pattern.rectangular",
+        json!({"features": ["Clearance"], "dir1": [1, 0, 0], "count1": 3, "spacing1": 30, "name": "Hole row"}),
+    );
+    run(&mut part, "file.save", json!({"path": file}));
+
+    let mut s = Session::default();
+    let unit = component(&mut s, "Unit");
+    run(&mut s, "component.insert_design", json!({"path": file, "name": "Plate"}));
+    run(&mut s, "component.activate", json!({"component": unit}));
+    component(&mut s, "Pin");
+    run(&mut s, "solid.cylinder", json!({"radius": 2, "height": 10, "base": [10, 10, 0], "body_name": "Pin"}));
+    run(&mut s, "component.activate", json!({"component": unit}));
+    let made = run(&mut s, "solid.pattern.follow", json!({"components": ["Pin"], "pattern": "Hole row", "name": "Pins"}));
+    run(&mut s, "component.activate", json!({"component": "root"}));
+    let plate = *s.doc.links.keys().next().unwrap();
+    assert!(s.doc.component_within(plate, unit), "the plate is in the subassembly");
+    let pins = |s: &Session, unit: u64| -> Vec<f64> {
+        let named = |id: u64| s.doc.components.iter().any(|c| c.id == id && c.name.starts_with("Pin"));
+        let hidden = s.doc.inactive_pattern_occurrences();
+        let shown = s.doc.occurrences.iter().filter(|o| o.parent == unit && named(o.component) && !hidden.contains(&o.id));
+        shown.map(|o| (o.transform[3][0] * 1e6).round() / 1e6).collect()
+    };
+    assert_eq!(pins(&s, unit), [0.0, 30.0, 60.0]);
+
+    let reply = copy(&mut s, unit);
+    let copied = reply["component"].as_u64().unwrap();
+    assert!(s.model.results.iter().all(|r| r.error.is_none()));
+    assert_eq!(pins(&s, copied), [0.0, 30.0, 60.0], "each once");
+    assert!(reply.to_string().contains("Pins was not copied"), "{reply}");
+    assert!(!s.doc.features.iter().any(|f| f.component == copied && matches!(f.kind, solidcraft_doc::FeatureKind::Pattern { .. })));
+    run(&mut s, "edit.undo", json!({}));
+
+    run(&mut s, "timeline.suppress", json!({"feature": made["feature"], "suppressed": true}));
+    let copied = copy(&mut s, unit)["component"].as_u64().unwrap();
+    assert_eq!(pins(&s, copied), [0.0], "the copies were hidden");
+    std::fs::remove_dir_all(&dir).ok();
+}

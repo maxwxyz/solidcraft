@@ -966,7 +966,9 @@ fn build_to(
     if origin.other_design && s.doc.marker.is_some_and(|m| m < s.doc.features.len()) {
         return Err(bad(CMD, "move the timeline marker to the end in this design before pasting"));
     }
-    let owned_feats: Vec<Feature> = source.features.iter().filter(|f| selected.contains(&f.component)).cloned().collect();
+    let unfollowed = unfollowed_patterns(source, &selected);
+    let owned_feats: Vec<Feature> =
+        source.features.iter().filter(|f| selected.contains(&f.component) && !unfollowed.contains_key(&f.id)).cloned().collect();
     if owned_feats.len() + source.features.len() > MAX_WORK {
         return Err(bad(CMD, "too many features to copy"));
     }
@@ -1077,7 +1079,16 @@ fn build_to(
     if component == 0 && into.is_some() {
         occurrences.insert(0, root_occurrence);
     }
-    for old in source.occurrences.iter().filter(|o| selected.contains(&o.parent)) {
+    // The copies of a pattern that is not copied come along as placements of their own, but for those it does not
+    // show now, which nothing would hide in the copy.
+    let hidden = if unfollowed.is_empty() { BTreeSet::new() } else { source.inactive_pattern_occurrences() };
+    let unshown = |o: &solidcraft_doc::Occurrence| {
+        hidden.contains(&o.id)
+            && unfollowed.keys().filter_map(|id| source.feature(*id)).any(|f| {
+                matches!(&f.kind, FeatureKind::Pattern { components, occurrences, .. } if occurrences.contains(&o.id) || components.contains(&o.component))
+            })
+    };
+    for old in source.occurrences.iter().filter(|o| selected.contains(&o.parent) && !unshown(o)) {
         let child = *components.get(&old.component).ok_or_else(|| bad(CMD, "missing child definition"))?;
         let owner = *components.get(&old.parent).ok_or_else(|| bad(CMD, "missing parent definition"))?;
         let pose = origin.pending_moves.get(&old.id).copied().unwrap_or(old.transform);
@@ -2044,6 +2055,11 @@ fn build_to(
             }
         }
     }
+    notices.extend(unfollowed.values().map(|name| {
+        format!(
+            "{name} was not copied, only the placements it made: the copy of the part with the holes is not linked, so it has no pattern to follow"
+        )
+    }));
     notices.extend(left_out_annotations);
     notices.extend(left_out_images.into_iter().map(|name| format!("image {name} stays with the original: what it is placed on could not be copied")));
     notices.extend(
@@ -2692,6 +2708,22 @@ fn seed_cloned_capture_bases(
         }
     }
     Ok(())
+}
+
+/// The patterns of components in `selected` that follow a pattern of a linked part that is copied too, and the
+/// patterns that copy those, by id, each with its name. The copy of a linked part is not linked, and a link is
+/// what holds the patterns of its design (#44337).
+fn unfollowed_patterns(source: &Document, selected: &BTreeSet<u64>) -> BTreeMap<u64, String> {
+    let mut found = BTreeMap::new();
+    for f in source.features.iter().filter(|f| selected.contains(&f.component)) {
+        let FeatureKind::Pattern { pattern, features, .. } = &f.kind else { continue };
+        let copied = |id: &solidcraft_doc::FeatureId| source.feature(id.0).is_some_and(|import| selected.contains(&import.component));
+        let follows = matches!(pattern, solidcraft_doc::PatternKind::Follow { pattern, linked: Some(_), .. } if copied(pattern));
+        if follows || features.iter().any(|id| found.contains_key(&id.0)) {
+            found.insert(f.id, f.name.clone());
+        }
+    }
+    found
 }
 
 /// A copied body transfer moves its bodies between the copies of its components; one from

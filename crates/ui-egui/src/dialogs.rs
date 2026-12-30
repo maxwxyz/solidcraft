@@ -3480,7 +3480,7 @@ impl Dialog {
             let follows = matches!(self.kind, Kind::FollowPattern { .. });
             return match h {
                 // A hole of a linked part stays a face until it is taken: this design has no feature for it.
-                Hit::Face { body, index, point } if follows && crate::pattern_components::LinkedRow::of_face(s, body, *index, *point).is_some() => {
+                Hit::Face { body, index, point } if follows && crate::pattern_components::LinkedRow::of_face(s, body, *index).is_some() => {
                     Some(Sel::Face { body: body.clone(), index: *index, point: *point })
                 }
                 Hit::Face { body, index, point } => feature_of_face(s, body, *index, *point)
@@ -3831,7 +3831,7 @@ impl Dialog {
             && self.active == 1
         {
             *linked = match &sel {
-                Sel::Face { body, index, point } => crate::pattern_components::LinkedRow::of_face(s, body, *index, *point),
+                Sel::Face { body, index, .. } => crate::pattern_components::LinkedRow::of_face(s, body, *index),
                 _ => None,
             };
             if let Some(row) = linked {
@@ -13507,7 +13507,7 @@ fn feature_commands(app: &SolveApp, d: &Dialog, preview: bool) -> Result<Vec<(St
             need(0, "components")?;
             let Some(Sel::Feature { id }) = sels(d, 1).first() else { return Err(tr!("ui.pattern_follow_input_tip").into()) };
             let mut p = match linked.as_ref().filter(|row| row.import == *id) {
-                Some(row) => json!({"pattern": row.name, "part": row.part}),
+                Some(row) => row.params(&s.doc),
                 None => json!({"pattern": crate::pattern_components::pattern_to_follow(&s.doc, *id)}),
             };
             pattern_objects(s, sels(d, 0), edited_components_pattern(d, s), &mut p);

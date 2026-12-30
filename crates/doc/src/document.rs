@@ -6807,6 +6807,9 @@ pub enum PatternKind {
 pub struct StoodInHole {
     /// Takes the hole the pattern copies to the one the components sit in.
     pub(crate) hole: crate::Mat,
+    /// That hole where the pattern copies it from: moved there, it takes the components along too.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) opening: Option<crate::HolePlace>,
     /// The placement copied for each listed component; `None` for one that had none.
     pub(crate) parts: Vec<Option<crate::Mat>>,
 }

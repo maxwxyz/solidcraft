@@ -2322,6 +2322,17 @@ fn path_required(schema: &mut Schema) {
     require(schema, "count");
 }
 
+/// A pattern of features for components to follow: a feature's id or name, or for one of a linked design the ids
+/// that lead to it.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(untagged)]
+pub enum FollowedPatternRef {
+    /// A feature's id or name.
+    One(IdOrName),
+    /// The components of the links that lead to the design with the pattern, then the pattern's id there.
+    Linked(Vec<u64>),
+}
+
 /// Place components in each copy that a pattern of features makes of the hole they sit in (#39271): put one screw in a hole, and its copies get theirs. The pattern keeps no count or spacing
 /// of its own: more copies get their screws, fewer leave none behind, and one left out has none. Where the
 /// pattern copies several holes, each needs a screw and a pattern of its own. Give `components` or
@@ -2340,8 +2351,9 @@ pub struct PatternFollowParams {
     pub occurrences: Option<Vec<Vec<u64>>>,
     /// The Rectangular or Circular Pattern or Pattern on Path of features that made the holes, by name or
     /// id: a feature of this design, or a pattern of a linked design by its name there, as the link last read
-    /// it. A pattern of bodies, faces, components or other patterns is refused.
-    pub pattern: IdOrName,
+    /// it. The list of ids that a refusal of an ambiguous name gives names one of a linked design alone. A
+    /// pattern of bodies, faces, components or other patterns is refused.
+    pub pattern: FollowedPatternRef,
     /// The linked component whose design has the pattern, or the component inside it with the holes, by id
     /// or name. Needed only when more than one linked part has a pattern of that name, or this design has one.
     #[serde(default)]

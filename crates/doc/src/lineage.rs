@@ -1277,6 +1277,12 @@ pub(crate) fn link_role(fid: u64, name: &str, depth: usize) -> String {
     link_role_inner(fid, name, depth, true)
 }
 
+/// `text` as 16 hex digits (FNV-1a: the same on every build and platform).
+pub(crate) fn digest(text: &str) -> String {
+    let digest = text.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3));
+    format!("{digest:016x}")
+}
+
 /// Pre-piece-role form of [`link_role`] (`F<fid>:link:…` for every qualifier), kept as a synonym
 /// on linked faces so assemblies saved before split/fold piece roles kept their prefix still match.
 fn legacy_link_role(fid: u64, name: &str, depth: usize) -> String {
@@ -1285,9 +1291,7 @@ fn legacy_link_role(fid: u64, name: &str, depth: usize) -> String {
 
 fn link_role_inner(fid: u64, name: &str, depth: usize, preserve_piece_role: bool) -> String {
     let Some((stem, around)) = crate::piece_names::piece_parts(name).filter(|_| depth < MAX_LINK_DEPTH) else {
-        // FNV-1a: the same digest on every build and platform.
-        let digest = name.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3));
-        return format!("link:{digest:016x}");
+        return format!("link:{}", digest(name));
     };
     let mut role = link_role_inner(fid, stem, depth + 1, preserve_piece_role);
     if name.get(stem.len()..).is_some_and(|rest| rest.starts_with("#[")) {
