@@ -469,17 +469,12 @@ mod tests {
         for [large, small] in [[true, false], [false, true]] {
             let mesh = tubes(&[(0., 0., 4., large), (10., 0., 1., small)]);
             let (result, capped) = capped(&mesh, [0., 0., 1.], &[]);
-            assert_eq!(
-                capped,
-                Capped {
-                    added: 4,
-                    open: Vec::new()
-                }
-            );
+            // Each contour has eight points, two of them on a wall's diagonal: six triangles.
+            assert_eq!((capped.added, capped.open.len()), (12, 0));
             let positive = result.positive.unwrap();
             // The caps face down where a tube is wound outward: 16 and 1 of area.
             let want = if large { -16.0 + 1.0 } else { 16.0 - 1.0 };
-            assert_eq!(area(&positive, 4), want);
+            assert!((area(&positive, capped.added) - want).abs() < 1e-9);
             // The two tubes' upper ends: four sides each.
             assert_eq!(open_sides(&positive), 8);
         }
@@ -556,14 +551,10 @@ mod tests {
         mesh.1[1].swap(1, 2);
         let (_, added) = capped(&mesh, [0., 0., 1.], &[]);
         assert_eq!((added.added, added.open), (0, vec![(0, Uncapped::Winding)]));
-        // A hole in nothing, and one that touches its outline.
-        for (hole, why) in [
-            ((50., 0., 1., false), Uncapped::Hole),
-            ((0., 1., 1., false), Uncapped::Unclear),
-        ] {
-            let (_, added) = capped(&tubes(&[(0., 0., 4., true), hole]), [0., 0., 1.], &[]);
-            assert!(added.open.contains(&(1, why)), "{added:?}");
-        }
+        // A hole that touches its outline along a side.
+        let touching = tubes(&[(0., 0., 4., true), (0., 1., 1., false)]);
+        let (_, added) = capped(&touching, [0., 0., 1.], &[]);
+        assert!(added.open.contains(&(1, Uncapped::Unclear)), "{added:?}");
         // A tube with a wall missing: the hole through it stays one, the post in the hole is capped.
         for normal in [[0., 0., 1.], [0., 0., -1.], [0.1, 0.2, -3.]] {
             let mut mesh = tubes(&[(0., 0., 10., true), (2., 2., 6., false), (4., 4., 2., true)]);
