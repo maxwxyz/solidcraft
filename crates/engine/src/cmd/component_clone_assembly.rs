@@ -308,14 +308,26 @@ fn origin(
     occurrences: &BTreeMap<u64, u64>,
     features: &BTreeMap<u64, u64>,
     bodies: &BTreeMap<String, String>,
-    published: &BTreeMap<u64, u64>,
     doc: &Document,
 ) -> Option<JointOrigin> {
     let mut out = origin.clone();
     out.occurrence = *occurrences.get(&origin.occurrence)?;
     out.inside = origin.inside.iter().map(|o| occurrences.get(o).copied()).collect::<Option<_>>()?;
     out.snap = copied_snap(&origin.snap, occurrences, features, bodies, doc)?;
-    if let Some(id) = origin.published {
+    Some(out)
+}
+
+/// [`origin`] on the published reference that `published` says it follows in the copy.
+fn followed_origin(
+    old: &JointOrigin,
+    occurrences: &BTreeMap<u64, u64>,
+    features: &BTreeMap<u64, u64>,
+    bodies: &BTreeMap<String, String>,
+    published: &BTreeMap<u64, u64>,
+    doc: &Document,
+) -> Option<JointOrigin> {
+    let mut out = origin(old, occurrences, features, bodies, doc)?;
+    if let Some(id) = old.published {
         out.published = Some(*published.get(&id)?);
     }
     Some(out)
@@ -350,7 +362,9 @@ fn copy_published(
             continue;
         };
         let source = match &old.source {
-            PublishedSource::Geometry { snap } => copied_snap(snap, occurrences, features, bodies, doc).map(|snap| PublishedSource::Geometry { snap }),
+            PublishedSource::Geometry { snap } => {
+                copied_snap(snap, occurrences, features, bodies, doc).map(|snap| PublishedSource::Geometry { snap })
+            }
             PublishedSource::Placement { occurrence, item } => {
                 occurrences.get(occurrence).map(|o| PublishedSource::Placement { occurrence: *o, item: *item })
             }
@@ -435,14 +449,13 @@ pub(super) fn clone_assembly_with_joint_ids(
     let mut item_id = doc.next_item_id()?.saturating_sub(1);
     let mut a = doc.assembly.clone();
     let mut messages = Vec::new();
-    let published =
-        copy_published(&mut a, &source.assembly, components, occurrences, features, bodies, doc, &mut item_id, &mut messages)?;
+    let published = copy_published(&mut a, &source.assembly, components, occurrences, features, bodies, doc, &mut item_id, &mut messages)?;
     let mut origin_names = a.origins.iter().map(|o| o.name.clone()).collect();
     for old in &source.assembly.origins {
         if !occurrences.contains_key(&old.origin.occurrence) {
             continue;
         }
-        if let Some(new) = origin(&old.origin, occurrences, features, bodies, &published, doc) {
+        if let Some(new) = followed_origin(&old.origin, occurrences, features, bodies, &published, doc) {
             let mut item = old.clone();
             item.name = unique_name(&old.name, &mut origin_names)?;
             item.origin = new;
@@ -469,7 +482,10 @@ pub(super) fn clone_assembly_with_joint_ids(
             continue;
         }
         touched_joints.insert(old.id);
-        match (origin(&old.a, occurrences, features, bodies, &published, doc), origin(&old.b, occurrences, features, bodies, &published, doc)) {
+        match (
+            followed_origin(&old.a, occurrences, features, bodies, &published, doc),
+            followed_origin(&old.b, occurrences, features, bodies, &published, doc),
+        ) {
             (Some(aa), Some(bb)) => {
                 let mut item = old.clone();
                 item.id = next_id(&mut item_id)?;
@@ -491,12 +507,12 @@ pub(super) fn clone_assembly_with_joint_ids(
         // profile and its follower's tip.
         let faces = item.coupling.as_mut().is_none_or(|c| {
             let sizes = c.sizes_mut().into_iter().all(|size| match size {
-                Size::Circle(o) => origin(o, occurrences, features, bodies, &published, doc).map(|new| *o = new).is_some(),
+                Size::Circle(o) => followed_origin(o, occurrences, features, bodies, &published, doc).map(|new| *o = new).is_some(),
                 _ => true,
             });
             let Coupling::Cam(cam) = c else { return sizes };
             let tip = match &mut cam.tip {
-                Some(t) => origin(t, occurrences, features, bodies, &published, doc).map(|new| *t = new).is_some(),
+                Some(t) => followed_origin(t, occurrences, features, bodies, &published, doc).map(|new| *t = new).is_some(),
                 None => true,
             };
             let profile = match &mut cam.profile {

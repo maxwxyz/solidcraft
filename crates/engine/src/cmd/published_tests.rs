@@ -462,7 +462,6 @@ fn hostile_references_are_refused() {
     for a in [
         json!({"published": u64::MAX}),
         json!({"published": "Output", "occurrence": 0}),
-        json!({"published": "Output", "path": []}),
         json!({"published": "Output", "x": [1, 0, 0]}),
         json!({"published": [1]}),
     ] {

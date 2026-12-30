@@ -170,10 +170,14 @@ fn joint_frames(doc: &Document, state: &ModelState, j: &joints::Joint) -> Result
     Ok((wa, wb))
 }
 
-/// The faces a joint origin names, as references on `side`: for one on a published reference, the
-/// faces of the part that reference comes from.
-fn faces_of(doc: &Document, origin: &JointOrigin, side: &str) -> Vec<FaceRef> {
-    let Ok(origin) = origin.sourced(doc) else { return Vec::new() };
+/// [`faces_of`] a joint's side: for one on a published reference, the faces of the part that the
+/// reference comes from.
+fn side_faces(doc: &Document, origin: &JointOrigin, side: &str) -> Vec<FaceRef> {
+    origin.sourced(doc).map(|origin| faces_of(&origin, side)).unwrap_or_default()
+}
+
+/// The faces a joint origin names, as references on `side`.
+fn faces_of(origin: &JointOrigin, side: &str) -> Vec<FaceRef> {
     let occurrence = origin.part();
     let face = |name: &Option<String>, role: &str| {
         name.as_ref().map(|f| FaceRef { side: side.to_string(), occurrence, face: f.clone(), role: role.to_string() })
@@ -667,8 +671,8 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
         let Some(joint) = doc.assembly.joints.iter().find(|j| j.id == info.id) else { continue };
         let (wa, wb) = joint_frames(&doc, &state, joint)?;
         let (near, far, frame, other) = if side == "a" { (&joint.a, &joint.b, wa, info.b) } else { (&joint.b, &joint.a, wb, info.a) };
-        let mut faces = faces_of(&doc, near, "near");
-        faces.extend(faces_of(&doc, far, "far"));
+        let mut faces = side_faces(&doc, near, "near");
+        faces.extend(side_faces(&doc, far, "far"));
         planned.push(Planned {
             name: info.name.clone(),
             kind: InterfaceKind::MovingJoint,
@@ -732,8 +736,8 @@ fn run(s: &mut Session, p: &Value) -> Result<Value> {
         }
         let (wa, wb) = joint_frames(&doc, &state, joint)?;
         let (near_origin, far_origin) = if near_end == joint.a.occurrence { (&joint.a, &joint.b) } else { (&joint.b, &joint.a) };
-        let mut faces = faces_of(&doc, near_origin, "near");
-        faces.extend(faces_of(&doc, far_origin, "far"));
+        let mut faces = side_faces(&doc, near_origin, "near");
+        faces.extend(side_faces(&doc, far_origin, "far"));
         let body = body_of(&mass, &far)?;
         planned.push(Planned {
             name: joint.name.clone(),
