@@ -3337,8 +3337,7 @@ fn thin_param(s: &Session, p: &Value, sketch: u64, cmd: &str, outline: Option<&P
         let mut seen = std::collections::BTreeSet::new();
         curves = indices.iter().filter_map(|i| ss.profiles.get(*i)).flat_map(|p| p.curve_ids()).filter(|c| seen.insert(c.clone())).collect();
     } else if curves.is_empty() {
-        let drawn = |c: &&solidcraft_sketch::Curve| !c.construction && !c.centerline && !c.infinite && c.link.is_none();
-        curves = ss.sketch.curves.iter().filter(drawn).map(|c| c.id.clone()).filter(|id| !apart.contains(&id.as_str())).collect();
+        curves = solidcraft_sketch::thin_wall_curves(&ss.sketch).map(|c| c.id.clone()).filter(|id| !apart.contains(&id.as_str())).collect();
     }
     if curves.is_empty() || curves.len() > 1000 {
         return Err(bad(cmd, "a thin wall needs 1…1000 sketch curves (`curves`)"));

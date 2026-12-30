@@ -574,7 +574,7 @@ fn stored_plane(d: &Dialog) -> Option<(Vec3, Option<Vec3>)> {
 fn anchor_item(app: &SolveApp, d: &Dialog) -> Option<Sel> {
     let items = &d.inputs.first()?.items;
     let first = match items.first() {
-        Some(first) => first.clone(),
+        Some(first) => whole_sketch_wall(app, d, first).unwrap_or_else(|| first.clone()),
         None if matches!(d.kind, Kind::AnglePlane { .. }) => d.inputs.get(1)?.items.first()?.clone(),
         None => return None,
     };
@@ -589,6 +589,23 @@ fn anchor_item(app: &SolveApp, d: &Dialog) -> Option<Sel> {
         })
         .min_by(|a, b| a.0.total_cmp(&b.0));
     Some(nearest.map_or(first, |(_, s)| s))
+}
+
+/// The first curve a thin wall of Revolve follows when `picked` is a whole sketch: it stands for
+/// the sketch where the window needs one place on the wall. Not the line the wall turns about.
+fn whole_sketch_wall(app: &SolveApp, d: &Dialog, picked: &Sel) -> Option<Sel> {
+    let (Sel::Feature { id }, Kind::Revolve { wall, .. }) = (picked, &d.kind) else { return None };
+    if !wall.on {
+        return None;
+    }
+    let state = crate::open_meshing::session_world(&app.session);
+    let axis = match d.inputs.get(1).and_then(|input| input.items.first()) {
+        Some(Sel::SketchCurve { id: line, sketch }) if sketch.or(app.session.active_sketch) == Some(*id) => Some(line),
+        _ => None,
+    };
+    let ss = state.sketch(*id)?;
+    let curve = solidcraft_engine::sketch::thin_wall_curves(&ss.sketch).find(|c| axis != Some(&c.id))?;
+    Some(Sel::SketchCurve { id: curve.id.clone(), sketch: Some(*id) })
 }
 
 /// The point of the polyline `pts` nearest `p`.
@@ -4531,7 +4548,8 @@ pub(crate) fn revolve_axis(app: &SolveApp, d: &Dialog) -> Option<(Vec3, Vec3)> {
     if let Some(selected) = d.inputs.get(1)?.items.first() {
         if let Sel::Axis { name, .. } = selected
             && matches!(name.as_str(), "x" | "y")
-            && let Sel::Profile { sketch, .. } | Sel::SketchCurve { sketch: Some(sketch), .. } = d.inputs.first()?.items.first()?
+            && let Sel::Profile { sketch, .. } | Sel::SketchCurve { sketch: Some(sketch), .. } | Sel::Feature { id: sketch } =
+                d.inputs.first()?.items.first()?
         {
             let plane = profile_plane(app, *sketch)?;
             return Some((plane.origin, if name == "x" { plane.x } else { plane.y }));
@@ -5056,7 +5074,9 @@ fn revolve_convention(d: &Dialog) -> solidcraft_engine::doc::RevolveConvention {
 
 fn revolve_display_extent(app: &SolveApp, d: &Dialog, axis: (Vec3, Vec3)) -> Option<solidcraft_engine::doc::RevolveExtent> {
     let state = crate::open_meshing::session_world(&app.session);
-    let (sketch, regions) = match d.inputs.first()?.items.first()? {
+    let first = d.inputs.first()?.items.first()?;
+    let whole = whole_sketch_wall(app, d, first);
+    let (sketch, regions) = match whole.as_ref().unwrap_or(first) {
         Sel::Profile { sketch, .. } => {
             let ss = state.sketch(*sketch)?;
             let picked = d.inputs.first()?.items.iter().filter_map(|item| match item {
@@ -5071,7 +5091,8 @@ fn revolve_display_extent(app: &SolveApp, d: &Dialog, axis: (Vec3, Vec3)) -> Opt
             let sketch = sketch.or(app.session.active_sketch)?;
             let ss = state.sketch(sketch)?;
             let (mid, along) = poly_mid(&ss.sketch.polyline(ss.sketch.curve_index(id)?))?;
-            let sliver = cad_values::Seg2::Line { a: mid - along * 1e-2, b: mid + along * 1e-2 };
+            let end = |distance| cad_geom::junction::point_along(mid, along, distance);
+            let sliver = cad_values::Seg2::Line { a: end(-1e-2), b: end(1e-2) };
             (sketch, solidcraft_engine::sketch::thin_wall_regions(&[vec![sliver]], 1e-2, 1e-2).ok()?)
         }
         _ => return None,

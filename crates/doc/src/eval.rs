@@ -26548,11 +26548,12 @@ fn profile_or_wall(
 
 /// The role of the face a round of a thin wall makes: a free end's is the one its square end has
 /// (`wall:<curve>:start` or `:end`), a corner's names the curve ends that meet there
-/// (`wall:<curve>:end+<curve>:start`). `None` where no curve ends, as at the corner of an area
-/// whose curves cross there.
+/// (`wall:<curve>:end+<curve>:start`), sorted, so the order the curves were picked in does not
+/// rename it. `None` where no curve ends, as at the corner of an area whose curves cross there.
 fn thin_round_role(ids: &[String], drawn: &[Vec<cad_values::Seg2>], round: &solidcraft_sketch::WallRound) -> Option<String> {
     let name = |(k, end): (usize, bool)| Some(format!("{}:{}", ids.get(k)?, if end { "end" } else { "start" }));
-    let at: Vec<String> = round.curve_ends(drawn).into_iter().filter_map(name).collect();
+    let mut at: Vec<String> = round.curve_ends(drawn).into_iter().filter_map(name).collect();
+    at.sort();
     (at.len() == 1 && round.end || at.len() > 1 && !round.end).then(|| format!("wall:{}", at.join("+")))
 }
 

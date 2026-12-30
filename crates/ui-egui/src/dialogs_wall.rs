@@ -94,6 +94,9 @@ impl WallOpts {
         let one_sketch_of_areas = areas.len() == picks.len() && areas.iter().all(|(id, _)| areas.first().is_some_and(|(first, _)| first == id));
         // A whole sketch: every curve drawn in it, as the command takes them.
         let whole = picks.iter().find_map(|x| if let Sel::Feature { id } = x { Some(*id) } else { None });
+        if whole.is_some() {
+            named_sketch(app, picks)?;
+        }
         let mut p = match (whole, areas.first()) {
             (Some(sketch), _) => json!({ "sketch": sketch }),
             (None, Some((sketch, _))) if one_sketch_of_areas => {
@@ -166,15 +169,31 @@ pub(crate) fn set_thin(inputs: &mut [SelInput], thin: bool, label: &'static str)
 /// Fills a window's first input from a saved feature on `sketch`: a wall along curves with those
 /// curves, one along areas' outline (#29484) and a feature without a wall with the areas.
 pub(crate) fn refill(s: &Session, d: &mut Dialog, sketch: SketchId, areas: Vec<usize>, thin: Option<&ThinWall>, label: &'static str) {
-    if thin.is_some() {
-        set_thin(&mut d.inputs, true, label);
-    }
+    // Always: the window may have opened with the wall switched on, as it was last used.
+    set_thin(&mut d.inputs, thin.is_some(), label);
     if let Some(input) = d.inputs.first_mut() {
         input.items = match thin.filter(|thin| !thin.outline) {
             Some(thin) => thin.curves.iter().map(|id| crate::selection::curve_pick(id, sketch.0, s.active_sketch)).collect(),
             None => areas.into_iter().map(|index| Sel::Profile { sketch: sketch.0, index }).collect(),
         };
     }
+}
+
+const ONE_SKETCH: &str = "the curves must be in one sketch";
+
+/// The one sketch `picks` name, themselves or as curves of the active sketch; `None` where they
+/// name none. Refused where they are in more than one.
+fn named_sketch(app: &SolveApp, picks: &[Sel]) -> Result<Option<u64>, String> {
+    let s = &app.session;
+    let st = crate::open_meshing::session_world(s);
+    let active = |id: &str| s.active_sketch.filter(|k| st.sketch(*k).is_some_and(|ss| ss.sketch.curve_index(id).is_some()));
+    let mut sketches = picks.iter().filter_map(|x| match x {
+        Sel::Profile { sketch, .. } | Sel::Feature { id: sketch } => Some(*sketch),
+        Sel::SketchCurve { id, sketch } => sketch.or_else(|| active(id)),
+        _ => None,
+    });
+    let first = sketches.next();
+    if sketches.any(|id| Some(id) != first) { Err(ONE_SKETCH.into()) } else { Ok(first) }
 }
 
 /// The picked curves, and the outlines (outer and holes) of picked areas, with the sketch they
@@ -184,26 +203,26 @@ fn along_curves(app: &SolveApp, d: &Dialog) -> Result<Value, String> {
     let st = crate::open_meshing::session_world(s);
     let picks = sels(d, 0);
     let mut curves = picks.curve_ids();
-    let mut sketch = None;
     for x in picks {
         if let Sel::Profile { sketch: id, index } = x
             && let Some(p) = st.sketch(*id).and_then(|ss| ss.profiles.get(*index))
         {
-            sketch = Some(*id);
             curves.extend(p.curve_ids());
         }
     }
     let mut seen = std::collections::BTreeSet::new();
     curves.retain(|c| seen.insert(c.clone()));
-    // A picked area's sketch, or the edited feature's, when it has every curve.
+    // The sketch the picks name. Only picks that name none are taken for the edited feature's,
+    // when it has every curve: another sketch may have curves of the same names.
     let edited = d.editing.and_then(|(id, _)| s.doc.feature(id)).and_then(|f| match f.kind {
         FeatureKind::Extrude { sketch, .. } | FeatureKind::Revolve { sketch, .. } | FeatureKind::Sweep { sketch, .. } => Some(sketch.0),
         _ => None,
     });
     let has_all = |id: u64| curves.iter().all(|c| st.sketch(id).is_some_and(|ss| ss.sketch.curve_index(c).is_some()));
-    let sketch = match sketch.or(edited) {
-        Some(id) if has_all(id) => id,
-        _ => picks_sketch(app, picks, None).ok_or("the curves must be in one sketch")?,
-    };
+    let sketch = match named_sketch(app, picks)? {
+        Some(id) => Some(id).filter(|id| has_all(*id)),
+        None => edited.filter(|id| has_all(*id)).or_else(|| picks_sketch(app, picks, None)),
+    }
+    .ok_or(ONE_SKETCH)?;
     Ok(json!({"sketch": sketch, "curves": curves}))
 }

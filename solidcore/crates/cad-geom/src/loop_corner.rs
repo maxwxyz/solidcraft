@@ -3,10 +3,12 @@
 //! moved square to itself, so the corner goes to where their moved carriers cross, nearest the
 //! old corner, and each arc is cut there.
 
-use cad_values::{Seg2, Vec2};
+use cad_values::{Loop2, Seg2, Vec2};
 
 use crate::det::DetMath;
+use crate::junction::point_along;
 use crate::prelude::*;
+use crate::vec_geom::EPS;
 
 /// The carrier a segment is moved onto: the circle of its moved arc, or its line moved `d` to its
 /// right (its moved end nearest the corner, and its unit direction).
@@ -256,6 +258,29 @@ pub fn semicircle(a: Vec2, b: Vec2) -> Seg2 {
     }
 }
 
+/// The round end of a strip that starts at `at` and runs along the unit direction `along`,
+/// reaching `left` and `right` of it: the [`semicircle`] past `at` from the left side round to the
+/// right one, and the straight line back. Counter-clockwise.
+#[must_use]
+pub fn round_strip_end(at: Vec2, along: Vec2, [left, right]: [f64; 2]) -> [Seg2; 2] {
+    let from = point_along(at, along.perp(), left);
+    let to = point_along(at, along.perp(), -right);
+    [semicircle(from, to), Seg2::Line { a: to, b: from }]
+}
+
+/// The area `round` (its pieces in order, `from` one side `to` the other) adds outside the corner
+/// at `corner`: the round closed through the corner, a run to it of no length left out.
+#[must_use]
+pub fn corner_fill(corner: Vec2, round: &[Seg2], from: Vec2, to: Vec2) -> Loop2 {
+    let run = |a: Vec2, b: Vec2| (a.dist(b) > EPS).then_some(Seg2::Line { a, b });
+    let segs = run(corner, from)
+        .into_iter()
+        .chain(round.iter().copied())
+        .chain(run(to, corner))
+        .collect();
+    Loop2 { segs }
+}
+
 /// Rounds the gap between a side ending at `a` with unit tangent `ta` and one starting at `b` with
 /// unit tangent `tb`, which need not lie equally far from the corner they pass: the arc tangent to
 /// both that touches the side whose end is nearer the point where they cross at that end, with a
@@ -317,7 +342,8 @@ pub fn tangent_round(a: Vec2, ta: Vec2, b: Vec2, tb: Vec2) -> Option<Vec<Seg2>> 
 /// the outgoing one starts at `q` with unit tangent `tout` and its side, `reach[1]` to its right,
 /// at `to`. In order from `from` to `to`: the arc about the corner for sides equally far within
 /// `tol` (as [`opening_corner`] makes it, started at `from`; see [`arc_started_at`] for `shift`),
-/// else [`tangent_round`]'s pieces. `None` where no arc fits between the sides.
+/// else [`tangent_round`]'s pieces. `None` where no arc fits between the sides, and where they end
+/// within `shortest` of each other, a turn too slight for a round of its own.
 #[must_use]
 pub fn side_round(
     (p, tin, from): (Vec2, Vec2, Vec2),
@@ -325,7 +351,11 @@ pub fn side_round(
     reach: [f64; 2],
     tol: f64,
     shift: f64,
+    shortest: f64,
 ) -> Option<Vec<Seg2>> {
+    if from.dist(to) <= shortest {
+        return None;
+    }
     let [before, after] = reach;
     if (before - after).abs() > tol {
         return tangent_round(from, tin, to, tout);
@@ -575,6 +605,7 @@ mod tests {
             [1.0; 2],
             1e-6,
             1e-4,
+            0.0,
         );
         let Some([arc @ Seg2::Arc { center, .. }]) = even.as_deref() else {
             panic!("{even:?}")
@@ -587,6 +618,7 @@ mod tests {
             [1.0, 3.0],
             1e-6,
             1e-4,
+            0.0,
         );
         let Some([Seg2::Line { a, b }, arc @ Seg2::Arc { radius, .. }]) = uneven.as_deref() else {
             panic!("{uneven:?}")
@@ -595,7 +627,14 @@ mod tests {
         assert!((radius - 1.0).abs() < 1e-15 && arc.end().dist(v(3.0, 0.0)) < 1e-15);
         let short = v(-1e-7, 0.0);
         let from = v(-1e-7, -1.0);
-        let apart = side_round((short, x, from), (o, y, v(1.0, 0.0)), [1.0; 2], 1e-6, 1e-4);
+        let apart = side_round(
+            (short, x, from),
+            (o, y, v(1.0, 0.0)),
+            [1.0; 2],
+            1e-6,
+            1e-4,
+            0.0,
+        );
         let Some([arc]) = apart.as_deref() else {
             panic!("{apart:?}")
         };
@@ -607,6 +646,63 @@ mod tests {
         };
         assert!(moved.start().dist(v(0.0, -1.0)) < 1e-9 && moved.end().dist(arc.end()) < 1e-9);
         assert!(arc_started_at(arc, v(0.1, -1.0), 1e-4).is_none());
+    }
+
+    /// A turn so slight that its sides end 1e-3 apart gets no round of its own unless rounds that
+    /// short are wanted.
+    #[test]
+    fn a_corner_too_slight_for_a_round_has_none() {
+        let v = Vec2::new;
+        let o = v(0.0, 0.0);
+        let turn = v(1e-3f64.det_cos(), 1e-3f64.det_sin());
+        let side = |along: Vec2| point_along(o, along.perp(), -1.0);
+        let round = |shortest| {
+            side_round(
+                (o, v(1.0, 0.0), side(v(1.0, 0.0))),
+                (o, turn, side(turn)),
+                [1.0; 2],
+                1e-6,
+                1e-4,
+                shortest,
+            )
+        };
+        assert!(round(2e-3).is_none());
+        assert_eq!(round(5e-4).map(|r| r.len()), Some(1));
+    }
+
+    /// The end at (5, 0) of a strip that runs along x, 1 to its left and 3 to its right: half a
+    /// circle of radius 2 about (5, -1) that reaches back to x = 3, of area 2 pi.
+    #[test]
+    fn a_strips_round_end_reaches_half_its_width_past_it() {
+        let v = Vec2::new;
+        let segs = round_strip_end(v(5.0, 0.0), v(1.0, 0.0), [1.0, 3.0]);
+        let [arc, back] = segs;
+        assert!(arc.start().dist(v(5.0, 1.0)) < 1e-15 && arc.end().dist(v(5.0, -3.0)) < 1e-15);
+        assert!(arc.mid().dist(v(3.0, -1.0)) < 1e-15);
+        assert_eq!((back.start(), back.end()), (v(5.0, -3.0), v(5.0, 1.0)));
+        let area = Loop2 {
+            segs: segs.to_vec(),
+        }
+        .signed_area();
+        assert!((area - 2.0 * std::f64::consts::PI).abs() < 1e-12, "{area}");
+    }
+
+    /// A quarter arc of radius 2 about the corner closes to a quarter disc of area pi; from a side
+    /// that ends on the corner itself there is no run.
+    #[test]
+    fn a_corners_fill_is_closed_through_the_corner() {
+        let v = Vec2::new;
+        let (o, from, to) = (v(0.0, 0.0), v(2.0, 0.0), v(0.0, 2.0));
+        let arc = Seg2::Arc {
+            center: o,
+            radius: 2.0,
+            start: 0.0,
+            sweep: std::f64::consts::FRAC_PI_2,
+        };
+        let fill = corner_fill(o, &[arc], from, to);
+        assert_eq!(fill.segs.len(), 3);
+        assert!((fill.signed_area() - std::f64::consts::PI).abs() < 1e-12);
+        assert_eq!(corner_fill(from, &[arc], from, to).segs.len(), 2);
     }
 
     /// A quarter circle holds its own second half, not the rest of its circle, a circle beside it

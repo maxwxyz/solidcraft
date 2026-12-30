@@ -90,6 +90,40 @@ fn the_angle_handle_of_a_thin_wall_follows_its_curve() {
     assert!((volume(&h) - expected_volume(60.0)).abs() < 0.03, "{}", volume(&h));
 }
 
+/// The same wall with the whole sketch picked, as a sketch selected before Revolve is: the handle
+/// stands on the wall's curve, also beside a line of the sketch that is the axis.
+#[test]
+fn the_angle_handle_of_a_thin_wall_of_a_whole_sketch_stands_on_its_curve() {
+    use crate::dialogs::{Kind, Sel};
+    for own_axis in [false, true] {
+        let mut h = Harness::new();
+        h.app.run("sketch.create", json!({"plane":"XY","name":"Profile"})).unwrap();
+        if own_axis {
+            h.app.run("sketch.line", json!({"points":[[0,0],[0,5]],"ids":["axis"]})).unwrap();
+        }
+        h.app.run("sketch.line", json!({"points":[[12.5,0],[12.5,5]]})).unwrap();
+        h.app.run("sketch.finish", json!({})).unwrap();
+        let sketch = h.app.session.doc.find_feature("Profile").unwrap().id;
+        h.step(&json!({"call":"ui.view","params":{"view":"front"}})).unwrap();
+        h.step(&json!({"call":"ui.view","params":{"view":"fit"}})).unwrap();
+        h.step(&json!({"call":"ui.scroll","params":{"x":700,"y":450,"delta":-400}})).unwrap();
+        h.step(&json!({"call":"ui.start","params":{"command":"solid.revolve"}})).unwrap();
+        h.frames(3);
+        h.step(&json!({"widget":"Thin revolve"})).unwrap();
+        let d = h.app.dialog.as_mut().unwrap();
+        d.inputs[0].items = vec![Sel::Feature { id: sketch }];
+        d.inputs[1].items =
+            vec![if own_axis { Sel::SketchCurve { id: "axis".into(), sketch: Some(sketch) } } else { Sel::Axis { name: "Y".into(), feature: None } }];
+        let Kind::Revolve { angle, .. } = &mut d.kind else { panic!("{:?}", d.kind) };
+        *angle = "90 deg".into();
+        h.frames(8);
+        handle_at(&mut h, "revolve", at_angle(90.0));
+        h.step(&json!({"drag":[{"handle":"revolve"},{"world":at_angle(60.0)}]})).unwrap();
+        let Kind::Revolve { angle, .. } = &h.app.dialog.as_ref().unwrap().kind else { panic!("own axis {own_axis}") };
+        assert_eq!(angle.trim_end_matches("deg").trim_end_matches('°').trim(), "60", "own axis {own_axis}");
+    }
+}
+
 #[test]
 fn symmetric_boundary_drags_edit_included_angle_and_cancel_is_lossless() {
     for (handle, sign) in [("revolve", 1.0), ("revolve2", -1.0)] {

@@ -1441,3 +1441,64 @@ fn hostile_walls_of_a_revolve_and_a_sweep_never_panic() {
         }
     }
 }
+
+/// A wall along the outline of the second of two rectangles stays on it when the first one is
+/// deleted, whose profile comes before it. The picked 4 x 6 rectangle is 20 to 24 from the axis;
+/// 1 thick inside, its outline's area is 24 - 8: turned about a centroid at 22, and swept 40.
+#[test]
+fn an_outline_wall_keeps_its_area_when_an_earlier_one_is_deleted() {
+    let wall = json!({"profiles": [1], "thin": true, "thickness": 1, "side": "inside", "operation": "new", "name": "Wall"});
+    for (command, more, exact) in [
+        ("solid.revolve", json!({"sketch": "Path", "axis": "y"}), 2.0 * std::f64::consts::PI * 22.0 * 16.0),
+        ("solid.sweep", json!({"sketch": "Path", "path_sketch": "Along", "path": ["up"]}), 16.0 * 40.0),
+    ] {
+        let mut s = Session::default();
+        run(&mut s, "sketch.create", json!({"plane": "XY", "name": "Path"}));
+        run(&mut s, "sketch.rectangle.two_point", json!({"p0": [10, 0], "p1": [12, 3]}));
+        let first: Vec<String> = s
+            .doc
+            .features
+            .iter()
+            .find_map(|f| match &f.kind {
+                solidcraft_doc::FeatureKind::Sketch { sketch, .. } => Some(sketch.curves.iter().map(|c| c.id.clone()).collect()),
+                _ => None,
+            })
+            .unwrap();
+        run(&mut s, "sketch.rectangle.two_point", json!({"p0": [20, 0], "p1": [24, 6]}));
+        run(&mut s, "sketch.finish", json!({}));
+        run(&mut s, "sketch.create", json!({"plane": "XZ", "name": "Along"}));
+        run(&mut s, "sketch.line", json!({"points": [[0, 0], [0, -40]], "ids": ["up"]}));
+        run(&mut s, "sketch.finish", json!({}));
+        run(&mut s, command, with(wall.clone(), &more));
+        no_errors(&s, command);
+        is_body(&mut s, exact, None, command);
+        run(&mut s, "sketch.edit", json!({"sketch": "Path"}));
+        run(&mut s, "sketch.delete", json!({ "entities": first }));
+        run(&mut s, "sketch.finish", json!({}));
+        no_errors(&s, &format!("{command}, the first rectangle deleted"));
+        is_body(&mut s, exact, None, &format!("{command}, the first rectangle deleted"));
+    }
+}
+
+/// The face of a rounded corner has the same name whichever of its curves was picked first.
+#[test]
+fn a_rounded_corners_name_does_not_follow_the_order_of_the_picks() {
+    let path = json!([[10, 0], [10, 15], [20, 15]]);
+    for command in ["solid.extrude", "solid.revolve"] {
+        let names = |curves: Value| {
+            let mut s = path_sketch(&path);
+            let p = thin_turn(&json!({"curves": curves, "wall_corners": "round"}));
+            let p = if command == "solid.extrude" {
+                json!({"sketch": "Path", "thin": true, "thickness": 2, "distance": 10, "curves": p["curves"], "wall_corners": "round"})
+            } else {
+                p
+            };
+            run(&mut s, command, p);
+            no_errors(&s, command);
+            side_names(&s)
+        };
+        let drawn = names(json!(["l1", "l2"]));
+        assert_eq!(drawn.iter().filter(|n| *n == "F2:wall:l1:end+l2:start").count(), 1, "{command}: {drawn:?}");
+        assert_eq!(names(json!(["l2", "l1"])), drawn, "{command}");
+    }
+}

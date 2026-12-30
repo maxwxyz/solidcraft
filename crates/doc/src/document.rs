@@ -1696,8 +1696,8 @@ pub enum FeatureKind {
     },
     Revolve {
         sketch: SketchId,
-        // A thin wall follows curves; the profiles are not used.
-        #[walk(profiles_of = sketch, when = thin.is_none())]
+        // A thin wall uses them only when it follows their outline.
+        #[walk(profiles_of = sketch, when = thin.as_ref().is_none_or(|t| t.outline))]
         profiles: ProfileSel,
         axis: AxisRef,
         #[walk(angle = "Angle")]
@@ -2479,8 +2479,8 @@ pub enum FeatureKind {
     /// Sweep profiles along a chain of sketch curves, or along a chain of a body's edges.
     Sweep {
         sketch: SketchId,
-        // A thin wall follows curves; the profiles are not used.
-        #[walk(profiles_of = sketch, when = thin.is_none())]
+        // A thin wall uses them only when it follows their outline.
+        #[walk(profiles_of = sketch, when = thin.as_ref().is_none_or(|t| t.outline))]
         profiles: ProfileSel,
         path_sketch: SketchId,
         /// The path as a chain of curves: each a curve of `path_sketch` (its id alone) or of the

@@ -347,6 +347,7 @@ pub use thin::WallProfile;
 pub use thin::WallRound;
 pub use thin::WallShape;
 pub use thin::offset_owners;
+pub use thin::thin_wall_curves;
 pub use thin::thin_wall_profile;
 pub use thin::thin_wall_regions;
 pub use thin::thin_wall_regions_closed;

@@ -33,7 +33,8 @@
 //! are merged into regions. Walls that cross or meet come out as one region where they touch.
 
 use cad_geom::det::DetMath;
-use cad_geom::loop_corner::{arc_holds, arc_started_at, curve_ends_at, semicircle, side_round};
+use cad_geom::junction::point_along;
+use cad_geom::loop_corner::{arc_holds, arc_started_at, corner_fill, curve_ends_at, round_strip_end, semicircle, side_round};
 use serde::{Deserialize, Serialize};
 use solidcraft_geom::prelude::*;
 use solidcraft_geom::{Aabb2, ArcMap, regions_apart};
@@ -409,11 +410,10 @@ fn union_wall(chains: &[(usize, &Chain)], shape: &WallShape, placed: bool) -> Re
     for group in ends.chunk_by(|a, b| a.0 == b.0) {
         if let [end] = group {
             if shape.ends == WallEnds::Round {
-                let (from, to) = (end.1 + end.2.perp() * end.3, end.1 - end.2.perp() * end.4);
-                let arc = semicircle(from, to);
+                let [arc, back] = round_strip_end(end.1, end.2, [end.3, end.4]);
                 boundary.push(arc);
                 rounds.push(WallRound { arc, at: end.1, end: true });
-                fills.push(Loop2 { segs: vec![arc, Seg2::Line { a: to, b: from }] });
+                fills.push(Loop2 { segs: vec![arc, back] });
             }
             continue;
         }
@@ -428,16 +428,14 @@ fn union_wall(chains: &[(usize, &Chain)], shape: &WallShape, placed: bool) -> Re
             if ti.max(tj) <= 0.0 {
                 continue;
             }
-            let pi = vertex + ui.perp() * ti;
-            let pj = b.1 - uj.perp() * tj;
+            let pi = point_along(vertex, ui.perp(), ti);
+            let pj = point_along(b.1, uj.perp(), -tj);
             if shape.corners == WallCorners::Round
-                && let Some(round) = corner_round(vertex, -ui, b.1, uj, [ti, tj], pi, pj)
+                && let Some(round) = side_round((vertex, -ui, pi), (b.1, uj, pj), [ti, tj], MERGE_TOL, FIT_TOL, CLEAR_GAP)
             {
                 boundary.extend(&round);
                 rounds.extend(round.iter().filter(|s| matches!(s, Seg2::Arc { .. })).map(|arc| WallRound { arc: *arc, at: vertex, end: false }));
-                let spokes = [Seg2::Line { a: vertex, b: pi }, Seg2::Line { a: pj, b: vertex }].map(|s| (s.length() > 1e-9).then_some(s));
-                let [out, back] = spokes;
-                fills.push(Loop2 { segs: out.into_iter().chain(round).chain(back).collect() });
+                fills.push(corner_fill(vertex, &round, pi, pj));
                 continue;
             }
             let den = ui.cross(uj);
@@ -509,16 +507,10 @@ fn union_wall(chains: &[(usize, &Chain)], shape: &WallShape, placed: bool) -> Re
     Ok((merged.into_iter().zip(places).map(|(region, place)| (place.unwrap_or(after_all), region)).collect(), rounds))
 }
 
-/// The pieces that round the outer side of a corner, from `from` to `to`, where the wall coming
-/// in to `p` along `tin` ends and the one leaving `q` along `tout` starts, each `reach` to the right
-/// of its curve (to the left where negative): the arc about the corner, or between walls that reach
-/// unequally far an arc tangent to both. `None` where the corner is mitred after all: a turn so
-/// slight that the arc would be a face no longer than [`CLEAR_GAP`], and walls no arc fits between.
-fn corner_round(p: Vec2, tin: Vec2, q: Vec2, tout: Vec2, reach: [f64; 2], from: Vec2, to: Vec2) -> Option<Vec<Seg2>> {
-    if from.dist(to) <= CLEAR_GAP {
-        return None;
-    }
-    side_round((p, tin, from), (q, tout, to), reach, MERGE_TOL, FIT_TOL)
+/// The curves of `sketch` a wall follows when none are picked: every one drawn as geometry of its
+/// own, no construction line, centerline or link to other geometry.
+pub fn thin_wall_curves(sketch: &Sketch) -> impl Iterator<Item = &crate::Curve> {
+    sketch.curves.iter().filter(|c| !c.construction && !c.centerline && !c.infinite && c.link.is_none())
 }
 
 fn seg_is_finite(s: &Seg2) -> bool {
@@ -1011,7 +1003,7 @@ fn side_path(chain: &Chain, runs: &[Vec<Seg2>], d: f64, corners: WallCorners) ->
         // Its outer side: the offsets leave a gap.
         if corners == WallCorners::Round {
             let (p, q) = (chain.segs.get(i)?.end(), chain.segs.get(j)?.start());
-            if let Some(&[arc]) = corner_round(p, ta, q, tb, [-d; 2], pa, pb).as_deref() {
+            if let Some(&[arc]) = side_round((p, ta, pa), (q, tb, pb), [-d; 2], MERGE_TOL, FIT_TOL, CLEAR_GAP).as_deref() {
                 tails.get_mut(i)?.2 = Some(arc);
                 side.rounds.push(WallRound { arc, at: p, end: false });
                 continue;

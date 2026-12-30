@@ -417,3 +417,87 @@ fn a_whole_sketch_turns_into_a_wall_without_its_axis_line() {
     assert_eq!(thin.curves, ["wall"]);
     assert!((volume(&h) - 600.0 * std::f64::consts::PI).abs() < 1e-6, "{}", volume(&h));
 }
+
+/// Two sketches each have a curve `wall`. Editing a wall along the first one's, the second one's
+/// picked in its place is the one followed: a 15 mm line 30 from the axis, not 10. Curves of both
+/// are refused, and the feature stays as it is; so is a whole sketch beside a curve of another.
+#[test]
+fn a_wall_moves_to_the_sketch_of_the_curve_picked_in_its_place() {
+    use std::f64::consts::PI;
+    for (command, start, before, after) in [
+        ("solid.extrude", json!({"distance": 10}), 300.0, 300.0),
+        ("solid.revolve", json!({"axis": "Y"}), 600.0 * PI, 1800.0 * PI),
+        ("solid.sweep", json!({"path_sketch": "Along", "path": ["up"]}), 1200.0, 1200.0),
+    ] {
+        let mut h = Harness::new();
+        let (path, _) = wall_line(&mut h);
+        h.app.run("sketch.create", json!({"plane":"XY","name":"Other"})).unwrap();
+        h.app.run("sketch.line", json!({"points":[[30,0],[30,15]],"ids":["wall"]})).unwrap();
+        h.app.run("sketch.finish", json!({})).unwrap();
+        let other = h.app.session.doc.find_feature("Other").unwrap().id;
+        let mut p = json!({"sketch":"Path","thin":true,"thickness":2,"operation":"new","name":"Wall"});
+        p.as_object_mut().unwrap().extend(start.as_object().unwrap().clone());
+        h.app.run(command, p).unwrap();
+        assert!((volume(&h) - before).abs() < 1e-6 * before, "{command}: {}", volume(&h));
+        let feature = h.app.session.doc.find_feature("Wall").unwrap().clone();
+        let curve = |sketch| Sel::SketchCurve { id: "wall".into(), sketch: Some(sketch) };
+        h.step(&json!({"call":"ui.editFeature","params":{"feature":"Wall"}})).unwrap();
+        h.frames(8);
+        for picks in [vec![curve(path), curve(other)], vec![Sel::Feature { id: path }, curve(other)]] {
+            h.app.dialog.as_mut().unwrap().inputs[0].items = picks.clone();
+            let refused = crate::dialogs::apply_commands(&h.app, h.app.dialog.as_ref().unwrap());
+            assert_eq!(refused.err().as_deref(), Some("the curves must be in one sketch"), "{command}: {picks:?}");
+        }
+        assert_eq!(h.app.session.doc.feature(feature.id).unwrap().kind, feature.kind, "{command}");
+        h.app.dialog.as_mut().unwrap().inputs[0].items = vec![curve(other)];
+        h.frames(2);
+        h.step(&json!({"widget":"OK"})).unwrap();
+        assert!(h.app.dialog.is_none(), "{command}: {:?}", h.app.session.log);
+        let (sketch, thin) = h.app.session.doc.feature(feature.id).unwrap().kind.thin_wall().unwrap();
+        assert_eq!((sketch.0, thin.curves.as_slice()), (other, ["wall".to_string()].as_slice()), "{command}");
+        assert!((volume(&h) - after).abs() < 1e-6 * after, "{command}: {} for {after}", volume(&h));
+    }
+}
+
+/// With remembered values a window opens with the wall last used switched on. Editing a feature
+/// without a wall then still takes areas and faces, not curves.
+#[test]
+fn editing_a_solid_after_a_remembered_wall_takes_areas_and_faces() {
+    use crate::selection::{CURVES, PLANAR_FACES};
+    for (command, switch, more) in [
+        ("solid.extrude", "Thin extrude", json!({"distance": 10})),
+        ("solid.revolve", "Thin revolve", json!({"axis": "Y"})),
+        ("solid.sweep", "Thin sweep", json!({"path_sketch": "Along", "path": ["up"]})),
+    ] {
+        let mut h = Harness::new();
+        h.app.preferences.remember_dialog_values = true;
+        let (path, along) = wall_line(&mut h);
+        h.app.run("sketch.create", json!({"plane":"XY","name":"Area"})).unwrap();
+        h.app.run("sketch.rectangle.two_point", json!({"p0":[20,0],"p1":[24,6]})).unwrap();
+        h.app.run("sketch.finish", json!({})).unwrap();
+        h.step(&json!({"call":"ui.start","params":{"command":command}})).unwrap();
+        h.frames(3);
+        let label = h.app.dialog.as_ref().unwrap().inputs[0].label;
+        h.step(&json!({ "widget": switch })).unwrap();
+        h.frames(3);
+        let d = h.app.dialog.as_mut().unwrap();
+        d.inputs[0].items = vec![Sel::SketchCurve { id: "wall".into(), sketch: Some(path) }];
+        match command {
+            "solid.revolve" => d.inputs[1].items = vec![Sel::Axis { name: "Y".into(), feature: None }],
+            "solid.sweep" => d.inputs[1].items = vec![Sel::SketchCurve { id: "up".into(), sketch: Some(along) }],
+            _ => {}
+        }
+        h.frames(2);
+        h.step(&json!({"widget":"OK"})).unwrap();
+        assert!(h.app.dialog.is_none(), "{command}: {:?}", h.app.session.log);
+        let mut p = json!({"sketch":"Area","operation":"new","name":"Solid"});
+        p.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        h.app.run(command, p).unwrap();
+        h.step(&json!({"call":"ui.editFeature","params":{"feature":"Solid"}})).unwrap();
+        h.frames(8);
+        let input = &h.app.dialog.as_ref().unwrap().inputs[0];
+        assert_eq!(input.label, label, "{command}");
+        assert!(input.accept & PLANAR_FACES != 0 && input.accept & CURVES == 0, "{command}");
+        assert!(matches!(input.items.as_slice(), [Sel::Profile { .. }]), "{command}: {:?}", input.items);
+    }
+}
