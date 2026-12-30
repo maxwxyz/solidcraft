@@ -883,7 +883,7 @@ pub(super) fn prepare_brought_feature(
                 solidcraft_doc::project::reframe_link_sketch_placements(sketch, &delta, dep_delta)?;
                 solidcraft_doc::reframe_plane_placements(plane, &delta, dep_delta)?;
             }
-            FeatureKind::ConstructionPlane { plane } | FeatureKind::MeshCut { plane, .. } => {
+            FeatureKind::ConstructionPlane { plane } => {
                 solidcraft_doc::reframe_plane_placements(plane, &delta, dep_delta)?;
             }
             _ => {}

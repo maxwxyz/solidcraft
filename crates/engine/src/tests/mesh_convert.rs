@@ -4118,7 +4118,7 @@ fn a_cuts_sides_are_made_of_what_the_mesh_was_and_look_like_it() {
     run(&mut s, "appearance.assign", json!({"bodies": ["Mesh Positive Side"], "color": "#1c1cd0"}));
     let chosen = looks(&s, "Mesh Positive Side");
     assert_ne!(chosen, source);
-    run(&mut s, "timeline.redefine", json!({"feature": feature, "command": "mesh.cut", "params": {"body": "Mesh", "plane": plane, "keep": "both"}}));
+    run(&mut s, "timeline.edit", json!({"feature": feature, "set": {"keep": "both"}}));
     let negative = s.model.state().mesh_cuts.values().next().unwrap().negative.clone().unwrap();
     assert_eq!(looks(&s, &negative), source, "a side kept only now");
     assert_eq!(looks(&s, "Mesh Positive Side"), chosen);
@@ -4198,19 +4198,16 @@ fn a_cut_of_a_further_placement_follows_its_construction_plane() {
     let reply = run(&mut s, "mesh.cut", json!({"body": second, "plane": "Level", "keep": "negative", "cap": true}));
     let lower = reply["negative"]["body"].as_str().unwrap().to_owned();
     assert_eq!(world_heights(&s, &lower), [[0.0, 5.0], [7.0, 12.0]]);
-    run(&mut s, "timeline.edit", json!({"feature": level, "set": {"offset": 14}}));
+    run(&mut s, "timeline.edit", json!({"feature": level, "set": {"plane.distance": "14"}}));
     assert_eq!(world_heights(&s, &lower), [[0.0, 7.0], [7.0, 14.0]]);
     let reopened = Session::new(Document::from_json(&s.doc.to_json()).unwrap());
     assert_eq!(world_heights(&reopened, &lower), [[0.0, 7.0], [7.0, 14.0]]);
-    // Copied into a component placed elsewhere, it cuts the copy where it cut the original.
-    let import = s.doc.features[0].id;
-    run(&mut s, "timeline.copy", json!({"features": [import, reply["feature"]]}));
-    let other = run(&mut s, "component.create", json!({"name": "Other", "grounded": false}));
-    run(&mut s, "component.activate", json!({"component": "root"}));
-    run(&mut s, "occurrence.move", json!({"occurrence": other["occurrence"], "translate": [0, 0, 20], "capture": true}));
-    run(&mut s, "timeline.paste", json!({"component": other["component"]}));
+    // A copy pasted 2 mm lower cuts 2 mm lower.
+    let first = s.doc.first_path(s.doc.feature(reply["feature"].as_u64().unwrap()).unwrap().component);
+    run(&mut s, "timeline.copy", json!({"features": [reply["feature"]]}));
+    run(&mut s, "timeline.paste", json!({"component": "Scan", "component_path": first, "translate": [0, 0, -2]}));
     let copied = s.model.state().mesh_cuts.values().filter_map(|cut| cut.negative.clone()).find(|name| *name != lower).unwrap();
-    assert_eq!(world_heights(&s, &copied), [[0.0, 7.0]]);
+    assert_eq!(world_heights(&s, &copied), [[0.0, 5.0], [7.0, 12.0]]);
     // The plane is still what the cut is edited with.
     let saved = s.doc.feature(reply["feature"].as_u64().unwrap()).unwrap();
     let solidcraft_doc::FeatureKind::MeshCut { plane, .. } = &saved.kind else { panic!("a cut") };
@@ -4218,33 +4215,31 @@ fn a_cut_of_a_further_placement_follows_its_construction_plane() {
 }
 
 /// A mesh, a block whose top cuts it and the cut, moved into another component together: the cut
-/// stays on the block's top there and follows it.
+/// stays on the block's top there and follows it. (An inserted mesh moves only between components
+/// that are in the same place.)
 #[test]
 fn a_cut_moved_with_the_face_it_lies_on_stays_on_it() {
-    for shift in [0, 5] {
-        let mut s = subdivided_box();
-        let mesh = s.doc.features[0].id;
-        let block = run(&mut s, "solid.box", json!({"corner": [50, 0, 0], "length": 10, "width": 10, "height": 5, "body_name": "Block"}));
-        let plane = json!({"face": [55, 5, 5], "body": "Block"});
-        let cut = run(&mut s, "mesh.cut", json!({"body": "Mesh", "plane": plane, "keep": "negative", "body_name": "Foot"}));
-        assert_eq!(world_heights(&s, "Foot"), [[0.0, 5.0]]);
-        let dest = run(&mut s, "component.create", json!({"name": "Dest", "grounded": false}));
-        run(&mut s, "component.activate", json!({"component": "root"}));
-        if shift != 0 {
-            run(&mut s, "occurrence.move", json!({"occurrence": dest["occurrence"], "translate": [0, 0, shift], "capture": true}));
-        }
-        run(&mut s, "component.move_features", json!({"features": [mesh, block["feature"], cut["feature"]], "component": "Dest"}));
-        assert_eq!(world_heights(&s, "Foot"), [[0.0, 5.0]], "{shift}");
-        run(&mut s, "timeline.edit", json!({"feature": block["feature"], "set": {"height": 8}}));
-        assert_eq!(world_heights(&s, "Foot"), [[0.0, 8.0]], "{shift}: on the block's top");
-        run(&mut s, "occurrence.move", json!({"occurrence": dest["occurrence"], "translate": [0, 0, 3], "capture": true}));
-        assert_eq!(world_heights(&s, "Foot"), [[3.0, 11.0]], "{shift}: with its component");
-        let saved = s.doc.feature(cut["feature"].as_u64().unwrap()).unwrap();
-        let solidcraft_doc::FeatureKind::MeshCut { plane: solidcraft_doc::PlaneRef::Face { anchor: Some(anchor), .. }, .. } = &saved.kind else {
-            panic!("a cut on a face: {:?}", saved.kind)
-        };
-        assert_eq!((json!(anchor.component), json!(anchor.path)), (dest["component"].clone(), json!([dest["occurrence"]])), "{shift}");
-    }
+    let mut s = subdivided_box();
+    let mesh = s.doc.features[0].id;
+    let block = run(&mut s, "solid.box", json!({"corner": [50, 0, 0], "length": 10, "width": 10, "height": 5, "body_name": "Block"}));
+    let faces = s.model.state().body("Block").unwrap().body.faces(0.01).unwrap();
+    let top = faces.iter().find(|face| (face.centroid.z - 5.0).abs() < 1e-9).unwrap().index;
+    let plane = json!({"face": [55, 5, 5], "body": "Block", "index": top});
+    let cut = run(&mut s, "mesh.cut", json!({"body": "Mesh", "plane": plane, "keep": "negative", "body_name": "Foot"}));
+    assert_eq!(world_heights(&s, "Foot"), [[0.0, 5.0]]);
+    let dest = run(&mut s, "component.create", json!({"name": "Dest", "grounded": false}));
+    run(&mut s, "component.activate", json!({"component": "root"}));
+    run(&mut s, "component.move_features", json!({"features": [mesh, block["feature"], cut["feature"]], "component": "Dest"}));
+    assert_eq!(world_heights(&s, "Foot"), [[0.0, 5.0]]);
+    let saved = s.doc.feature(cut["feature"].as_u64().unwrap()).unwrap();
+    let solidcraft_doc::FeatureKind::MeshCut { plane: solidcraft_doc::PlaneRef::Face { anchor: Some(anchor), .. }, .. } = &saved.kind else {
+        panic!("a cut on a face: {:?}", saved.kind)
+    };
+    assert_eq!((json!(anchor.component), json!(anchor.path)), (dest["component"].clone(), json!([dest["occurrence"]])));
+    run(&mut s, "timeline.edit", json!({"feature": block["feature"], "set": {"height": "8"}}));
+    assert_eq!(world_heights(&s, "Foot"), [[0.0, 8.0]], "on the block's top");
+    run(&mut s, "occurrence.move", json!({"occurrence": dest["occurrence"], "translate": [0, 0, 3], "capture": true}));
+    assert_eq!(world_heights(&s, "Foot"), [[3.0, 11.0]], "with its component");
 }
 
 /// A cut by the origin plane of a component keeps to it when that component goes under another one.

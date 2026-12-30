@@ -467,10 +467,6 @@ pub(super) fn paste(s: &mut Session, p: &Value) -> Result<Value> {
             }
             solidcraft_doc::reframe_plane_placements(plane, transform, source)?;
         }
-        if let FeatureKind::MeshCut { plane, .. } = &mut feature.kind {
-            let source = |id| transforms.get(&id).copied().unwrap_or(solidcraft_doc::IDENTITY);
-            solidcraft_doc::reframe_plane_placements(plane, transform, source)?;
-        }
         feature.remap_clone(&ids, &names, &BTreeMap::new(), &mapped, None)?;
         if let FeatureKind::Sketch { plane, sketch } = &mut feature.kind {
             let dropped = reframe_wires(sketch, scratch.doc_mut(), transform, &world_shift, HeldPlanes::new())?;
