@@ -73,7 +73,7 @@ fn check(s: &mut Session, p: &Value) -> Result<Value> {
     }
     findings.extend(references(s, &d, &sheets, &held)?);
     findings.extend(fields_and_rows(s, &d, &sheets));
-    let (of_frames, unchecked) = gdt(s, &d, &sheets);
+    let (of_frames, unchecked) = gdt(s, &d, &sheets, &held);
     findings.extend(of_frames);
     findings.extend(weld(s, &d, &sheets));
     // In sheet order, then by the record each names: ids decode, as every finding's came from one.
@@ -504,8 +504,10 @@ fn references(s: &Session, d: &Drawing, sheets: &[u64], held: &HashSet<(u64, Obj
 /// reference, a datum letter no datum feature has, a grammar the standard or pick refuses, a repeated
 /// datum letter ([`super::drawing_gdt::attention`]'s reasons, kinds from [`Drawing::gdt_findings`]);
 /// then the frames that don't fit what they are on, or are in another standard than the model's
-/// ([`super::drawing_gdt_rules::verdicts`]). With them, what those rules couldn't judge.
-fn gdt(s: &Session, d: &Drawing, sheets: &[u64]) -> (Vec<Finding>, Vec<Unchecked>) {
+/// ([`super::drawing_gdt_rules::verdicts`]). With them, what those rules couldn't judge. The rules read
+/// the model as it is, so a view shown as it last was (`held`, by id and kind) waits for its Update:
+/// what they'd say there isn't what the sheet shows.
+fn gdt(s: &Session, d: &Drawing, sheets: &[u64], held: &HashSet<(u64, ObjectKind)>) -> (Vec<Finding>, Vec<Unchecked>) {
     use solidcraft_doc::drawing::gdt::Attention;
     let on = |view: u64| d.view(view).map(|v| v.sheet).filter(|sheet| sheets.contains(sheet));
     let (mut out, mut sessions) = (Vec::new(), crate::drawing_view::ViewSessions::new(s));
@@ -532,7 +534,8 @@ fn gdt(s: &Session, d: &Drawing, sheets: &[u64]) -> (Vec<Finding>, Vec<Unchecked
         }
     }
     let mut unchecked = Vec::new();
-    for found in super::drawing_gdt_rules::verdicts(s, d, d.feature_frames.iter().map(|f| &**f).filter(|f| on(f.view).is_some())) {
+    let judged = d.feature_frames.iter().map(|f| &**f).filter(|f| on(f.view).is_some() && !held.contains(&(f.view, ObjectKind::View)));
+    for found in super::drawing_gdt_rules::verdicts(s, d, judged) {
         let Some(sheet) = on(found.view) else { continue };
         let frame = object(CheckedKind::FeatureFrame, found.frame);
         let of = |(rule, why)| super::drawing_gdt_rules::finding_kind(rule).map(|kind| (kind, why));

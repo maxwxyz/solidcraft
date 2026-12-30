@@ -119,6 +119,8 @@ above is the hole's wall. Where the view sees neither face edge-on, or both, as 
 isometric view, `drawing.gdt.choices` says so in `unclear`, with what the faces are.
 That is no mismatch: every type stays open, the ones that depend on the face are
 `unchecked`, and `drawing.check` lists the frame under `unchecked`, not as a finding.
+Where updates are deferred and a view still shows the model as it was, `drawing.check`
+lists the view as `out_of_date` and judges its frames after the update.
 
 A frame of the model keeps its component's standard. `drawing.gdt.choices` lists the
 model's frames on the picked feature in `model_frames`, each with its own `standard` and

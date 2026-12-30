@@ -5847,6 +5847,36 @@ fn a_pick_is_judged_in_the_position_its_view_draws() {
     assert!(after == before, "asking changes neither the design nor its undo steps");
 }
 
+/// A deferred sheet's frames are judged as the sheet shows them (#36558): the leaf's top is parallel to
+/// the plate's top (datum A) as drawn at 0°, and driving the hinge to 30° changes the model alone. The
+/// view is out of date, and nothing is said of the frame until Update draws it at 30°.
+#[test]
+fn a_frame_on_a_held_view_is_judged_after_its_update() {
+    let (mut s, _, _) = crate::drawing_scene::tests::hinge_pair();
+    let leaf = s.doc.occurrences.iter().find(|o| o.name.starts_with("Leaf")).map(|o| o.id).unwrap();
+    let side = json!({"sheet": "Sheet 1", "view": "right", "scale": "1:1", "position_mm": [60, 60]});
+    let side = run(&mut s, "drawing.view.base", side)["view"].clone();
+    run(&mut s, DATUM_ADD, json!({"view": side, "controls": {"edge": [40, 10, 2]}, "at": [-20, 10]}));
+    let line = json!({"edge": {"point": [40, 30, 2], "path": [leaf]}});
+    let frame =
+        json!({"view": side, "controls": line, "at": [30, 20], "characteristic": "parallelism", "tolerance_mm": 0.05, "datums": [{"letters": "A"}]});
+    let frame = run(&mut s, FRAME_ADD, frame)["frame"].clone();
+    run(&mut s, "drawing.set", json!({"updates": "deferred"}));
+    run(&mut s, "drawing.update", json!({}));
+    let out_of_date = |reply: &Value| reply["findings"].as_array().unwrap().iter().any(|f| f["kind"] == "out_of_date" && f["object"]["id"] == side);
+    let checked = run(&mut s, "drawing.check", json!({}));
+    assert_eq!((frame_findings(&checked), out_of_date(&checked)), (vec![], false), "at 0°: {checked}");
+
+    run(&mut s, "joint.drive", json!({"joint": "Hinge", "values": [30]}));
+    let checked = run(&mut s, "drawing.check", json!({}));
+    assert_eq!((frame_findings(&checked), out_of_date(&checked)), (vec![], true), "the sheet still shows 0°: {checked}");
+    assert!(checked.get("unchecked").is_none_or(|all| all.as_array().is_some_and(Vec::is_empty)), "{checked}");
+
+    run(&mut s, "drawing.update", json!({}));
+    let checked = run(&mut s, "drawing.check", json!({}));
+    assert_eq!((frame_findings(&checked), out_of_date(&checked)), (vec![("angle_mismatch".to_owned(), frame)], false), "drawn at 30°: {checked}");
+}
+
 /// A requirement of the model keeps its standard on a drawing in another one (#36558). A flatness frame
 /// in ISO on the box's top is given with a pick of that face in an ASME drawing, both standards named and
 /// the difference said; the drawing's own flatness frame there is listed by the check and kept. Neither
