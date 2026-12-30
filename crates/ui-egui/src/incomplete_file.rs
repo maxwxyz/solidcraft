@@ -115,9 +115,13 @@ mod tests {
         h.app.open_path(path.to_str().unwrap()).unwrap();
         let shown = h.app.incomplete_file.as_ref().unwrap();
         assert_eq!(shown.title, "plate.step was not complete");
-        assert!(shown.lines[0].starts_with("The unit of length could not be read."), "{:?}", shown.lines);
-        assert!(shown.lines[1].starts_with("The file ends in the middle of line "), "{:?}", shown.lines);
-        assert!(shown.lines.iter().any(|l| l.starts_with("5 ") && l.ends_with("The part is open.")), "{:?}", shown.lines);
+        let line = text[..last_face + 20].lines().count();
+        let said = [
+            format!("The file ends in the middle of line {line}."),
+            "5 faces could be read. The part is open.".into(),
+            format!("Not read: line {line}."),
+        ];
+        assert_eq!(shown.lines, said);
         let part = shown.repair.clone().unwrap();
         let world = crate::open_meshing::session_world(&h.app.session);
         assert!(crate::browser_defects::body_tip(&h.app.session.model, world.body(&part).unwrap()).unwrap().warning.is_some());
@@ -140,7 +144,14 @@ mod tests {
         );
         lost.unreadable.truncate(1);
         lost.unreadable_total = 1;
-        assert_eq!(sentences(&lost, false, 7, 0, false), ["7 faces could be read.", "Not read: line 11."]);
+        assert_eq!(
+            sentences(&lost, true, 7, 0, false),
+            [
+                "The unit of length could not be read. Sizes are taken as millimeters. Please check one dimension.",
+                "7 faces could be read.",
+                "Not read: line 11."
+            ]
+        );
         assert_eq!(
             sentences(&Incomplete { ends_at_line: Some(90), ..Incomplete::default() }, false, 7, 0, false)[0],
             "The file ends before its closing line."

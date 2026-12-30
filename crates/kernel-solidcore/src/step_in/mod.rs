@@ -661,7 +661,7 @@ impl Reader {
         }
         for (item, batch) in broken {
             let label = self.failure_label(item, batch);
-            self.note(IssueKind::NeedsRepair, Some(item), 0, format!("{label}: the file is not complete, and faces of this part are missing"));
+            self.note(IssueKind::NeedsRepair, Some(item), 0, format!("{label}: the file is not complete, so this part can miss faces"));
         }
         lost.faces_read = came.len();
         lost.faces_missing_at_least = listed.difference(&came).count();
@@ -3578,7 +3578,10 @@ fn incomplete_warning(lost: &Incomplete) -> String {
             lost.unreadable_total, first.line, first.record, first.reason
         ));
     }
-    out.push_str(&format!("; {} face(s) read, at least {} missing", lost.faces_read, lost.faces_missing_at_least));
+    out.push_str(&format!("; {} face(s) read", lost.faces_read));
+    if lost.faces_missing_at_least > 0 {
+        out.push_str(&format!(", at least {} missing", lost.faces_missing_at_least));
+    }
     out
 }
 
