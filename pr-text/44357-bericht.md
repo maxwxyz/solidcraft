@@ -20,11 +20,16 @@ Alle sechs Hinweise trafen zu.
 
 ## Was lief
 
-Zwischenstand, noch nicht fertig:
+Auf `511bdcbeea`:
 
-- `solidcraft-engine`, Tests zu Rippe, Kopieren und Einfügen auf `c1617b28fb`: 359 bestanden, 1 fehlgeschlagen (der Test oben), 1 ignoriert. Auf `511bdcbeea` läuft derselbe Satz noch, der berichtigte Test bestand vorab.
-- `solidcraft-doc`, Tests zu Rippe und Zwischenablage auf `c1617b28fb`: 56 bestanden, 0 fehlgeschlagen.
-- Noch offen: Fenstertests, Clippy, xtask.
+- `solidcraft-engine`, Tests zu Rippe, geneigter Rippe, Kopieren und Einfügen: 360 bestanden, 0 fehlgeschlagen, 1 ignoriert.
+- `solidcraft-ui-egui`, Tests zu Rippe, allen Dialogen und der Zeichenfläche: 954 bestanden, 0 fehlgeschlagen, 1 ignoriert.
+
+Auf `c1617b28fb` (`solidcraft-doc` ist seitdem unverändert):
+
+- `solidcraft-doc`, Tests zu Rippe und Zwischenablage: 56 bestanden, 0 fehlgeschlagen.
+
+Clippy und xtask laufen noch.
 
 ## Was sich in der PR-Beschreibung ändert
 
