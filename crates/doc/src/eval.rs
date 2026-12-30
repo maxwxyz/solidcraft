@@ -14062,6 +14062,30 @@ impl Model {
         Some(combine_tool_placement(doc, &vals, &st, &body_world(doc, target_body), size, placement))
     }
 
+    /// Where the distances of Surface Offset `id`'s changing distance are taken on the faces it
+    /// moves (#40206), in the space its component's features are in: what a preview shows them at.
+    /// Read from the model as it is just before the feature. `None` when `id` is no such offset.
+    pub fn offset_marks(&self, doc: &Document, id: u64) -> Option<Result<Vec<kernel::OffsetMark>>> {
+        let f = doc.features.iter().find(|f| f.id == id)?;
+        let FeatureKind::SurfaceOffset { changing: Some(_), .. } = &f.kind else { return None };
+        let st = self.state_before(id);
+        let driven = doc.driven_params();
+        let (vals, perr) = match doc.features.iter().position(|g| g.id == id) {
+            Some(i) if !driven.is_empty() => evaluation_values_for_state(doc, i, &st, &doc.param_defs(), &driven),
+            _ => evaluation_values(doc),
+        };
+        if let Some(e) = param_names(f).into_iter().find_map(|n| perr.get(&n).map(|e| format!("parameter `{n}`: {e}"))) {
+            return Some(Err(DocError::Invalid(e)));
+        }
+        // its faces where their names find them, as the feature itself is built
+        let merged = merged_pieces_resolved(doc, &st, f);
+        let f = merged.as_ref().unwrap_or(f);
+        Some(with_named_face_points(doc, &vals, &st, f).and_then(|named| {
+            let f = named.as_ref().map_or(f, |(f, _)| f);
+            surface::offset_marks(doc, &vals, &st, f)
+        }))
+    }
+
     /// Where Combine `id`'s placement moves its first tool's copy, as a transform of that tool
     /// body's own coordinates (the frame its mesh is in): for a preview to show the copy where it
     /// cuts. `None` without a placement, or when it can't be met.

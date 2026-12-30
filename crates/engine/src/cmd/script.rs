@@ -82,11 +82,11 @@ fn add(s: &mut Session, p: &Value) -> Result<Value> {
     };
     let read = |format: &RecordedFormat| -> Result<Option<(Recorded, Map<String, Value>)>> {
         let unwrapped = step_feature(raw, true, &s.doc, format);
-        match recorded_feature(cmd, &unwrapped, format, &params) {
+        match recorded_feature(cmd, &unwrapped, format, &params, &s.doc) {
             Ok(f) => Ok(f.map(|f| (f, unwrapped))),
             Err(e) => {
                 let verbatim = step_feature(raw, false, &s.doc, format);
-                match recorded_feature(cmd, &verbatim, format, &params) {
+                match recorded_feature(cmd, &verbatim, format, &params, &s.doc) {
                     Ok(Some(f))
                         if raw.contains_key("definition") && serde_json::to_value(&f.feature).is_ok_and(|v| v.get("definition").is_some()) =>
                     {
@@ -332,8 +332,8 @@ fn recorded_format(cmd: &str, p: &Value) -> Result<RecordedFormat> {
 ///
 /// A feature as a design file has it says what its sizes were saved with
 /// ([`solidcraft_doc::SavedWith`]), which is settled here, as nobody sees the load warnings of the
-/// one-feature design below.
-fn recorded_feature(cmd: &str, raw: &Map<String, Value>, format: &RecordedFormat, params: &[Param]) -> Result<Option<Recorded>> {
+/// one-feature design below; the sizes are read as `into`, the design it goes into, reads them.
+fn recorded_feature(cmd: &str, raw: &Map<String, Value>, format: &RecordedFormat, params: &[Param], into: &Document) -> Result<Option<Recorded>> {
     let mut raw = raw.clone();
     let saved_with: Option<solidcraft_doc::SavedWith> = match raw.remove("distances_saved_with") {
         None => None,
@@ -376,7 +376,7 @@ fn recorded_feature(cmd: &str, raw: &Map<String, Value>, format: &RecordedFormat
         })
         .collect();
     let params = if format.upgrades { std::mem::take(&mut d.params) } else { params.to_vec() };
-    let dropped = saved_with.and_then(|saved_with| solidcraft_doc::settle_recorded(&mut f, saved_with));
+    let dropped = saved_with.and_then(|saved_with| solidcraft_doc::settle_recorded(&mut f, saved_with, into, &params));
     Ok(Some(Recorded { feature: f, params, dropped }))
 }
 

@@ -6020,6 +6020,7 @@ fn offset_surface_dialog_takes_faces_a_distance_and_the_chain() {
     assert_eq!(back.inputs[0].items.len(), 1);
 }
 
+<<<<<<< claude/blissful-cori-yvm5ob
 /// Two faces of a box that share an edge, offset: a new feature sends joined corners and no
 /// tolerance; an edit shows what was saved and changes only what is changed. An emptied tolerance
 /// goes back to the default. A feature saved before the choice of corners shows Apart, and keeps it.
@@ -6153,6 +6154,141 @@ fn stitch_dialog_keeps_a_surface_and_takes_open_edges_as_intended() {
     assert!(!app.session.model.state().bodies.last().unwrap().body.is_surface(), "the closed result is a solid again");
     let again = crate::dialogs::for_feature(&app, saved.id, None).unwrap();
     assert!(matches!(again.kind, Kind::Surface(Surf::Stitch { allow_open: false, stays_surface: false, .. })));
+=======
+/// Offset Surface's distance set to change (#40206): it needs a direction, sends the distances at
+/// their positions in order, comes back with them on an edit, shows each at its place in the
+/// preview, and goes back to one distance. A flat 40 × 20 from 2 to 5 at 10 along and on to 4.
+#[test]
+fn offset_surface_dialog_takes_a_distance_that_changes() {
+    let mut app = app_with(json!([{"command": "solid.box", "params": {"length": 40, "width": 20, "height": 10, "corner": [0, 0, 0]}}]));
+    let mut d = start(&mut app, vec![], "surface.offset");
+    d.inputs[0].items = vec![face(&app, Vec3::new(20.0, 10.0, 10.0))];
+    if let Kind::Surface(crate::dialogs_surface::Surf::Offset { distance, .. }) = &mut d.kind {
+        *distance = "2 mm".into();
+    }
+    assert_eq!(apply_commands(&app, &d).unwrap().remove(0).1["distance"], json!("2 mm"), "one distance as before");
+    assert_eq!(d.primary().unwrap().0, "Distance");
+    d.extra.insert("changing".into(), json!(true));
+    assert_eq!(d.primary().unwrap().0, "ui.offset_start_distance", "the box on the canvas says which one it is");
+    d.extra.insert("end_distance".into(), json!("4 mm"));
+    d.extra.insert("mid".into(), json!([[0.75, "3 mm"], [0.25, "5 mm"]]));
+    assert!(apply_commands(&app, &d).unwrap_err().contains("changes along"), "no direction yet");
+    let along = edge(&app, Vec3::new(20.0, 0.0, 10.0));
+    let mut active = 0;
+    let accept = crate::selection::AXES | crate::selection::EDGES | crate::selection::SKETCH_LINES;
+    crate::dialogs::set_object_accepting(&mut d.inputs, &mut active, "Direction", accept, true);
+    d.inputs[1].items = vec![along];
+    let (id, p) = apply_commands(&app, &d).unwrap().remove(0);
+    assert_eq!(p["distance"]["at"], json!([[0, "2 mm"], [0.25, "5 mm"], [0.75, "3 mm"], [1, "4 mm"]]), "{p}");
+    assert_eq!(p["distance"]["smooth"], json!(false), "{p}");
+    app.session.execute(&id, &p).unwrap();
+    // 20 · √(length² + change²) for each stretch: 10 mm by 3, 20 mm by 2, 10 mm by 1
+    let want = 20.0 * (109f64.sqrt() + 404f64.sqrt() + 101f64.sqrt());
+    let area = app.session.model.state().bodies.last().unwrap().mesh().measure().area;
+    assert!((area - want).abs() < 1e-6, "{area} for {want}");
+
+    let fid = app.session.doc.features.last().unwrap().id;
+    let marks = app.session.model.offset_marks(&app.session.doc, fid).unwrap().unwrap();
+    let places: Vec<[f64; 3]> = marks.iter().map(|m| [m.distance, m.at.x, m.moved.z]).collect();
+    let wanted = [[2.0, 0.0, 12.0], [5.0, 10.0, 15.0], [3.0, 30.0, 13.0], [4.0, 40.0, 14.0]];
+    let near = places.iter().zip(&wanted).all(|(a, b)| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-3));
+    assert!(places.len() == 4 && near, "{places:?}");
+
+    let mut back = crate::dialogs::for_feature(&app, fid, None).unwrap();
+    assert_eq!(back.extra.get("changing"), Some(&json!(true)));
+    assert_eq!(back.extra.get("end_distance"), Some(&json!("4 mm")));
+    assert_eq!(back.extra.get("mid"), Some(&json!([[0.25, "5 mm"], [0.75, "3 mm"]])));
+    let (_, p) = apply_commands(&app, &back).unwrap().remove(0);
+    assert_eq!(p["params"]["distance"]["at"], json!([[0, "2 mm"], [0.25, "5 mm"], [0.75, "3 mm"], [1, "4 mm"]]), "{p}");
+    back.extra.insert("changing".into(), json!(false));
+    let (id, p) = apply_commands(&app, &back).unwrap().remove(0);
+    assert_eq!(p["params"]["distance"], json!("2 mm"), "{p}");
+    app.session.execute(&id, &p).unwrap();
+    let area = app.session.model.state().bodies.last().unwrap().mesh().measure().area;
+    assert!((area - 800.0).abs() < 1e-6, "{area}");
+}
+
+/// Offset Surface's dialog shown for an edit leaves positions near the ends as they were saved, and
+/// adds each further distance at a position of its own, as many as it takes (#40206). At the end
+/// or at another's position one is refused, saying why.
+#[test]
+fn offset_surface_dialog_keeps_positions_and_adds_free_ones() {
+    let mut h = crate::scenario::Harness::new();
+    h.app.run("solid.box", json!({"length": 40, "width": 20, "height": 10, "corner": [0, 0, 0]})).unwrap();
+    let at = json!([[0, "2 mm"], [0.005, "2.1 mm"], [0.995, "3.9 mm"], [1, "4 mm"]]);
+    h.app.run("surface.offset", json!({"faces": [[20, 10, 10]], "distance": {"along": [1, 0, 0], "at": at}})).unwrap();
+    let fid = h.app.session.doc.features.last().unwrap().id;
+    h.app.dialog = crate::dialogs::for_feature(&h.app, fid, None);
+    h.frames(3);
+    let sent = |h: &crate::scenario::Harness| {
+        apply_commands(&h.app, h.app.dialog.as_ref().unwrap()).map(|mut c| c.remove(0).1["params"]["distance"]["at"].take())
+    };
+    assert_eq!(sent(&h).unwrap(), at, "shown and not touched");
+    for count in 3..=20 {
+        h.step(&json!({"widget": "Add distance"})).unwrap();
+        h.frames(2);
+        let sent = sent(&h).unwrap();
+        let positions: Vec<f64> = sent.as_array().unwrap().iter().map(|e| e[0].as_f64().unwrap()).collect();
+        assert_eq!(positions.len(), count + 2, "{positions:?}");
+        assert!(positions.windows(2).all(|w| w[0] < w[1]), "{positions:?}");
+    }
+    for mid in [json!([[0.5, "3 mm"], [0.5, "4 mm"]]), json!([[0, "3 mm"]]), json!([[1.0, "3 mm"]])] {
+        h.app.dialog.as_mut().unwrap().extra.insert("mid".into(), mid);
+        assert!(sent(&h).unwrap_err().contains("a position of its own"));
+    }
+}
+
+/// Offset Surface's changing distance along a round edge (#40206): the dialog takes it as it takes
+/// a straight one, and an edit has it picked again. The side of a block 40 × 20 × 10 with its
+/// front corner rounded by 5, moved out by 2 where the round's top edge starts to 4 where it ends:
+/// the flats, 10 high, keep their lengths 35 and 15, and the round winds from the radius 7 to 9,
+/// k = 2 / (π / 2) a radian: [r √(r² + k²) + k² asinh(r / k)] / 2k between the two.
+#[test]
+fn offset_surface_dialog_takes_a_round_edge_to_change_along() {
+    let mut app = app_with(json!([
+        {"command": "solid.box", "params": {"length": 40, "width": 20, "height": 10, "corner": [0, 0, 0]}},
+        {"command": "solid.fillet", "params": {"body": "Body1", "edges": [[40, 0, 5]], "radius": 5}}
+    ]));
+    let on_round = 5.0 * std::f64::consts::FRAC_1_SQRT_2;
+    let mut d = start(&mut app, vec![], "surface.offset");
+    d.inputs[0].items = vec![face(&app, Vec3::new(17.5, 0.0, 5.0))];
+    if let Kind::Surface(crate::dialogs_surface::Surf::Offset { distance, chain }) = &mut d.kind {
+        *distance = "2 mm".into();
+        *chain = true;
+    }
+    d.extra.insert("changing".into(), json!(true));
+    d.extra.insert("end_distance".into(), json!("4 mm"));
+    let mut active = 0;
+    let accept = crate::selection::AXES | crate::selection::EDGES | crate::selection::SKETCH_LINES;
+    crate::dialogs::set_object_accepting(&mut d.inputs, &mut active, "Direction", accept, true);
+    let point = Vec3::new(35.0 + on_round, 5.0 - on_round, 10.0);
+    let round = {
+        let st = app.session.model.state();
+        let body = &st.body("Body1").unwrap().body;
+        let on = |i: &usize| solidcraft_engine::kernel::edge_distance(body, *i, point).unwrap().is_some_and(|d| d < 1e-6);
+        Sel::Edge { body: "Body1".into(), index: (0..body.edge_count()).find(on).unwrap(), point }
+    };
+    d.inputs[1].items = vec![round.clone()];
+    let (id, p) = apply_commands(&app, &d).unwrap().remove(0);
+    app.session.execute(&id, &p).unwrap();
+    let k = 2.0 / std::f64::consts::FRAC_PI_2;
+    let upto = |r: f64| (r * (r * r + k * k).sqrt() + k * k * (r / k).det_asinh()) / (2.0 * k);
+    let want = 10.0 * (35.0 + 15.0 + upto(9.0) - upto(7.0));
+    let area = |app: &SolveApp| {
+        let st = app.session.model.state();
+        let body = &st.bodies.last().unwrap().body;
+        (0..body.face_count()).map(|f| body.face_area(f).unwrap().unwrap()).sum::<f64>()
+    };
+    assert!((area(&app) - want).abs() < 1e-2, "{} for {want}", area(&app));
+
+    let fid = app.session.doc.features.last().unwrap().id;
+    let back = crate::dialogs::for_feature(&app, fid, None).unwrap();
+    let same = |a: &Sel, b: &Sel| matches!((a, b), (Sel::Edge { index: a, .. }, Sel::Edge { index: b, .. }) if a == b);
+    assert!(matches!(back.inputs[1].items.as_slice(), [pick] if same(pick, &round)), "{:?}", back.inputs[1].items);
+    let (id, p) = apply_commands(&app, &back).unwrap().remove(0);
+    app.session.execute(&id, &p).unwrap();
+    assert!((area(&app) - want).abs() < 1e-2, "{} for {want}", area(&app));
+>>>>>>> hinweise-44059
 }
 
 #[test]
