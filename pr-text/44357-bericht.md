@@ -24,12 +24,15 @@ Auf `511bdcbeea`:
 
 - `solidcraft-engine`, Tests zu Rippe, geneigter Rippe, Kopieren und Einfügen: 360 bestanden, 0 fehlgeschlagen, 1 ignoriert.
 - `solidcraft-ui-egui`, Tests zu Rippe, allen Dialogen und der Zeichenfläche: 954 bestanden, 0 fehlgeschlagen, 1 ignoriert.
+- Clippy mit `-D warnings --all-targets` für `solidcraft-doc`, `solidcraft-engine` und `solidcraft-ui-egui`: ohne Fund.
+- `cargo xtask` `lists`, `assets`, `layers`, `app-geometry`, `mesh-decisions`, `ui-containers`, `ui-text-ids`: bestanden. `ui-text-ids` nennt zwei ältere Zeilen in `crates/ui-kit/src/prefs_navigation_page.rs` als Warnung, nicht aus diesem PR.
+- `rustfmt --check` der fünf geänderten Rust-Dateien und `git diff --check`: sauber.
 
 Auf `c1617b28fb` (`solidcraft-doc` ist seitdem unverändert):
 
 - `solidcraft-doc`, Tests zu Rippe und Zwischenablage: 56 bestanden, 0 fehlgeschlagen.
 
-Clippy und xtask laufen noch.
+Nicht gelaufen: die ganze Testreihe, der Browser-Bau und die App selbst mit diesen Korrekturen.
 
 ## Was sich in der PR-Beschreibung ändert
 
