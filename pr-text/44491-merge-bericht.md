@@ -43,7 +43,7 @@ Unter Linux:
 - `solidcraft-engine`: `open_saved_model`, `surface_analysis`, Dicke und Schweißnähte: 352 bestanden, 0 gescheitert, 4 ignoriert.
 - rustfmt für alle vom PR geänderten Dateien, `cargo xtask lists`: sauber.
 - `cargo xtask ui-text-ids`: kein Fehler, nur eine Warnung zu zwei Zeilen in `crates/ui-kit/src/prefs_navigation_page.rs`. Die Datei kommt von main, der PR ändert sie nicht.
-- Clippy für beide Crates läuft noch.
+- Clippy mit `-D warnings` und `--all-targets` für beide Crates: sauber.
 
 Ein früherer Lauf neben dem Compiler scheiterte an „not enough available memory (0 MiB available)". Allein laufen dieselben Tests durch.
 
