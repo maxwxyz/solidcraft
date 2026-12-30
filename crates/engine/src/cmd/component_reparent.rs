@@ -318,6 +318,9 @@ pub(super) fn reparent(s: &mut Session, p: &Value) -> Result<Value> {
         }
     };
     for f in &mut scratch.doc_mut().features {
+        for line in f.kind.followed_directions_mut() {
+            nested_too_deep |= !geo_paths(line, &mut rebase, 0);
+        }
         match &mut f.kind {
             FeatureKind::Emboss { face: Some(face), .. } => {
                 rebase(&mut face.path);
@@ -336,7 +339,7 @@ pub(super) fn reparent(s: &mut Session, p: &Value) -> Result<Value> {
                     rebase(&mut anchor.author_path);
                 }
             }
-            FeatureKind::ConstructionPlane { plane } => {
+            FeatureKind::ConstructionPlane { plane } | FeatureKind::Draft { neutral: plane, .. } | FeatureKind::PartingDraft { plane, .. } => {
                 if let Some(anchor) = crate::cmd::sketch::face::anchor_mut(plane) {
                     rebase(&mut anchor.path);
                     rebase(&mut anchor.author_path);

@@ -21,7 +21,7 @@ use super::types::{
     DraftCornerParam, EdgeRefs, ExtentKeyword, ExtrudeOperation, FaceRef, FaceRefs, FacesParam, FeatureCommon, FilletCornerParam, FilletFitParam,
     FilletOverflowParam, FilletTurnParam, FilletTypeParam, FromObject, GeoRefParam, IdOrName, LengthExpr, NumberExpr, OffsetBase, OffsetEdgesParam,
     OperationParam, PathList, PatternAxis, PlaneAxis, PlaneCommon, PlaneOrFace, PlaneParam, Point3, PointExpr3, ProfilesParam, ScaleFactors,
-    SketchRef, StringList, ThinSideParam, ThreadFromPoint, ToObject, ToObject2, ToolFacesParam, TouchingParam, feature_common, present,
+    ScaleSize, SketchRef, StringList, ThinSideParam, ThreadFromPoint, ToObject, ToObject2, ToolFacesParam, TouchingParam, feature_common, present,
 };
 use super::types::{RevolveAxis, RevolveConventionParam, RevolveDirection, RevolveToPoint};
 use crate::params::MAX_STRING_LIST;
@@ -967,6 +967,11 @@ pub struct SweepShape {
     /// How the profile turns as it follows the path. Default: perpendicular.
     #[serde(default)]
     pub orientation: Option<super::types::SweepOrientationParam>,
+    /// With a direction as the `orientation`: the straight edge, sketch line or axis it runs along,
+    /// kept so the sweep follows it when the model changes. The direction then only says which way
+    /// along the line. Default: the direction stays as given.
+    #[serde(default)]
+    pub orientation_ref: Option<GeoRefParam>,
     /// How far the profile turns about the path over its length, from none at the start: within
     /// four turns (1440 deg) either way. Default: none.
     #[serde(default)]
@@ -1050,6 +1055,8 @@ struct ScaleParamsRaw {
     #[serde(default)]
     factors: Option<ScaleFactors>,
     #[serde(default)]
+    size: Option<ScaleSize>,
+    #[serde(default)]
     origin: Option<Point3>,
     #[serde(default)]
     about: Option<ScaleAboutParam>,
@@ -1069,13 +1076,19 @@ pub struct ScaleParams {
     /// Upstream features whose live created bodies are scaled.
     #[serde(default)]
     pub body_features: Option<super::types::FeatureRefList<true>>,
-    /// The same factor in every direction, above 1e-9 and below 1e6. Give it or `factors`.
+    /// The same factor in every direction, above 1e-9 and below 1e6. Give it, `factors` or `size`.
     #[serde(default)]
     pub factor: Option<NumberExpr>,
     /// Different factors along X, Y and Z, each above 1e-9 and below 1e6. When given, these set
     /// the scale; a `factor` given too has no effect but must still evaluate.
     #[serde(default)]
     pub factors: Option<ScaleFactors>,
+    /// The size the bodies get along X, Y and Z of their part, instead of factors: three lengths,
+    /// null for an axis that keeps its size, `[100, null, "w / 2"]`. It is the size of the box
+    /// round all of them. The feature keeps each length over the size the bodies have now: a
+    /// parameter in the length still drives it, and a later change of the bodies scales with it.
+    #[serde(default)]
+    pub size: Option<ScaleSize>,
     /// A fixed point that stays where it is, in mm. Default: the origin. Not with `about`.
     #[serde(default)]
     pub origin: Option<Point3>,
@@ -1107,6 +1120,7 @@ impl<'de> Deserialize<'de> for ScaleParams {
             body_features: r.body_features,
             factor: r.factor,
             factors: r.factors,
+            size: r.size,
             origin: r.origin,
             about: r.about,
             name: r.name,
@@ -2082,6 +2096,10 @@ pub struct PatternRectangularParams {
     #[serde(default, deserialize_with = "present")]
     #[schemars(with = "PatternDir")]
     pub dir1: Option<PatternDir>,
+    /// The straight edge, sketch line or axis `dir1` runs along, kept so the copies follow it when
+    /// the model changes. `dir1` then only says which way along the line. Default: `dir1` stays as given.
+    #[serde(default)]
+    pub dir1_ref: Option<GeoRefParam>,
     /// How many along the first direction, the original included: a whole number or an
     /// expression that gives one. Not needed with `spacing_extent`.
     #[serde(default, deserialize_with = "present")]
@@ -2096,6 +2114,9 @@ pub struct PatternRectangularParams {
     /// A second direction, for a grid. Default: none, a single row.
     #[serde(default)]
     pub dir2: Option<PatternDir>,
+    /// The straight edge, sketch line or axis `dir2` runs along, as `dir1_ref`.
+    #[serde(default)]
+    pub dir2_ref: Option<GeoRefParam>,
     /// How many along the second direction, the original included.
     #[serde(default)]
     pub count2: Option<NumberExpr>,
@@ -2511,11 +2532,14 @@ fn faces_and_neutral_required(schema: &mut Schema) {
     require(schema, "neutral");
 }
 
-fn neutral_plane<'de, D: Deserializer<'de>>(d: D) -> Result<Option<PlaneParam>, D::Error> {
+fn neutral_plane<'de, D: Deserializer<'de>>(d: D) -> Result<Option<PlaneOrFace>, D::Error> {
     let v = Value::deserialize(d)?;
+    if v.get("face").is_some() {
+        return PlaneOrFace::deserialize(v).map(Some).map_err(D::Error::custom);
+    }
     match super::types::plane_problem_named(&v, "neutral") {
         Some(why) => Err(D::Error::custom(why)),
-        None => Ok(Some(PlaneParam(v))),
+        None => Ok(Some(PlaneOrFace(v))),
     }
 }
 
@@ -2531,10 +2555,11 @@ pub struct DraftParams {
     /// The draft angle. Added to the wall's own slope. Tangent draft measures it from the pull
     /// direction instead, from 0° (the silhouette) up to but excluding 90°.
     pub angle: AngleExpr,
-    /// The plane where tilted faces keep their size, or where a tangent draft ends.
+    /// The plane where tilted faces keep their size, or where a tangent draft ends. A picked
+    /// planar face is followed on rebuild.
     #[serde(default, deserialize_with = "neutral_plane")]
-    #[schemars(with = "PlaneParam")]
-    pub neutral: Option<PlaneParam>,
+    #[schemars(with = "PlaneOrFace")]
+    pub neutral: Option<PlaneOrFace>,
     /// The pull direction, [x, y, z]. Defaults to the neutral plane's normal.
     /// Tangent draft allows either direction perpendicular to that plane.
     #[serde(default)]

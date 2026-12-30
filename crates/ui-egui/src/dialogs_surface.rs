@@ -31,14 +31,21 @@ crate::dialog_descriptor::dialog_descriptors! {
     #[derive(Clone, Debug, PartialEq)]
     pub enum Surf {
         Offset("surface.offset", "OFFSET SURFACE", [("Faces", FACES, true)],
-            FeatureKind::SurfaceOffset { distance, chain, .. }) {
+            FeatureKind::SurfaceOffset { distance, chain, corners, tolerance, .. }) {
             distance: String = "2 mm".into() => distance.to_string(),
             chain: bool = false => *chain,
-        } => json!({"distance": distance});
+            // Saved before the choice (#32027): each face moves on its own.
+            apart: bool = false => corners.is_none_or(|c| c == solidcraft_engine::kernel::OffsetCorners::Apart),
+            tolerance: String = String::new() => tolerance.as_ref().map(ToString::to_string).unwrap_or_default(),
+            // Open Advanced, which holds the tolerance, once when it is next drawn (one is in use).
+            show_advanced: bool = false => tolerance.is_some(),
+        } => json!({"distance": distance, "corners": if *apart { "apart" } else { "extended" }});
         Stitch("surface.stitch", "STITCH", [("Surfaces", crate::selection::BODY_OR_FEATURE, true)],
-            FeatureKind::Stitch { tolerance, .. }) {
+            FeatureKind::Stitch { tolerance, allow_open, stays_surface, .. }) {
             tolerance: String = String::new() => if tolerance.trim() == "0" { String::new() } else { tolerance.to_string() },
-        } => json!({});
+            allow_open: bool = false => *allow_open,
+            stays_surface: bool = false => *stays_surface,
+        } => json!({"allow_open": allow_open, "stays_surface": stays_surface});
         Thicken("surface.thicken", "THICKEN", [("Surfaces", crate::selection::BODY_OR_FEATURE, true)],
             FeatureKind::Thicken { thickness, symmetric, operation, .. }) {
             thickness: String = "2 mm".into() => thickness.to_string(),
@@ -250,8 +257,8 @@ crate::dialog_descriptor::dialog_descriptors! {
                 face_normal: bool,
             },
             /// `holes`: an index into [`UNTRIM_HOLES`].
-            /// `full`: the feature's full outer boundary (`outer: "full"`), kept through an edit
-            /// while `outer` stays on; the dialog has no control for it.
+            /// `full`: the feature's full outer boundary (`outer: "full"`), kept through an edit and
+            /// sent only while `outer` is on ([`untrim_rows`]).
             Untrim {
                 holes: usize,
                 outer: bool,
@@ -811,7 +818,7 @@ fn inputs(k: &Surf) -> Vec<SelInput> {
             ]
         }
         Surf::RefinedWeld => vec![SelInput::new("forms.weld.sources", BODIES, true).tip("forms.weld.pick_help")],
-        Surf::Unstitch => vec![SelInput::new("Body, or faces to take out", BODIES | FACES, true)],
+        Surf::Unstitch => vec![SelInput::new("ui.unstitch_picks", BODIES | FACES | EDGES, true).tip("ui.unstitch_picks_tip")],
         Surf::ReverseNormal => vec![SelInput::new("Surface, or faces to turn over", BODIES | FACES, true)],
         Surf::Ruled { .. } => {
             vec![
@@ -880,6 +887,22 @@ pub fn start(app: &SolveApp, id: &str) -> Option<(Kind, Vec<SelInput>)> {
     Some((crate::length_input::defaults(&app.session.doc, Kind::Surface(k)), i))
 }
 
+/// Whether an offset of `inputs` can meet at corners. Corners and the tolerance are about faces that
+/// share an edge: one face alone has none.
+fn offset_joins(chain: bool, inputs: &[SelInput]) -> bool {
+    chain || items(inputs, 0).len() > 1
+}
+
+/// Offset's Advanced, under every other row of its window. True when Enter was pressed in it.
+pub(crate) fn offset_advanced(host: &mut impl ToolBody, k: &mut Surf, inputs: &[SelInput]) -> bool {
+    let Surf::Offset { chain, tolerance, show_advanced, .. } = k else { return false };
+    if !offset_joins(*chain, inputs) {
+        return false;
+    }
+    let tolerance = Field::expr("offset_tolerance", "Tolerance", tolerance, "0.01 mm").with_help(tr!("ui.offset_tolerance_tip"));
+    render(host, [Field::advanced("offset_advanced", vec![tolerance]).reveal(std::mem::take(show_advanced))])
+}
+
 /// The rows after the inputs; true when Enter was pressed in a field. A choice that adds or
 /// removes a pick input (To Object of Extend and Surface Extrude) changes `inputs` and `active`.
 pub(crate) fn rows(
@@ -945,8 +968,21 @@ pub(crate) fn rows(
                 )],
             );
         }
-        Surf::Stitch { tolerance } => {
-            enter |= render(host, [Field::expr("tolerance", "Tolerance", tolerance, tr!("ui.stitch_tolerance_hint"))]);
+        Surf::Stitch { tolerance, allow_open, stays_surface } => {
+            enter |= render(
+                host,
+                [Field::expr("tolerance", "Tolerance", tolerance, tr!("ui.stitch_tolerance_hint")).with_help(tr!("ui.stitch_tolerance_tip"))],
+            );
+            render(
+                host,
+                [Field::options(
+                    "stitch_options",
+                    vec![
+                        Field::toggle("stays_surface", "ui.keep_as_surface", stays_surface).with_help(tr!("ui.stitch_keep_surface_tip")),
+                        Field::toggle("allow_open", "ui.stitch_allow_open", allow_open).with_help(tr!("ui.stitch_allow_open_tip")),
+                    ],
+                )],
+            );
         }
         Surf::Thicken { thickness, symmetric, operation } => {
             enter |= render(host, [Field::expr("thickness", "Thickness", thickness, "")]);
@@ -1025,9 +1061,19 @@ pub(crate) fn rows(
             render(host, [Field::segments("symmetric", "Direction", &mut dir, &["One Side", "Symmetric"], &[])]);
             *symmetric = dir == 1;
         }
-        Surf::Offset { distance, chain } => {
+        Surf::Offset { distance, chain, apart, .. } => {
             enter |= render(host, [Field::expr("distance", "Distance", distance, "")]);
-            render(host, [Field::section("offset_options", "Options", true, vec![Field::toggle("chain", "Tangent chain", chain)])]);
+            let mut corners = usize::from(*apart);
+            let several = offset_joins(*chain, inputs);
+            let mut options = vec![Field::toggle("chain", "Tangent chain", chain)];
+            if several {
+                options.push(
+                    Field::segments("offset_corners", "Corners", &mut corners, &["ui.offset_joined", "ui.offset_apart"], &[])
+                        .with_help(tr!("ui.offset_corners_tip")),
+                );
+            }
+            render(host, [Field::section("offset_options", "Options", true, options)]);
+            *apart = corners == 1;
         }
         Surf::Ruled { distance, mode, angle, flip, round } => {
             enter |= render(host, [Field::expr("distance", "Distance", distance, "")]);
@@ -1097,18 +1143,6 @@ pub(crate) fn rows(
                     }
                 }
             }
-        }
-        Surf::Untrim { holes, outer, in_place, .. } => {
-            enter |= render(host, [Field::choice("ut_holes", "Holes", holes, &UNTRIM_HOLES)]);
-            render(
-                host,
-                [Field::section(
-                    "untrim_options",
-                    "Options",
-                    true,
-                    vec![Field::toggle("outer", "Restore outer boundary", outer), Field::toggle("in_place", "In place (surfaces)", in_place)],
-                )],
-            );
         }
         Surf::Patch { continuity, crown, edges, lost, .. } => {
             // Once the picks change, what is picked is what is wanted, also the same ones again.
@@ -1212,8 +1246,54 @@ pub(crate) fn rows(
         Surf::RefinedWeld | Surf::Unstitch | Surf::ReverseNormal => {}
         // Its rows ask the engine for the proposal: drawn by the dense dialog, which holds the app.
         Surf::Midsurface(_) => {}
+        // Its rows go by the picked face: drawn by the dense dialog too ([`untrim_rows`]).
+        Surf::Untrim { .. } => {}
     }
     enter
+}
+
+/// Untrim's rows. Full turn goes with Restore outer boundary, which it takes all the way round, on
+/// a face that turns round an axis, the only ones it changes. Turned on, it stays shown for any
+/// face, so it can be turned off. It is the last row, so that none moves when it comes or goes.
+pub(crate) fn untrim_rows(app: &SolveApp, host: &mut impl ToolBody, k: &mut Surf, inputs: &[SelInput]) -> bool {
+    let Surf::Untrim { holes, outer, in_place, full } = k else { return false };
+    let enter = render(host, [Field::choice("ut_holes", "Holes", holes, &UNTRIM_HOLES)]);
+    let offers_full = *outer && (*full || turns_round(&app.session, items(inputs, 0)));
+    let mut options = vec![Field::toggle("outer", "Restore outer boundary", outer), Field::toggle("in_place", "In place (surfaces)", in_place)];
+    if offers_full {
+        options.push(Field::toggle("full", "ui.untrim_outer_full", full).with_help(tr!("ui.untrim_outer_full_tip")));
+    }
+    enter | render(host, [Field::section("untrim_options", "Options", true, options)])
+}
+
+/// Whether a picked face is held as a cylinder, cone, sphere or torus: Untrim takes those all the
+/// way round. One held as a spline has no turn to complete, whatever its shape.
+fn turns_round(s: &solidcraft_engine::Session, picks: &[Sel]) -> bool {
+    use solidcraft_engine::kernel::{self, FaceLabel, FaceSurface};
+    let st = crate::open_meshing::session_world(s);
+    picks.iter().any(|pick| {
+        let Sel::Face { body, index, .. } = pick else { return false };
+        st.body(body).is_some_and(|b| {
+            kernel::face_label(&b.body, *index) != FaceLabel::Spline
+                && matches!(
+                    kernel::guard("untrim face surface", || Ok(kernel::face_surface(&b.body, *index))),
+                    Ok(Some(FaceSurface::Cylinder { .. } | FaceSurface::Cone { .. } | FaceSurface::Sphere { .. } | FaceSurface::Torus { .. }))
+                )
+        })
+    })
+}
+
+/// What the engine's warning of a Stitch that stays open holds, whatever the body is called.
+const STITCH_OPEN: &str = "` remains open (boundary edges: ";
+
+/// What the previewed Stitch warns of, and what to try where it stays open. Said below every row,
+/// so that none moves when it comes or goes.
+pub(crate) fn stitch_warning(app: &SolveApp, host: &mut impl ToolBody) {
+    let Some(warning) = app.preview.warning.as_deref() else { return };
+    render(host, [Field::warning("stitch_warning", &crate::i18n::tr_diagnostic(warning))]);
+    if warning.contains(STITCH_OPEN) {
+        render(host, [Field::hint("stitch_open_hint", tr!("ui.stitch_open_hint")).target("dialog:stitch_open_hint")]);
+    }
 }
 
 /// Split Face's inputs: the faces, the splitting tool and the direction.
@@ -1437,6 +1517,20 @@ fn body_and_edges(picks: &[Sel]) -> Result<(String, Vec<Value>), String> {
     }
     let edges = picks.iter().filter_map(|x| if let Sel::Edge { point, .. } = x { Some(pt(*point)) } else { None }).collect();
     Ok((body, edges))
+}
+
+/// Unstitch's parameters for picks with an edge among them: the edges to open, on one body, which
+/// may be picked beside them. Faces are taken out instead, never both.
+fn unstitch_edges(app: &SolveApp, picks: &[Sel]) -> Result<Value, String> {
+    if picks.iter().any(|x| matches!(x, Sel::Face { .. })) {
+        return Err(tr!(app, "ui.unstitch_faces_or_edges").to_string());
+    }
+    let edges: Vec<Sel> = picks.iter().filter(|x| matches!(x, Sel::Edge { .. })).cloned().collect();
+    let (body, points) = body_and_edges(&edges)?;
+    if picks.iter().any(|x| matches!(x, Sel::Body { name } if *name != body)) {
+        return Err("pick edges of one body".into());
+    }
+    Ok(json!({"body": body, "faces": [], "edges": points}))
 }
 
 /// The sketch, profiles and curves of a surface builder's picks (all in one sketch).
@@ -1737,7 +1831,7 @@ pub fn commands(app: &SolveApp, k: &Surf, inputs: &[SelInput], extra: &Map<Strin
             p["axis"] = match items(inputs, 1).first() {
                 Some(Sel::Axis { name, feature }) => json!(Sel::pick_key(name, *feature)),
                 Some(curve @ Sel::SketchCurve { .. }) => crate::dialogs::sketch_curve_axis(app, curve, profile_sketch)?,
-                Some(x) => crate::dialogs::axis_param(app, x)?,
+                Some(x) => crate::dialogs::followed_axis_param(app, x, crate::follow_model::on(app, extra))?,
                 None => axis.clone().ok_or("select an axis")?,
             };
             p["angle"] = json!(angle);
@@ -1751,7 +1845,7 @@ pub fn commands(app: &SolveApp, k: &Surf, inputs: &[SelInput], extra: &Map<Strin
             need(1, "the path")?;
             let mut p = sheet_picks(app, items(inputs, 0))?;
             // The path is a chain of a body's edges or the curves of a sketch (#2216).
-            if let Some((body, edges)) = crate::dialogs_sweep::edge_path(items(inputs, 1))? {
+            if let Some((body, edges)) = crate::dialogs_sweep::edge_path(&crate::dialogs::path_picks(&app.session, items(inputs, 1)))? {
                 p["path_body"] = json!(body);
                 p["path_edges"] = json!(edges);
             } else {
@@ -1761,7 +1855,7 @@ pub fn commands(app: &SolveApp, k: &Surf, inputs: &[SelInput], extra: &Map<Strin
                 );
                 p["path"] = json!(path);
             }
-            crate::dialogs_sweep::params(app, opts, items(inputs, 2).first(), &[items(inputs, 3), items(inputs, 4)], &mut p)?;
+            crate::dialogs_sweep::params(app, opts, items(inputs, 2).first(), extra, &[items(inputs, 3), items(inputs, 4)], &mut p)?;
             ("surface.sweep", p)
         }
         Surf::Loft { rail_fit, rail_type, continuity, keep_between, stored } => {
@@ -1946,7 +2040,7 @@ pub fn commands(app: &SolveApp, k: &Surf, inputs: &[SelInput], extra: &Map<Strin
             }
             ("surface.patch", p)
         }
-        Surf::Offset { chain, .. } => {
+        Surf::Offset { chain, tolerance, .. } => {
             need(0, "the faces to offset")?;
             let (body, faces) = body_and_faces(items(inputs, 0))?;
             if faces.is_empty() {
@@ -1956,6 +2050,7 @@ pub fn commands(app: &SolveApp, k: &Surf, inputs: &[SelInput], extra: &Map<Strin
             if *chain {
                 p["chain"] = json!(true);
             }
+            put(&mut p, &[("tolerance", tolerance)]);
             ("surface.offset", p)
         }
         Surf::Ruled { distance, mode, angle, flip, round } => {
@@ -1973,13 +2068,13 @@ pub fn commands(app: &SolveApp, k: &Surf, inputs: &[SelInput], extra: &Map<Strin
                 p["face"] = pt(*point);
             }
             // A picked direction, else the one the feature was made with (Edit Feature).
-            let kept = extra.get("direction").and_then(|v| serde_json::from_value::<[f64; 3]>(v.clone()).ok()).map(|a| Vec3::new(a[0], a[1], a[2]));
-            let dir = match items(inputs, 2).first() {
-                Some(x) => Some(crate::dialogs::picked_axis(app, x).ok_or("the direction must be an axis, a sketch line or a straight edge")?.1),
-                None => kept,
-            };
+            let (picked, kept) = (items(inputs, 2).first(), extra.get("direction").and_then(crate::dialogs::vec3_of));
+            let dir = crate::dialogs::input_direction(app, picked, kept, extra, 0);
+            if picked.is_some() && dir.is_none() {
+                return Err("the direction must be an axis, a sketch line or a straight edge".into());
+            }
             match (mode, dir) {
-                ("angle" | "direction", Some(d)) => p["direction"] = pt(d),
+                ("angle" | "direction", Some(d)) => crate::dialogs::put_direction(&mut p, "direction", d),
                 ("direction", None) => return Err("select a direction (an axis, a sketch line or a straight edge) first".into()),
                 _ => {}
             }
@@ -2041,13 +2136,16 @@ pub fn commands(app: &SolveApp, k: &Surf, inputs: &[SelInput], extra: &Map<Strin
             put(&mut p, &[("scale", scale), ("tolerance", tolerance)]);
             ("surface.morph", p)
         }
+        Surf::Unstitch if items(inputs, 0).iter().any(|x| matches!(x, Sel::Edge { .. })) => {
+            ("surface.unstitch", unstitch_edges(app, items(inputs, 0))?)
+        }
         Surf::Unstitch | Surf::ReverseNormal => {
             need(0, "a body or some of its faces")?;
             let (body, faces) = body_and_faces(items(inputs, 0))?;
             let cmd = if matches!(k, Surf::Unstitch) { "surface.unstitch" } else { "surface.reverse_normal" };
             let mut p = json!({"body": body, "faces": faces});
-            // Edges an Unstitch opens, kept from the feature (Edit Feature): on the body they were
-            // picked on, while no faces are picked instead.
+            // Edges an Unstitch opens that the box could not show, kept from the feature (Edit
+            // Feature): on the body they were picked on, while no faces are picked instead.
             if let (Surf::Unstitch, Some(edges)) = (k, extra.get("edges"))
                 && p["faces"].as_array().is_none_or(Vec::is_empty)
                 && extra.get("edges_body") == Some(&p["body"])
@@ -2056,7 +2154,7 @@ pub fn commands(app: &SolveApp, k: &Surf, inputs: &[SelInput], extra: &Map<Strin
             }
             (cmd, p)
         }
-        Surf::Stitch { tolerance } => {
+        Surf::Stitch { tolerance, .. } => {
             need(0, "the surfaces to stitch")?;
             let mut p = json!({});
             crate::dialogs::put_bodies_and_features(&mut p, items(inputs, 0), "bodies", "body_features", None);
@@ -2249,12 +2347,11 @@ pub fn commands(app: &SolveApp, k: &Surf, inputs: &[SelInput], extra: &Map<Strin
                 need(SPLIT_TOOL, "the splitting tool")?;
             }
             // The direction picked, else the saved one while it is kept (Edit Feature).
-            let along = match items(inputs, SPLIT_DIRECTION).first() {
-                // `picked_axis`: a part's origin axis picked by its Browser row while its Origin
-                // folder is off is an axis too (#29270).
-                Some(x) => Some(crate::dialogs::picked_axis(app, x).ok_or_else(|| app.tr("ui.split_face_direction_pick").to_string())?.1),
-                None => direction.filter(|_| *keep_direction),
-            };
+            let picked = items(inputs, SPLIT_DIRECTION).first();
+            let along = crate::dialogs::input_direction(app, picked, direction.filter(|_| *keep_direction), extra, 0);
+            if picked.is_some() && along.is_none() {
+                return Err(app.tr("ui.split_face_direction_pick").to_string());
+            }
             // A sketch: its curves divide the faces (#17555), or the 3D curves picked (#22414).
             match tool_sketch(app, picks) {
                 Some(sketch) => {
@@ -2285,7 +2382,7 @@ pub fn commands(app: &SolveApp, k: &Surf, inputs: &[SelInput], extra: &Map<Strin
                         }
                     }
                     if let Some(d) = along {
-                        p["direction"] = pt(d);
+                        crate::dialogs::put_direction(&mut p, "direction", d);
                     }
                 }
                 None => {
@@ -2336,10 +2433,20 @@ pub fn commands(app: &SolveApp, k: &Surf, inputs: &[SelInput], extra: &Map<Strin
             !(cmd == "surface.ruled" && k.as_str() == "direction")
                 && k.as_str() != crate::dialogs_new_component::NAME
                 && k.as_str() != KEPT_TOOL
+                && k.as_str() != crate::dialogs::FOLLOWED_DIRECTIONS
+                && k.as_str() != crate::follow_model::FOLLOWS
                 && !TRIM_SAVED_KEEPS.contains(&k.as_str())
                 && !replaced(k)
         }) {
             m.entry(k.clone()).or_insert_with(|| v.clone());
+        }
+        // Hidden for one face alone, Corners and the tolerance neither stop it nor change what the
+        // feature has saved: a redefine that names neither keeps them.
+        if let Surf::Offset { chain, .. } = k
+            && !offset_joins(*chain, inputs)
+        {
+            m.remove("corners");
+            m.remove("tolerance");
         }
     }
     if matches!(k, Surf::SplitFace { .. }) {
@@ -2497,13 +2604,15 @@ pub fn for_feature(app: &SolveApp, kind: &FeatureKind, frame: &Mat, face_names: 
             path_body,
             path_edges,
             orientation,
+            orientation_ref,
             twist,
             scale,
             rails,
             rail_fit,
             ..
         } => {
-            let (opts, direction) = crate::dialogs_sweep::SweepOpts::of(orientation, twist, scale, *rail_fit, frame);
+            let (mut opts, mut direction) = crate::dialogs_sweep::SweepOpts::of(orientation, twist, scale, *rail_fit, frame);
+            opts.follow(s, frame, orientation, orientation_ref, &mut direction, &mut kept);
             let mut sweep_rails = crate::dialogs_sweep::rail_sels(rails, s.active_sketch).into_iter();
             (
                 Surf::Sweep(opts),
@@ -2751,11 +2860,15 @@ pub fn for_feature(app: &SolveApp, kind: &FeatureKind, frame: &Mat, face_names: 
             }
             return Some((Kind::Surface(k), ins, extra));
         }
-        FeatureKind::SurfaceOffset { faces, body, .. } => {
+        FeatureKind::SurfaceOffset { faces, body, tolerance, .. } => {
+            // The box emptied goes back to the default: named, or the edit keeps the saved value.
+            if tolerance.is_some() {
+                kept.insert("tolerance".into(), Value::Null);
+            }
             let on = body.as_ref().map(|b| b.as_ref());
             (Surf::simple_restore(kind)?, vec![faces.iter().filter_map(|p| crate::dialogs::saved_face_sel(s, on, p.0)).collect()])
         }
-        FeatureKind::SurfaceRuled { body, edges, distance, mode, angle, direction, flip, corners, face, picks_on_bodies, .. } => {
+        FeatureKind::SurfaceRuled { body, edges, distance, mode, angle, direction, direction_ref, flip, corners, face, picks_on_bodies, .. } => {
             let k = Surf::Ruled {
                 distance: distance.to_string(),
                 mode: match mode {
@@ -2778,8 +2891,22 @@ pub fn for_feature(app: &SolveApp, kind: &FeatureKind, frame: &Mat, face_names: 
             }
             let mut extra = Map::new();
             // Stored in the feature's component, as a kept point is; the command takes it as shown.
-            if let Some(d) = direction {
-                extra.insert("direction".into(), pt(solidcraft_engine::doc::apply_vector(frame, d.0)));
+            match (direction, direction_ref) {
+                // One that follows a line of the model shows that line.
+                (Some(d), Some(line)) => {
+                    let followed = crate::dialogs::followed_direction(s, frame, d.0, line);
+                    crate::dialogs::keep_followed_direction(&mut extra, 0, &followed);
+                    match (followed.pick, ins.get_mut(2)) {
+                        (Some(pick), Some(inp)) => inp.items = vec![pick],
+                        _ => {
+                            extra.insert("direction".into(), pt(followed.dir));
+                        }
+                    }
+                }
+                (Some(d), None) => {
+                    extra.insert("direction".into(), pt(solidcraft_engine::doc::apply_vector(frame, d.0)));
+                }
+                (None, _) => {}
             }
             return Some((Kind::Surface(k), ins, extra));
         }
@@ -2833,14 +2960,17 @@ pub fn for_feature(app: &SolveApp, kind: &FeatureKind, frame: &Mat, face_names: 
             } else {
                 faces.iter().map(|p| crate::dialogs::face_sel_on(s, Some(body.as_ref()), p.0)).collect::<Option<Vec<_>>>()?
             };
-            let base_sel = match base_face {
-                Some(p) => vec![crate::dialogs::face_sel_on(s, Some(base.as_ref()), p.0)?],
-                None => vec![Sel::Body { name: base.to_string() }],
+            // Each reference face as the feature finds it, by the name saved after those of `faces`
+            // (#38548). One that is gone leaves its input empty, to be picked again.
+            let reference = |body: &str, face: Option<&Position>, slot: usize| -> Option<Vec<Sel>> {
+                let Some(p) = face else { return Some(vec![Sel::Body { name: body.to_string() }]) };
+                match face_names.get(slot).filter(|name| !name.is_empty()) {
+                    Some(name) => Some(crate::dialogs::tool_face_refill(s, body, name, p.0, None).into_iter().collect()),
+                    None => Some(vec![crate::dialogs::face_sel_on(s, Some(body), p.0)?]),
+                }
             };
-            let control_sel = match control_face {
-                Some(p) => vec![crate::dialogs::face_sel_on(s, Some(control.as_ref()), p.0)?],
-                None => vec![Sel::Body { name: control.to_string() }],
-            };
+            let base_sel = reference(base.as_ref(), base_face.as_ref(), faces.len())?;
+            let control_sel = reference(control.as_ref(), control_face.as_ref(), faces.len() + usize::from(base_face.is_some()))?;
             let k = Surf::simple_restore(kind)?;
             let mut ins = inputs(&k);
             for (inp, items) in ins.iter_mut().zip([source, base_sel, control_sel]) {
@@ -2854,17 +2984,25 @@ pub fn for_feature(app: &SolveApp, kind: &FeatureKind, frame: &Mat, face_names: 
             return Some((Kind::Surface(k), ins, extra));
         }
         FeatureKind::Unstitch { body, faces, .. } | FeatureKind::ReverseNormal { body, faces } => {
-            // Edges an Unstitch opens have no box: they are kept where they are shown on their
-            // body (kept in its frame, as its faces are) and sent back unchanged while the body
-            // stays the one picked and no faces are picked in their place.
+            // Edges an Unstitch opens come back in the box, where they are shown on their body
+            // (kept in its frame, as its faces are). When one of them is not there to pick any more,
+            // the body stands in the box and they are sent back unchanged while it stays the one
+            // picked and no faces are picked in their place.
+            let mut opened = None;
             if let FeatureKind::Unstitch { edges, .. } = kind
                 && !edges.is_empty()
             {
                 let on_body = body_frame(s, body.as_ref(), frame);
-                kept.insert("edges".into(), edges.iter().map(|p| pt(solidcraft_engine::doc::apply_point(&on_body, p.0))).collect());
-                kept.insert("edges_body".into(), json!(body.to_string()));
+                let places: Vec<Vec3> = edges.iter().map(|p| solidcraft_engine::doc::apply_point(&on_body, p.0)).collect();
+                opened = places.iter().map(|p| crate::dialogs::edge_sel_shown_on(s, body.as_ref(), *p)).collect::<Option<Vec<Sel>>>();
+                if opened.is_none() {
+                    kept.insert("edges".into(), places.into_iter().map(pt).collect());
+                    kept.insert("edges_body".into(), json!(body.to_string()));
+                }
             }
-            let sels: Vec<Sel> = if faces.is_empty() {
+            let sels: Vec<Sel> = if let Some(edges) = opened {
+                edges
+            } else if faces.is_empty() {
                 vec![Sel::Body { name: body.to_string() }]
             } else {
                 faces.iter().filter_map(|p| crate::dialogs::saved_face_sel(s, Some(body.as_ref()), p.0)).collect()
@@ -3092,7 +3230,7 @@ pub fn for_feature(app: &SolveApp, kind: &FeatureKind, frame: &Mat, face_names: 
                 vec![crate::dialogs::saved_face_sel(s, Some(face.body.as_ref()), face.point.0).into_iter().collect(), picked],
             )
         }
-        FeatureKind::SplitFace { faces, body, face_bodies, plane, tool, sketch, loops, wires, direction, .. } => {
+        FeatureKind::SplitFace { faces, body, face_bodies, plane, tool, sketch, loops, wires, direction, direction_ref, .. } => {
             // The splitting tool: a plane, a face, the sketch whose curves divide the face
             // (#17555), or the sketch's 3D curves that do, each picked (#22414). A sketch that is
             // gone keeps its place in the kept values, as before.
@@ -3154,8 +3292,15 @@ pub fn for_feature(app: &SolveApp, kind: &FeatureKind, frame: &Mat, face_names: 
             let world = direction.map(|d| solidcraft_engine::doc::apply_vector(frame, d.0));
             let axis = world.and_then(|d| [("X", Vec3::X), ("Y", Vec3::Y), ("Z", Vec3::Z)].into_iter().find(|(_, a)| *a == d));
             let saved = world.filter(|_| axis.is_none());
+            // One that follows a line of the model shows that line.
+            let followed = direction.zip(direction_ref.as_ref()).map(|(d, line)| crate::dialogs::followed_direction(s, frame, d.0, line));
+            if let Some(followed) = &followed {
+                crate::dialogs::keep_followed_direction(&mut kept, 0, followed);
+            }
+            let saved = followed.as_ref().map_or(saved, |followed| followed.pick.is_none().then_some(followed.dir));
             let k = Surf::SplitFace { direction: saved, keep_direction: saved.is_some() };
-            let along: Vec<Sel> = axis.map(|(name, _)| Sel::Axis { name: name.into(), feature: None }).into_iter().collect();
+            let axis = axis.map(|(name, _)| Sel::Axis { name: name.into(), feature: None });
+            let along: Vec<Sel> = followed.map_or(axis, |followed| followed.pick).into_iter().collect();
             let face_items = if face_bodies.is_empty() {
                 let on = body.as_ref().map(|b| b.as_ref());
                 faces.iter().filter_map(|p| crate::dialogs::saved_face_sel(s, on, p.0)).collect()

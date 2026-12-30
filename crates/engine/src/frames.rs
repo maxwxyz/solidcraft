@@ -1235,6 +1235,31 @@ impl Mapper<'_> {
         Some(Value::Object(m))
     }
 
+    /// A face picked as a draft's plane (#39321). It stays as it was picked where the drafted body
+    /// stands in the active component's frame. The draft of a body placed otherwise keeps its plane
+    /// in that body's frame, where no attachment is found: it gets the plane the face has now.
+    fn draft_face(&mut self, cmd: &str, v: &Value, body: Option<&str>) -> Option<Value> {
+        let frame = self.limit_frame(body)?;
+        let alike = |a: &Mat, b: &Mat| a.iter().flatten().zip(b.iter().flatten()).all(|(x, y)| (x - y).abs() <= 1e-9);
+        if alike(&frame, &self.f.active) {
+            return None;
+        }
+        let plane = match crate::cmd::picked_face_plane(self.s, v, cmd) {
+            Ok(plane) => plane,
+            Err(why) => {
+                refuse(why.to_string());
+                return None;
+            }
+        };
+        let to_world = |d| pt(apply_vector(&self.f.active, d));
+        let shown = serde_json::json!({
+            "origin": pt(apply_point(&self.f.active, plane.origin)),
+            "x_dir": to_world(plane.x),
+            "y_dir": to_world(plane.y),
+        });
+        Some(self.limit(&shown, body).unwrap_or(shown))
+    }
+
     /// [`K::UpTo`]: what a surface extension runs up to.
     fn up_to(&mut self, v: &Value, body: Option<&str>) -> Option<Value> {
         let o = match v {
@@ -2040,7 +2065,7 @@ fn has_body_features_map(obj: &Map<String, Value>) -> bool {
 /// The first explicit or feature-resolved live body name in a `solid.move` or `solid.scale` call,
 /// used to pick the component frame that world vectors/origins map into.
 fn first_moved_body(s: &Session, input: Option<&solidcraft_doc::ModelState>, obj: &Map<String, Value>) -> Option<String> {
-    if let Some(first) = obj.get("bodies").and_then(Value::as_array).and_then(|a| a.first()).and_then(Value::as_str) {
+    if let Some(first) = crate::params::name_entries(obj.get("bodies")).first().and_then(Value::as_str) {
         return Some(first.to_string());
     }
     let items: Vec<&Value> = match obj.get("body_features") {
@@ -2136,7 +2161,7 @@ fn edited_copy_frames<'a>(s: &'a Session, params: &Value) -> Option<&'a [Mat]> {
     let feature = s.doc.find_feature(&key)?;
     let solidcraft_doc::FeatureKind::Move { bodies, copy_frames, copy: true, .. } = &feature.kind else { return None };
     let inner = params.get("params")?;
-    let names = inner.get("bodies")?.as_array()?;
+    let names = crate::params::name_entries(inner.get("bodies"));
     (inner.get("copy").and_then(Value::as_bool) == Some(true)
         && names.len() == bodies.len()
         && names.iter().zip(bodies).all(|(name, body)| name.as_str() == Some(&**body)))
@@ -2590,8 +2615,8 @@ fn map_local_with_input(
     if id == "solid.move" && obj.get("copy").and_then(Value::as_bool) == Some(true) {
         let copies = match saved_copies {
             Some(copies) => Some(copies.to_vec()),
-            None => match obj.get("bodies").and_then(Value::as_array) {
-                Some(bodies) if !bodies.is_empty() => {
+            None => match crate::params::name_entries(obj.get("bodies")) {
+                bodies if !bodies.is_empty() => {
                     let inverse = mat_inverse(&m.f.active)?;
                     Some(
                         bodies
@@ -2619,6 +2644,14 @@ fn map_local_with_input(
             let Some(v) = obj.get(*k) else { continue };
             // Exact face capture retains world coordinates and occurrence identity (#27739).
             if id == "canvas.insert" && *k == "plane" && v.get("face").is_some() {
+                continue;
+            }
+            // A draft follows the face picked as its plane, which its command captures exactly.
+            if matches!(id, "solid.draft" | "solid.parting_draft") && matches!(*k, "neutral" | "plane") && v.get("face").is_some() {
+                if let Some(plane) = m.draft_face(id, v, body.as_deref()) {
+                    m.changed = true;
+                    out.insert((*k).into(), plane);
+                }
                 continue;
             }
             // A saved reference to scale about (an object with `type`, as Edit Feature gives it
