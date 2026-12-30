@@ -139,7 +139,7 @@ pub(super) fn link_of(doc: &Document, import: u64) -> Option<(u64, &DesignLink)>
 
 /// The component of this design that the component of `pattern`, one of the design `link` of component `top`
 /// has, is kept as.
-fn component_here(top: u64, link: &DesignLink, pattern: &LinkedPattern) -> Option<u64> {
+pub(super) fn component_here(top: u64, link: &DesignLink, pattern: &LinkedPattern) -> Option<u64> {
     match &link.tree {
         Some(tree) if pattern.component != 0 => tree.components.get(&pattern.component).copied(),
         _ => Some(top),
@@ -366,14 +366,14 @@ fn read(doc: &Document, vals: &BTreeMap<String, Value>, st: &ModelState, f: &Fea
     if f.suppressed || doc.feature_index(f.id).zip(doc.marker).is_some_and(|(at, marker)| at >= marker) {
         return Err(refused(format!("`{}`, the pattern the holes are made by, is suppressed or rolled back", f.name)));
     }
-    let (motion, component) = carried(doc, st, f)?;
-    pattern.component = component;
-    pattern.frame = motion.unwrap_or(crate::IDENTITY);
+    let carried = carried(doc, st, f)?;
+    pattern.component = carried.component;
+    pattern.frame = carried.places.unwrap_or(crate::IDENTITY);
     // Every opening has the copies of the pattern but those left out of it alone: they are kept once.
     let mut all: Vec<(PatternAddress, Mat)> = Vec::new();
     let mut known = BTreeSet::new();
     let mut found = Vec::new();
-    for opening in openings(doc, vals, st, f)? {
+    for opening in openings(doc, vals, st, f, None)? {
         let has = instances(doc, vals, st, f, FeatureId(opening.source), &opening.key)?;
         for (address, m) in &has {
             if known.insert(address.clone()) {
