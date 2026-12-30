@@ -1,9 +1,9 @@
 # Stand
 
-**37693 (PR 44292, Tasche hinter einer Blindbohrung): in Arbeit, noch nicht geprüft.**
+**37693 (PR 44292, Tasche hinter einer Blindbohrung): in Arbeit.**
 
 - Eigener Stand ab `0adce69b7f`, lokal `r44292`. Gepusht wird nur auf den Sitzungszweig `claude/charming-meitner-h28kun`.
-- Geschrieben: `far: {type: recess, diameter, wall}` in Modell, Auswertung, Befehl, Schema, Hole-Fenster, Voreinstellungen, Handbuch und Tests. Der erste Bau läuft noch.
+- Geschrieben: `far: {type: recess, diameter, wall}` in Modell, Auswertung, Befehl, Schema, Hole-Fenster, Voreinstellungen, Handbuch und Tests. Baut. Das Beispiel ergibt 4523,540 mm³ bei 12 mm und 5223,009 mm³ bei 14 mm. Läufe und Bilder folgen.
 
 **37694: Bild neu aufgenommen.** `pr-text/bilder/37694-window-1280x720.png` zeigt das Fenster ohne die beiden Dialoge.
 
