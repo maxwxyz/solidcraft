@@ -195,7 +195,8 @@ fn remove_if_unused(trial: &mut Session, component: u64) -> Result<()> {
     let placed = |o: u64| placements.contains(&o);
     let referred = doc.assembly.origins.iter().any(|o| o.origin.occurrences().any(placed))
         || doc.assembly.published.iter().any(|r| {
-            r.component == component || matches!(r.source, solidcraft_doc::joints::published::PublishedSource::Placement { occurrence, .. } if placed(occurrence))
+            r.component == component
+                || matches!(r.source, solidcraft_doc::joints::published::PublishedSource::Placement { occurrence, .. } if placed(occurrence))
         })
         || doc.assembly.contact_sets.iter().any(|set| set.occurrences.iter().any(|o| placed(*o)))
         || doc.assembly.exploded.iter().any(|view| view.moves.iter().any(|(o, _)| placed(*o)));

@@ -614,7 +614,26 @@ fn check_published_origin(m: &Map<String, Value>) -> Result<(), String> {
     if let Some(occ) = m.get("occurrence").filter(|o| !o.is_null()) {
         OccurrenceKey::read(occ)?;
     }
-    let others = ["face", "circle", "edge", "point", "slot_faces", "sketch", "curve", "plane", "axis", "frame", "faces", "snap", "z", "x", "end", "on", "corner", "body"];
+    let others = [
+        "face",
+        "circle",
+        "edge",
+        "point",
+        "slot_faces",
+        "sketch",
+        "curve",
+        "plane",
+        "axis",
+        "frame",
+        "faces",
+        "snap",
+        "z",
+        "x",
+        "end",
+        "on",
+        "corner",
+        "body",
+    ];
     match others.into_iter().find(|k| m.get(*k).is_some_and(|v| !v.is_null())) {
         Some(k) => Err(format!("a published reference takes `occurrence` or `path` only, not `{k}`")),
         None => Ok(()),

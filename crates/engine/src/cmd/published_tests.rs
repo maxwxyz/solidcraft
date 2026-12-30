@@ -455,7 +455,7 @@ fn driving_a_joint_inside_the_cartridge_carries_what_is_joined_to_its_output() {
     a["frame"] = json!({"origin": [0, 0, 50], "z": [1, 0, 0], "x": [0, 0, 1]});
     b["frame"] = a["frame"].clone();
     run(&mut m.s, "occurrence.ground", json!({"occurrence": m.first, "grounded": true}));
-    run(&mut m.s, "joint.create", json!({"name": "Slide", "type": "slider", "a": a, "b": b}));
+    run(&mut m.s, "joint.create", json!({"name": "Slide", "type": "slider", "a": a, "b": b, "flip": true}));
     stands_on_the_second_bearing(&m);
     run(&mut m.s, "joint.drive", json!({"joint": "Slide", "value": 25}));
     stands(&m, [105.0, -10.0, 70.0], [0.0, -1.0, 0.0], [0.0, 0.0, 1.0]);

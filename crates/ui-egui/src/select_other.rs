@@ -99,9 +99,12 @@ impl Category {
             Sel::Edge { .. } | Sel::CutEdge { .. } => Category::Edges,
             Sel::Vertex { .. } | Sel::CutVertex { .. } | Sel::PointCloudPoint { .. } => Category::Vertices,
             Sel::Body { .. } | Sel::Occurrence { .. } => Category::Bodies,
-            Sel::Plane { .. } | Sel::Axis { .. } | Sel::ConstructionPoint { .. } | Sel::Drawing { .. } | Sel::JointOrigin { .. } | Sel::Published { .. } => {
-                Category::Construction
-            }
+            Sel::Plane { .. }
+            | Sel::Axis { .. }
+            | Sel::ConstructionPoint { .. }
+            | Sel::Drawing { .. }
+            | Sel::JointOrigin { .. }
+            | Sel::Published { .. } => Category::Construction,
         }
     }
 
@@ -679,7 +682,12 @@ fn rank(s: &Sel, sketching: bool) -> (u8, u8) {
         Sel::SketchPoint { .. } | Sel::SketchMidpoint { .. } | Sel::ExternalSketchPoint { .. } | Sel::PlacedSketchPoint { .. } => 0,
         Sel::SketchCurve { .. } | Sel::ExternalSketchCurve { .. } => 1,
         Sel::SketchConstraint { .. } => 2,
-        Sel::Vertex { .. } | Sel::CutVertex { .. } | Sel::ConstructionPoint { .. } | Sel::PointCloudPoint { .. } | Sel::JointOrigin { .. } | Sel::Published { .. } => 3,
+        Sel::Vertex { .. }
+        | Sel::CutVertex { .. }
+        | Sel::ConstructionPoint { .. }
+        | Sel::PointCloudPoint { .. }
+        | Sel::JointOrigin { .. }
+        | Sel::Published { .. } => 3,
         Sel::Edge { .. } | Sel::CutEdge { .. } => 4,
         Sel::Face { .. } | Sel::CutFace { .. } | Sel::Feature { .. } => 5,
         Sel::Body { .. } | Sel::Occurrence { .. } => 6,

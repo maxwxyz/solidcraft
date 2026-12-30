@@ -151,7 +151,13 @@ fn choices(s: &Session) -> Vec<(Vec<u64>, u64)> {
 
 /// The Published reference row of the Joint and Constrain dialogs, for the active one of their
 /// first inputs `sides`: choosing an item picks it there. Nothing when the design publishes none.
-pub(crate) fn picker(app: &SolveApp, host: &mut impl crate::dialogs::tool_body::ToolBody, inputs: &mut [SelInput], active: &mut usize, sides: &[usize]) {
+pub(crate) fn picker(
+    app: &SolveApp,
+    host: &mut impl crate::dialogs::tool_body::ToolBody,
+    inputs: &mut [SelInput],
+    active: &mut usize,
+    sides: &[usize],
+) {
     let choices = choices(&app.session);
     if choices.is_empty() {
         return;
