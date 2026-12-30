@@ -46,8 +46,7 @@ impl Component<'_, '_> {
 
     /// Ask for the work of `evaluations` of the residuals, counted as LM's is.
     fn charge(&mut self, evaluations: usize) -> Result<(), Stopped> {
-        let work = residual_work(self.lay, self.blocks).saturating_mul(evaluations);
-        if (self.spend)(work) && !cancelled() { Ok(()) } else { Err(Stopped) }
+        self.work(residual_work(self.lay, self.blocks).saturating_mul(evaluations))
     }
 }
 
@@ -64,6 +63,10 @@ impl Equations for Component<'_, '_> {
         self.go_to(pose);
         let j = local_system(self.sk, self.lay, self.blocks, &mut self.x, self.col, n).1;
         Ok(j.data.chunks(n.max(1)).map(<[f64]>::to_vec).collect())
+    }
+
+    fn work(&mut self, multiplications: usize) -> Result<(), Stopped> {
+        if (self.spend)(multiplications) && !cancelled() { Ok(()) } else { Err(Stopped) }
     }
 }
 
@@ -91,4 +94,51 @@ pub(super) fn settle(
         }
     }
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{build_blocks, columns, initial_x, layout, points_on_curves};
+    use super::*;
+    use crate::{ConstraintKind, Hold, model::Vec2};
+
+    /// The dense arithmetic is asked for with the evaluations, before it is done: a drag frame that
+    /// can't pay for it leaves the points where they are.
+    #[test]
+    fn settling_asks_for_its_arithmetic_before_it_does_it() {
+        // Ten links of 5 mm between points 50 mm apart: 18 unknowns and 10 equations.
+        let mut sk = Sketch::new();
+        let ids: Vec<usize> = (0..=10)
+            .map(|k| sk.add_point(Vec2::new(f64::from(k) * 5.0, 2e-5 * cad_geom::det::sin(f64::from(k % 10) * 1.7)), None).unwrap())
+            .collect();
+        for k in [0, 10] {
+            sk.points[ids[k]].fixed = true;
+        }
+        for pair in ids.windows(2) {
+            sk.add_constraint(ConstraintKind::Distance { p: pair[0], q: pair[1], value: 5.0 }, None).unwrap();
+        }
+        let lay = layout(&sk, &Hold::default());
+        let (blocks, _) = build_blocks(&sk, &lay, &points_on_curves(&sk));
+        let vars: Vec<usize> = (0..lay.n).collect();
+        assert_eq!((vars.len(), blocks.len()), (18, 10));
+        let mut col = vec![usize::MAX; lay.n];
+        columns(&mut col, &vars, &vars);
+        let start = initial_x(&sk, &lay);
+
+        let settle_with = |spend: &mut dyn FnMut(usize) -> bool| {
+            let mut x = start.clone();
+            (settle(&sk, &lay, &blocks, &vars, &mut x, &col, spend), x)
+        };
+        let mut asked = Vec::new();
+        let (moved, x) = settle_with(&mut |work| {
+            asked.push(work);
+            true
+        });
+        assert!(moved && x.chunks(2).all(|p| p[1].abs() < 1e-11), "{x:?}");
+        // Taking the gradients apart: each twice by the ones before it.
+        let taken_apart = 2 * (2 * 18 + 10) * (0..10).sum::<usize>();
+        assert!(asked.contains(&taken_apart), "{asked:?}");
+        let (moved, x) = settle_with(&mut |work| work != taken_apart);
+        assert!(!moved && x == start);
+    }
 }

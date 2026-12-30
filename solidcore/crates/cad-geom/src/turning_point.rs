@@ -88,6 +88,14 @@ pub trait Equations {
     /// # Errors
     /// [`Stopped`] ends [`settle`]'s work.
     fn gradients(&mut self, x: &[f64]) -> Result<Vec<Vec<f64>>, Stopped>;
+    /// Told before [`settle`] does arithmetic of its own, how many multiplications it takes, for a
+    /// caller that has only so much time.
+    ///
+    /// # Errors
+    /// [`Stopped`] ends [`settle`]'s work.
+    fn work(&mut self, _multiplications: usize) -> Result<(), Stopped> {
+        Ok(())
+    }
 }
 
 /// What an equation leaves at a pose once the independent ones it depends on are met.
@@ -131,7 +139,7 @@ impl Slack {
                 add(&mut turned, row, weight / (2.0 * by));
             }
         }
-        Ok(split.free_part(turned))
+        split.free_part(eq, turned)
     }
 }
 
@@ -143,8 +151,12 @@ struct Split {
 }
 
 impl Split {
-    fn of(gradients: Vec<Vec<f64>>) -> Self {
+    fn of<E: Equations + ?Sized>(eq: &mut E, gradients: Vec<Vec<f64>>) -> Result<Self, Stopped> {
         let count = gradients.len();
+        let n = gradients.first().map_or(0, Vec::len);
+        // Each row is taken apart twice by as many vectors as there are independent rows before it.
+        let taken: usize = (0..count).map(|row| row.min(n)).sum();
+        eq.work(taken.saturating_mul(2 * (2 * n + count)))?;
         let mut split = Split {
             basis: Vec::new(),
             slacks: Vec::new(),
@@ -176,18 +188,23 @@ impl Split {
                 split.slacks.push(Slack { row, weights });
             }
         }
-        split
+        Ok(split)
     }
 
     /// `v` without its part along the independent gradients: a way that keeps those equations.
-    fn free_part(&self, mut v: Vec<f64>) -> Vec<f64> {
+    fn free_part<E: Equations + ?Sized>(
+        &self,
+        eq: &mut E,
+        mut v: Vec<f64>,
+    ) -> Result<Vec<f64>, Stopped> {
+        eq.work(self.basis.len().saturating_mul(4 * v.len()))?;
         for _ in 0..2 {
             for (dir, _) in &self.basis {
                 let along = dot(dir, &v);
                 add(&mut v, dir, -along);
             }
         }
-        v
+        Ok(v)
     }
 
     /// The shortest step that meets the independent equations, missed by `residuals`.
@@ -288,7 +305,7 @@ fn bends<E: Equations + ?Sized>(
         let mut way = if let Some(way) = next.take() {
             way
         } else {
-            let Some(any) = unit(split.free_part(scattered(x.len()))) else {
+            let Some(any) = unit(split.free_part(eq, scattered(x.len()))?) else {
                 break;
             };
             let Some((_, reach)) = slack.along(eq, x, &any).curvature(here, size)? else {
@@ -303,7 +320,7 @@ fn bends<E: Equations + ?Sized>(
                 add(&mut way, &bend.dir, -share);
             }
         }
-        let way = split.free_part(way);
+        let way = split.free_part(eq, way)?;
         let mut found = None;
         if dot(&way, &way).sqrt() > SPENT * len
             && let Some(dir) = unit(way)
@@ -341,10 +358,12 @@ fn bends<E: Equations + ?Sized>(
 /// the equations that depend on others turns. `x` is a pose an iteration ended at, with every
 /// residual near `tol`.
 ///
-/// `None` where there is no such solution: the equations are independent there, or have others
-/// beside it, the solution would be farther away than what `x` misses the equations by explains,
-/// or it would miss them by more than `x` does. Equations out of reach by less than `tol` are
-/// taken as met at the end of their reach.
+/// Equations out of reach by less than `tol` are taken as met at the end of their reach. Where
+/// they reach a hair farther they have a solution on either side of the turning point: it is the
+/// one on the side of `x`.
+///
+/// `None` where there is no such solution: the equations are independent there, bend up one way
+/// and down another, or `x` meets them already, or would be missed by more.
 #[must_use]
 pub fn settle<E: Equations + ?Sized>(eq: &mut E, x: &[f64], tol: f64) -> Option<Vec<f64>> {
     settled(eq, x, tol).ok().flatten()
@@ -374,7 +393,8 @@ fn settled<E: Equations + ?Sized>(
     let mut beyond = false;
     for round in 0..ROUNDS {
         let residuals = eq.residuals(&at)?;
-        let split = Split::of(eq.gradients(&at)?);
+        let gradients = eq.gradients(&at)?;
+        let split = Split::of(eq, gradients)?;
         if round == 0 {
             for slack in &split.slacks {
                 let here = dot(&slack.weights, &residuals);
@@ -387,39 +407,53 @@ fn settled<E: Equations + ?Sized>(
                 }
             }
         }
-        let mut step = split.step(&residuals, at.len());
         beyond = false;
-        let mut kept = Vec::new();
-        for (row, found) in std::mem::take(&mut turning) {
-            let Some(slack) = split.slacks.iter().find(|s| s.row == row) else {
-                continue;
+        // What the way to the turning points has to do: take each slope away. Slacks may share
+        // their directions, so they are met together and not one after the other.
+        let (mut turned, mut slopes) = (Vec::new(), Vec::new());
+        for (row, found) in &turning {
+            let Some(slack) = split.slacks.iter().find(|s| s.row == *row) else {
+                return Ok(None);
             };
             let here = dot(&slack.weights, &residuals);
-            let mut way = vec![0.0; at.len()];
-            // What the way adds to the slack: it falls by this much toward its turning point.
-            let mut climbed = 0.0;
-            for bend in &found {
-                let Some(dir) = unit(split.free_part(bend.dir.clone())) else {
-                    continue;
+            let first = slopes.len();
+            // What the slack falls by on the way to its turning point.
+            let (mut climbed, mut sharpest) = (0.0, 0.0_f64);
+            for bend in found {
+                let Some(dir) = unit(split.free_part(eq, bend.dir.clone())?) else {
+                    return Ok(None);
                 };
                 let slope = slack.along(eq, &at, &dir).slope(NEAR * bend.reach)?;
-                let by = -slope / bend.curvature;
-                climbed += 0.5 * bend.curvature * by * by;
-                add(&mut way, &dir, by);
+                climbed += 0.5 * slope * slope / bend.curvature;
+                if bend.curvature.abs() > sharpest.abs() {
+                    sharpest = bend.curvature;
+                }
+                turned.push(bend.turned.clone());
+                slopes.push(slope);
             }
-            if climbed.abs() > 4.0 * (here.abs() + ROUNDING * size) {
-                continue;
+            let left = here - climbed;
+            beyond |= left * sharpest > 0.0;
+            // Past zero there by more than rounding (at the size of the unknowns, or of the
+            // curve the slack bends as), the slack is zero on a ring around its turning point,
+            // and the way ends where it meets that.
+            let mass: f64 = slack.weights.iter().map(|w| w.abs()).sum();
+            let rounding = ROUNDING * mass * size.max(1.0 / sharpest.abs());
+            if left * sharpest.signum() < -rounding {
+                let share = 1.0 - (left / climbed).abs().sqrt();
+                if !share.is_finite() {
+                    return Ok(None);
+                }
+                for slope in slopes.iter_mut().skip(first) {
+                    *slope *= share;
+                }
             }
-            beyond |= found
-                .first()
-                .is_some_and(|b| (here - climbed) * b.curvature > 0.0);
-            add(&mut step, &way, 1.0);
-            kept.push((row, found));
         }
-        turning = kept;
         if turning.is_empty() {
             return Ok(None);
         }
+        let mut step = split.step(&residuals, at.len());
+        let way = Split::of(eq, turned)?.step(&slopes, at.len());
+        add(&mut step, &split.free_part(eq, way)?, 1.0);
         add(&mut at, &step, 1.0);
         if largest(&step) <= SETTLED * size {
             break;
@@ -505,6 +539,21 @@ mod tests {
         }
     }
 
+    /// A plan with only so many multiplications to spend on it.
+    struct Allowed(usize, Plan);
+    impl Equations for Allowed {
+        fn residuals(&mut self, x: &[f64]) -> Result<Vec<f64>, Stopped> {
+            self.1.residuals(x)
+        }
+        fn gradients(&mut self, x: &[f64]) -> Result<Vec<Vec<f64>>, Stopped> {
+            self.1.gradients(x)
+        }
+        fn work(&mut self, multiplications: usize) -> Result<(), Stopped> {
+            self.0 = self.0.checked_sub(multiplications).ok_or(Stopped)?;
+            Ok(())
+        }
+    }
+
     /// The point `along` a direction at an awkward angle and `across` it.
     fn turned(along: f64, across: f64) -> [f64; 2] {
         let (s, c) = (0.6, 0.8);
@@ -558,6 +607,79 @@ mod tests {
         let (mut plan, _) = foot(10.0 - 1e-7, 0.0);
         let x = turned(10.0 - 5e-8, 1e-5);
         assert_eq!(settle(&mut plan, &x, 1e-9), None);
+    }
+
+    /// A distance a hair longer than the shortest has a solution on each side of the foot. The point
+    /// goes to the one on its side, and not to the foot between them.
+    #[test]
+    fn a_solution_beside_the_foot_is_met_and_not_the_foot() {
+        for over in [1e-12, 1e-11, 1e-10, 4e-10] {
+            let beside = f64::sqrt(2.0 * 10.0 * over + over * over);
+            for start in [1.4e-4, -1e-4, 6e-5, -4e-5] {
+                let (mut plan, x) = foot(10.0 + over, start);
+                let want = turned(10.0, beside.copysign(start));
+                let at = settle(&mut plan, &x, 1e-9).unwrap();
+                // The distance is known to a rounding of 1e-15 mm.
+                assert!(
+                    off(&at, &[want]) < 1e-14 * 10.0 / beside + 1e-11,
+                    "{over} from {start}: {:e}",
+                    off(&at, &[want])
+                );
+            }
+        }
+        // At the foot itself neither side is nearer, and either will do.
+        let (mut plan, x) = foot(10.0 + 1e-10, 0.0);
+        let at = settle(&mut plan, &x, 1e-9).unwrap();
+        assert!(largest(&plan.residuals(&at).unwrap()) < 1e-14, "{at:?}");
+    }
+
+    /// Equations that turn at the same place are met there together: each alone asks for the whole
+    /// way, and it is gone once.
+    #[test]
+    fn equations_that_turn_together_share_their_way() {
+        for start in [1.4e-4, -1e-4, 3e-5] {
+            // The distance twice, and a second one from a point halfway.
+            let (mut plan, x) = foot(10.0, start);
+            plan.apart.push((0, 1, 10.0));
+            let at = settle(&mut plan, &x, 1e-9).unwrap();
+            assert!(off(&at, &[turned(10.0, 0.0)]) < 1e-11, "{at:?}");
+
+            let (mut plan, x) = foot(10.0, start);
+            plan.given.push(turned(5.0, 0.0));
+            plan.apart.push((0, 2, 5.0));
+            let at = settle(&mut plan, &x, 1e-9).unwrap();
+            assert!(off(&at, &[turned(10.0, 0.0)]) < 1e-11, "{at:?}");
+            // Both a hair longer, with the same two solutions.
+            let beside = 2e-5_f64;
+            plan.apart = vec![
+                (0, 1, crate::det::hypot(10.0, beside)),
+                (0, 2, crate::det::hypot(5.0, beside)),
+            ];
+            let at = settle(&mut plan, &x, 1e-9).unwrap();
+            let want = turned(10.0, beside.copysign(start));
+            assert!(off(&at, &[want]) < 1e-9, "{:e}", off(&at, &[want]));
+        }
+
+        // Stretched links, and two distances that reach over some of them.
+        let mut plan = Plan {
+            given: vec![[0.0, 0.0], turned(20.0, 0.0)],
+            apart: vec![
+                (3, 0, 10.0),
+                (0, 1, 6.0),
+                (1, 2, 1.0),
+                (2, 4, 3.0),
+                (3, 1, 16.0),
+                (0, 4, 10.0),
+            ],
+            on: Vec::new(),
+        };
+        let x: Vec<f64> = [(10.0, 1e-4), (16.0, -3e-5), (17.0, 6e-5)]
+            .into_iter()
+            .flat_map(|(a, b)| turned(a, b))
+            .collect();
+        let at = settle(&mut plan, &x, 1e-9).unwrap();
+        let want = [10.0, 16.0, 17.0].map(|a| turned(a, 0.0));
+        assert!(off(&at, &want) < 1e-10, "{:e}", off(&at, &want));
     }
 
     /// Links stretched to their length leave more than one way across, all closed at once.
@@ -622,6 +744,37 @@ mod tests {
 
         assert_eq!(settle(&mut Crossing, &[2e-5, 1e-5, 1.0], 1e-9), None);
         assert_eq!(settle(&mut Crossing, &[1e-4, 0.0, 1.0], 1e-9), None);
+    }
+
+    /// The work is asked for before it is done, and nothing comes of it where it is refused.
+    #[test]
+    fn its_own_arithmetic_counts_as_work() {
+        // Forty links between points on a line: 78 unknowns, 40 equations.
+        let count = 40;
+        let long = || {
+            let at = |k: usize| turned(k as f64 * 5.0, 0.0);
+            let mut plan = Plan {
+                given: vec![at(0), at(count)],
+                apart: (1..count - 1).map(|k| (k - 1, k, 5.0)).collect(),
+                on: Vec::new(),
+            };
+            plan.apart.push((count - 1, 0, 5.0));
+            plan.apart.push((count - 2, count, 5.0));
+            let x: Vec<f64> = (1..count)
+                .flat_map(|k| turned(k as f64 * 5.0, 2e-5 * crate::det::sin(k as f64 * 1.7)))
+                .collect();
+            (plan, x)
+        };
+        let (plan, x) = long();
+        let mut all = Allowed(usize::MAX, plan);
+        let free = settle(&mut all, &x, 1e-9);
+        let spent = usize::MAX - all.0;
+        // Taking the gradients apart once is 2 * (2 * 78 + 40) * (0 + 1 + ... + 39).
+        assert!(spent > 305_760, "{spent}");
+        assert_eq!(settle(&mut Allowed(spent, long().0), &x, 1e-9), free);
+        for less in [0, 305_759, spent - 1] {
+            assert_eq!(settle(&mut Allowed(less, long().0), &x, 1e-9), None);
+        }
     }
 
     #[test]
