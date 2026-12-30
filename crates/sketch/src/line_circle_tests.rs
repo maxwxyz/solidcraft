@@ -242,6 +242,16 @@ fn at_their_reach(laid: Laid, start: f64) -> Vec<AtItsReach> {
     sk.add_constraint(ConstraintKind::Distance { p: o, q: p, value: 10.0 }, None).unwrap();
     out.push(AtItsReach { name: "a point on a line", sk, points: vec![(p, laid.at(10.0, 0.0))] });
 
+    // So it is with a second distance of 5 mm to (5, 0): both have their end at the same place.
+    let mut sk = Sketch::new();
+    let (o, h, l) = (fixed(&mut sk, 0.0, 0.0), fixed(&mut sk, 5.0, 0.0), wall(&mut sk, 10.0));
+    let p = sk.add_point(laid.at(10.0, start), None).unwrap();
+    sk.add_constraint(ConstraintKind::PointOnCurve { p, c: l }, None).unwrap();
+    for (from, value) in [(o, 10.0), (h, 5.0)] {
+        sk.add_constraint(ConstraintKind::Distance { p: from, q: p, value }, None).unwrap();
+    }
+    out.push(AtItsReach { name: "two distances", sk, points: vec![(p, laid.at(10.0, 0.0))] });
+
     // 5 mm from the origin and 7 mm from the line x = 12.
     let mut sk = Sketch::new();
     let (o, l) = (fixed(&mut sk, 0.0, 0.0), wall(&mut sk, 12.0));
@@ -305,7 +315,9 @@ fn a_distance_that_can_only_just_be_kept_is_met_at_its_one_place() {
                 assert!(rep.ok(), "{name} {laid:?}: {rep:?}");
                 let off = beside(&sk, &points);
                 assert!(off < 1e-9, "{name} {laid:?} from {start}: {off:e}");
-                assert_eq!((rep.dof, rep.redundant.len()), (0, 0), "{name} {laid:?}: {rep:?}");
+                // The second of two distances that say the same is one too many.
+                let spare = usize::from(name == "two distances");
+                assert_eq!((rep.dof, rep.redundant.len()), (0, spare), "{name} {laid:?}: {rep:?}");
                 assert!(points.iter().all(|(p, _)| rep.point_determined[*p]), "{name} {laid:?}: {rep:?}");
             }
         }
@@ -357,8 +369,13 @@ fn a_distance_a_little_off_the_end_of_its_reach_is_not_taken_there() {
             assert!(rep.ok() && rep.dof == 0, "{by:e}: {rep:?}");
             // The distance's residual of up to 1e-9 mm lets the point end nearer.
             let across = ((10.0 + by) * (10.0 + by) - 100.0).sqrt();
-            let off = sk.points[points[0].0].pos.dist(laid.at(10.0, across.copysign(start)));
+            let (p, foot) = points[0];
+            let off = sk.points[p].pos.dist(laid.at(10.0, across.copysign(start)));
             assert!(off <= 1e-9 * 10.0 / across + 1e-9, "{by:e}: {off:e} from a place {across:e} beside");
+            // The foot itself is within that for the smallest of them.
+            let side = laid.at(10.0, start.signum()) - foot;
+            let beside = (sk.points[p].pos - foot).dot(side);
+            assert!(beside > 0.5 * across, "{by:e}: {beside:e} beside the foot and not {across:e}");
         }
         let AtItsReach { mut sk, .. } = at_their_reach(laid, start).swap_remove(0);
         let k = sk.constraints.iter().position(|c| c.kind.value().is_some()).unwrap();
