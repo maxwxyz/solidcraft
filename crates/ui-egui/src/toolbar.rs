@@ -4823,6 +4823,8 @@ mod header_report_tests {
         assert_eq!((text.matches("DATUM_FEATURE(").count(), text.matches("PARALLELISM_TOLERANCE(").count()), (1, 1), "{text}");
         let line = status(&h);
         assert!(line.contains("GD&T written: datums 1, tolerances 1, dimensions 1.") && line.contains("Left out: 1"), "{line}");
+        assert!(line.contains("Drawings 3, linked to their data 3."), "{line}");
+        assert_eq!(text.matches("DRAUGHTING_CALLOUT(").count(), 3, "drawings are written unless something else is chosen");
         let said = |h: &crate::scenario::Harness, text: &str| h.app.messages.iter().any(|m| m.text.contains(text));
         assert!(said(&h, "GD&T not written: 1 note"), "the note is listed with why");
 
@@ -4851,6 +4853,44 @@ mod header_report_tests {
         assert!(said(&h, "GD&T not read in:"), "the dimension is listed with why");
         let text = export(&mut h, "again.step");
         assert_eq!((text.matches("DATUM_FEATURE(").count(), text.matches("PARALLELISM_TOLERANCE(").count()), (1, 1), "a flat file: {text}");
+    }
+
+    /// #36564: STEP options › Write as: both to start with, or the data or the drawings alone, and
+    /// the status line says what was written.
+    #[test]
+    fn step_options_choose_data_drawings_or_both() {
+        let mut h = crate::scenario::Harness::new();
+        h.app.home.open = false;
+        let path = h.dir.join("form.step");
+        let target = path.to_string_lossy().into_owned();
+        h.app.services.pick_save = Some(Box::new(move |_, _| Box::pin(std::future::ready(Some(target.clone())))));
+        h.app.run("solid.box", json!({"length":40,"width":30,"height":10,"body_name":"Block"})).unwrap();
+        let plane = h.app.run("annotation.plane.add", json!({"on": {"view": "front"}})).unwrap()["plane"].clone();
+        h.app.run("annotation.datum.add", json!({"plane": plane, "controls": {"face": [20, 15, 0]}, "at": [0, -10]})).unwrap();
+        for (form, data, drawings, says) in [
+            (None, 1, 1, "GD&T written: datums 1, tolerances 0, dimensions 0. Drawings 1, linked to their data 1."),
+            (Some("step_export.pmi_data"), 1, 0, "GD&T written: datums 1, tolerances 0, dimensions 0."),
+            (Some("step_export.pmi_drawings"), 0, 1, "GD&T written as drawings only: 1."),
+        ] {
+            run_file_row(&mut h.app, "export_step_options");
+            h.frames(3);
+            h.step(&json!({"click":{"handle":"dialog:step:pmi"}})).unwrap();
+            h.frames(2);
+            if let Some(form) = form {
+                h.step(&json!({"click":{"handle":"dialog:step:pmi_form"}})).unwrap();
+                h.frames(2);
+                h.step(&json!({"click":{"handle":format!("dialog:Write as:{form}")}})).unwrap();
+                h.frames(2);
+            }
+            h.step(&json!({"click":{"handle":"dialog:ok"}})).unwrap();
+            h.frames(3);
+            h.settle();
+            let text = std::fs::read_to_string(&path).unwrap();
+            assert_eq!((text.matches("DATUM_FEATURE(").count(), text.matches("DRAUGHTING_CALLOUT(").count()), (data, drawings), "{form:?}");
+            let line = h.app.status.as_ref().map(|s| s.0.clone()).unwrap_or_default();
+            assert!(line.contains(says), "{form:?}: {line}");
+            assert_eq!(line.contains("Drawings 1"), form.is_none(), "{form:?}: {line}");
+        }
     }
 
     /// #36562: STEP options › AP242 edition: as it starts the file is the one the plain STEP… row

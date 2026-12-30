@@ -79,20 +79,26 @@ fn measure(ex: &Exchange, id: u64) -> f64 {
     follow(ex, id).record("MEASURE_WITH_UNIT").map_or_else(|| follow(ex, id).params()[0].as_f64(), |r| r[0].as_f64()).unwrap()
 }
 
+/// The letter of the datum that record `id` is the feature of, in the words its drawing has.
+fn datum_says(ex: &Exchange, id: u64) -> Option<Vec<String>> {
+    if !["DATUM_FEATURE", "DIMENSIONAL_SIZE_WITH_DATUM_FEATURE"].contains(&follow(ex, id).name()) {
+        return None;
+    }
+    let letter = ex.entities.values().filter(|e| e.name() == "SHAPE_ASPECT_RELATIONSHIP" && e.params()[2].as_ref_id() == Some(id)).find_map(|e| {
+        let datum = follow(ex, e.params()[3].as_ref_id()?);
+        datum.name().starts_with("DATUM").then(|| datum.params().last()?.as_str().map(str::to_owned))?
+    });
+    Some(vec![format!("DTM\\w{}", letter.unwrap())])
+}
+
 /// What the data of record `id` says, in the words its drawing has: read from the file's records
-/// alone. None for a record that is not a datum feature, a tolerance or a dimension.
+/// alone. None for a record that is not a tolerance or a dimension.
 fn data_says(ex: &Exchange, id: u64) -> Option<Vec<String>> {
     let entity = follow(ex, id);
-    let datum = |feature: u64| {
-        ex.entities.values().filter(|e| e.name() == "SHAPE_ASPECT_RELATIONSHIP" && e.params()[2].as_ref_id() == Some(feature)).find_map(|e| {
-            let datum = follow(ex, e.params()[3].as_ref_id()?);
-            datum.name().starts_with("DATUM").then(|| datum.params().last()?.as_str().map(str::to_owned))?
-        })
-    };
-    if entity.name() == "DATUM_FEATURE" {
-        return Some(vec![format!("DTM\\w{}", datum(id)?)]);
-    }
-    if let Some(tolerance) = entity.record("GEOMETRIC_TOLERANCE").or_else(|| entity.name().ends_with("_TOLERANCE").then(|| entity.params())) {
+    if let Some(tolerance) = entity
+        .record("GEOMETRIC_TOLERANCE")
+        .or_else(|| (entity.name() != "PLUS_MINUS_TOLERANCE" && entity.name().ends_with("_TOLERANCE")).then(|| entity.params()))
+    {
         return Some(vec![tolerance_text(measure(ex, tolerance[2].as_ref_id()?)).unwrap().0]);
     }
     if !["DIMENSIONAL_SIZE", "DIMENSIONAL_SIZE_WITH_DATUM_FEATURE", "DIMENSIONAL_LOCATION", "ANGULAR_LOCATION"].contains(&entity.name()) {
@@ -119,14 +125,22 @@ fn numbers(text: &str) -> Vec<String> {
 fn compared(text: &str) -> Result<usize, String> {
     let ex = p21::parse(text).unwrap();
     let readings: Vec<CalloutEvidence> = solidcraft_kernel::step_read_callout_text(text).unwrap();
-    let mut records: BTreeMap<u64, Vec<String>> = ex.entities.keys().filter_map(|id| Some((*id, data_says(&ex, *id)?))).collect();
+    // A size that is a datum too is one record with two drawings: its letter's and its own.
+    let mut records = BTreeMap::new();
+    for id in ex.entities.keys() {
+        records.extend(
+            [(true, datum_says(&ex, *id)), (false, data_says(&ex, *id))].into_iter().filter_map(|(letter, says)| Some(((*id, letter), says?))),
+        );
+    }
     let count = records.len();
     for reading in &readings {
-        let shown: Vec<u64> = reading.semantic.iter().copied().filter(|id| data_says(&ex, *id).is_some()).collect();
+        let letter = reading.texts.first().is_some_and(|t| t.text.starts_with("DTM"));
+        let says_it = |id: &u64| if letter { datum_says(&ex, *id) } else { data_says(&ex, *id) }.is_some();
+        let shown: Vec<u64> = reading.semantic.iter().copied().filter(says_it).collect();
         let [record] = shown[..] else { return Err(format!("`{}` shows {} records", reading.name, shown.len())) };
-        let says = records.remove(&record).ok_or_else(|| format!("#{record} is drawn twice"))?;
+        let says = records.remove(&(record, letter)).ok_or_else(|| format!("#{record} is drawn twice"))?;
         let [drawn] = &reading.texts[..] else { return Err(format!("`{}` has {} texts", reading.name, reading.texts.len())) };
-        let same = if says[0].starts_with("DTM") {
+        let same = if letter {
             drawn.text == says[0]
         } else {
             let mut drawn = numbers(&drawn.text);
@@ -144,7 +158,7 @@ fn compared(text: &str) -> Result<usize, String> {
         }
     }
     match records.keys().next() {
-        Some(id) => Err(format!("#{id} is not drawn")),
+        Some((id, _)) => Err(format!("#{id} is not drawn")),
         None => Ok(count),
     }
 }
@@ -183,13 +197,7 @@ fn every_annotation_is_written_as_data_and_as_a_drawing_that_says_the_same() {
             "DIM\\w90° +0.5°/−0.25°",
         ]
     );
-    // The drawing of datum C leads to the size's record too, so it is looked at by itself.
-    let without_c = |text: &str| {
-        let ex = p21::parse(text).unwrap();
-        let c = ex.entities.iter().find(|(_, e)| e.name() == "DRAUGHTING_CALLOUT" && e.params()[0].as_str() == Some("datum C")).unwrap().0;
-        text.lines().filter(|l| !l.contains(&format!("#{c}"))).collect::<Vec<_>>().join("\n")
-    };
-    assert_eq!(compared(&without_c(&text)), Ok(9), "{text}");
+    assert_eq!(compared(&text), Ok(10), "{text}");
 
     // It reads back into a design as before: no body and no line for what is only looked at.
     let read = solidcraft_kernel::step_import(&text).unwrap();
@@ -203,7 +211,7 @@ fn every_annotation_is_written_as_data_and_as_a_drawing_that_says_the_same() {
     let frame = s.doc.annotations.planes[0].frames[0].id;
     run(&mut s, "annotation.frame.edit", json!({"frame": frame, "set": {"tolerance_mm": 0.15}}));
     let (_, changed) = export(&mut s, json!({"pmi": true}));
-    assert_eq!(compared(&without_c(&changed)), Ok(9), "{changed}");
+    assert_eq!(compared(&changed), Ok(10), "{changed}");
     assert!(changed.contains("LENGTH_MEASURE(0.15)") && !changed.contains("\\X2\\27C2\\X0\\\\\\w0.1\\\\wA"), "{changed}");
 
     // The links of the two bores' drawings exchanged: both still say something of the file, but not
@@ -214,7 +222,7 @@ fn every_annotation_is_written_as_data_and_as_a_drawing_that_says_the_same() {
             let id = l.split('#').nth(2).unwrap().split(',').next().unwrap().parse().unwrap();
             data_says(&ex, id).is_some_and(|says| says[0] == diameter)
         };
-        line.clone().find(of).unwrap().to_owned()
+        line.filter(of).last().unwrap().to_owned()
     };
     let (a, b) = (link("12"), link("8"));
     let callout = |l: &str| l.rsplit('#').next().unwrap().to_owned();
@@ -222,7 +230,7 @@ fn every_annotation_is_written_as_data_and_as_a_drawing_that_says_the_same() {
         .replace(&a, &a.replace(&format!("#{}", callout(&a)), &format!("#{}", callout(&b))))
         .replace(&b, &b.replace(&format!("#{}", callout(&b)), &format!("#{}", callout(&a))));
     assert_ne!(swapped, text);
-    assert!(compared(&without_c(&swapped)).is_err());
+    assert!(compared(&swapped).is_err());
 }
 
 /// #36564: `pmi_form` writes one side alone. The data alone is the file as it was before drawings
@@ -283,26 +291,27 @@ fn data_and_drawings_can_be_written_alone() {
 fn what_only_a_drawing_can_say_is_drawn_and_listed() {
     let (mut s, plane) = block();
     let ids: Vec<String> = s.doc.annotations.planes[0].sketch.constraints.iter().filter(|c| c.kind.is_dimension()).map(|c| c.id.clone()).collect();
-    let frame = s.doc.annotations.planes[0].frames[0].id;
+    let frame = s.doc.annotations.planes[0].frames[2].id;
+    run(&mut s, "annotation.standard", json!({"standard": "asme"}));
     // Shown from the side, the corner at the back is 80 across and 40 further in.
     run(
         &mut s,
         "sketch.dimension",
         json!({"sketch": plane, "entities": [{"vertex": [0, 0, 0], "body": "Box"}, {"vertex": [80, 40, 30], "body": "Box"}], "type": "horizontal", "text_at": [40, 70]}),
     );
-    run(&mut s, "sketch.dimension_tolerance", json!({"sketch": plane, "dimension": ids[1], "tolerance": {"fit": "H7/g6"}}));
     run(&mut s, "annotation.frame.edit", json!({"frame": frame, "set": {"projected_height_mm": 12}}));
     let (reply, text) = export(&mut s, json!({"pmi": true}));
     let pmi = &reply["pmi"];
     let lines: Vec<&str> = pmi["not_written"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
-    assert_eq!(lines.len(), 3, "{reply}");
+    assert_eq!(lines.len(), 2, "{reply}");
     assert!(lines.iter().all(|l| l.contains(": drawing only, ")), "{lines:?}");
-    assert_eq!((pmi["drawings"].as_u64(), pmi["linked"].as_u64()), (Some(11), Some(8)), "{reply}");
+    assert_eq!((pmi["drawings"].as_u64(), pmi["linked"].as_u64()), (Some(11), Some(9)), "{reply}");
     let ex = p21::parse(&text).unwrap();
     let readings = solidcraft_kernel::step_read_callout_text(&text).unwrap();
-    let unlinked: Vec<&CalloutEvidence> = readings.iter().filter(|c| !c.semantic.iter().any(|id| data_says(&ex, *id).is_some())).collect();
-    assert_eq!(unlinked.len(), 3, "{unlinked:?}");
-    assert!(unlinked.iter().any(|c| c.texts[0].text == "DIM\\w⌀8 H7/g6" && !c.faces.is_empty()), "{unlinked:?}");
+    let unlinked: Vec<&CalloutEvidence> =
+        readings.iter().filter(|c| !c.semantic.iter().any(|id| data_says(&ex, *id).or_else(|| datum_says(&ex, *id)).is_some())).collect();
+    assert_eq!(unlinked.len(), 2, "{unlinked:?}");
+    assert!(unlinked.iter().any(|c| c.texts[0].text.starts_with("FCF\\w⌖\\w⌀0.3Ⓜ") && !c.faces.is_empty()), "{unlinked:?}");
 
     // With the bore gone, its size, its datum and the frame on it are lost: nothing of them is drawn.
     let bore = s.doc.features[1].id;
@@ -345,8 +354,7 @@ fn drawn_at(text: &str, name: &str) -> Vec<Vec<Vec3>> {
 }
 
 /// #36564: a drawing lies on its annotation plane, its lettering as high as asked, and its leader
-/// ends on what it is about, off the plane as well. Moved and turned with its component, it is
-/// where the component is.
+/// ends on what it is about, off the plane as well.
 #[test]
 fn a_drawing_lies_on_its_plane_and_its_leader_ends_on_the_face() {
     let (mut s, _) = block();
@@ -368,6 +376,66 @@ fn a_drawing_lies_on_its_plane_and_its_leader_ends_on_the_face() {
     assert_eq!(marks.len(), 1);
     let (left, right) = marks[0].iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(l, r), p| (l.min(p.x), r.max(p.x)));
     assert!(left.abs() < 1e-5 && (right - 80.0).abs() < 1e-5, "{left} {right}");
+}
+
+/// #36564: a drawing of a component is where the component is. Moved and turned with it, its box is
+/// moved and turned the same way, and its leader ends on the face or edge where that is now, not
+/// where it was picked.
+#[test]
+fn a_drawing_goes_with_its_component() {
+    let mut s = Session::default();
+    let part = run(&mut s, "component.create", json!({"name": "Arm", "grounded": false}));
+    run(&mut s, "solid.box", json!({"length": 60, "width": 40, "height": 8, "body_name": "Plate"}));
+    run(&mut s, "component.activate", json!({"component": "root"}));
+    let plane = run(&mut s, "annotation.plane.add", json!({"component": part["component"], "on": {"view": "front"}}))["plane"].clone();
+    let mut frame = |controls: Value, at: [i32; 2], characteristic: &str| {
+        let p = json!({"plane": plane, "controls": controls, "at": at, "characteristic": characteristic, "tolerance_mm": 0.1});
+        format!("{characteristic} {}", run(&mut s, "annotation.frame.add", p)["id"])
+    };
+    let on_face = frame(json!({"face": [30, 20, 8]}), [10, 30], "flatness");
+    let on_edge = frame(json!({"edge": {"edge": [30, 40, 8]}}), [10, 50], "straightness");
+    let params = json!({"pmi": true, "visible_only": true});
+    let (reply, before) = export(&mut s, params.clone());
+    assert_eq!((reply["pmi"]["drawings"].as_u64(), reply["pmi"]["linked"].as_u64()), (Some(2), Some(2)), "{reply}");
+    let turn = json!({"occurrence": part["occurrence"], "space": "world", "axis": [1, 0, 0], "angle": "90 deg", "origin": [0, 0, 0]});
+    run(&mut s, "occurrence.move", turn);
+    let (_, after) = export(&mut s, params);
+    assert_eq!(compared(&after), Ok(2));
+    let turned = |p: Vec3| Vec3::new(p.x, -p.z, p.y);
+    for (name, picked, now) in
+        [(&on_face, Vec3::new(30.0, 20.0, 8.0), Vec3::new(30.0, -8.0, 8.0)), (&on_edge, Vec3::new(30.0, 40.0, 8.0), Vec3::new(30.0, -8.0, 40.0))]
+    {
+        let (from, to) = (drawn_at(&before, name), drawn_at(&after, name));
+        // The box is the set on the plane, which holds none of the leader's end behind it.
+        let near = |points: &[Vec3], at: Vec3| points.iter().map(|p| p.dist(at)).fold(f64::INFINITY, f64::min);
+        let boxed = |sets: &[Vec<Vec3>], at: Vec3| sets.iter().find(|set| near(set, at) > 1.0).unwrap().clone();
+        let (was, is) = (boxed(&from, picked), boxed(&to, now));
+        assert!(was.len() > 20 && was.len() == is.len(), "{name}");
+        assert!(was.iter().zip(&is).all(|(was, is)| turned(*was).dist(*is) < 1e-5), "{name}");
+        for (sets, end) in [(&from, picked), (&to, now)] {
+            assert!(sets.iter().any(|set| near(set, end) < 0.5), "{name}: no leader ends on {end:?}: {sets:?}");
+        }
+    }
+}
+
+/// #36564: a sketch's toleranced dimension is written with the part, so it is drawn too, on the
+/// sketch's own plane.
+#[test]
+fn a_sketchs_toleranced_dimension_is_drawn_on_its_sketch() {
+    let mut s = Session::default();
+    run(&mut s, "sketch.create", json!({"plane": "XY", "name": "Plate"}));
+    let outline = json!({"points": [[0, 0], [60, 0], [60, 25], [0, 25]], "closed": true, "infer": false, "ids": ["bottom", "right", "top", "left"]});
+    run(&mut s, "sketch.line", outline);
+    run(&mut s, "sketch.dimension", json!({"entities": ["bottom"], "value": 60, "tolerance": {"plus": 0.1, "minus": 0.2}}));
+    run(&mut s, "sketch.finish", json!({}));
+    run(&mut s, "solid.extrude", json!({"sketch": "Plate", "distance": 8}));
+    let (reply, text) = export(&mut s, json!({"pmi": true}));
+    assert_eq!(["dimensions", "drawings", "linked"].map(|key| reply["pmi"][key].as_u64()), [Some(1); 3], "{reply}");
+    assert_eq!(compared(&text), Ok(1));
+    let readings = solidcraft_kernel::step_read_callout_text(&text).unwrap();
+    assert_eq!(readings[0].texts[0].text, "DIM\\w60 +0.1/−0.2");
+    let points = drawn_at(&text, &readings[0].name).concat();
+    assert!(!points.is_empty() && points.iter().all(|p| p.z.abs() < 1e-9), "{points:?}");
 }
 
 /// The lettering follows the part's size in the usual steps, and stays in what a file may ask for.

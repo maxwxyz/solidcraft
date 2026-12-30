@@ -47,7 +47,7 @@ use crate::{KernelError, Result};
 mod drawn;
 
 pub use solidcraft_kernel_api::step_export::{
-    Ap242Edition, PmiCallout, PmiDatum, PmiDatumRef, PmiDimension, PmiEdge, PmiFace, PmiFit, PmiItem, PmiMarks, PmiMaterial, PmiMeasured,
+    PmiCallout, PmiDatum, PmiDatumRef, PmiDimension, PmiEdge, PmiFace, PmiFit, PmiItem, PmiMarks, PmiMaterial, PmiMeasured,
     PmiQualifier, PmiShown, PmiSize, PmiTolerance, PmiToleranceKind, PmiVertex, PmiZone, StepPmi,
 };
 
@@ -283,15 +283,13 @@ pub(super) fn edges_named(records: &[&Brep], pmi: &StepPmi) -> BTreeSet<(usize, 
 /// export's own (`StepExport::face_ids`, `StepExport::edge_ids`, `StepExport::vertex_ids`). Refused, with nothing written, when a record names a face or edge the
 /// export did not write, a datum letter no datum of `pmi` has, a value that is not a positive
 /// length or an angle between 0 and 360°, deviations whose upper is below their lower, or a datum system its tolerance kind
-/// cannot carry. `edition` is the one the file declares: the drawings' model depends on it.
-#[allow(clippy::too_many_arguments)]
+/// cannot carry.
 pub fn write_pmi(
     text: &str,
     records: &[&Brep],
     face_ids: &[Vec<u64>],
     edge_ids: &[Vec<u64>],
     vertex_ids: &[Vec<u64>],
-    edition: Ap242Edition,
     pmi: &StepPmi,
 ) -> Result<String> {
     if pmi.is_empty() {
@@ -612,7 +610,7 @@ pub fn write_pmi(
         };
         // Every body of a flat export is measured in the one context.
         let context = at.context_of_rep.values().next().copied().ok_or_else(|| invalid("the export has no shape to draw annotations on"))?;
-        drawn::write(&mut out, &pmi.callouts, &written, context, edition, on)?;
+        drawn::write(&mut out, &pmi.callouts, &written, context, on)?;
     }
 
     let mut whole = String::with_capacity(text.len() + out.text.len());

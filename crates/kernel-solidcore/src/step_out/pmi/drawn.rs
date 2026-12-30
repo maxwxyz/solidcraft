@@ -12,16 +12,16 @@
 //! - what it says is written as text too, the `equivalent unicode string` of its
 //!   `pmi validation property`.
 //!
-//! Tessellated coordinates are plain numbers, so a `TESSELLATED_SHAPE_REPRESENTATION` has to give
-//! them their unit. In edition 1 that is an entity of its own holding the sets; from edition 2 on
-//! the draughting model is one too, as the practice asks and the public NIST files are written.
+//! Tessellated coordinates are plain numbers, so a `TESSELLATED_SHAPE_REPRESENTATION` that holds the
+//! sets gives them their unit. Edition 1 needs it as an entity of its own. The later editions may
+//! make the draughting model one instead, but take this form too, so every edition writes the same.
 
 use std::collections::BTreeMap;
 
 use cad_geom::plane_geom::PlaneGeom;
 use solidcore_record::{Plane, Vec2, Vec3};
 
-use super::{Ap242Edition, Lines, PmiCallout, PmiItem, PmiMarks, PmiShown, invalid, r, real, refs, string};
+use super::{Lines, PmiCallout, PmiItem, PmiMarks, PmiShown, invalid, r, real, refs, string};
 use crate::Result;
 
 /// What a record's drawing is linked to.
@@ -175,7 +175,6 @@ pub(super) fn write(
     callouts: &[PmiCallout],
     written: &Written,
     context: u64,
-    edition: Ap242Edition,
     on: impl Fn(&mut Lines, &[PmiItem]) -> Result<u64>,
 ) -> Result<()> {
     let mut styles = Styles::new(out);
@@ -207,16 +206,8 @@ pub(super) fn write(
         };
         drawn.push((c, callout, links));
     }
-    let model = if edition == Ap242Edition::First {
-        out.add(&format!("TESSELLATED_SHAPE_REPRESENTATION('',{},{})", refs(&sets), r(context)));
-        out.add(&format!("DRAUGHTING_MODEL('',{},{})", refs(&planes), r(context)))
-    } else {
-        out.add(&format!(
-            "(DRAUGHTING_MODEL()REPRESENTATION('',{},{})SHAPE_REPRESENTATION()TESSELLATED_SHAPE_REPRESENTATION())",
-            refs(&planes),
-            r(context)
-        ))
-    };
+    out.add(&format!("TESSELLATED_SHAPE_REPRESENTATION('',{},{})", refs(&sets), r(context)));
+    let model = out.add(&format!("DRAUGHTING_MODEL('',{},{})", refs(&planes), r(context)));
     for (c, callout, (record, aspects)) in drawn {
         if let Some(record) = record {
             out.add(&format!(

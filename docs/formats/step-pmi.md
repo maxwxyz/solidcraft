@@ -55,7 +55,7 @@ Each annotation is drawn as the view shows it, on its annotation plane, with the
 | A leader to a point off the annotation plane | an occurrence of its own, on a plane that holds the leader |
 | One annotation | a `DRAUGHTING_CALLOUT` of its occurrences, the one on the annotation plane first |
 | The annotation plane | an `ANNOTATION_PLANE` for each callout: x is the reading direction, the normal points to the reader |
-| All of them | the file's one `DRAUGHTING_MODEL`. In Edition 1 the sets are in a `TESSELLATED_SHAPE_REPRESENTATION` beside it. From Edition 2 on the model is both in one record |
+| All of them | the file's one `DRAUGHTING_MODEL`, which holds the planes, and a `TESSELLATED_SHAPE_REPRESENTATION` beside it, which holds the sets and gives them their unit. Every edition is written this way |
 | Link to the data | a `DRAUGHTING_MODEL_ITEM_ASSOCIATION` named `PMI representation to presentation link`, from the callout to the datum feature, tolerance or dimension |
 | Link to the faces and edges | a second one from the callout to each `SHAPE_ASPECT` that the data is on. A datum feature is a shape aspect itself, so it needs only the first link. A drawing without data gets a `SHAPE_ASPECT` of its own where the faces are known |
 | What the drawing says | an `equivalent unicode string` in the callout's `pmi validation property`, such as `FCF\w⌖\w⌀0.3Ⓜ\wA\wB` or `DIM\w⌀12 +0.1/−0.05` |
@@ -66,7 +66,7 @@ These are written as a drawing only, because their data can't be written yet: a 
 
 A design that came from a STEP file keeps no drawings of that file, so none are written back. An export has only the drawings of the annotations in the design, one for each. Saved views and sections are not written yet.
 
-Two rules of the Edition 4 schema disagree with the practice, and here the file follows the practice and the public NIST test files. The schema lets only one `DRAUGHTING_MODEL_ITEM_ASSOCIATION` of a model name a callout, and only one name a shape aspect (`item_identified_representation_usage`, UR1 and UR2), where the practice asks for a link to the data and one to each group of faces. And it wants a `TESSELLATED_SHAPE_REPRESENTATION` to hold a tessellated item itself (WR2), where the combined record holds the annotation planes.
+Two rules of the Edition 4 schema disagree with the practice, and here the file follows the practice and the public NIST test files. The schema lets only one `DRAUGHTING_MODEL_ITEM_ASSOCIATION` of a model name a callout, and only one name a shape aspect (`item_identified_representation_usage`, UR1 and UR2), where the practice asks for a link to the data and one to each group of faces.
 
 ## Letters, bodies and components
 

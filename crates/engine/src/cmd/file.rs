@@ -6941,7 +6941,7 @@ fn export_step_edition(s: &mut Session, cmd: &str, p: &Value, edition: solidcraf
         let height = pmi_as.text_height_mm.unwrap_or_else(|| crate::pmi_drawing::text_height(longest_side(&state, &bodies)));
         let drawings = match pmi_as.form {
             StepPmiForm::Data => solidcraft_io::PmiDrawings::new(),
-            StepPmiForm::Both | StepPmiForm::Drawings => crate::pmi_drawing::drawings(s, &now, &sketches, height),
+            StepPmiForm::Both | StepPmiForm::Drawings => crate::pmi_drawing::drawings(s, &state, &now, &sketches, height),
         };
         let content = match pmi_as.form {
             StepPmiForm::Data => solidcraft_io::PmiContent::Data,

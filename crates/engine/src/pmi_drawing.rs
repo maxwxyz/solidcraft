@@ -9,9 +9,9 @@
 
 use std::collections::BTreeMap;
 
-use solidcraft_doc::annotations::{Annotations, ModelControls, PlaneSource};
+use solidcraft_doc::annotations::{Annotations, ModelControls, ModelFace, PlaneSource, annotated_face_match};
 use solidcraft_doc::sketch_pmi::SketchPmi;
-use solidcraft_doc::{Mat, map_plane};
+use solidcraft_doc::{Mat, ModelState, map_plane};
 use solidcraft_feature_drawing::gdt_leader::{datum_box_point, datum_triangle};
 use solidcraft_geom::gdt::{self, Characteristic, DatumIdentifier, Standard, Style};
 use solidcraft_geom::paper::Item;
@@ -268,14 +268,22 @@ fn sized_point(sketch: &Sketch, constraint: &str) -> Option<Vec2> {
     sketch.constraint_points(&c.kind).first().and_then(|i| sketch.point(*i))
 }
 
+/// The point of `face` of the bodies `written` that a leader to it ends on: `at`, where it was picked,
+/// or the nearest one of the face when it has since moved or changed.
+fn point_of(written: &ModelState, face: &ModelFace, at: Vec3) -> Vec3 {
+    let body = written.bodies.iter().find(|b| b.name == face.body && b.feature == face.origin_feature);
+    let found = body.and_then(|b| b.body.closest_to_point(&[annotated_face_match(b, &face.name)?.0], &[], [at.x, at.y, at.z]).ok()?);
+    found.filter(|on| on.distance > ON_PLANE).map_or(at, |on| Vec3::new(on.to[0], on.to[1], on.to[2]))
+}
+
 /// Where component `component`'s own frame stands, as the view places its sketches and planes.
 fn component_frame(s: &Session, component: u64) -> Mat {
     if component == s.active_component { s.active_component_frame() } else { s.placed_document().component_transform(component) }
 }
 
 /// Every annotation of `now` (the planes as the model has them) and sketch dimension of `sketches`
-/// drawn in lettering `height` mm high, or why it can't be.
-pub(crate) fn drawings(s: &Session, now: &Annotations, sketches: &[SketchPmi], height: f64) -> PmiDrawings {
+/// drawn in lettering `height` mm high, or why it can't be. `written` has the bodies as the file will.
+pub(crate) fn drawings(s: &Session, written: &ModelState, now: &Annotations, sketches: &[SketchPmi], height: f64) -> PmiDrawings {
     let mut out = BTreeMap::new();
     let doc = &s.doc;
     let state = s.model.state();
@@ -297,7 +305,8 @@ pub(crate) fn drawings(s: &Session, now: &Annotations, sketches: &[SketchPmi], h
             let layout = layout.map_err(|e| e.0.to_owned())?;
             let end = match controls {
                 ModelControls::Dimension { constraint } => sized_point(&plane.sketch, constraint).map(|p| frame.to_world(p)),
-                _ => doc.resolve_model_controls(&s.model, plane, controls).1,
+                ModelControls::Face { face, at } => Some(point_of(written, face, *at)),
+                ModelControls::Edge { .. } => doc.resolve_model_controls(&s.model, plane, controls).1,
             };
             let tip = match controls {
                 _ if datum => Tip::Datum,

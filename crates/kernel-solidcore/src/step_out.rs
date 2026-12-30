@@ -170,7 +170,7 @@ pub fn step_export_bodies_with_curves(
     let kept = pmi::edges_named(&records, pmi);
     let written = export_part(bodies, curves, header, face_name, |body, edge| kept.contains(&(body, edge)))?;
     let _span = solidcraft_profile::span("kernel", "step_export_pmi");
-    let text = pmi::write_pmi(&written.text, &records, &written.face_ids, &written.edge_ids, &written.vertex_ids, header.edition, pmi)?;
+    let text = pmi::write_pmi(&written.text, &records, &written.face_ids, &written.edge_ids, &written.vertex_ids, pmi)?;
     Ok(StepExport { text, ..written })
 }
 

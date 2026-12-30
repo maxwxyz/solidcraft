@@ -1099,7 +1099,7 @@ fn every_drawing_is_linked_to_the_record_it_shows_in_every_edition() {
         };
         // The third set is the second drawing's leader.
         assert_eq!((triple(1), triple(2), triple(3)), (vec![2.0, -20.0, 5.0], vec![0.0, -1.0, 0.0], vec![1.0, 0.0, 0.0]), "{edition:?}");
-        assert_eq!(written.text.contains("(DRAUGHTING_MODEL()REPRESENTATION("), edition != Ap242Edition::First);
+        assert_eq!(written.text.matches("=TESSELLATED_SHAPE_REPRESENTATION(").count(), 1, "{edition:?}: the sets have their unit");
     }
 
     // What can't be drawn is refused, not written as something else.
