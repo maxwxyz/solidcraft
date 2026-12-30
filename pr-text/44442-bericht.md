@@ -32,8 +32,8 @@ Trifft zu. Ein Stift mit 0,1 mm Radius auf der Oberkante wurde bei 11 und 11,5 v
 Die Testläufe liefen auf einem lokalen Probestand aus diesem Commit und den Zweigen zu 44749 und 44750 (Basis main 4ef038ed4f), damit nur einmal gebaut werden musste.
 
 - Rib- und Web-Tests der Engine samt dem neuen Test aus `frames_tests.rs`: 137 bestanden, 0 fehlgeschlagen. Ohne die Korrekturen scheitern die drei neuen Tests zu diesem PR.
-- `solidcore-ops`, Tests von `curve` und `stop`: 65 bestanden. `cad-geom`, Tests der Wand-, Ebenen- und Extrude-Module: 118 bestanden.
-- Clippy mit `-D warnings`: `cad-geom`, `solidcore-ops`, `solidcraft-kernel-solidcore`, `solidcraft-kernel`, `solidcraft-doc` mit Tests, die Engine-Tests als verkleinerte Datei.
+- `solidcore-ops`, Tests von `curve` und `stop`: 65 bestanden. `cad-geom`, Tests der Wand-, Ebenen- und Extrude-Module: 118 bestanden. `solidcraft-kernel-solidcore`: 532 bestanden, darunter die zu Kurven und Wänden.
+- Clippy mit `-D warnings`: `cad-geom`, `solidcore-ops`, `solidcraft-kernel-solidcore`, `solidcraft-kernel`, `solidcraft-doc` mit Tests. Für die Engine-Tests als verkleinerte Datei war der erste Lauf wertlos, weil die Datei alle Lints abschaltete. Der zweite Lauf mit Lints hat in den neuen Tests keinen Befund.
 - Auf dem Commit selbst: `cargo check` für die Engine und die neuen Tests, rustfmt für die geänderten Dateien, `cargo xtask lists`, `layers`, `app-geometry`, `mesh-decisions`, `maths-copies`. Alles ohne Befund.
 
 ## Was nicht lief
