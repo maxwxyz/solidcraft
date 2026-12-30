@@ -2149,14 +2149,15 @@ pub fn face_offset(st: &ModelState, src: &LinkSource) -> Result<(LinkSource, f64
 }
 
 /// Where a handle for the distance of [`face_offset`] stands in `st`: the middle of what is offset,
-/// and the unit way the offset goes from there along the face, whatever the distance is.
+/// and the unit way the offset goes from there along the face, to the side the distance of `src`
+/// goes to (or a smaller one, where the face is too narrow for it).
 ///
 /// # Errors
 /// Those of [`face_offset`] for a face or a source that is gone or cannot be offset.
 pub fn face_offset_way(st: &ModelState, src: &LinkSource) -> Result<(Vec3, Vec3)> {
     let found = found_offset(st, src)?;
-    let flip = matches!(src, LinkSource::FaceOffset { flip: true, .. });
-    Ok(crate::kernel::offset_on_face_way(&found.target.body, found.face, found.from(), found.toward, flip)?)
+    let LinkSource::FaceOffset { distance, flip, .. } = src else { return Err(DocError::Invalid("not an offset on a face".into())) };
+    Ok(crate::kernel::offset_on_face_way(&found.target.body, found.face, found.from(), *distance, found.toward, *flip)?)
 }
 
 /// Give `src`, the new values of the offset curve `old`, the side `old` keeps, when both are taken

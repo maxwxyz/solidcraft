@@ -2195,6 +2195,7 @@ pub fn offset_on_face_way(
     _body: &Body,
     _face: usize,
     _from: solidcraft_kernel_api::op_values::OffsetFrom<'_>,
+    _distance: f64,
     _toward: impl Into<solidcraft_kernel_api::op_values::OffsetToward>,
     _flip: bool,
 ) -> Result<(Vec3, Vec3)> {

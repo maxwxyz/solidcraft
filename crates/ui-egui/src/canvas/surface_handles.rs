@@ -7,12 +7,11 @@
 use std::cell::RefCell;
 use std::sync::{Arc, Weak};
 
-use cad_geom::least_width::square_to;
-use cad_geom::strip_frame::{StripTurn, left_of};
+use cad_geom::strip_frame::{BesideArrow, StripTurn, beside_arrow, left_of, octave};
 use cad_values::Vec3;
 use egui::{Stroke, vec2};
 use solidcraft_engine::Sel;
-use solidcraft_engine::doc::ModelState;
+use solidcraft_engine::doc::{FeatureKind, ModelState};
 use solidcraft_engine::kernel;
 use solidcraft_engine::sketch::LinkSource;
 use solidcraft_theme::Tokens;
@@ -45,7 +44,7 @@ enum Ask {
 }
 
 /// The last answer, kept for the one window drawn: it is asked for every frame, and changes only
-/// with the model and the picks.
+/// with the model, the picks and, for an offset, how large its distance is ([`octave`]).
 struct Kept {
     model: Weak<ModelState>,
     ask: Ask,
@@ -56,6 +55,7 @@ struct Kept {
 struct KeptRadii {
     model: Weak<ModelState>,
     of: (u64, Vec<usize>, Vec<String>),
+    omit_construction: bool,
     radii: Option<(f64, f64)>,
 }
 
@@ -81,8 +81,10 @@ fn ask(app: &SolveApp, st: &ModelState, d: &Dialog) -> Option<Ask> {
         }
         _ => return None,
     };
+    // The side is looked for as near the curve as the command does for the distance.
+    let distance = pulled_params::value(&app.session.doc, d, Field::Distance).filter(|l| *l > 0.0).map_or(1.0, octave);
     let mut source =
-        LinkSource::FaceOffset { body: body.clone(), at: *point, from: Box::new(from), distance: 1.0, tolerance: None, flip: o.flip, side: None };
+        LinkSource::FaceOffset { body: body.clone(), at: *point, from: Box::new(from), distance, tolerance: None, flip: o.flip, side: None };
     // An edited curve keeps its side, as the command keeps it.
     if let Some(old) = o.link.as_ref().and_then(|link| st.sketch(app.session.active_sketch?)?.sketch.link(link)) {
         solidcraft_engine::doc::project::keep_offset_side(&old.source, &mut source);
@@ -107,7 +109,7 @@ fn answer(st: &ModelState, ask: &Ask) -> Option<Stand> {
     }
 }
 
-/// Where the window's handles stand, whatever its distance and angle are.
+/// Where the window's handles stand.
 fn stand(app: &SolveApp, d: &Dialog) -> Option<Stand> {
     let st: Arc<ModelState> = crate::open_meshing::session_world(&app.session);
     let ask = ask(app, &st, d)?;
@@ -186,13 +188,11 @@ pub(super) fn turn(
     let distance = pulled_params::value(&app.session.doc, d, Field::Distance).filter(|_| !object);
     let radius = distance.map_or(NO_ARROW * px, |l| l.max(40.0 * px) + PAST_TIP * px);
     let limit = if matches!(d.kind, Kind::Surface(Surf::Extend { .. })) { kernel::LAW_ANGLE_LIMIT } else { std::f64::consts::TAU };
-    let arc = |from: f64, to: f64| -> Vec<egui::Pos2> {
-        (0..=48).filter_map(|i| proj.to_screen(at + turn.at(from + (to - from) * f64::from(i) / 48.0) * radius)).collect()
-    };
+    let arc = |from: f64, to: f64| -> Vec<egui::Pos2> { turn.arc(at, radius, [from, to], 48).filter_map(|p| proj.to_screen(p)).collect() };
     let ink = Tokens::get().manipulator;
     let reach = limit.min(std::f64::consts::PI);
     painter.add(egui::Shape::line(arc(-reach, reach), Stroke::new(1.0, ink.linear_multiply(0.35))));
-    if let (Some(from), Some(zero)) = (proj.to_screen(at), proj.to_screen(at + turn.zero * radius)) {
+    if let (Some(from), Some(zero)) = (proj.to_screen(at), proj.to_screen(turn.on_circle(at, radius, 0.0))) {
         painter.extend(crate::ui_kit::dashed_line(&[from, zero], painter.clip_rect(), Stroke::new(1.0, ink.linear_multiply(0.5)), 5.0, 3.0));
     }
     painter.add(egui::Shape::line(arc(0.0, angle), Stroke::new(2.0, ink)));
@@ -251,14 +251,21 @@ pub(super) fn taper(
     let Some(l) = length.ok().filter(|l| l.is_finite() && l.abs() > 1e-9) else { return false };
     let Some(angle) = pulled_params::value(doc, d, Field::Angle) else { return false };
     let Some(radii) = taper_radii(app, d) else { return false };
-    let right = app.cam.basis().0;
-    let Some(e) = square_to([right.x, right.y, right.z], [n.x, n.y, n.z]).map(|[x, y, z]| Vec3::new(x, y, z)) else { return false };
     let px = 2.0 * half_height / f64::from(proj.rect.height().max(1.0));
+    let Some(BesideArrow { foot, span, outward }) = beside_arrow(base, n, l, app.cam.basis().0, 40.0 * px) else { return false };
     let limits = super::taper_limits(radii, l.abs());
-    let grabbed =
-        set(app, d, Field::Angle, |value| super::taper_handle(ui, painter, proj, base - e * (40.0 * px), n * l, -e, angle, limits, value, handles));
+    let grabbed = set(app, d, Field::Angle, |value| super::taper_handle(ui, painter, proj, foot, span, outward, angle, limits, value, handles));
     held(ui.ctx(), d, egui::Id::unique("sc_taper"));
     grabbed.unwrap_or(false)
+}
+
+/// Whether the feature the window makes or edits leaves construction curves out: a new one does, and
+/// an edit keeps what the feature has.
+fn omits_construction(app: &SolveApp, d: &Dialog) -> bool {
+    match d.editing.and_then(|(id, _)| app.session.doc.feature(id)).map(|f| &f.kind) {
+        Some(FeatureKind::SurfaceExtrude { omit_construction, .. } | FeatureKind::SurfaceRevolve { omit_construction, .. }) => *omit_construction,
+        _ => true,
+    }
 }
 
 /// The radii the taper of the window's profiles and closed curves stops at. None where a curve does
@@ -267,19 +274,21 @@ fn taper_radii(app: &SolveApp, d: &Dialog) -> Option<(f64, f64)> {
     let of = crate::dialogs_surface::sheet_sources(app, &d.inputs.first()?.items)?;
     let st: Arc<ModelState> = crate::open_meshing::session_world(&app.session);
     let model = Arc::downgrade(&st);
+    let omit_construction = omits_construction(app, d);
     RADII.with(|slot| {
         if let Some(kept) = slot.borrow().as_ref()
             && kept.model.ptr_eq(&model)
             && kept.of == of
+            && kept.omit_construction == omit_construction
         {
             return kept.radii;
         }
         let regions = st.sketch(of.0).and_then(|ss| {
             let profiles = (!of.1.is_empty()).then(|| solidcraft_engine::doc::ProfileSel::Indices { indices: of.1.clone() });
-            solidcraft_engine::doc::surface_extrude_taper_regions(ss, profiles.as_ref(), &of.2).ok()
+            solidcraft_engine::doc::surface_extrude_taper_regions(ss, profiles.as_ref(), &of.2, omit_construction).ok()
         });
         let radii = regions.map(|regions| super::taper_radii(&regions.iter().collect::<Vec<_>>()));
-        *slot.borrow_mut() = Some(KeptRadii { model, of, radii });
+        *slot.borrow_mut() = Some(KeptRadii { model, of, omit_construction, radii });
         radii
     })
 }
@@ -336,5 +345,6 @@ pub(super) fn revolve_extent(app: &SolveApp, d: &Dialog, axis: (Vec3, Vec3)) -> 
         Some(_) => Some(pulled_params::value(doc, d, Field::Angle2)?),
         None => None,
     };
-    solidcraft_engine::doc::surface_revolve_extent_for_handle(ss, profile.as_ref(), curves, axis, (angle, other), *symmetric).ok()
+    let omit = omits_construction(app, d);
+    solidcraft_engine::doc::surface_revolve_extent_for_handle(ss, profile.as_ref(), curves, axis, omit, (angle, other), *symmetric).ok()
 }

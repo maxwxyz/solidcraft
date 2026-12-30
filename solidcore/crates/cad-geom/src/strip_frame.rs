@@ -5,6 +5,7 @@
 use cad_values::{Plane, Vec2, Vec3};
 
 use crate::det::DetMath;
+use crate::least_width::square_to;
 use crate::plane_geom::PlaneGeom;
 use crate::vec_geom::{Vec2Geom, Vec3Geom};
 
@@ -41,6 +42,27 @@ impl StripTurn {
         self.zero * angle.det_cos() + self.quarter * angle.det_sin()
     }
 
+    /// The point at `angle` on the circle of `radius` about `centre` the directions run round.
+    #[must_use]
+    pub fn on_circle(&self, centre: Vec3, radius: f64, angle: f64) -> Vec3 {
+        centre + self.at(angle) * radius
+    }
+
+    /// `steps` + 1 points spread along that circle from the angle `from` to `to`, both included.
+    pub fn arc(
+        &self,
+        centre: Vec3,
+        radius: f64,
+        [from, to]: [f64; 2],
+        steps: u32,
+    ) -> impl Iterator<Item = Vec3> {
+        let turn = *self;
+        (0..=steps).map(move |i| {
+            let share = f64::from(i) / f64::from(steps.max(1));
+            turn.on_circle(centre, radius, from + (to - from) * share)
+        })
+    }
+
     /// The same directions on the other side of the edge.
     #[must_use]
     pub fn reversed(&self) -> Self {
@@ -59,6 +81,44 @@ impl StripTurn {
             quarter: self.zero,
         }
     }
+}
+
+/// Where a handle beside an arrow stands: the foot of its line, how far the line goes and the unit
+/// way it leans.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BesideArrow {
+    /// The start of the line.
+    pub foot: Vec3,
+    /// From there to its end.
+    pub span: Vec3,
+    /// Square to the span, away from the arrow.
+    pub outward: Vec3,
+}
+
+/// The line `by` to the left of an arrow from `base`, `length` along `way`, seen with `right`
+/// pointing right. `None` where the arrow points along `right`.
+#[must_use]
+pub fn beside_arrow(
+    base: Vec3,
+    way: Vec3,
+    length: f64,
+    right: Vec3,
+    by: f64,
+) -> Option<BesideArrow> {
+    let [x, y, z] = square_to([right.x, right.y, right.z], [way.x, way.y, way.z])?;
+    let outward = Vec3::new(-x, -y, -z);
+    Some(BesideArrow {
+        foot: base + outward * by,
+        span: way * length,
+        outward,
+    })
+}
+
+/// A positive `length` down to a power of two: what is asked for by it stays the same until the
+/// length halves or doubles.
+#[must_use]
+pub fn octave(length: f64) -> f64 {
+    f64::from_bits(length.to_bits() & f64::INFINITY.to_bits())
 }
 
 /// The unit direction to the left of a curve running along `along`, seen with `normal` pointing up,
@@ -152,6 +212,39 @@ mod tests {
             ));
         }
         assert_eq!(StripTurn::new(Vec3::Y, Vec3::Y, Vec3::X), None);
+    }
+
+    #[test]
+    fn an_arc_runs_from_one_angle_to_the_other() {
+        let turn = StripTurn::new(Vec3::Y, Vec3::Z, Vec3::X).unwrap();
+        let centre = Vec3::new(1.0, 2.0, 3.0);
+        let half = std::f64::consts::PI;
+        let points: Vec<Vec3> = turn.arc(centre, 5.0, [-half / 2.0, half], 3).collect();
+        let want = [[-5.0, 0.0], [0.0, 5.0], [5.0, 0.0], [0.0, -5.0]];
+        assert_eq!(points.len(), want.len());
+        for (p, [x, z]) in points.iter().zip(want) {
+            assert!(near(*p, centre + Vec3::new(x, 0.0, z)), "{p:?}");
+        }
+        assert!(near(points[2], turn.on_circle(centre, 5.0, half / 2.0)));
+        assert_eq!(turn.arc(centre, 5.0, [0.0, 1.0], 0).count(), 1);
+    }
+
+    /// An arrow 7 up seen with right along x and a little up: the line stands to its left, square.
+    #[test]
+    fn a_line_beside_an_arrow_stands_square_to_it() {
+        let base = Vec3::new(10.0, 0.0, 0.0);
+        let right = Vec3::new(0.8, 0.0, 0.6);
+        let line = beside_arrow(base, Vec3::Z, -7.0, right, 4.0).unwrap();
+        assert!(near(line.foot, Vec3::new(6.0, 0.0, 0.0)), "{line:?}");
+        assert!(near(line.span, Vec3::Z * -7.0) && near(line.outward, Vec3::X * -1.0));
+        assert_eq!(beside_arrow(base, Vec3::X, 7.0, Vec3::X, 4.0), None);
+    }
+
+    #[test]
+    fn an_octave_is_the_power_of_two_below() {
+        for (length, below) in [(1.0, 1.0), (1.99, 1.0), (2.0, 2.0), (0.01, 0.0078125)] {
+            assert_eq!(octave(length), below, "{length}");
+        }
     }
 
     #[test]

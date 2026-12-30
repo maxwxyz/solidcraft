@@ -444,3 +444,29 @@ fn an_offset_by_a_parameters_name_pulls_the_parameter() {
     assert_eq!(inset(&h), 5.0);
     assert!(links(&h).is_empty());
 }
+
+/// On a face 0.1 mm wide and 1 m long the arrow goes into the face, and stays for a distance the
+/// face has no room for, to be pulled back.
+#[test]
+fn an_offset_on_a_narrow_face_has_its_arrow() {
+    let mut h = Harness::new();
+    h.app.run("sketch.create", json!({"plane": "XY", "name": "Rect"})).unwrap();
+    h.app.run("sketch.rectangle.two_point", json!({"p0": [0, 0], "p1": [1000, 0.1]})).unwrap();
+    h.app.run("sketch.finish", json!({})).unwrap();
+    h.app.run("surface.patch", json!({"sketch": "Rect", "body_name": "Plate"})).unwrap();
+    h.app.run("sketch.create", json!({"plane": "XZ", "name": "Offsets"})).unwrap();
+    h.step(&json!({"call": "ui.view", "params": {"view": "top"}})).unwrap();
+    h.step(&json!({"call": "ui.camera", "params": {"target": [500, 0, 0], "distance": 1}})).unwrap();
+    h.settle();
+    h.app.start("surface.offset_curve");
+    h.settle();
+    let sels = picks(&h, (500.0, 0.05), edge(&h, Vec3::new(500.0, 0.0, 0.0)));
+    set_picks(&mut h, sels);
+    for distance in ["0.01 mm", "5 mm"] {
+        opts_mut(&mut h).distance = distance.into();
+        settle_preview(&mut h);
+        let tip = h.at(&json!({"handle": "arrow"})).unwrap_or_else(|e| panic!("{distance}: {e}"));
+        let [edge, inside] = [0.0, 0.05].map(|y| h.at(&json!({"world": [500.0, y, 0.0]})).unwrap());
+        assert!((tip[1] - edge[1]) * (inside[1] - edge[1]) > 0.0, "{distance}: {tip:?} from {edge:?} toward {inside:?}");
+    }
+}

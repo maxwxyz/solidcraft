@@ -11962,11 +11962,10 @@ fn commands_for_apply(app: &SolveApp, d: &Dialog, preview: bool) -> Result<Vec<(
         return Ok(vec![("timeline.delete".into(), json!({ "feature": id }))]);
     }
     // A parameter pulled in the model changes with the feature that is named by it (#41263).
-    if let Some((mut changes, window, first)) = crate::pulled_params::split(&app.session.doc, d) {
-        let mut made = commands_for_apply(app, &window, preview)?;
-        let (before, after) = if first { (&mut changes, &mut made) } else { (&mut made, &mut changes) };
-        before.append(after);
-        return Ok(std::mem::take(before));
+    if let Some(crate::pulled_params::Split { changes, window, first, names }) = crate::pulled_params::split(&app.session.doc, d) {
+        let made = commands_for_apply(app, &window, preview)?;
+        let (before, after) = if first { (changes, made) } else { (made, changes) };
+        return Ok(before.into_iter().chain(after).chain(names).collect());
     }
     let mut normalized = d.clone();
     // The Name row (#18668): left blank it is the default name when making a feature and the name

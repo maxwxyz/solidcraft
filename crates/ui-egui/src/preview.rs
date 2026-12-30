@@ -1868,11 +1868,15 @@ fn compute_outcome(s: &Session, cmds: &[(String, Value)], colors: Colors) -> Wor
     }
 }
 
-/// Why the feature `cmds` make or edit no longer builds after the parameters they change next.
-fn broken_later(cmds: &[(String, Value)], p: &solidcraft_engine::Preview) -> Option<String> {
-    let [.., (last, _)] = cmds else { return None };
+/// Why the feature `cmds` make or edit no longer builds after the parameters they change next, and
+/// whether a certified pass may still build it, as [`WorkerResult::err`] says of other refusals.
+fn broken_later(cmds: &[(String, Value)], p: &solidcraft_engine::Preview) -> Option<WorkerResult> {
     let made = p.replies.first()?.get("feature").and_then(Value::as_u64)?;
-    (last == "parameters.change").then(|| p.model.result(made)?.error.clone()).flatten()
+    if !cmds.iter().skip(1).any(|(command, _)| command == "parameters.change") {
+        return None;
+    }
+    let result = p.model.result(made)?;
+    result.error.clone().map(|why| WorkerResult { job: Err(why), unretried: result.unretried })
 }
 
 /// The whole result of `cmds`, drawn in place of the bodies it changes (a Join as the joined body,
@@ -1911,8 +1915,8 @@ fn compute_whole_outcome(s: &Session, cmds: &[(String, Value)], colors: Colors, 
         Err(e) => return WorkerResult::err(e),
     };
     // A feature that a parameter changed after it breaks is refused, as OK refuses it (#41263).
-    if let Some(why) = broken_later(cmds, &p) {
-        return WorkerResult::settled(Err(why));
+    if let Some(refused) = broken_later(cmds, &p) {
+        return refused;
     }
     let mut combine = combine_of(s, &p.before, cmds);
     // A placed tool's ghost is drawn where the placement puts its copy, not where the
@@ -5284,6 +5288,18 @@ mod tests {
             assert!(!retried.unretried, "the certified refusal is settled");
             let Ok(again) = &retried.job else { panic!("{:?}", retried.job.as_ref().err()) };
             assert_eq!(again.refused.as_deref(), Some(&*listed), "the same faces, listed again");
+
+            // The same Draft, made at 2° and broken by the parameter that changes after it (#41263).
+            s.execute("parameters.add", &json!({"name": "lean", "expression": "2 deg"})).unwrap();
+            let mut cmds = cmds;
+            cmds[0].1["angle"] = json!("lean");
+            cmds.push(("parameters.change".to_string(), json!({"name": "lean", "expression": "20 deg"})));
+            let fast = compute_outcome(&s, &cmds, colors());
+            assert!(fast.job.is_err() && fast.unretried, "{:?}", fast.job.as_ref().err());
+            let mut certified = s.scratch();
+            certified.model.set_preview_certified(true);
+            let retried = compute_outcome(&certified, &cmds, colors());
+            assert!(retried.job.is_err() && !retried.unretried, "{:?}", retried.job.as_ref().err());
         });
     }
 }

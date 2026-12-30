@@ -95,18 +95,37 @@ pub fn offset_on_face_to(
 
 /// Where a handle for an offset's distance stands: the middle of what is offset (of its middle
 /// piece), and the unit way the offset goes there, square to it along the face. The side is the one
-/// [`offset_on_face_to`] offsets to.
+/// [`offset_on_face_to`] offsets by `distance` to; where the face is too narrow for that, the one a
+/// smaller offset goes to.
 ///
 /// # Errors
 /// [`KernelError::Invalid`] for what [`offset_on_face_to`] refuses to offset.
-pub fn offset_on_face_way(body: &Body, face: usize, from: OffsetFrom<'_>, toward: impl Into<OffsetToward>, flip: bool) -> Result<(Vec3, Vec3)> {
+pub fn offset_on_face_way(
+    body: &Body,
+    face: usize,
+    from: OffsetFrom<'_>,
+    distance: f64,
+    toward: impl Into<OffsetToward>,
+    flip: bool,
+) -> Result<(Vec3, Vec3)> {
     flips(&from, flip)?;
+    if !(distance.is_finite() && distance > 0.0) {
+        return Err(KernelError::Invalid("offset curve: the distance must be a positive number".into()));
+    }
     let trims = FaceTrims::new(body, face)?;
     let sheet = crate::surfaces::face_sheet(body, face)?;
     let size = body.size().max(1e-9);
     let accept = size * 1e-6 + 1e-6;
     let on = OnFace { trims: &trims, accept, strays: accept, eps: trims.widths(size * 1e-6 + 1e-7) };
-    let Sources { sources, .. } = sources(&on, &sheet, body, face, from, size, toward.into(), flip)?;
+    let toward = toward.into();
+    // [`sources`] looks for the side half the distance off the curve, or a thousandth of the size.
+    let mut within = distance.min(size * 2e-3);
+    let Sources { sources, .. } = loop {
+        match sources(&on, &sheet, body, face, from, within, toward, flip) {
+            Err(_) if within > 64.0 * accept => within *= 0.125,
+            found => break found?,
+        }
+    };
     let unread = || KernelError::Failed("offset curve: the curve does not evaluate".into());
     let source = sources.get(sources.len() / 2).ok_or_else(unread)?;
     let curve = ExactCurve::read(&source.curve).map_err(|_| unread())?;

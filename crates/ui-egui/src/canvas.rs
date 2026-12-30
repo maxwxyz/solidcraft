@@ -5165,6 +5165,33 @@ fn revolve_display_extent(app: &SolveApp, d: &Dialog, axis: (Vec3, Vec3)) -> Opt
     solidcraft_engine::doc::revolve_extent_for_handle(&state, &plane, &regions, axis, angles, revolve_symmetric(d), to, revolve_convention(d)).ok()
 }
 
+/// How far past a limit in degrees a step may lie and still be on it: the limits come from radians.
+const ON_LIMIT: f64 = 1e-9;
+
+/// `angle` to the nearest multiple of `step`, or the limit that one is past.
+fn step_within(angle: f64, step: f64, (lo, hi): (f64, f64)) -> f64 {
+    let to = (angle / step).round() * step;
+    if to > hi + ON_LIMIT {
+        hi
+    } else if to < lo - ON_LIMIT {
+        lo
+    } else {
+        to
+    }
+}
+
+/// `angle` as written with one decimal place, on the near side of a limit rounding would pass.
+fn tenths_within(angle: f64, (lo, hi): (f64, f64)) -> f64 {
+    let to = (angle * 10.0).round() / 10.0;
+    if to > hi + ON_LIMIT {
+        (hi * 10.0).floor() / 10.0
+    } else if to < lo - ON_LIMIT {
+        (lo * 10.0).ceil() / 10.0
+    } else {
+        to
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn rotation_handle(
     ui: &mut egui::Ui,
@@ -5215,14 +5242,15 @@ fn rotation_handle(
                 .unwrap_or_else(|| raw.clamp(bounds.0, bounds.1));
             let mut angle = (boundary_angle.clamp(bounds.0, bounds.1) * scale + offset).to_degrees();
             let increment = steps.rotation().to_degrees();
+            let limits = (range.0.to_degrees(), range.1.to_degrees());
             if increment > 0.0 && !crate::tool_modifiers::manipulator_free() {
-                angle = (angle / increment).round() * increment;
+                angle = step_within(angle, increment, limits);
             }
             if steps == crate::dialogs_move::Increments::Automatic {
                 if angle.abs() < 0.05 {
                     angle = 0.0;
                 }
-                let text = format!("{angle:.1}");
+                let text = format!("{:.1}", tenths_within(angle, limits));
                 *value = format!("{} deg", text.trim_end_matches('0').trim_end_matches('.'));
             } else {
                 *value = crate::dialogs_move::step_degrees(angle.to_radians());

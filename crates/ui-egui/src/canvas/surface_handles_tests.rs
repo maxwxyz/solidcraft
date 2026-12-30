@@ -467,6 +467,47 @@ fn an_extension_stays_on_the_edge_its_parameter_moves() {
     assert!((area(&mut h) - 2700.0).abs() < 1e-6, "{}", area(&mut h));
 }
 
+/// The parameter's old value need not build: at 0 mm there is no extension, and something else
+/// reads the parameter, so the feature is made before it changes. New and in Edit Feature.
+#[test]
+fn a_parameter_is_pulled_away_from_a_value_that_builds_nothing() {
+    let mut h = sheet();
+    h.app.run("parameters.add", json!({"name": "reach", "expression": "0 mm"})).unwrap();
+    h.app.run("parameters.add", json!({"name": "twice", "expression": "reach * 2"})).unwrap();
+    let stored = |h: &Harness| {
+        let doc = &h.app.session.doc;
+        let Some(solidcraft_engine::doc::FeatureKind::SurfaceExtend { distance, .. }) = doc.features.last().map(|f| &f.kind) else {
+            panic!("an extension")
+        };
+        (distance.to_string(), doc.param("reach").map(|p| short(&p.expr)).unwrap_or_default())
+    };
+    extend(&mut h, |k| {
+        if let Surf::Extend { distance, .. } = k {
+            *distance = "reach".into();
+        }
+    });
+    let steps = h.app.session.undo.len();
+    pull(&mut h, EXTENDED, TO_X * 5.0);
+    assert_eq!(shown(&h, Field::Distance), "reach = 5 mm");
+    assert_eq!(h.app.preview.error, None);
+    ok(&mut h);
+    assert_eq!(stored(&h), ("reach".to_string(), "5 mm".to_string()));
+    assert!((area(&mut h) - 1350.0).abs() < 1e-6, "{}", area(&mut h));
+    assert_eq!(h.app.session.undo.len(), steps + 1);
+
+    edit(&mut h);
+    pull(&mut h, EXTENDED, TO_X * 5.0);
+    assert_eq!(h.app.preview.error, None);
+    ok(&mut h);
+    assert_eq!(stored(&h), ("reach".to_string(), "10 mm".to_string()));
+    assert!((area(&mut h) - 1500.0).abs() < 1e-6, "{}", area(&mut h));
+    assert_eq!(h.app.session.undo.len(), steps + 2);
+    undo(&mut h);
+    undo(&mut h);
+    assert!((area(&mut h) - 1200.0).abs() < 1e-6, "{}", area(&mut h));
+    assert_eq!(h.app.session.doc.param("reach").map(|p| short(&p.expr)).as_deref(), Some("0 mm"));
+}
+
 const RULED: Vec3 = Vec3::new(20.0, 0.0, 0.0);
 
 fn ruled(h: &mut Harness, type_: usize, set: impl FnOnce(&mut Surf)) {
@@ -726,6 +767,104 @@ fn both_ends_of_a_surface_revolve_have_their_handle() {
     ok(&mut h);
     let made = 10.0 * 20.0 * (60.0 + other).to_radians();
     assert!((area(&mut h) - made).abs() < 1e-3, "{} for {made}", area(&mut h));
+}
+
+/// Whether the handle `name` stands where the middle of the line is at `degrees`.
+fn stands_at(h: &mut Harness, name: &str, degrees: f64) -> bool {
+    h.frames(1);
+    let (at, is) = (screen(h, turned(degrees)), handle_at(name).unwrap_or_else(|| panic!("the handle {name}")));
+    egui::pos2(at[0] as f32, at[1] as f32).distance(is) < 1.5
+}
+
+/// Both angles are the same parameter: one value typed over the pull in the Angle field is the
+/// other side's too, on the handles as in what OK builds.
+#[test]
+fn both_angles_of_a_surface_revolve_follow_their_one_parameter() {
+    let (mut h, curve) = line();
+    h.app.run("parameters.add", json!({"name": "open", "expression": "30 deg"})).unwrap();
+    start_revolve(&mut h, &curve, |d| {
+        if let Kind::Surface(Surf::Revolve { angle, .. }) = &mut d.kind {
+            *angle = "open".into();
+        }
+        d.extra.insert("angle2".into(), json!("open"));
+    });
+    let way = if stands_at(&mut h, "revolve", 30.0) { 1.0 } else { -1.0 };
+    assert!(stands_at(&mut h, "revolve", 30.0 * way) && stands_at(&mut h, "revolve2", -30.0 * way));
+    turn(&mut h, "revolve", &[turned(45.0 * way)]);
+    let pulled = shown(&h, Field::Angle);
+    assert!(pulled.starts_with("open = ") && pulled == shown(&h, Field::Angle2), "{pulled} and {}", shown(&h, Field::Angle2));
+    for typed in ["open = 60 deg", "open = 75 deg"] {
+        crate::pulled_params::set(h.app.dialog.as_mut().unwrap(), Field::Angle, typed.into());
+        h.settle();
+        let degrees = number(&h, Field::Angle);
+        assert!(stands_at(&mut h, "revolve", degrees * way) && stands_at(&mut h, "revolve2", -degrees * way), "{typed}");
+    }
+    ok(&mut h);
+    let made = 10.0 * 20.0 * 150f64.to_radians();
+    assert!((area(&mut h) - made).abs() < 1e-3, "{} for {made}", area(&mut h));
+}
+
+/// The step nearest the pointer can lie past a whole turn with the angle to the other side: the
+/// angle then ends at the whole turn, which builds.
+#[test]
+fn a_turn_ends_at_the_whole_turn_and_not_at_the_step_past_it() {
+    let (mut h, curve) = line();
+    start_revolve(&mut h, &curve, |d| {
+        if let Kind::Surface(Surf::Revolve { angle, .. }) = &mut d.kind {
+            *angle = "300 deg".into();
+        }
+        d.extra.insert("angle2".into(), json!("31 deg"));
+    });
+    let way = if stands_at(&mut h, "revolve", 300.0) { 1.0 } else { -1.0 };
+    turn(&mut h, "revolve", &[turned(315.0 * way), turned(328.4 * way)]);
+    assert_eq!(shown(&h, Field::Angle), "329 deg");
+    assert_eq!(h.app.preview.error, None);
+    ok(&mut h);
+    let whole = std::f64::consts::TAU * 10.0 * 20.0;
+    assert!((area(&mut h) - whole).abs() < 1e-3, "{}", area(&mut h));
+
+    use super::{step_within, tenths_within};
+    let limits = (-31.0, 328.96);
+    assert_eq!([-33.0, 12.4, 327.0, 328.5].map(|a| step_within(a, 5.0, limits)), [-31.0, 10.0, 325.0, 328.96]);
+    assert_eq!([328.96, 328.84, -31.0].map(|a| tenths_within(a, limits)), [328.9, 328.8, -31.0]);
+    // A limit in radians is a little beside the step on it.
+    assert_eq!(step_within(359.0, 5.0, (0.0, std::f64::consts::TAU.to_degrees() - 1e-12)), 360.0);
+}
+
+/// A construction curve the feature leaves out turns nothing: the handle goes round as the surface
+/// does. A closed loop of construction curves a feature sweeps has its taper handle.
+#[test]
+fn construction_curves_count_for_the_handles_as_for_the_feature() {
+    let line = |h: &mut Harness, id: &str, points: Value| h.app.run("sketch.line", json!({"points": points, "ids": [id]})).unwrap();
+    let mut h = Harness::new();
+    h.app.set_origin_shown(false);
+    h.app.run("sketch.create", json!({"plane": "XY", "name": "Line"})).unwrap();
+    line(&mut h, "a", json!([[10, 0], [10, 20]]));
+    line(&mut h, "c", json!([[10, 20], [-20, 20]]));
+    h.app.run("sketch.construction", json!({"curves": ["c"], "value": true})).unwrap();
+    h.app.run("sketch.finish", json!({})).unwrap();
+    look_at(&mut h, "iso", [0.0, 10.0, 0.0], 110.0);
+    let revolved = json!({"sketch": "Line", "curves": ["a", "c"], "axis": "y", "angle": "70 deg", "body_name": "Turned"});
+    h.app.run("surface.revolve", revolved).unwrap();
+    edit(&mut h);
+    let way = turn_way(&mut h);
+    assert!(stands_at(&mut h, "revolve", 70.0 * way));
+
+    let mut h = Harness::new();
+    h.app.set_origin_shown(false);
+    h.app.run("sketch.create", json!({"plane": "XY", "name": "Loop"})).unwrap();
+    let corners = [[0, 0], [40, 0], [40, 30], [0, 30], [0, 0]];
+    let ids = ["a", "b", "c", "d"];
+    for (id, ends) in ids.iter().zip(corners.windows(2)) {
+        line(&mut h, id, json!(ends));
+    }
+    h.app.run("sketch.construction", json!({"curves": ids, "value": true})).unwrap();
+    h.app.run("sketch.finish", json!({})).unwrap();
+    let walls = json!({"sketch": "Loop", "curves": ids, "distance": 20, "taper": "5 deg", "omit_construction": false, "body_name": "Walls"});
+    h.app.run("surface.extrude", walls).unwrap();
+    look_at(&mut h, "front", [20.0, 15.0, 10.0], 160.0);
+    edit(&mut h);
+    assert!(drawn(&mut h, "taper"), "the taper of the construction loop");
 }
 
 /// Esc, a parameter's name and a formula, as for a distance.

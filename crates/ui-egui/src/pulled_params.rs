@@ -86,18 +86,35 @@ pub(crate) fn free(doc: &Document, d: &Dialog, field: Field) -> bool {
     text(d, field).is_some_and(is_literal) || parameter(doc, d, field).is_some()
 }
 
-/// What `field` comes to, in mm or radians.
+/// The parameter a field's text names, by itself or as `name = value`.
+fn named(text: &str) -> &str {
+    let name = definition(text).map_or(text, |(name, _)| name).trim();
+    name.strip_prefix('#').unwrap_or(name)
+}
+
+/// The new value of the parameter `name`: the one the first field that changes it gives, which is
+/// what OK builds every field with.
+fn pulled<'a>(d: &'a Dialog, name: &str) -> Option<&'a str> {
+    if !d.pulled.contains(name) {
+        return None;
+    }
+    FIELDS.into_iter().filter_map(|field| changed(d, text(d, field)?)).find(|(n, _)| *n == name).map(|(_, value)| value)
+}
+
+/// What `field` comes to, in mm or radians, with the parameter it names at its new value: one typed
+/// over the pull in another field is this one's too.
 pub(crate) fn value(doc: &Document, d: &Dialog, field: Field) -> Option<f64> {
-    crate::length_input::eval(doc, text(d, field)?, field.kind()).ok().filter(|v| v.is_finite())
+    let text = text(d, field)?;
+    let text = pulled(d, named(text)).unwrap_or(text);
+    crate::length_input::eval(doc, text, field.kind()).ok().filter(|v| v.is_finite())
 }
 
 /// The number a pull gave `field`. Over the parameter `name`, every field of the window that is the
 /// parameter gets the number as the parameter's new value.
 pub(crate) fn pull(d: &mut Dialog, field: Field, name: Option<&str>, number: &str) {
     let Some(name) = name else { return set(d, field, number.to_owned()) };
-    let same = |text: &str| definition(text).map_or_else(|| text.trim(), |(name, _)| name).trim_start_matches('#') == name;
     for other in FIELDS {
-        if other == field || text(d, other).is_some_and(same) {
+        if other == field || text(d, other).is_some_and(|text| named(text) == name) {
             set(d, other, format!("{name} = {number}"));
         }
     }
@@ -122,22 +139,63 @@ pub(crate) fn any(d: &Dialog) -> bool {
     FIELDS.into_iter().any(|field| text(d, field).and_then(|text| changed(d, text)).is_some())
 }
 
-/// The commands that change the parameters, the window as it is without them, and whether they run
-/// first. None when no parameter is changed.
+/// What OK runs for a window whose pull changes parameters.
+pub(crate) struct Split {
+    /// The commands that change the parameters.
+    pub(crate) changes: Vec<(String, Value)>,
+    /// The window without the changes, which makes or edits the feature.
+    pub(crate) window: Dialog,
+    /// Whether the parameters change first.
+    pub(crate) first: bool,
+    /// The command after both that names the parameters in the feature.
+    pub(crate) names: Option<(String, Value)>,
+}
+
+/// How the window's parameters change with its feature; `None` when no parameter is changed.
 ///
 /// A parameter nothing else uses is changed first, so the feature is made with its new value alone.
 /// One that shapes the rest of the design as well could move what is picked: the feature is then
-/// made where its picks are, and follows them by their names when the parameter changes after it.
-pub(crate) fn split(doc: &Document, d: &Dialog) -> Option<(Vec<(String, Value)>, Dialog, bool)> {
-    let changes = changes(doc, d);
-    if changes.is_empty() {
+/// made where its picks are, with the new values as numbers (the parameters' old ones may build
+/// nothing), follows them by their names when the parameters change after it, and is given the
+/// parameters' names last.
+pub(crate) fn split(doc: &Document, d: &Dialog) -> Option<Split> {
+    let found = changes(doc, d);
+    if found.is_empty() {
         return None;
     }
-    let first = !changes.iter().any(|(name, _)| used_elsewhere(doc, name, d.editing.map(|(id, _)| id)));
-    let commands = changes.into_iter().map(|(name, value)| ("parameters.change".to_owned(), json!({"name": name, "expression": value}))).collect();
+    let edited = d.editing.map(|(id, _)| id);
+    let first = !found.iter().any(|(name, _)| used_elsewhere(doc, name, edited));
     let mut window = d.clone();
-    settle(&mut window);
-    Some((commands, window, first))
+    // An offset curve's distance is a number in its sketch: it names no parameter.
+    let names = if first || matches!(d.kind, Kind::Surface(Surf::OffsetCurve(_))) {
+        settle(&mut window);
+        None
+    } else {
+        // The id the feature gets: it is the first item the commands add.
+        let feature = edited.or_else(|| doc.next_item_id().ok())?;
+        let mut fields = serde_json::Map::new();
+        for field in FIELDS {
+            let Some(name) = text(d, field).map(named) else { continue };
+            if let Some(value) = pulled(d, name) {
+                fields.insert(stored(d, field).into(), json!(name));
+                set(&mut window, field, value.to_owned());
+            }
+        }
+        window.pulled.clear();
+        Some(("timeline.edit".to_owned(), json!({"feature": feature, "set": fields})))
+    };
+    let changes = found.into_iter().map(|(name, value)| ("parameters.change".to_owned(), json!({"name": name, "expression": value}))).collect();
+    Some(Split { changes, window, first, names })
+}
+
+/// The feature's field `field` is saved in, as `timeline.edit` names it.
+fn stored(d: &Dialog, field: Field) -> &'static str {
+    match field {
+        Field::Distance => "distance",
+        Field::Angle if matches!(d.kind, Kind::Surface(Surf::Extrude { .. })) => "extent.taper",
+        Field::Angle => "angle",
+        Field::Angle2 => "angle2",
+    }
 }
 
 /// Whether anything but the feature `edited` reads the parameter `name`.

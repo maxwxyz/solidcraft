@@ -4195,6 +4195,7 @@ fn sheet_turn(angle: f64, angle2: Option<f64>, symmetric: bool) -> (f64, f64) {
 
 /// How a handle on the angle of a surface revolved from `profiles` or `curves` of `ss` turns about
 /// `axis` (its origin and direction): as the first of its chains does, whatever the angle is.
+/// `omit_construction` is the feature's: a construction curve it leaves out turns nothing.
 ///
 /// # Errors
 /// Those of the picks, and of a chain that lies on the axis.
@@ -4203,24 +4204,29 @@ pub fn surface_revolve_extent_for_handle(
     profiles: Option<&ProfileSel>,
     curves: &[String],
     (origin, axis): (Vec3, Vec3),
+    omit_construction: bool,
     (angle, angle2): (f64, Option<f64>),
     symmetric: bool,
 ) -> Result<crate::eval::RevolveExtent> {
-    let chains = sheet_chains(ss, profiles, curves, false)?;
+    let chains = sheet_chains(ss, profiles, curves, omit_construction)?;
     let chain = chains.first().ok_or_else(|| DocError::Invalid("no curves selected".into()))?;
-    let dir = ss.plane.to_local(origin + axis) - ss.plane.to_local(origin);
-    let rotation_axis = kernel::revolve_sheet_axis(&ss.plane, chain, ss.plane.to_local(origin), dir)?;
+    let rotation_axis = kernel::revolve_sheet_axis(&ss.plane, chain, ss.plane.to_local(origin), ss.plane.dir_to_local(axis))?;
     let (start, sweep) = sheet_turn(angle, angle2, symmetric);
     Ok(crate::eval::RevolveExtent { start, sweep, rotation_axis, display_start: start, curved_to: false })
 }
 
 /// What a handle on the taper of a surface extruded from `profiles` and `curves` of `ss` leans: the
-/// profiles and closed loops the walls stand on.
+/// profiles and closed loops the walls stand on. `omit_construction` is the feature's.
 ///
 /// # Errors
 /// Those of the picks, and of curves that do not close into a loop, which take no taper.
-pub fn surface_extrude_taper_regions(ss: &SolvedSketch, profiles: Option<&ProfileSel>, curves: &[String]) -> Result<Vec<Region2>> {
-    tapered_sheet_regions(ss, profiles, curves, true)
+pub fn surface_extrude_taper_regions(
+    ss: &SolvedSketch,
+    profiles: Option<&ProfileSel>,
+    curves: &[String],
+    omit_construction: bool,
+) -> Result<Vec<Region2>> {
+    tapered_sheet_regions(ss, profiles, curves, omit_construction)
 }
 
 /// The refusal `e` of a sketch whose profiles a surface builder was to take. Where the sketch has
