@@ -1,11 +1,21 @@
 # Stand
 
-**37693 (PR 44292, Tasche hinter einer Blindbohrung): in Arbeit.**
+**37693 (PR 44292, Tasche hinter einer Blindbohrung): fertig.**
 
-- Eigener Stand ab `0adce69b7f`, lokal `r44292`. Gepusht wird nur auf den Sitzungszweig `claude/charming-meitner-h28kun`.
-- Geschrieben: `far: {type: recess, diameter, wall}` in Modell, Auswertung, Befehl, Schema, Hole-Fenster, Voreinstellungen, Handbuch und Tests. Baut. Das Beispiel ergibt 4523,540 mm³ bei 12 mm und 5223,009 mm³ bei 14 mm. Läufe und Bilder folgen.
+- Letzter Commit mit Code: `fe09a19c068779467da4bd99b1ed5059318eb251`, vier Commits auf `0adce69b7f` (Kopf von `claude/blind-hole-rear-recess`). Der Baum dieses Sitzungszweigs ist dieser Stand plus `pr-text/`. Auf den PR-Zweig wurde nicht gepusht.
+- PR-Text: `37693.md`, Bilder: `bilder/37693-*.png`. Alle Läufe mit Zahlen stehen dort unter Validation.
 
-**37694: Bild neu aufgenommen.** `pr-text/bilder/37694-window-1280x720.png` zeigt das Fenster ohne die beiden Dialoge.
+Zu wissen oder zu entscheiden:
+
+- Bohrspitze: Die Wand zählt ab der Spitze. Das Fenster sagt es, Begründung unter Rationale.
+- Neue Zeilen nur mit gewählter Tasche: Das gilt für die zwei Maßfelder. Die Auswahl Far Side selbst steht jetzt bei jeder Blindbohrung im Fenster, sonst ließe sich die Tasche nicht wählen. Sie steht unter dem Schnittbild, damit Diameter bei normaler Fenstergröße sichtbar bleibt.
+- Deutscher Text der Zeile Far Side geändert: „Gegenseite“ statt „Austrittsseite“ (`hole-far-side-seat.json`).
+- Stufe in der Gegenfläche: Material hinter der Fläche auf der Achse bleibt stehen, wie heute bei der Senkung auf der Austrittsseite. Die Wand stimmt.
+- Der Hinweis mit der Taschentiefe und die Ablehnungsgründe sind in allen Sprachen englisch, wie die übrigen Meldungen der Berechnung.
+- `control_job::tests::break_link_runs_off_thread_with_relative_link_and_matches_window_run` ist rot wie bei 44056, ohne Bohrung im Test. Auf `main` nicht gemessen.
+- Nicht gelaufen: gesamte Testreihe, Web, Windows, macOS.
+
+**37694: Bild neu aufgenommen.** `bilder/37694-window-1280x720.png` zeigt das Fenster ohne die beiden Dialoge.
 
 **Absturzbericht aus 37694: kein Absturz im Gebrauch, sondern durch das Beenden.**
 
