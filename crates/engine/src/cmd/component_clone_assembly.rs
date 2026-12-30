@@ -469,7 +469,7 @@ pub(super) fn clone_assembly_with_joint_ids(
             continue;
         }
         touched_joints.insert(old.id);
-        match (origin(&old.a, occurrences, features, bodies, doc), origin(&old.b, occurrences, features, bodies, doc)) {
+        match (origin(&old.a, occurrences, features, bodies, &published, doc), origin(&old.b, occurrences, features, bodies, &published, doc)) {
             (Some(aa), Some(bb)) => {
                 let mut item = old.clone();
                 item.id = next_id(&mut item_id)?;

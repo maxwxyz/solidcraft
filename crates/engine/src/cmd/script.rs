@@ -714,7 +714,7 @@ script_fields! {
 script_fields! {
     solidcraft_doc::joints::Assembly,
     handled: [joints, origins, links],
-    reported: [contact_sets, contact_enabled, contact_all, intended_contacts, clash_review, studies, traces, exploded, item_numbers, mirrors],
+    reported: [contact_sets, contact_enabled, contact_all, intended_contacts, clash_review, studies, traces, exploded, item_numbers, mirrors, published],
     other: [
         // Grouped STEP imports and their clones contain nested components, which script export
         // refuses before collecting omissions.

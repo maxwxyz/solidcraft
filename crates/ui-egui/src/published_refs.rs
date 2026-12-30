@@ -85,7 +85,7 @@ pub fn open_replace_on_selection(app: &mut SolveApp) {
 fn picked_placement(app: &SolveApp) -> Option<(u64, Vec<u64>)> {
     let path = match app.session.selection.first()? {
         Sel::Occurrence { path } | Sel::Published { path, .. } => path.clone(),
-        other => crate::dialogs_assembly::placement_of_body(&app.session, other.body_name()?)?,
+        other => crate::dialogs_assembly::placement_of_body(&app.session, crate::dialogs_assembly::body_of(other)?)?,
     };
     let component = app.session.occurrence_placement(&path).ok()?.component;
     Some((component, path))
@@ -151,7 +151,7 @@ fn choices(s: &Session) -> Vec<(Vec<u64>, u64)> {
 
 /// The Published reference row of the Joint and Constrain dialogs, for the active one of their
 /// first inputs `sides`: choosing an item picks it there. Nothing when the design publishes none.
-pub(crate) fn picker(app: &SolveApp, host: &mut impl crate::dialogs::ToolBody, inputs: &mut [SelInput], active: &mut usize, sides: &[usize]) {
+pub(crate) fn picker(app: &SolveApp, host: &mut impl crate::dialogs::tool_body::ToolBody, inputs: &mut [SelInput], active: &mut usize, sides: &[usize]) {
     let choices = choices(&app.session);
     if choices.is_empty() {
         return;
@@ -240,7 +240,7 @@ pub(crate) fn overlay(app: &SolveApp, painter: &egui::Painter, proj: &Proj) {
     {
         for r in report["references"].as_array().into_iter().flatten().filter(|r| r["used"] == true) {
             for (key, old) in [("old_frame", true), ("new_frame", false)] {
-                frames.extend(frame_of(&r[key]).map(|m| (solidcraft_kernel::affine::then(&m, &world), old)));
+                frames.extend(frame_of(&r[key]).map(|m| (solidcraft_engine::doc::mat_mul(&world, &m), old)));
             }
         }
     }
