@@ -1,4 +1,4 @@
-# Two tests of annotation.query expect the old names past 400 steps
+# annotation.query on the newer main: two tests expect old names, one registration is missing
 
 For PR #39068 (`annotation.query`), not for #44980.
 
@@ -24,5 +24,12 @@ the second at "the names are the same" (`F406:+z` and `F401:+z`).
 
 ## Suggestion
 
-Only the fixture `past_the_naming_depth` is out of date. A body whose own history has 400 steps is still named by place
-(`MAX_DEPTH` in `crates/doc/src/naming.rs`), so the fixture needs such a body.
+On this branch the two tests now expect the names of the newer `main`. The search in a body that is named by place is
+then no longer tested: a body whose own history has 400 steps is still named so (`MAX_DEPTH` in
+`crates/doc/src/naming.rs`), and #39068 could take such a body for its fixture.
+
+## The registration
+
+The test `command_registry_requires_classified_tool_modes_and_inputs` of `solidcraft-ui-egui` also fails after the
+merge: `annotation.query` has no line in `REGISTRATIONS` (`crates/ui-egui/src/tools.rs`). The branch of #39068 has none
+either (checked in the file, its tests were not run on their own). This branch adds the line.
