@@ -1809,6 +1809,105 @@ fn a_sections_plane_leaves_navigation_alone() {
     assert_eq!(section_dialog(&h).0, "-20 mm");
 }
 
+/// An emptied Distance shows the plane at zero, and a drag takes it from there. Back at the press
+/// the field is empty again (#40896).
+#[test]
+fn a_drag_on_a_sections_plane_starts_from_an_empty_distance() {
+    for empty in ["", "  "] {
+        let mut h = plane_in_view(ASLANT, false);
+        h.app.session.selection.clear();
+        // At zero the plane is the block's face X = 0, and what the cut leaves lies behind it.
+        set_offset(&mut h, empty);
+        h.frames(3);
+        let [cut] = crate::viewport::section_planes(&h.app)[..] else { panic!("one cut") };
+        assert!(cut.origin.x.abs() < 1e-9, "the preview is at zero: {cut:?}");
+        let on = [0.0, ON_SQUARE[1], ON_SQUARE[2]];
+        let (press, way) = (seen(&h, on), inward(&h, on).normalized() * 40.0);
+        primary(&mut h, press, true, Default::default());
+        for k in 1..=10 {
+            point_to(&mut h, press + way * (k as f32 / 10.0), Default::default());
+            assert!(h.app.viewport.boxsel.is_none(), "{empty:?}: no selection box");
+        }
+        assert!(distance_mm(&h) > 5.0, "{empty:?}: {}", section_dialog(&h).0);
+        point_to(&mut h, press, Default::default());
+        assert_eq!(section_dialog(&h).0, empty, "back at the press");
+        primary(&mut h, press, false, Default::default());
+        assert_eq!(section_dialog(&h).0, empty);
+    }
+}
+
+/// The plane stays where the button was let go, with motion after it in the same frame. A press
+/// and a drag that come with it too are a drag of their own, from there (#40896).
+#[test]
+fn a_drag_on_a_sections_plane_ends_where_the_button_is_let_go() {
+    let button = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+    let moved = egui::Event::PointerMoved;
+    for again in [false, true] {
+        let mut ends = Vec::new();
+        for batched in [false, true] {
+            let mut h = plane_in_view(ASLANT, false);
+            let press = seen(&h, ON_SQUARE);
+            let way = inward(&h, ON_SQUARE).normalized();
+            let (left, on) = (press + way * 60.0, press + way * 120.0);
+            primary(&mut h, press, true, Default::default());
+            for by in [10.0, 20.0] {
+                point_to(&mut h, press + way * by, Default::default());
+            }
+            let mut events = vec![moved(left), button(left, false)];
+            if again {
+                events.push(button(left, true));
+            }
+            events.push(moved(on));
+            if batched {
+                h.frame_with(events);
+            } else {
+                events.into_iter().for_each(|event| h.frame_with(vec![event]));
+            }
+            if again {
+                h.frames(1);
+                h.frame_with(vec![button(on, false)]);
+            }
+            assert!(h.app.viewport.section_plane_drag.is_none(), "again {again}, batched {batched}: let go");
+            ends.push(section_dialog(&h).0);
+        }
+        assert_ne!(ends[0], "-20 mm");
+        assert_eq!(ends[0], ends[1], "again {again}: one frame or several");
+    }
+}
+
+/// With two views side by side, the one the plane was taken in moves it to the last motion, which
+/// comes with the release, whichever of them is drawn first (#40896).
+#[test]
+fn a_drag_on_a_sections_plane_belongs_to_the_view_it_started_in() {
+    let mut h = plane_in_view(ASLANT, false);
+    // Wide enough that the dialog leaves the plane free in either view.
+    h.call("ui.resize", json!({"width": 1920, "height": 1080}));
+    let first = h.app.docs.views.active().id;
+    assert_eq!(crate::documents::view_layout(&mut h.app, solidcraft_views::Preset::SideBySide), 2);
+    h.frames(4);
+    let other = h.app.docs.views.views().iter().find(|view| view.id != first).unwrap().id;
+    for focus in [first, other] {
+        crate::documents::focus_view(&mut h.app, focus);
+        h.frames(4);
+        set_offset(&mut h, "-20 mm");
+        h.frames(3);
+        // The focused view is drawn last.
+        let (press, way) = (seen(&h, ON_SQUARE), inward(&h, ON_SQUARE).normalized());
+        assert!(h.app.viewport.rect.unwrap().contains(press));
+        primary(&mut h, press, true, Default::default());
+        point_to(&mut h, press + way * 20.0, Default::default());
+        point_to(&mut h, press + way * 60.0, Default::default());
+        let far = section_dialog(&h).0;
+        point_to(&mut h, press + way * 20.0, Default::default());
+        assert_ne!(section_dialog(&h).0, far);
+        let end = press + way * 60.0;
+        let release = egui::Event::PointerButton { pos: end, button: egui::PointerButton::Primary, pressed: false, modifiers: Default::default() };
+        h.frame_with(vec![egui::Event::PointerMoved(end), release]);
+        assert_eq!(section_dialog(&h).0, far, "the last motion counts");
+        assert!(h.app.viewport.section_plane_drag.is_none() && h.app.viewport.boxsel.is_none(), "let go, and no box");
+    }
+}
+
 /// Back at the press, the distance is the one from before the drag, as it was typed, on the grid and
 /// off it. One drag is one Undo step of the dialog (#40896).
 #[test]

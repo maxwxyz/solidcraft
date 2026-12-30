@@ -16043,6 +16043,14 @@ fn show_view(app: &mut SolveApp, ui: &mut egui::Ui) {
     if crate::sketch_text_handles::dragging(app) && !crate::ui_kit::input_blocked() && !ui.input(|i| i.pointer.primary_down()) {
         crate::sketch_text_handles::drag_end(app);
     }
+    // Let go in this frame, the plane of the open Section Analysis goes where that was: egui's
+    // pointer goes on with any motion after it, and with a next press. Only the view the plane was
+    // taken in moves it and ends the drag: another one, drawn first, has no drag to apply.
+    let mut section_dragged = crate::section_plane_drag::held_here(app, ui.ctx());
+    if section_dragged && let Some(p) = primary_first_released_at(ui) {
+        crate::section_plane_drag::to(app, p);
+        app.viewport.section_plane_drag = None;
+    }
     // A drag that starts on the plane of the open Section Analysis, or on its cut face, moves that
     // plane. A modifier held as the drag starts draws a selection box, as it does on a part.
     if resp.drag_started_by(egui::PointerButton::Primary)
@@ -16061,12 +16069,14 @@ fn show_view(app: &mut SolveApp, ui: &mut egui::Ui) {
         && !axes.contains(a)
         && !crate::canvas::owns_pointer(app, &proj, a)
     {
-        crate::section_plane_drag::start(app, &proj, a);
+        crate::section_plane_drag::start(app, ui.ctx(), &proj, a);
     }
-    // Also on the release frame, which would otherwise draw a box.
-    let section_dragged = app.viewport.section_plane_drag.is_some();
-    if section_dragged {
-        if canvas_drag && let Some(p) = drag_at {
+    if crate::section_plane_drag::held_here(app, ui.ctx()) {
+        // Also on the release frame, which would otherwise draw a box.
+        section_dragged = true;
+        // Taken and let go in one frame.
+        let released = primary_released_at(ui).filter(|_| !primary_down);
+        if canvas_drag && let Some(p) = released.or(drag_at) {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
             crate::section_plane_drag::to(app, p);
         }
