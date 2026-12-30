@@ -213,13 +213,15 @@ before this construction, its seam edge smooth and beside the written net's seam
 
 ### 3.3 The offset by a distance that changes
 
-`offset_face_along` (`offset_executive/varying.rs`, solidcraft#40206) moves one face by
+`offset_face_along` (`offset_executive/varying.rs`) moves one face by
 O = S + d(τ(S)) n, where τ is the position along one direction, 0 where the picked faces begin and
 1 where they end (`DistanceAlong`, `offset/construction/distance_along.rs`). The distances are given
 at 2 to 64 positions (`Stations`) and run straight between them, or smoothly as one C1 piecewise
 cubic that stays between neighbouring values. A caller cuts the faces at the planes τ = const where
 the course changes (`DistanceAlong::cuts`), so each piece has one polynomial law of degree at most
-`LAW_DEGREE` (3) in the height along the direction (`Law`).
+`LAW_DEGREE` (3) in the height along the direction (`Law`). A stretch of the course no longer than 64
+tolerances over which the distance changes by more than 16 is refused (`Stations::sudden`): no cut is
+made that thin, and leaving it out would move the face by another distance there.
 
 | base and law | what the code builds | class |
 |---|---|---|
@@ -227,6 +229,15 @@ the course changes (`DistanceAlong::cuts`), so each piece has one polynomial law
 | plane, d linear | x + d(x) n is affine in x: each control point moved, a tilted plane | exact |
 | cylinder or cone, d linear along its axis | height z + d n_z and radius r + d n_r are both linear in z: a cone or a cylinder (`exact_offset_along`) | exact |
 | anything else | a B-spline in the base's parametrisation, certified (`certified_offset_along`, `offset/construction/sheets/varying.rs`) | certified |
+
+**What S is here.** The offset is of the face's B-spline form. That is the face's surface itself but
+for one kept by its definition with a net beside it: a round, corner or section blend that is no
+plane, cylinder, cone, sphere or torus, a swept wall, an offset sheet. There the certificate is of the
+net's offset. The net is within its own bound of the definition, but that bounds no normal, so the
+offset can be off the definition's by d times the angle between the two normals: up to 1.1e-4 mm at a
+distance of 5 mm, and 4.5e-4 mm at 20 mm, measured on a round of radius 2 mm between a flat and spline
+walls 40 mm long, whose tolerance is 1e-5 mm. The constant offset is of the definition (§3.1). A changing one of it needs
+a definition with a law in place of its one distance, which `OffsetDefinition` has not.
 
 The bound of §3.1 divides by |d|, which a changing distance can pass through 0. `AlongForms`
 bounds the error D − d n (D = G − S) by its tangential part, §3.1's |τ|, and its normal part
@@ -253,6 +264,9 @@ smooth where one point of the curve is nearest and κ · (x − c) stays below 1
 slope has no bound, elsewhere: over the curve's medial axis and its centres of curvature. A face with
 such a point is refused with it. `Guide::feet` tells a ball of space clear of both: the stretches of
 the curve that can hold a nearest point of the ball are one, and on it κ · (x − c) ≤ 15/16.
+The bounds of a stretch are of the curve's Bernstein coefficients over it, and the arc length is
+summed over panels halved until two quadratures of each agree and the tangent keeps within 20° of
+one direction, so neither depends on where a curve is sampled.
 `prove_guided` (`offset/construction/sheets/guided.rs`) covers the face with boxes that pass. A closed
 curve starts where it ends, so its first and last distance must be one.
 

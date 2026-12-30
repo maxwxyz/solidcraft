@@ -88,6 +88,25 @@ impl Course {
         points.map(|p| [p.x, p.y, p.z])
     }
 
+    /// The first of the distances that is too near the one before it for its change, on a body of
+    /// the tolerance `tolerance` ([`Stations::sudden`]).
+    #[must_use]
+    pub fn sudden(&self, tolerance: f64) -> Option<usize> {
+        match self {
+            Self::Straight(along) => along.sudden(tolerance),
+            Self::Guided(by) => by.sudden(tolerance),
+        }
+    }
+
+    /// How far, in positions, the one of `x` is from `t`: along an edge that of its point nearest
+    /// `x`, where [`Course::level`] looks at one plane square to it, which others can share.
+    fn off(&self, x: Vec3, t: f64) -> f64 {
+        match self {
+            Self::Straight(along) => along.off(x, t),
+            Self::Guided(by) => by.off(x, t),
+        }
+    }
+
     /// The point nearest `x` in the plane square to the course at the position `t`, and how far
     /// `x` is from the plane, in positions.
     fn level(&self, x: Vec3, t: f64) -> Option<(Vec3, f64)> {
@@ -120,7 +139,8 @@ pub fn distance_along(stations: Stations, from: [f64; 3], to: [f64; 3]) -> Resul
 /// cut there first ([`Body::cuts_along`]).
 ///
 /// # Errors
-/// [`Error::Argument`] for a body that is not one face; [`Error::WallFolds`] where the offset
+/// [`Error::Argument`] for a body that is not one face, and for a change along an edge too narrow to
+/// cut the face at ([`Course::sudden`]); [`Error::WallFolds`] where the offset
 /// folds, with the point and the radius of curvature there; [`Error::OffsetRefused`] where it is
 /// not certified; the kernel's others.
 pub fn offset_face_along(body: &Body, along: &Course) -> Result<Option<(Unclear, [f64; 3])>> {
@@ -132,8 +152,11 @@ pub fn offset_face_along(body: &Body, along: &Course) -> Result<Option<(Unclear,
         let made = match along {
             Course::Straight(along) => {
                 let reach = faces_reach_along(k, b, &[face], along.direction())?;
-                let law = along.law_over(reach)?;
+                let law = along.law_over(reach, b.tolerance())?;
                 varying::offset_face_along(k, b, face, &law)
+            }
+            Course::Guided(_) if along.sudden(b.tolerance()).is_some() => {
+                return Ok(Err(Error::Argument));
             }
             Course::Guided(by) => match varying::offset_face_by_guide(k, b, face, by) {
                 Ok(varying::Guided::Moved(made)) => Ok(*made),
@@ -180,7 +203,8 @@ impl Body {
     /// distances at. From `near`, or from an edge's own point at the position, the search goes to
     /// the plane square to the course at the position and back to the nearest point of the faces,
     /// until that is at the position. `None` where the faces have no such point near (a gap in
-    /// them there), or no normal at it, and for a closed edge's end, which is its start.
+    /// them there, or only one nearer another position's point of the edge), or no normal at it,
+    /// and for a closed edge's end, which is its start.
     ///
     /// # Errors
     /// Those of [`Body::closest_to_points`] and [`Body::face_normals_at_points`].
@@ -248,8 +272,7 @@ impl Body {
                 }
                 let x = Vec3::from(at);
                 let to = DistanceAlong::moved(x, normal.value.into(), *distance);
-                let (_, off) = along.level(x, *t)?;
-                (off <= MARK_NEAR).then_some(Mark {
+                (along.off(x, *t) <= MARK_NEAR).then_some(Mark {
                     distance: *distance,
                     at,
                     moved: [to.x, to.y, to.z],
@@ -1027,6 +1050,79 @@ mod tests {
         }
     }
 
+    /// Along the rim of a cylinder of radius 10 the planes at a quarter and three quarters of it are
+    /// one: on the piece of the wall from 240 to 300 degrees the distance of the three quarters is
+    /// shown, at 270 degrees, and not the quarter's, whose place is at 90.
+    #[test]
+    fn a_distance_whose_place_is_off_the_faces_is_not_shown() {
+        let side = face_of_area(&make_cylinder([0.0; 3], 10.0, 30.0).unwrap(), 600.0 * PI);
+        let at = [[0.0, 1.0], [0.25, 2.0], [0.75, 8.0], [1.0, 1.0]];
+        let course = by_edge(&side, [0.0, 10.0, 30.0], &at);
+        let order = side.to_record().unwrap().1;
+        let tools = [240.0_f64, 300.0].map(|angle| {
+            let (s, c) = angle.to_radians().sin_cos();
+            Tool {
+                surface: Surface::Plane {
+                    origin: [0.0; 3],
+                    u_axis: [0.0, 0.0, 1.0],
+                    v_axis: [c, s, 0.0],
+                },
+                domain: [[-50.0, 50.0], [-50.0, 50.0]],
+            }
+        });
+        let (cut, _) = split_faces(&side, &order, &[0], &tools).unwrap().unwrap();
+        let order = cut.to_record().unwrap().1;
+        for y in [-10.0, 10.0] {
+            let near = [0.0, y, 15.0];
+            let on = |f: &usize| {
+                let found = cut.closest_to_point(&order, &[*f], &[], near).unwrap();
+                found.unwrap().distance < 1e-6
+            };
+            let face = (0..order.faces.len()).find(on).unwrap();
+            let marks = cut.marks_along(&order, &[face], &course, near).unwrap();
+            let shown: Vec<f64> = marks.iter().flatten().map(|m| m.distance).collect();
+            // the edge runs one way or the other round
+            let [[_, d]] = at
+                .iter()
+                .filter(|[t, _]| {
+                    let (x, _) = match &course {
+                        Course::Guided(by) => by.guide().at_position(*t).unwrap(),
+                        Course::Straight(_) => panic!("an edge"),
+                    };
+                    (x.y - y).abs() < 1e-6
+                })
+                .collect::<Vec<_>>()[..]
+            else {
+                panic!("one distance there")
+            };
+            assert_eq!(shown, [*d], "{y}: {marks:?}");
+            let mark = marks.iter().flatten().next().unwrap();
+            assert!((mark.at[1] - y).abs() < 1e-3, "{mark:?}");
+        }
+    }
+
+    /// A flat 20 long whose distance goes from 1 to 5 within `2e-6` of its start, narrower than the
+    /// body's tolerance, is refused and left as it is: no cut parts it there, and its start would
+    /// move by 5.
+    #[test]
+    fn a_change_narrower_than_the_tolerance_is_refused() {
+        let flat = face_of_area(&make_box([0.0; 3], [20.0, 10.0, 7.0]).unwrap(), 200.0);
+        let along = course(
+            &[[0.0, 1.0], [1e-7, 5.0], [1.0, 6.0]],
+            [0.0; 3],
+            [20.0, 0.0, 0.0],
+        );
+        assert_eq!(along.sudden(flat.tolerance().unwrap()), Some(1));
+        assert!(offset_face_along(&flat, &along).is_err());
+        assert!((flat.area(1e-9).unwrap() - 200.0).abs() < 1e-9);
+        let along = course(
+            &[[0.0, 1.0], [0.5, 5.0], [1.0, 6.0]],
+            [0.0; 3],
+            [20.0, 0.0, 0.0],
+        );
+        assert_eq!(along.sudden(flat.tolerance().unwrap()), None);
+    }
+
     /// How far a face reaches along a slanted direction: the block's flat top from its corner
     /// `(0, 0, 7)` to `(40, 20, 7)`, along `(3, 0, 4) / 5` and against x.
     #[test]
@@ -1046,5 +1142,125 @@ mod tests {
             top.reach_along(&order, &all, [0.0; 3]),
             Err(Error::Argument)
         );
+    }
+
+    /// The round of a prism's rim between its top and its spline walls has no net that is exact: the
+    /// kernel keeps the rolling ball's surface `S` beside the net it stands for within `S`'s own
+    /// bound. The offset is made of the net, whose normals no bound tells, so it is no more than
+    /// near `S + d n`: at 100 points of each half, `S` and `n` as its definition has them and `d`
+    /// from 1 to 5 along the prism, within a thousandth of a millimetre.
+    #[test]
+    fn a_round_between_spline_walls_moves_with_its_rolling_ball() {
+        use crate::blend::{blend_ordered, Blend, BlendOptions, Corners};
+        use crate::session::read_body;
+        use crate::sweep::{extrude, Curve, DraftCorner};
+        use solidcore::math::Point2;
+        use solidcore::surface::surface::SurfaceKind;
+        let bezier = |p: [[f64; 2]; 4]| Curve::Nurbs {
+            degree: 3,
+            points: p.iter().map(|q| [q[0], q[1], 0.0, 1.0]).collect(),
+            knots: vec![0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0, 1.0],
+        };
+        let profile = [
+            bezier([[-20.0, 0.0], [-20.0, 15.0], [20.0, 18.0], [20.0, 0.0]]),
+            bezier([[20.0, 0.0], [20.0, -12.0], [-20.0, -15.0], [-20.0, 0.0]]),
+        ];
+        let up = [0.0, 0.0, 1.0];
+        let body = extrude(&profile, up, 10.0, 0.0, DraftCorner::Curvature, true).unwrap();
+        let (record, order) = body.to_record().unwrap();
+        let is_top = |v: &u32| record.vertices[*v as usize].point[2] > 5.0;
+        let top: Vec<usize> = (0..record.edges.len())
+            .filter(|&i| record.edges[i].vertices.iter().all(is_top))
+            .collect();
+        let options = BlendOptions::default();
+        blend_ordered(
+            &body,
+            &order,
+            Blend::Round,
+            &top,
+            &[2.0],
+            &[],
+            Corners::Filled,
+            options,
+        )
+        .unwrap();
+        let order = body.to_record().unwrap().1;
+        // the points of the two rounds and their normals, by the definition
+        let at = |f: usize| {
+            let mut found = Vec::new();
+            read_body("the definition", &body, |k, b| {
+                let surface = b
+                    .face(crate::order::face(&order, f).unwrap())?
+                    .surface
+                    .as_ref()
+                    .unwrap();
+                let SurfaceKind::ProceduralBlend(round) = surface.kind() else {
+                    return Ok(());
+                };
+                assert!(round.bound() > 0.0);
+                let domain = round.net().natural_uv_domain();
+                let (lo, hi) = (domain.min(), domain.max());
+                for i in 1..=20 {
+                    for j in 1..=5 {
+                        let (s, t) = (f64::from(i) / 21.0, f64::from(j) / 6.0);
+                        let uv = Point2::new(lo.x + (hi.x - lo.x) * s, lo.y + (hi.y - lo.y) * t);
+                        let st = round.definition_parameters(uv);
+                        let d = round.evaluate_definition(k, st.x, st.y, 1, 1)?;
+                        let n = d[1][0].cross(d[0][1]);
+                        found.push((d[0][0], n * (1.0 / n.length())));
+                    }
+                }
+                Ok(())
+            })
+            .unwrap();
+            found
+        };
+        let mut rounds = 0;
+        for f in 0..order.faces.len() {
+            let points = at(f);
+            if points.is_empty() {
+                continue;
+            }
+            rounds += 1;
+            let rest: Vec<usize> = (0..order.faces.len()).filter(|i| *i != f).collect();
+            let sheet = crate::trim::remove_faces(&body, &order, &rest).unwrap();
+            // those the trims leave
+            let on = {
+                let order = sheet.to_record().unwrap().1;
+                let at: Vec<[f64; 3]> = points.iter().map(|(p, _)| [p.x, p.y, p.z]).collect();
+                sheet.closest_to_points(&order, &[0], &at).unwrap()
+            };
+            let on = on.iter().map(|on| on.unwrap().distance < 1e-5);
+            let points: Vec<_> = points
+                .into_iter()
+                .zip(on)
+                .filter_map(|(p, on)| on.then_some(p))
+                .collect();
+            assert!(points.len() > 90, "{}", points.len());
+            let along = course(&[[0.0, 1.0], [1.0, 5.0]], [0.0, 0.0, 8.0], [0.0, 0.0, 10.0]);
+            assert_eq!(offset_face_along(&sheet, &along).unwrap(), None);
+            sound(&sheet);
+            // (which way the surface's normal is is the definition's own matter: outward is up)
+            let outward = if points.iter().map(|(_, n)| n.z).sum::<f64>() > 0.0 {
+                1.0
+            } else {
+                -1.0
+            };
+            let moved: Vec<[f64; 3]> = points
+                .iter()
+                .map(|(p, n)| {
+                    let d = 1.0 + 4.0 * ((p.z - 8.0) / 2.0).clamp(0.0, 1.0);
+                    let q = *p + *n * (d * outward);
+                    [q.x, q.y, q.z]
+                })
+                .collect();
+            let order = sheet.to_record().unwrap().1;
+            let near = sheet.closest_to_points(&order, &[0], &moved).unwrap();
+            for (q, near) in moved.iter().zip(near) {
+                let off = near.unwrap().distance;
+                assert!(off < 1e-3, "{q:?}: {off}");
+            }
+        }
+        assert_eq!(rounds, 2);
     }
 }

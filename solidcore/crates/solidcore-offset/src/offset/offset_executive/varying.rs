@@ -214,6 +214,10 @@ fn on_base<'b>(
 
 /// `surface`'s NURBS form over the box `[u0, u1, v0, v1]`, or the whole of it where the box is
 /// not inside its domain.
+///
+/// For a face kept by its definition with a net beside it (a rolling ball's round between splines,
+/// a swept wall) that is the net: what is made of it is certified against the net's offset, and off
+/// the definition's by the angle between their normals too, which no bound tells.
 fn base_over(kernel: &Kernel, surface: &Surface, uv_box: [f64; 4]) -> Result<Nurb> {
     let form = with_nurb(kernel, surface)?;
     let base = form

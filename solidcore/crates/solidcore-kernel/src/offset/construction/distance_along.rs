@@ -25,6 +25,10 @@ const OP: &str = "offset::construction::distance_along";
 
 /// The most stations a distance runs through.
 pub const MOST_STATIONS: usize = 64;
+/// The length, in tolerances, of a stretch of the course that no face is cut for.
+pub const NARROW: f64 = 64.0;
+/// The change of the distance, in tolerances, that is too much to be left out.
+pub const SHOWN: f64 = 16.0;
 
 /// Why the positions and distances given make no course ([`Stations::new`]); `index` is the
 /// station's place in the list.
@@ -118,6 +122,21 @@ impl Stations {
             .zip(&self.distances)
             .map(|(&t, &d)| [t, d])
             .collect()
+    }
+
+    /// The first station that ends a stretch too short for its change: no longer than
+    /// [`NARROW`] tolerances `tol` where the whole course is `length` long, and with a distance that
+    /// changes by more than [`SHOWN`] of them. No cut parts a face there.
+    #[must_use]
+    pub fn sudden(&self, length: f64, tol: f64) -> Option<usize> {
+        let near = |(a, b): (&f64, &f64)| (b - a) * length <= NARROW * tol;
+        let differ = |(a, b): (&f64, &f64)| (b - a).abs() > SHOWN * tol;
+        let positions = self.positions.iter().zip(self.positions.iter().skip(1));
+        let distances = self.distances.iter().zip(self.distances.iter().skip(1));
+        positions
+            .zip(distances)
+            .position(|(at, d)| near(at) && differ(d))
+            .map(|i| i + 1)
     }
 
     /// Whether the distance changes smoothly between the stations.
@@ -241,6 +260,12 @@ impl DistanceAlong {
         &self.stations
     }
 
+    /// [`Stations::sudden`] over the length from position 0 to 1.
+    #[must_use]
+    pub fn sudden(&self, tol: f64) -> Option<usize> {
+        self.stations.sudden(self.run.length(), tol)
+    }
+
     /// The points of position 0 and 1.
     #[must_use]
     pub fn ends(&self) -> [Vec3; 2] {
@@ -311,12 +336,34 @@ impl DistanceAlong {
     }
 
     /// The law of the stretch that holds the middle of what reaches from `lo` to `hi`: the whole
-    /// of a face's law once the face is cut at its [`DistanceAlong::cuts`].
+    /// of a face's law once the face is cut at its [`DistanceAlong::cuts`], to within `tol`.
     ///
     /// # Errors
     ///
-    /// Those of [`Law::new`].
-    pub fn law_over(&self, reach: [f64; 2]) -> Result<Law> {
+    /// Those of [`Law::new`]; `InvalidInput` where the course's distance is off that law somewhere on
+    /// the reach by more than [`SHOWN`] tolerances `tol` and the law's own change over [`NARROW`]
+    /// of them: another stretch's part of it, too narrow for a cut, that changes the distance too
+    /// much to be left out.
+    pub fn law_over(&self, reach: [f64; 2], tol: f64) -> Result<Law> {
+        let law = self.middle_law(reach)?;
+        let [lo, hi] = self.positions(reach);
+        let own = |t: f64| law.at(self.from + self.run * t);
+        let near = NARROW * tol / self.run.length();
+        let inside = self.stations.positions.iter().copied();
+        for t in inside.filter(|t| *t > lo && *t < hi).chain([lo, hi]) {
+            let off = (own(t) - self.stations.at(t)?).abs();
+            let steep = (own(t + near) - own(t - near)).abs();
+            if off.is_nan() || off > SHOWN * tol + steep {
+                return Err(SolidError::invalid_input(
+                    OP,
+                    "a distance that changes too suddenly beside the face's side",
+                ));
+            }
+        }
+        Ok(law)
+    }
+
+    fn middle_law(&self, reach: [f64; 2]) -> Result<Law> {
         let [lo, hi] = self.positions(reach);
         let middle = 0.5 * (lo + hi);
         if !(0.0..=1.0).contains(&middle) {
@@ -504,7 +551,7 @@ mod tests {
             assert!(along.cuts([3.0, 23.0], 1e-6).is_empty());
             let side = Vec3::new(0.8, 5.0, -0.6);
             for reach in [[-7.0, 3.0], [3.0, 23.0], [23.0, 53.0], [53.0, 63.0]] {
-                let law = along.law_over(reach).unwrap();
+                let law = along.law_over(reach, 1e-6).unwrap();
                 for i in 0..=50 {
                     let h = reach[0] + (reach[1] - reach[0]) * f64::from(i) / 50.0;
                     let x = dir * h + side;
@@ -515,5 +562,37 @@ mod tests {
         }
         let one = stations(&[[0.0, 1.0], [1.0, 2.0]], false);
         assert!(DistanceAlong::new(one, from, from).is_err());
+    }
+
+    /// From 1 to 5 within `2e-6` of a course 20 long, narrower than the tolerance `2e-5` no cut
+    /// parts it by, the start of a face there would move by 5: refused, as a course is that
+    /// changes so anywhere. The same change over 2, or none to see in the narrow stretch, is not.
+    #[test]
+    fn a_change_too_narrow_for_a_cut_is_refused() {
+        let along = |at: &[[f64; 2]]| {
+            DistanceAlong::new(stations(at, false), Vec3::ZERO, Vec3::X * 20.0).unwrap()
+        };
+        let (reach, tol) = ([0.0, 20.0], 2e-5);
+        for at in [
+            [[0.0, 1.0], [1e-7, 5.0], [1.0, 6.0]],
+            [[0.0, 6.0], [1.0 - 1e-7, 5.0], [1.0, 1.0]],
+        ] {
+            let along = along(&at);
+            assert!(along.cuts(reach, tol).is_empty());
+            assert!(along.law_over(reach, tol).is_err());
+            assert!(along.sudden(tol).is_some());
+        }
+        let inside = stations(
+            &[[0.0, 1.0], [0.5, 1.0], [0.5 + 1e-7, 5.0], [1.0, 5.0]],
+            false,
+        );
+        assert_eq!(inside.sudden(20.0, tol), Some(2));
+        let wide = along(&[[0.0, 1.0], [0.1, 5.0], [1.0, 6.0]]);
+        assert_eq!(wide.sudden(tol), None);
+        assert_eq!(wide.cuts(reach, tol).len(), 1);
+        assert!(wide.law_over([0.0, 2.0], tol).is_ok() && wide.law_over([2.0, 20.0], tol).is_ok());
+        let even = along(&[[0.0, 1.0], [1e-7, 1.0 + 1e-7], [1.0, 6.0]]);
+        assert_eq!(even.sudden(tol), None);
+        assert!(even.law_over(reach, tol).is_ok());
     }
 }

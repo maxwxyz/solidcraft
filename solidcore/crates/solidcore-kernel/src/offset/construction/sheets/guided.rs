@@ -34,6 +34,7 @@ use crate::kernel::Kernel;
 use crate::math::Vec3;
 use crate::nurbs::math::gamma;
 use crate::nurbs::srf_basic::Surface as Nurb;
+use crate::offset::construction::distance_along::NARROW;
 use crate::offset::construction::distance_by_guide::{Cell, DistanceByGuide, Run, Unclear};
 
 const OP: &str = "offset::construction::sheets::guided";
@@ -67,14 +68,13 @@ const BETWEEN: [f64; NODES + 1] = [
 pub(super) const GUIDED_ROUNDS: usize = 20;
 /// The most boxes [`prove_guided`] looks at in each of its two passes.
 const MOST_BOXES: usize = 40_000;
+/// The most cells of the guide those passes make to find its nearest points.
+const MOST_CELLS: usize = 1 << 24;
 /// How often a box is quartered.
 const DEEPEST: usize = 26;
 /// How often a box that strays from its run's part of space is quartered to follow the
 /// face's boundary.
 const ALONG_BOUNDARY: usize = 6;
-/// How far, in tolerances, a point of a face may lie past its run: the faces are cut to within
-/// the tolerance.
-const PAST_RUN: f64 = 64.0;
 
 /// The distance of one run along a guide on one face.
 #[derive(Debug, Clone)]
@@ -339,7 +339,10 @@ fn parted(held: &Held, spanned: &Spanned, face: &dyn FaceRegion) -> Option<Vec<H
 
 /// Whether the offset of the face `face` of `s` (over its parameter box `uv_box`) by the distance
 /// `course` gives is regular, with what [`certified_offset_guided`] needs of it. The face lies on
-/// one run of the course: a caller cuts it at [`DistanceByGuide::planes`] first, to within `tol`.
+/// one run of the course: a caller cuts it at [`DistanceByGuide::planes`] first, to within
+/// [`NARROW`] tolerances `tol`, and has no [`Stations::sudden`] change.
+///
+/// [`Stations::sudden`]: crate::offset::construction::distance_along::Stations::sudden
 ///
 /// # Errors
 ///
@@ -379,7 +382,7 @@ pub fn prove_guided<'a>(
     };
     if positions
         .iter()
-        .any(|&p| course.outside(run, p) > PAST_RUN * tol)
+        .any(|&p| course.outside(run, p) > NARROW * tol)
     {
         return Ok(Proved::NotCertified);
     }
@@ -463,6 +466,7 @@ fn clear(
     let mut kept: Vec<Held> = Vec::new();
     let mut positions: Vec<f64> = Vec::new();
     let mut examined = 0usize;
+    let mut left = MOST_CELLS;
     while let Some(mut h) = stack.pop() {
         k.check_cancelled(OP)?;
         examined += 1;
@@ -472,7 +476,8 @@ fn clear(
         let feet = match one.reach(h.range).hull {
             Some([x0, x1, y0, y1, z0, z1]) => {
                 let (lo, hi) = (Vec3::new(x0, y0, z0), Vec3::new(x1, y1, z1));
-                guide.feet((lo + hi) * 0.5, 0.5 * (hi - lo).length(), &h.cells)
+                let (x, reach) = ((lo + hi) * 0.5, 0.5 * (hi - lo).length());
+                guide.feet(k, &mut left, x, reach, &h.cells)?
             }
             None => Err(Unclear::Jumps),
         };
@@ -488,7 +493,7 @@ fn clear(
                 kept.push(h);
             }
             Err(why) => {
-                if let Err(why) = guide.feet(x, 0.0, &h.cells) {
+                if let Err(why) = guide.feet(k, &mut left, x, 0.0, &h.cells)? {
                     if h.inside || face.contains(u, v) {
                         return Ok(Err((why, x)));
                     }
