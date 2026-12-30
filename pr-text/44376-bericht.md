@@ -120,3 +120,35 @@ Ich kann die Beschreibung nicht lesen. Falls sie eines davon sagt, stimmt es nic
 - Eine Zahl zu den Tests: `motion_timing_tests.rs` hat sechs Tests mehr, `sweep_clearance_pose_tests.rs` einen.
 
 Eine Zeile `Test change:` braucht nur, wer gegen #39282 vergleicht: `triangles_stand_off_the_faces_by_what_the_mesher_reports` erwartet für eine Fläche 0,04 mm außerhalb jetzt „nicht bekannt" statt 0,04 mm.
+
+## Nachtrag: die langsame Suche
+
+**Commit:** `7c00cbbeb0db0cc7626e04ce3ca09d7c90590a21`, direkt auf `ca752fbc6797a25237e9a3d245b0d77f3867ac3c`. Nur auf dem Sitzungszweig. `ca752fbc67` bleibt unverändert und kann auch allein bereitstehen.
+
+**Ursache:** Ein Körper, der sich bewegt, wurde für jede gemessene Position neu vernetzt. Wiederverwendet wurde nur das Netz von platzierten Kopien eines Teils. Das war schon vor `ca752fbc67` so (`5f2669ddd8`).
+
+**Änderung:** Das Netz entsteht einmal, wo der Körper zuerst gemessen wird, und geht dann mit ihm mit, solange seine Form dieselbe bleibt. Es zählt zum selben Speicherbudget wie die übrigen Netze und wird bei Platzmangel als letztes freigegeben. Eine Datei, `sweep_clearance_between.rs`, dazu ein Zähler für den Test.
+
+**Gemessen**, im selben Programm mit altem und neuem Weg nacheinander, ohne andere Last. Ein Rundstab mit Radius 4 mm und 10 mm Länge bewegt sich neben einem Netzkörper, 0,24 mm entfernt:
+
+| Aufruf | Messungen | vorher | nachher |
+|---|---|---|---|
+| `inspect.removal_path`, 0,5 mm | 66 | 6,9 s | 2,0 s |
+| `inspect.removal_path`, 5 mm | 514 | 58,3 s | 13,2 s |
+| `inspect.sweep_clearance` mit `gap_tolerance`, 5 mm | 82 | 1,8 s | 0,5 s |
+
+**Gleiches Ergebnis:** Gleiche Antworten mit gleich vielen Messungen, nur die Abstände weichen in den letzten Stellen ab: bei `removal_path` um 6e-17 mm, bei `sweep_clearance` um 6e-12 mm. Das kommt vom Rechnen mit verschobenen statt neu erzeugten Eckpunkten.
+
+**Was noch Zeit kostet:** etwa 25 ms je Messung. In einer Handvoll Stichproben mit dem Debugger steckte sie vor allem in den zusammenhängenden Teilen des Netzes, die für jede Position neu bestimmt werden. Auch die ließen sich mitnehmen. Das ist hier nicht gemacht, es wäre mehr als die kleine Änderung.
+
+| Lauf auf diesem Commit | Ergebnis |
+|---|---|
+| `solidcraft-engine --lib`, Filter `sweep_clearance removal_path motion_timing` | 49 bestanden, 0 gescheitert, 2 von vornherein ausgelassen (`ignored`) |
+| `integration`, derselbe Filter | 105 bestanden, 0 gescheitert |
+| `cargo fmt -p solidcraft-engine -- --check` | sauber |
+| `cargo clippy -p solidcraft-engine --all-targets -- -D warnings` | sauber |
+| `cargo xtask lists`, `layers`, `app-geometry`, `mesh-decisions` | ohne Fehler; `app-geometry` nennt veraltete Zeilen in seiner Liste, keine davon aus dieser Änderung |
+
+Neuer Test: `a_solid_that_moves_past_a_mesh_is_meshed_once`. Ein Rundstab senkt sich auf einen Netzboden, ein Block dreht sich um 90 Grad daneben. Er prüft, dass je Aufruf einmal vernetzt wird und dass der kleinste Abstand stimmt (2 mm und 5 mm). Am alten Weg ist er nicht gelaufen. Kein vorhandener Test ist geändert.
+
+Vorschlag für den Satz im PR, falls der Commit dazukommt: "A solid that moves past a mesh body is now meshed once instead of at every position. In the example of the thread, a 5 mm way takes 13 s instead of 58 s, with the same answer."
