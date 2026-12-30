@@ -238,9 +238,8 @@ pub enum Asm {
     Trace(Box<TraceForm>),
 }
 
-/// A check off the window thread (Interference, Socket Reach, Compare Bodies): where it leaves its
-/// reply (the check's, and the meshes to show), the design and the picks it checked, and when it
-/// started.
+/// A check off the window thread (Interference, Socket Reach): where it leaves its reply (the
+/// check's, and the meshes to show), the design and the picks it checked, and when it started.
 #[derive(Clone, Debug)]
 pub struct Check {
     reply: std::sync::Arc<std::sync::Mutex<Option<(Value, Vec<Mesh>)>>>,

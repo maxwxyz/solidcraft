@@ -8013,6 +8013,110 @@ fn compare_bodies_lists_the_differences_and_ok_colors_them_when_asked() {
     }
 }
 
+/// The open Compare Bodies window's form.
+fn compare_form(app: &mut SolveApp) -> &mut super::compare::CompareForm {
+    match app.dialog.as_mut().map(|d| &mut d.kind) {
+        Some(Kind::Assembly(Asm::Compare(f))) => f,
+        other => panic!("Compare Bodies is not open: {other:?}"),
+    }
+}
+
+/// #39151: Compare Bodies' tolerance is a length as in every value field: a parameter, a
+/// calculation with one, a number in the design's unit or with its own. After's top is 2 mm from
+/// Before's, so a tolerance over 2 mm finds the two alike. Outside 0.001 to 10 mm it says so.
+#[test]
+fn compare_bodies_takes_a_parameter_as_its_tolerance() {
+    let mut h = before_and_after(false);
+    h.app.run("parameters.add", json!({"name": "cmp_tol", "expression": "1.5 mm"})).unwrap();
+    h.app.start("inspect.compare");
+    h.settle();
+    for (typed, tolerance) in [("cmp_tol", 1.5), ("cmp_tol * 2", 3.0), ("0.5", 0.5), ("0.3 cm", 3.0)] {
+        compare_form(&mut h.app).tolerance = typed.into();
+        h.settle();
+        h.step(&json!({"widget": "Compute"})).unwrap();
+        h.settle();
+        let r = compare_form(&mut h.app).result.clone().unwrap();
+        assert!((r["tolerance_mm"].as_f64().unwrap_or(0.0) - tolerance).abs() < 1e-9, "{typed}: {r}");
+        assert_eq!(r["identical"], tolerance > 2.0, "{typed}: {r}");
+    }
+    for typed in ["20 mm", "0", ""] {
+        compare_form(&mut h.app).tolerance = typed.into();
+        h.settle();
+        h.step(&json!({"widget": "Compute"})).unwrap();
+        h.settle();
+        let r = compare_form(&mut h.app).result.clone().unwrap();
+        assert!(r["error"].as_str().is_some_and(|e| e == "Give a tolerance from 0.001 mm to 10 mm"), "{typed}: {r}");
+    }
+}
+
+/// #39151: a comparison is of the bodies where they are placed. Showing an exploded view moves a
+/// part and leaves the document as it is; the result listed before goes all the same.
+#[test]
+fn compare_bodies_drops_its_result_when_a_part_is_placed_elsewhere() {
+    let mut h = crate::scenario::Harness::new();
+    h.app.home.open = false;
+    for (name, height) in [("A", 10), ("B", 12)] {
+        h.app.run("component.activate", json!({"component": "root"})).unwrap();
+        h.app.run("component.create", json!({"name": name, "activate": true})).unwrap();
+        h.app.run("solid.box", json!({"length": 20, "width": 10, "height": height, "body_name": format!("Body {name}")})).unwrap();
+    }
+    h.app.run("component.activate", json!({"component": "root"})).unwrap();
+    h.app.run("explode.create", json!({"name": "Apart", "moves": [{"occurrence": "B:1", "translate": [0, 0, 30]}]})).unwrap();
+    h.app.run("explode.show", json!({})).unwrap();
+    h.app.session.selection.clear();
+    h.app.start("inspect.compare");
+    h.settle();
+    h.step(&json!({"widget": "Compute"})).unwrap();
+    h.settle();
+    let r = compare_form(&mut h.app).result.clone().unwrap();
+    assert!((r["deviation"]["max_mm"].as_f64().unwrap() - 2.0).abs() < 1e-6, "{r}");
+
+    // Hiding a body changes neither the bodies nor where they are: the result stays.
+    h.app.run("browser.visibility", json!({"items": ["Body A"], "visible": false})).unwrap();
+    h.settle();
+    assert!(compare_form(&mut h.app).result.is_some(), "hiding a body keeps the result");
+    h.app.run("browser.visibility", json!({"items": ["Body A"], "visible": true})).unwrap();
+    let doc = h.app.session.doc.clone();
+
+    h.app.run("explode.show", json!({"view": "Apart"})).unwrap();
+    h.settle();
+    assert!(std::sync::Arc::ptr_eq(&doc, &h.app.session.doc), "the document is the same");
+    assert!(compare_form(&mut h.app).result.is_none(), "the bodies are elsewhere now");
+}
+
+/// #39151: Cancel, closing the window and picking another body stop the comparison under way, not
+/// only its answer, and by its own stop: the design's other work goes on.
+#[test]
+fn compare_bodies_stops_a_comparison_nobody_waits_for() {
+    for how in ["cancel", "close", "tolerance"] {
+        let mut h = before_and_after(false);
+        let (go, gate) = std::sync::mpsc::channel();
+        h.app.apply_gate = Some(std::sync::Arc::new(std::sync::Mutex::new(gate)));
+        h.app.apply_off_thread = Some(std::time::Duration::ZERO);
+        h.app.start("inspect.compare");
+        h.frames(3);
+        h.step(&json!({"click": {"handle": "dialog:action:compare_check"}})).unwrap();
+        h.frames(2);
+        let progress = compare_form(&mut h.app).check.as_ref().expect("the comparison runs").progress.clone();
+        assert!(!progress.is_cancelled(), "{how}");
+        match how {
+            "cancel" => h.step(&json!({"click": {"handle": "dialog:action:compare_check"}})).unwrap(),
+            "close" => h.step(&json!({"click": {"handle": "dialog:cancel"}})).unwrap(),
+            _ => compare_form(&mut h.app).tolerance = "1 mm".into(),
+        };
+        h.frames(3);
+        assert!(progress.is_cancelled(), "{how}: the comparison is told to stop");
+        assert!(!h.app.session.stop_token().is_stopped(), "{how}: the design's own work goes on");
+        if how == "close" {
+            assert!(h.app.dialog.is_none());
+        } else {
+            let f = compare_form(&mut h.app);
+            assert!(f.check.is_none() && f.result.is_none(), "{how}: {:?}", f.result);
+        }
+        go.send(()).unwrap();
+    }
+}
+
 /// #39151: a script's or an agent's `inspect.compare` stays as it was: it answers, or refuses with
 /// its own message, and never opens the window.
 #[test]

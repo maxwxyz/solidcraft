@@ -254,9 +254,14 @@ pub fn apply_grid_choice(app: &mut SolveApp, id: &str) {
     start.join(&mut app.session.undo);
 }
 
-/// Selected curves of the active sketch.
+/// The selected curves of the open sketch. One picked of another sketch may have the same id.
 fn selected_curves(app: &SolveApp) -> Vec<String> {
-    app.session.selection.iter().filter_map(|s| if let Sel::SketchCurve { id, .. } = s { Some(id.clone()) } else { None }).collect()
+    let open = |sketch: &Option<u64>| sketch.is_none() || *sketch == app.session.active_sketch;
+    app.session
+        .selection
+        .iter()
+        .filter_map(|s| if let Sel::SketchCurve { id, sketch } = s { open(sketch).then(|| id.clone()) } else { None })
+        .collect()
 }
 
 /// The line types among the selected curves of the active sketch, indexed like the palette's

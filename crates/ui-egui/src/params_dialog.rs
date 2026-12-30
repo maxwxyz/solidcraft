@@ -2448,6 +2448,26 @@ mod tests {
 
     /// #28815: the export's hint that a design has no user parameters goes as soon as one is
     /// added in the window, before any export.
+    /// #39151: with the parameters window open already, Move and Import Parameters keep it as it is:
+    /// what is typed and not applied yet, and what Cancel puts back of the edits applied live.
+    #[test]
+    fn move_and_import_parameters_keep_the_open_windows_drafts() {
+        for command in ["parameters.move", "parameters.import"] {
+            let mut h = crate::scenario::Harness::new();
+            h.app.services.pick_open = Some(Box::new(|_| Box::pin(std::future::ready(None))));
+            h.app.start("parameters.change");
+            h.frames(2);
+            let dialog = h.app.params.as_mut().unwrap();
+            dialog.new_name = "wall".into();
+            dialog.applied.insert("width".into(), ("10 mm".into(), "12 mm".into()));
+            h.app.start(command);
+            h.frames(2);
+            let dialog = h.app.params.as_ref().unwrap();
+            assert_eq!(dialog.new_name, "wall", "{command}");
+            assert_eq!(dialog.applied.get("width").map(|(before, _)| before.as_str()), Some("10 mm"), "{command}");
+        }
+    }
+
     /// #39151: Move Parameter and Import Parameters, started from the ribbon menu or the command
     /// search, open the window that does both; Import asks for the file at once.
     #[test]

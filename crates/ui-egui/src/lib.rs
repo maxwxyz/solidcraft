@@ -4546,7 +4546,10 @@ impl SolveApp {
             if self.session.forms_prototype.is_some() {
                 self.set_status(tr!(self, "forms.context.finish_before_parameters").to_owned(), true);
             } else {
-                params_dialog::open(self);
+                // Open already, it keeps its drafts and what Cancel takes back.
+                if id == "parameters.change" || !params_dialog::is_open(self) {
+                    params_dialog::open(self);
+                }
                 if id == "parameters.import" {
                     self.pick_open_command(id, json!({}), params_dialog::IMPORT_TYPES);
                 }

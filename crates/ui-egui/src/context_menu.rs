@@ -5585,6 +5585,12 @@ mod tests {
         h.app.session.selection = vec![picked(&line)];
         h.app.start("sketch.infinite");
         assert!(!infinite(&h), "again switches it back");
+        // Curve ids are a sketch's own: a line of another sketch may be called the same.
+        h.app.status = None;
+        h.app.session.selection = vec![Sel::SketchCurve { id: line.clone(), sketch: Some(sid + 1000) }];
+        h.app.start("sketch.infinite");
+        assert!(!infinite(&h), "another sketch's line leaves this one alone");
+        assert_eq!(h.app.status.clone().map(|s| s.0), Some(tr!(h.app, "sketch.infinite_needs_lines").to_owned()));
     }
 
     /// Set View Orientation started on its own sent `view.frame` with no options and showed its
