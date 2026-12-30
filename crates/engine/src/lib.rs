@@ -7079,10 +7079,12 @@ impl Session {
         // A command refused or cancelled applies nothing: not what it found in rows either.
         let found = (self.row_checks.clone(), self.row_failures.clone());
         let replacements = self.replacements;
+        self.follow_swapped_visibility();
         let out = if keeps { self.keeping_row_checks(switches, run) } else { run(self) };
         if out.is_err() && self.replacements == replacements {
             (self.row_checks, self.row_failures) = found;
         }
+        self.follow_swapped_visibility();
         out
     }
 
@@ -9643,6 +9645,7 @@ impl Session {
         self.kept_sketches = computed.kept_sketches;
         self.sync_section_sources();
         merge_view(&mut self.visibility, &start, own);
+        self.follow_swapped_visibility();
         self.sketch_finish_pending = computed.sketch_finish_pending;
         self.noted_patterns = computed.noted_patterns;
         self.sketch_by_person = computed.sketch_by_person;

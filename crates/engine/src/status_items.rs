@@ -351,10 +351,24 @@ impl Session {
         self.status_activation.push(id);
     }
 
+    /// Takes the swap of shown and hidden into the chronology, or out of it. The view changes in
+    /// many ways: by the swap itself, Show All, undo and redo, an opened design or a computation
+    /// taken over. So every command looks before it runs and after.
+    pub(crate) fn follow_swapped_visibility(&mut self) {
+        let (id, swapped) = (StatusId::SwappedVisibility, self.visibility.swapped);
+        if swapped == self.status_order.contains(&id) {
+            return;
+        }
+        self.status_slot(id, swapped);
+        if swapped {
+            self.status_activated(id);
+        }
+    }
+
     pub(crate) fn status_slot(&mut self, id: StatusId, active: bool) {
         if !active {
             self.status_order.retain(|slot| *slot != id);
-            if matches!(id, StatusId::Section | StatusId::ControlNet) {
+            if matches!(id, StatusId::Section | StatusId::ControlNet | StatusId::SwappedVisibility) {
                 self.status_activation.retain(|source| *source != id);
             }
         } else if !self.status_order.contains(&id) {

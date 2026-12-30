@@ -11031,6 +11031,61 @@ mod tests {
         }
     }
 
+    /// The swap has its place among the viewport's statuses by when it began, however it began or
+    /// ended before (#44276).
+    #[test]
+    fn swap_visibility_status_stands_where_the_swap_began() {
+        use crate::status_items::StatusId::{SurfaceAnalysis, SwappedVisibility};
+        let order = |s: &Session| s.status_items().iter().map(|item| item.id).collect::<Vec<_>>();
+        let newest = |s: &Session| s.newest_status_item(&[SurfaceAnalysis, SwappedVisibility]).unwrap().id;
+        let swap = |s: &mut Session| run(s, "browser.swap_visibility", json!({}));
+        let swapped = || {
+            let mut s = Session::default();
+            two_boxes(&mut s);
+            run(&mut s, "browser.visibility", json!({"items": ["A"], "visible": false}));
+            swap(&mut s);
+            s
+        };
+        let analysed = || {
+            let mut s = swapped();
+            run(&mut s, "inspect.zebra", json!({}));
+            assert_eq!((order(&s), newest(&s)), (vec![SwappedVisibility, SurfaceAnalysis], SurfaceAnalysis), "swapped, then analysed");
+            s
+        };
+        // Ended and begun again, it began after the analysis.
+        for (end, params) in [
+            ("browser.swap_visibility", json!({})),
+            ("browser.swap_visibility", json!({"clear": true})),
+            ("browser.visibility", json!({"folder": "all", "visible": true})),
+        ] {
+            for undone in [false, true] {
+                let mut s = analysed();
+                run(&mut s, end, params.clone());
+                assert_eq!(order(&s), [SurfaceAnalysis], "{end} {params}");
+                if undone {
+                    run(&mut s, "edit.undo", json!({}));
+                } else {
+                    swap(&mut s);
+                }
+                let case = format!("{end} {params}, undone {undone}");
+                assert_eq!((order(&s), newest(&s)), (vec![SurfaceAnalysis, SwappedVisibility], SwappedVisibility), "{case}");
+            }
+        }
+        // An opened design was swapped before anything is run in it.
+        let mut opened = reopen(&swapped());
+        assert_eq!(order(&opened), [SwappedVisibility]);
+        run(&mut opened, "inspect.zebra", json!({}));
+        assert_eq!((order(&opened), newest(&opened)), (vec![SwappedVisibility, SurfaceAnalysis], SurfaceAnalysis), "opened");
+        // Swapped back and again by a computation taken over.
+        let mut s = analysed();
+        for expected in [vec![SurfaceAnalysis], vec![SurfaceAnalysis, SwappedVisibility]] {
+            let mut worker = s.scratch();
+            swap(&mut worker);
+            s.accept_computed(worker).unwrap();
+            assert_eq!((order(&s), newest(&s)), (expected.clone(), *expected.last().unwrap()), "computed");
+        }
+    }
+
     #[test]
     fn swap_visibility_cue_follows_the_body_view_on_computed_undo() {
         let mut s = Session::default();
