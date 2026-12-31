@@ -1592,7 +1592,7 @@ fn a_rectangular_pattern_takes_picked_faces_and_edits_them() {
     h.frames(4);
     mirror_object_type(&mut h, "Faces");
     h.step(&json!({"click": {"handle": "dialog:Type"}})).unwrap();
-    h.step(&json!({"click": {"handle": "dialog:Type:Path"}})).unwrap();
+    h.step(&json!({"click": {"handle": "dialog:Type:ui.path"}})).unwrap();
     h.frames(4);
     let d = h.app.dialog.as_ref().unwrap();
     assert_eq!(d.inputs[0].label, "Objects", "a path pattern copies no faces");
@@ -8980,7 +8980,7 @@ fn a_pattern_of_components_follows_the_picked_hole_pattern() {
     mirror_object_type(&mut h, "Bodies");
     h.step(&json!({"click": {"handle": "dialog:Type"}})).unwrap();
     assert!(h.step(&json!({"click": {"handle": follow}})).is_err(), "bodies follow no pattern");
-    h.step(&json!({"click": {"handle": "dialog:Type:Rectangular"}})).unwrap();
+    h.step(&json!({"click": {"handle": "dialog:Type:ui.pattern_type_rectangular"}})).unwrap();
     mirror_object_type(&mut h, "Components");
     h.step(&json!({"click": {"handle": "dialog:Type"}})).unwrap();
     h.step(&json!({"click": {"handle": follow}})).unwrap();
@@ -9052,13 +9052,13 @@ fn editing_components_that_follow_a_pattern_keeps_the_pattern() {
     h.app.dialog = Some(d);
     h.frames(2);
     h.step(&json!({"click": {"handle": "dialog:Type"}})).unwrap();
-    h.step(&json!({"click": {"handle": "dialog:Type:Rectangular"}})).unwrap();
+    h.step(&json!({"click": {"handle": "dialog:Type:ui.pattern_type_rectangular"}})).unwrap();
     h.step(&json!({"click": {"handle": "dialog:Type"}})).unwrap();
     h.step(&json!({"click": {"handle": "dialog:Type:ui.pattern_type_follow"}})).unwrap();
     let parts = &h.app.dialog.as_ref().unwrap().inputs[0];
     assert_eq!((parts.accept, parts.items.as_slice()), (selection::OCCURRENCES, [Sel::Occurrence { path: vec![first] }].as_slice()));
     h.step(&json!({"click": {"handle": "dialog:Type"}})).unwrap();
-    h.step(&json!({"click": {"handle": "dialog:Type:Rectangular"}})).unwrap();
+    h.step(&json!({"click": {"handle": "dialog:Type:ui.pattern_type_rectangular"}})).unwrap();
     h.app.dialog.as_mut().unwrap().inputs[1].items = vec![Sel::Axis { name: "Y".into(), feature: None }];
     let commands = apply_commands(&h.app, h.app.dialog.as_ref().unwrap()).unwrap();
     assert_eq!(commands[0].1["command"], json!("solid.pattern.rectangular"));

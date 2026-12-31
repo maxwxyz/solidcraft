@@ -6372,7 +6372,7 @@ fn placement_row(d: &mut Dialog, host: &mut impl tool_body::ToolBody, app: &Solv
     if let Some(cur) = current {
         let mut ty = cur;
         // Components can take their places from the pattern of their holes (#39271).
-        let types = ["Rectangular", "Circular", "Path", "ui.pattern_type_follow"];
+        let types = ["ui.pattern_type_rectangular", "ui.pattern_type_circular", "ui.path", "ui.pattern_type_follow"];
         let components = cur == FOLLOW_PATTERN_TYPE || d.pattern_uses_components() || edits_components(d, session);
         let offered = if components { &types[..] } else { &types[..FOLLOW_PATTERN_TYPE] };
         tool_body::render(host, [crate::tool_form::Field::choice("pat_type", "Type", &mut ty, offered)]);
