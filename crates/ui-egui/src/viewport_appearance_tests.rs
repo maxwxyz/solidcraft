@@ -541,7 +541,7 @@ fn a_cut_by_a_marked_body_repaints_with_the_tool_s_and_the_combine_s_mark() {
     app.run("solid.box", json!({"length":12,"width":10,"height":10,"corner":[10,10,5],"body_name":"Tool"})).unwrap();
     let cut = app.run("solid.combine", json!({"operation":"cut","target":"Plate","tools":["Tool"],"keep_tools":true})).unwrap()["feature"].clone();
     app.run("select.clear", json!({})).unwrap();
-    app.run("inspect.colored_components", json!({"enabled":true})).unwrap();
+    app.run("inspect.colored_components", json!({"enabled":true,"keep_original":false})).unwrap();
     let state = app.session.world_state().unwrap();
     let plate = state.body("Plate").unwrap();
     let floor = doc::appearance::one_face_at(plate, Vec3::new(16.0, 15.0, 5.0)).unwrap();
