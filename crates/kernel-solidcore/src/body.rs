@@ -6873,14 +6873,15 @@ impl Body {
     /// next ray tries again, and this one gets `None`, which culls nothing. `None` when no box is
     /// available.
     pub(crate) fn ray_box(&self) -> Option<Aabb3> {
-        if let Some(bb) = self.cached_bounds() {
+        if let Some(bb) = self.cached_bounds().or_else(|| self.ray_kept.bounds.get().copied()) {
             return Some(bb);
+        }
+        // A stored body's box is worked out without loading it: most rays pass most bodies by.
+        if let Some(lent) = self.lent() {
+            return lent.ray_box();
         }
         if self.is_mesh() || self.has_cached_bounds() || self.held_body().is_some() || self.record.lazy().is_some() {
             return self.exact_bounds().ok();
-        }
-        if let Some(bb) = self.ray_kept.bounds.get() {
-            return Some(*bb);
         }
         match self.ops_body() {
             Some(form) => {
@@ -6922,8 +6923,10 @@ impl Body {
                 let edges = self.topology().edge_count();
                 return (0..edges).filter_map(|e| self.edge_tolerance(e)).fold(self.tolerance(), f64::max);
             }
-            let rec = self.record();
-            rec.edges.iter().map(|e| e.tolerance).fold(rec.tolerance, f64::max)
+            self.reading(|body| {
+                let rec = body.record();
+                rec.edges.iter().map(|e| e.tolerance).fold(rec.tolerance, f64::max)
+            })
         })
     }
 

@@ -28,6 +28,10 @@ section, an interference check, a projection, a joint, a feature that works on i
 the ones a full open decodes, so faces, edges, their names and every number are the same. No
 reference is ever taken from a display triangle.
 
+A ray (`view.pick`) loads the bodies whose boxes it enters before its nearest hit; the boxes of the
+others are worked out without keeping their geometry. A construction point of the whole design,
+picked on a part's edge or corner, is looked for in every body and so loads them all.
+
 `document.load_geometry` loads components (with what is placed inside them), bodies or everything
 ahead of an edit. It also loads the bodies that the features of those parts read, and names them in
 `dependencies`. In the window it is Load for Editing in a component's menu in the Browser.

@@ -283,6 +283,28 @@ mod tests {
         }
     }
 
+    /// A ray loads the body it meets, not those it passes by, a placed one among them.
+    #[test]
+    fn a_ray_loads_only_the_stored_body_it_meets() {
+        let block = crate::encode_native_body(&crate::box_solid(Vec3::new(0.0, 0.0, 0.0), Vec3::new(10.0, 20.0, 30.0)).unwrap()).unwrap();
+        let all = Arc::new(block);
+        let stored = |x: f64| {
+            let body = open_stored_body(&all, 0..all.len(), &|_, _| None).unwrap();
+            crate::transform_matrix(&body, [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [x, 0.0, 0.0, 1.0]]).unwrap()
+        };
+        let bodies = [open_stored_body(&all, 0..all.len(), &|_, _| None).unwrap(), stored(100.0), stored(200.0)];
+        let ray = (Vec3::new(105.0, 10.0, 50.0), Vec3::new(0.0, 0.0, -1.0));
+        for nearest in [true, false] {
+            let hits = crate::fire_rays_at(&bodies.each_ref(), &[ray], nearest);
+            assert_eq!(hits[0].len(), 1);
+            assert_eq!(hits[0][0].body, 1);
+            // The top of the middle block, 20 mm below the ray's origin.
+            assert!((hits[0][0].hit.as_ref().unwrap().depth - 20.0).abs() < 1e-9);
+            let loaded: Vec<bool> = bodies.iter().map(|b| b.stored_geometry().unwrap().loaded).collect();
+            assert_eq!(loaded, [false, true, false]);
+        }
+    }
+
     /// Bytes that are not a body, or lie past the end, are refused when the design is opened.
     #[test]
     fn a_damaged_stored_body_is_refused_at_once() {
