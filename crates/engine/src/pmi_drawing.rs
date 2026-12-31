@@ -307,7 +307,7 @@ pub(crate) fn drawings(s: &Session, written: &ModelState, now: &Annotations, ske
             let end = match controls {
                 ModelControls::Dimension { constraint } => sized_point(&plane.sketch, constraint).map(|p| frame.to_world(p)),
                 ModelControls::Face { face, at } => Some(point_of(written, face, *at)),
-                ModelControls::Edge { .. } => doc.resolve_model_controls(&s.model, plane, controls).1,
+                ModelControls::Edge { edge, along } => doc.edge_along(&s.model, edge, *along).1,
             };
             let tip = match controls {
                 _ if datum => Tip::Datum,
