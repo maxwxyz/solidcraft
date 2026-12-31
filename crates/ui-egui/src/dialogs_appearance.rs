@@ -1902,6 +1902,7 @@ mod tests {
         crate::context_menu::run_item(&mut h.app, &row, egui::pos2(0.0, 0.0));
         let dialog = h.app.dialog.as_ref().unwrap();
         assert_eq!((dialog.inputs[0].label, dialog.inputs[0].items.as_slice()), ("Components", &[Sel::Occurrence { path }][..]));
+        h.frames(3);
         h.step(&json!({"click":{"handle":"dialog:cancel"}})).unwrap();
 
         // A name two components have would mean neither: then it is the id.
