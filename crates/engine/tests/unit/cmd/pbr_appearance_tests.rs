@@ -1597,6 +1597,9 @@ fn exports_and_pictures_show_the_features_finish_like_one_given_to_each_face() {
         faces.sort_unstable_by_key(|(face, ..)| *face);
         format!("{faces:?}")
     };
+    let marked = snapshot(&by_feature);
+    assert!(marked.contains("Rgb(250, 120, 10)") && !marked.contains("Rgb(32, 64, 192)"), "Component Colors is on: {marked}");
+    did(&mut by_feature, "inspect.colored_components", json!({"enabled": false}));
     assert_eq!(snapshot(&by_feature), snapshot(&by_face), "a snapshot");
     assert_ne!(snapshot(&by_feature), snapshot(&plain), "a snapshot shows it");
     let looks = |s: &Session| {
