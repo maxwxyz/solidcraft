@@ -24,7 +24,7 @@ Suggested extra check for the "Test" section: hist_one_thickness opens with an e
 
 ## For #4553 (which steps are rebuilt)
 
-One small file per step, all with the right volume after import.
+One small file per step. The shown shape has the right volume in every file. The Boolean file also brings its tool body in as an extra solid (separate report).
 
 | Step in FreeCAD | Rebuilt | Message |
 |---|---|---|
