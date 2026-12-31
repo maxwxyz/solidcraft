@@ -1,3 +1,289 @@
+diff --git a/assets/locales/pending/es-servidor-1223-2154-es.json b/assets/locales/pending/es-servidor-1223-2154-es.json
+index 7321941ba37..0e7211a81c6 100644
+--- a/assets/locales/pending/es-servidor-1223-2154-es.json
++++ b/assets/locales/pending/es-servidor-1223-2154-es.json
+@@ -1,6 +1,6 @@
+ {
+   "es": {
+-    "Include GD&T and dimensions": "Incluir GD&T y cotas",
++    "Include PMI": "Incluir PMI",
+     "cmd.weld.copy": "Copiar soldadura",
+     "cmd.weld.standard": "Norma de soldadura",
+     "config.suppress_weld": "Suprimir soldadura: {name}",
+@@ -11,25 +11,25 @@
+     "import_options.pmi_help": "Incorpora las referencias y las tolerancias geométricas del archivo como anotaciones en el modelo, leídas por el lector propio de SolidCraft. Las cotas todavía no se pueden leer: cada una que se omite aparece en Mensajes.",
+     "import_options.pmi_split": "No disponible con Guardar en archivos separados.",
+     "motion.no_moving_joint": "Este diseño no tiene ninguna unión que pueda moverse. Crea primero una unión.",
+-    "step_export.pmi": "Incluir GD&T y cotas",
+-    "step_export.pmi_components": "Este diseño tiene componentes: el archivo contendrá todos sus cuerpos colocados uno junto a otro, sin el árbol de componentes. El GD&T de las piezas colocadas en un ensamblaje se omite y aparece en Mensajes.",
++    "step_export.pmi": "Incluir PMI",
++    "step_export.pmi_components": "Este diseño tiene componentes: el archivo contendrá todos sus cuerpos colocados uno junto a otro, sin el árbol de componentes. Los datos PMI de las piezas colocadas en un ensamblaje se omiten y aparecen en Mensajes.",
+     "step_export.pmi_help": "Escribe las referencias, las tolerancias geométricas y las cotas del modelo como datos AP242 en sus caras y aristas, con el escritor propio de SolidCraft. Todo lo que se omite aparece en Mensajes.",
+-    "step_export.pmi_none": "Este diseño no tiene GD&T ni cotas en el modelo.",
++    "step_export.pmi_none": "Este diseño no tiene datos PMI en el modelo.",
+     "ui.drawing_gdt.controls_axis": "Controla el eje del agujero o saliente.",
+     "ui.drawing_gdt.controls_axis_lost": "Controla el eje de un agujero o saliente que ya no está entero: vuelve a seleccionarlo.",
+-    "ui.exported_pmi": "GD&T escrito: referencias {datums}, tolerancias {tolerances}, cotas {dimensions}.",
+-    "ui.exported_without_pmi": "GD&T y cotas omitidos: Opciones de STEP… puede incluirlos.",
++    "ui.exported_pmi": "Datos PMI escritos: referencias {datums}, tolerancias {tolerances}, cotas {dimensions}.",
++    "ui.exported_without_pmi": "Datos PMI omitidos: Opciones de STEP… puede incluirlos.",
+     "ui.fillet_between_faces": "Entre caras",
+     "ui.fillet_between_faces_pair": "Selecciona dos caras adyacentes de un mismo sólido.",
+     "ui.fillet_between_faces_tip": "Redondea solo las aristas que comparten las dos caras. El redondeo guarda esas aristas.",
+     "ui.fillet_between_faces_variable": "Para un radio variable o spline, desactiva Entre caras y selecciona una arista para fijar el punto inicial.",
+     "ui.fillet_full_round": "Redondeo completo",
+     "ui.fillet_full_round_tip": "Selecciona tres caras planas de un mismo sólido. Empieza por un lado, luego elige la cara que se redondea y el lado paralelo. Los lados fijan el radio.",
+-    "ui.imported_pmi": "GD&T leído: referencias {datums}, tolerancias {tolerances}.",
++    "ui.imported_pmi": "Datos PMI leídos: referencias {datums}, tolerancias {tolerances}.",
+     "ui.plugin_hook_no_answer": "El complemento no envió sus propios valores. Revisa los valores mostrados y pulsa el botón de nuevo para usarlos.",
+     "ui.pmi_left_out": "Omitidos: {count}, listados en Mensajes.",
+-    "ui.pmi_not_read": "GD&T no leído: {item}",
+-    "ui.pmi_not_written": "GD&T no escrito: {item}",
++    "ui.pmi_not_read": "Datos PMI no leídos: {item}",
++    "ui.pmi_not_written": "Datos PMI no escritos: {item}",
+     "ui.weld.notice.clash_part": "El cordón choca con {part}, una pieza que esta soldadura no une.",
+     "ui.weld.notice.stack_differs": "El punto {spot} atraviesa {sheets} ({count}T), el punto {first_spot} atraviesa {first} ({first_count}T)."
+   }
+diff --git a/assets/locales/pending/fr-interface-tools.json b/assets/locales/pending/fr-interface-tools.json
+index e901b6cdadf..b26c535cf68 100644
+--- a/assets/locales/pending/fr-interface-tools.json
++++ b/assets/locales/pending/fr-interface-tools.json
+@@ -52,7 +52,7 @@
+     "FINISH FORM": "TERMINER LA FORME",
+     "GD&T": "GD&T",
+     "Gd&t": "GD&T",
+-    "Include GD&T and dimensions": "Inclure les annotations GD&T et les cotes",
++    "Include PMI": "Inclure les données PMI",
+     "Keep undrafted": "Conserver sans dépouille",
+     "MARKUP": "TRACÉ À MAIN LEVÉE",
+     "Method": "Méthode",
+@@ -1451,10 +1451,10 @@
+     "step_export.edition_help": "Édition de la norme STEP AP242 déclarée dans le fichier. Choisissez l’édition 3 ou 4 si le destinataire le demande. SolidCraft écrit le même modèle et les mêmes informations de fabrication du produit (PMI) dans tous les cas.",
+     "step_export.named_selections": "Exporter les sélections nommées comme noms de faces STEP",
+     "step_export.named_selections_help": "Utilise les sélections composées uniquement de faces. L’exportateur de SolidCraft écrit tous les corps positionnés dans un fichier STEP sans hiérarchie. Chaque face ne peut avoir qu’un nom.",
+-    "step_export.pmi": "Inclure les annotations GD&T et les cotes",
+-    "step_export.pmi_components": "Cette conception contient des composants. Le fichier contiendra tous les corps placés côte à côte, sans l’arborescence des composants. Les annotations GD&T des pièces insérées dans un assemblage sont omises et répertoriées dans « Messages ».",
++    "step_export.pmi": "Inclure les données PMI",
++    "step_export.pmi_components": "Cette conception contient des composants. Le fichier contiendra tous les corps placés côte à côte, sans l’arborescence des composants. Les données PMI des pièces insérées dans un assemblage sont omises et répertoriées dans « Messages ».",
+     "step_export.pmi_help": "SolidCraft enregistre les références, les tolérances géométriques et les cotes du modèle au format AP242 sur les faces et arêtes concernées. Son module d’écriture répertorie les éléments omis dans « Messages ».",
+-    "step_export.pmi_none": "Ce modèle ne comporte ni annotations GD&T ni cotes.",
++    "step_export.pmi_none": "Ce modèle ne comporte aucune donnée PMI.",
+     "step_export.sketch_curves_help": "Le module d’écriture de SolidCraft exporte aussi les courbes des esquisses visibles en créant un groupe nommé par esquisse. Les courbes de construction sont exclues. Les courbes qui ne sont pas exactes sont répertoriées dans « Messages ».",
+     "the From pick is on no body: pick the bodies to move": "la sélection « De » n’appartient à aucun corps. Sélectionnez les corps à déplacer",
+     "the From pick is on no component: pick the components to move": "la sélection « De » n’appartient à aucun composant. Sélectionnez les composants à déplacer",
+@@ -2022,10 +2022,10 @@
+     "ui.exploded_views_show": "Afficher cette vue éclatée",
+     "ui.exportFaceDxf": "Exporter la face en DXF…",
+     "ui.exportSketchCurves": "Exporter au format STEP ou IGES…",
+-    "ui.exported_pmi": "Export GD&T — références : {datums}, tolérances : {tolerances}, cotes : {dimensions}.",
++    "ui.exported_pmi": "Export PMI — références : {datums}, tolérances : {tolerances}, cotes : {dimensions}.",
+     "ui.exported_skipped": " (éléments ignorés : {items})",
+     "ui.exported_with_warnings": "Exportation de {path} terminée avec {count} avertissement(s) : {warning}",
+-    "ui.exported_without_pmi": "Annotations GD&T et cotes omises. Pour les inclure, ouvrez « Options STEP… ».",
++    "ui.exported_without_pmi": "Données PMI omises. Pour les inclure, ouvrez « Options STEP… ».",
+     "ui.extend_bounds": "Rétablir le contour",
+     "ui.extend_continue": "Continuer",
+     "ui.extend_each_other": "L’une jusqu’à l’autre",
+@@ -2184,7 +2184,7 @@
+     "ui.identification_color.uniform": "Afficher une seule couleur",
+     "ui.identification_color.uniform_hint": "Masque temporairement les couleurs individuelles. Décochez cette case pour les réafficher.",
+     "ui.import_warning_status": "Importation terminée avec {count} avertissement(s) : {warning}",
+-    "ui.imported_pmi": "Import GD&T — références : {datums}, tolérances : {tolerances}.",
++    "ui.imported_pmi": "Import PMI — références : {datums}, tolérances : {tolerances}.",
+     "ui.insert_as_group": "Insérer comme groupe",
+     "ui.insert_as_group_tip": "Importe le dessin sous forme d’un groupe qui conserve sa forme. Son origine est le point d’insertion et son axe suit l’angle choisi. Contraignez l’origine et l’axe pour positionner et orienter le dessin. Le texte reste en dehors du groupe.",
+     "ui.insert_keep_z": "Conserver Z (esquisse 3D)",
+@@ -2540,8 +2540,8 @@
+     "ui.plugin_hook_no_answer": "Le plugin n’a pas transmis ses propres valeurs. Vérifiez les valeurs affichées, puis appuyez de nouveau sur le bouton pour les utiliser.",
+     "ui.plugin_run_failed": "La dernière exécution de {entry} a échoué : {error}",
+     "ui.pmi_left_out": "Éléments omis : {count}. Consultez la liste dans « Messages ».",
+-    "ui.pmi_not_read": "Annotation GD&T non importée : {item}",
+-    "ui.pmi_not_written": "Annotation GD&T non exportée : {item}",
++    "ui.pmi_not_read": "Donnée PMI non importée : {item}",
++    "ui.pmi_not_written": "Donnée PMI non exportée : {item}",
+     "ui.print_face_set_not_saved": "{body} : face d’impression définie pour cette session. Elle ne sera pas enregistrée tant que l’option « Conserver les faces d’impression » sera désactivée dans Préférences > Général.",
+     "ui.print_faces_not_saved": "Enregistrement sans les faces d’impression de {bodies}. L’option « Conserver les faces d’impression » est désactivée dans Préférences > Général.",
+     "ui.project_face_edges_sketch_tip": "À la création d’une esquisse sur une face, les arêtes de cette face sont projetées dans l’esquisse. Si cette option est désactivée, l’esquisse est vide à sa création.",
+diff --git a/assets/locales/pending/step-pmi-form.json b/assets/locales/pending/step-pmi-form.json
+index 8dd68d8ca33..ccd2507253b 100644
+--- a/assets/locales/pending/step-pmi-form.json
++++ b/assets/locales/pending/step-pmi-form.json
+@@ -3,6 +3,7 @@
+     "step_export.pmi_both": "Data and drawings",
+     "step_export.pmi_data": "Data only",
+     "step_export.pmi_drawings": "Drawings only",
++    "step_export.pmi_drawings_held": "The file will hold drawings only: {drawings}.",
+     "step_export.pmi_form": "Write as",
+     "step_export.pmi_form_help": "Data is what other programs calculate with. Drawings are only looked at, on the plane you placed them on. With both, a drawing is linked to its data when that data can be written.",
+     "ui.exported_pmi_drawings": "Drawings {drawings}, linked to their data {linked}.",
+@@ -12,6 +13,7 @@
+     "step_export.pmi_both": "Daten und Zeichnungen",
+     "step_export.pmi_data": "Nur Daten",
+     "step_export.pmi_drawings": "Nur Zeichnungen",
++    "step_export.pmi_drawings_held": "Die Datei enthält nur Zeichnungen: {drawings}.",
+     "step_export.pmi_form": "Schreiben als",
+     "step_export.pmi_form_help": "Mit Daten rechnen andere Programme. Zeichnungen sind nur zum Ansehen da, auf der Ebene, auf der Sie die Angaben platziert haben. Bei beidem ist eine Zeichnung mit ihren Daten verknüpft, wenn sich diese Daten schreiben lassen.",
+     "ui.exported_pmi_drawings": "Zeichnungen {drawings}, davon mit ihren Daten verknüpft {linked}.",
+@@ -21,6 +23,7 @@
+     "step_export.pmi_both": "بيانات ورسومات",
+     "step_export.pmi_data": "بيانات فقط",
+     "step_export.pmi_drawings": "رسومات فقط",
++    "step_export.pmi_drawings_held": "سيضم الملف الرسومات فقط: {drawings}.",
+     "step_export.pmi_form": "الكتابة كـ",
+     "step_export.pmi_form_help": "البيانات هي ما تحسب به البرامج الأخرى. أما الرسومات فللعرض فقط، على المستوى الذي وضعتها عليه. عند اختيار الاثنين، يرتبط الرسم ببياناته إذا أمكن كتابة هذه البيانات.",
+     "ui.exported_pmi_drawings": "الرسومات {drawings}، المرتبطة ببياناتها {linked}.",
+@@ -30,6 +33,7 @@
+     "step_export.pmi_both": "נתונים ושרטוטים",
+     "step_export.pmi_data": "נתונים בלבד",
+     "step_export.pmi_drawings": "שרטוטים בלבד",
++    "step_export.pmi_drawings_held": "הקובץ יכיל שרטוטים בלבד: {drawings}.",
+     "step_export.pmi_form": "כתיבה בתור",
+     "step_export.pmi_form_help": "בנתונים תוכנות אחרות משתמשות לחישוב. שרטוטים מיועדים לצפייה בלבד, על המישור שבו מיקמת אותם. כששניהם נכתבים, שרטוט מקושר לנתונים שלו אם אפשר לכתוב את הנתונים האלה.",
+     "ui.exported_pmi_drawings": "שרטוטים {drawings}, מקושרים לנתונים שלהם {linked}.",
+@@ -39,6 +43,7 @@
+     "step_export.pmi_both": "データと図",
+     "step_export.pmi_data": "データのみ",
+     "step_export.pmi_drawings": "図のみ",
++    "step_export.pmi_drawings_held": "ファイルには図のみが含まれます: {drawings}。",
+     "step_export.pmi_form": "書き出し形式",
+     "step_export.pmi_form_help": "データは他のプログラムが計算に使うものです。図は見るためだけのもので、配置した平面上に表示されます。両方を書き出すと、データを書き出せる場合に図はそのデータにリンクされます。",
+     "ui.exported_pmi_drawings": "図 {drawings}、データにリンク済み {linked}。",
+@@ -48,6 +53,7 @@
+     "step_export.pmi_both": "데이터와 도면 표시",
+     "step_export.pmi_data": "데이터만",
+     "step_export.pmi_drawings": "도면 표시만",
++    "step_export.pmi_drawings_held": "파일에 도면 표시만 포함됩니다: {drawings}.",
+     "step_export.pmi_form": "쓰기 형식",
+     "step_export.pmi_form_help": "데이터는 다른 프로그램이 계산에 사용합니다. 도면 표시는 보기 위한 것이며 배치한 평면에 나타납니다. 둘 다 쓰면 데이터를 쓸 수 있는 경우 도면 표시가 해당 데이터에 연결됩니다.",
+     "ui.exported_pmi_drawings": "도면 표시 {drawings}, 데이터에 연결됨 {linked}.",
+@@ -57,6 +63,7 @@
+     "step_export.pmi_both": "Dữ liệu và hình vẽ",
+     "step_export.pmi_data": "Chỉ dữ liệu",
+     "step_export.pmi_drawings": "Chỉ hình vẽ",
++    "step_export.pmi_drawings_held": "Tệp sẽ chỉ chứa hình vẽ: {drawings}.",
+     "step_export.pmi_form": "Ghi dưới dạng",
+     "step_export.pmi_form_help": "Dữ liệu là phần các chương trình khác dùng để tính toán. Hình vẽ chỉ để xem, nằm trên mặt phẳng nơi bạn đã đặt chúng. Khi ghi cả hai, hình vẽ được liên kết với dữ liệu của nó khi dữ liệu đó ghi được.",
+     "ui.exported_pmi_drawings": "Hình vẽ {drawings}, đã liên kết với dữ liệu {linked}.",
+@@ -66,6 +73,7 @@
+     "step_export.pmi_both": "数据和图形",
+     "step_export.pmi_data": "仅数据",
+     "step_export.pmi_drawings": "仅图形",
++    "step_export.pmi_drawings_held": "文件将仅包含图形：{drawings}。",
+     "step_export.pmi_form": "写入方式",
+     "step_export.pmi_form_help": "数据供其他程序计算使用。图形仅供查看，位于您放置它们的平面上。两者都写入时，如果数据可以写入，图形就会链接到其数据。",
+     "ui.exported_pmi_drawings": "图形 {drawings}，已链接到数据 {linked}。",
+diff --git a/crates/engine/src/cmd/drawing_gdt_tests.rs b/crates/engine/src/cmd/drawing_gdt_tests.rs
+index 8b83cee0063..fcd04ac71aa 100644
+--- a/crates/engine/src/cmd/drawing_gdt_tests.rs
++++ b/crates/engine/src/cmd/drawing_gdt_tests.rs
+@@ -4729,7 +4729,7 @@ fn a_dry_step_export_says_what_the_export_leaves_out_and_writes_nothing() {
+     let left_out = every["pmi"]["not_written"].as_array().unwrap();
+     assert_eq!(left_out.len(), 2, "{every}");
+     let slot = left_out[0].as_str().unwrap();
+-    assert!(slot.contains(" on Top: its dimension is not a ") && slot.contains(" or R"), "{every}");
++    assert!(slot.contains(" on Top: drawing only, its dimension is not a ") && slot.contains(" or R"), "{every}");
+     assert_eq!(left_out[1], "1 note: notes are not written to STEP");
+     for params in [
+         json!({"bodies": ["Plate"]}),
+@@ -4737,6 +4737,9 @@ fn a_dry_step_export_says_what_the_export_leaves_out_and_writes_nothing() {
+         json!({"named_selections": true}),
+         json!({"persistent_face_names": true, "stamp": true}),
+         json!({"ap242_edition": 3}),
++        json!({"pmi_form": "data"}),
++        json!({"pmi_form": "drawings", "bodies": ["Plate"]}),
++        json!({"pmi_text_height_mm": 5}),
+     ] {
+         compare(&mut s, params);
+     }
+diff --git a/crates/engine/src/cmd/file.rs b/crates/engine/src/cmd/file.rs
+index 49e0a83be36..72d7a84ec3b 100644
+--- a/crates/engine/src/cmd/file.rs
++++ b/crates/engine/src/cmd/file.rs
+@@ -35,7 +35,7 @@ use crate::schema::file::GpgKeyInfo;
+ use crate::schema::file::{
+     ExportResult, GpgKeysParams, GpgKeysResult, NewerFileReport, OpenElsewhere, OpenReply, OpenResult, OpenedDesign, OpenedDrawing, OpenedFile,
+     OpenedPointCloud, PmiWritten, RecoverParams, RecoverResult, RecoveredDesign, RecoveryDiscardParams, RecoveryDiscardResult, RecoveryListParams,
+-    RecoveryListResult, SignatureRecord, SignatureReport, StepDryRun, VerifyParams, VerifyResult,
++    RecoveryListResult, SignatureRecord, SignatureReport, StepDryRun, StepPmiForm, VerifyParams, VerifyResult,
+ };
+ use crate::schema::insert_mesh::{InsertMeshParams, MeshInserted};
+ use crate::schema::insert_step::{InsertStepParams, StepImportHeader, StepInserted, StepTask, SurfaceBody};
+@@ -6948,6 +6948,7 @@ fn export_step_edition(s: &mut Session, cmd: &str, p: &Value, edition: solidcraf
+         None | Some(Value::Null) => false,
+         Some(value) => value.as_bool().ok_or_else(|| bad(cmd, "`pmi` must be true or false"))?,
+     };
++    let pmi_as = crate::schema::file::pmi_as(p.get("pmi_form"), p.get("pmi_text_height_mm"), pmi).map_err(|e| bad(cmd, e))?;
+     if dry_run && !pmi {
+         return Err(bad(cmd, "`dry_run` says which PMI the file would leave out: give `pmi: true` with it"));
+     }
+@@ -7009,8 +7010,20 @@ fn export_step_edition(s: &mut Session, cmd: &str, p: &Value, edition: solidcraf
+         // writes what it measures on the geometry exported; one whose geometry is gone is listed.
+         let (now, gone) = super::annotation::planes_to_export(s)?;
+         let sketches = s.doc.sketch_pmi(&s.model);
++        // One lettering height for the whole file, which the largest side of the bodies written gives
++        // unless the call does.
++        let height = pmi_as.text_height_mm.unwrap_or_else(|| crate::pmi_drawing::text_height(longest_side(&state, &bodies)));
++        let drawings = match pmi_as.form {
++            StepPmiForm::Data => solidcraft_io::PmiDrawings::new(),
++            StepPmiForm::Both | StepPmiForm::Drawings => crate::pmi_drawing::drawings(s, &state, &now, &sketches, height),
++        };
++        let content = match pmi_as.form {
++            StepPmiForm::Data => solidcraft_io::PmiContent::Data,
++            StepPmiForm::Both => solidcraft_io::PmiContent::Both(&drawings),
++            StepPmiForm::Drawings => solidcraft_io::PmiContent::Drawings(&drawings),
++        };
+         if dry_run {
+-            let (mut warnings, report) = solidcraft_io::step_pmi_report(&state, &bodies, &sets, &names, &now, &sketches, &s.doc.units)?;
++            let (mut warnings, report) = solidcraft_io::step_pmi_report(&state, &bodies, &sets, &names, &now, &sketches, &s.doc.units, content)?;
+             warnings.extend(said);
+             let reply = StepDryRun {
+                 dry_run,
+@@ -7018,7 +7031,7 @@ fn export_step_edition(s: &mut Session, cmd: &str, p: &Value, edition: solidcraf
+                 skipped: skipped_from_warnings(&warnings),
+                 warnings,
+                 ap242_edition: None,
+-                pmi: pmi_written(s, report, gone),
++                pmi: pmi_written(s, report, gone, pmi_as.form, height),
+                 param_warnings: Vec::new(),
+             };
+             return serde_json::to_value(reply).map_err(|e| EngineError::Other(e.to_string()));
+@@ -7041,7 +7054,7 @@ fn export_step_edition(s: &mut Session, cmd: &str, p: &Value, edition: solidcraf
+         )?;
+         warnings.extend(said);
+         let mut reply = delivery.write(s, cmd, path, bytes, warnings, proof_notes)?;
+-        reply["pmi"] = serde_json::to_value(pmi_written(s, report, gone)).map_err(|e| EngineError::Other(e.to_string()))?;
++        reply["pmi"] = serde_json::to_value(pmi_written(s, report, gone, pmi_as.form, height)).map_err(|e| EngineError::Other(e.to_string()))?;
+         return Ok(reply);
+     }
+     // Nothing here needs a flat file: a design with components exports as a STEP assembly.
+@@ -7082,8 +7095,8 @@ fn export_step_edition(s: &mut Session, cmd: &str, p: &Value, edition: solidcraf
+ }
+ 
+ /// What a STEP export and its dry run say of the PMI: `report`, the dimensions whose geometry is
+-/// `gone`, and the notes.
+-fn pmi_written(s: &Session, report: solidcraft_io::PmiReport, gone: Vec<String>) -> PmiWritten {
++/// `gone`, and the notes; and of the drawings when `form` has them, in lettering `height` mm high.
++fn pmi_written(s: &Session, report: solidcraft_io::PmiReport, gone: Vec<String>, form: StepPmiForm, height: f64) -> PmiWritten {
+     let mut not_written = report.not_written;
+     not_written.extend(gone);
+     // Notes are personal documentation (#1631), not PMI, so none is written; the reply says
+@@ -7093,7 +7106,15 @@ fn pmi_written(s: &Session, report: solidcraft_io::PmiReport, gone: Vec<String>)
+         1 => not_written.push("1 note: notes are not written to STEP".to_owned()),
+         n => not_written.push(format!("{n} notes: notes are not written to STEP")),
+     }
+-    PmiWritten { datums: report.datums, tolerances: report.tolerances, dimensions: report.dimensions, not_written }
++    PmiWritten {
++        datums: report.datums,
++        tolerances: report.tolerances,
++        dimensions: report.dimensions,
++        drawings: (form != StepPmiForm::Data).then_some(report.drawings),
++        linked: (form == StepPmiForm::Both).then_some(report.linked),
++        text_height_mm: (report.drawings > 0).then_some(height),
++        not_written,
++    }
+ }
+ 
+ fn export_stl(s: &mut Session, p: &Value) -> Result<Value> {
 diff --git a/crates/engine/src/cmd/step_written_records.txt b/crates/engine/src/cmd/step_written_records.txt
 index 5560d43829f..687ffca2528 100644
 --- a/crates/engine/src/cmd/step_written_records.txt
@@ -64,6 +350,31 @@ index 5560d43829f..687ffca2528 100644
  tolerance_value 2 2
  tolerance_zone 6 2
  tolerance_zone_form 1 1
+diff --git a/crates/io/src/lib.rs b/crates/io/src/lib.rs
+index fca5bbb41fa..c9ef100d969 100644
+--- a/crates/io/src/lib.rs
++++ b/crates/io/src/lib.rs
+@@ -2401,6 +2401,7 @@ pub fn export_step_with_pmi(
+ 
+ /// What [`export_step_with_pmi`] says it left out, without writing the file: the same notes and
+ /// report, and the same refusal of a name in `names`. The kernel's writer does not run.
++#[allow(clippy::too_many_arguments)]
+ pub fn step_pmi_report(
+     state: &ModelState,
+     bodies: &[String],
+@@ -2409,10 +2410,11 @@ pub fn step_pmi_report(
+     annotations: &solidcraft_doc::annotations::Annotations,
+     sketches: &[solidcraft_doc::sketch_pmi::SketchPmi],
+     units: &str,
++    content: PmiContent<'_>,
+ ) -> Result<(Vec<String>, PmiReport)> {
+     let (bodies, notes) = exact_bodies(&selected_beside(state, bodies, curves)?, "STEP", !curves.is_empty())?;
+     named_faces(&bodies, names)?;
+-    Ok((notes, step_pmi::step_pmi(annotations, sketches, units, &bodies).1))
++    Ok((notes, step_pmi::step_pmi(annotations, sketches, units, &bodies, content).1))
+ }
+ 
+ /// The faces of `bodies` that `names` names, by body and face index, each with its name. A body
 diff --git a/crates/io/src/step_xml_pmi.rs b/crates/io/src/step_xml_pmi.rs
 index cea634ae7c5..dc53d2cdda2 100644
 --- a/crates/io/src/step_xml_pmi.rs
@@ -76,6 +387,177 @@ index cea634ae7c5..dc53d2cdda2 100644
          };
          for (plane, value) in [(planes[1], 20.0), (planes[2], 15.0)] {
              pmi.dimensions.push(PmiDimension {
+diff --git a/crates/ui-egui/src/step_pmi_preview.rs b/crates/ui-egui/src/step_pmi_preview.rs
+index 44cbf6c1091..9cc711ec2cd 100644
+--- a/crates/ui-egui/src/step_pmi_preview.rs
++++ b/crates/ui-egui/src/step_pmi_preview.rs
+@@ -40,9 +40,11 @@ struct Asked {
+ impl Asked {
+     /// The run STEP options needs now: none without the dialog or with the PMI left out.
+     fn of(app: &SolveApp) -> Option<Self> {
+-        let Some(Kind::StepExport { named_selections, pmi: true, sketch_curves, .. }) = app.dialog.as_ref().map(|d| &d.kind) else { return None };
++        let Some(Kind::StepExport { named_selections, pmi: true, pmi_form, sketch_curves, .. }) = app.dialog.as_ref().map(|d| &d.kind) else {
++            return None;
++        };
+         // The edition declared changes nothing the file holds.
+-        let options = StepOptions::of(app, *named_selections, true, 0, *sketch_curves);
++        let options = StepOptions::of(app, *named_selections, Some(*pmi_form), 0, *sketch_curves);
+         Some(Self { session: app.session.uid, revision: app.session.revision, options, language: app.preferences.language.clone() })
+     }
+ }
+@@ -55,6 +57,10 @@ pub(crate) struct Found {
+     datums: u64,
+     tolerances: u64,
+     dimensions: u64,
++    /// Annotations drawn, when the file will have drawings.
++    drawings: Option<u64>,
++    /// Drawings linked to their data, when it will have both.
++    linked: Option<u64>,
+     /// How many items the file leaves out.
+     left_out: usize,
+     /// The first [`LISTED`] of them, each with its reason.
+@@ -168,11 +174,30 @@ fn find(copy: &mut Session, options: StepOptions, language: &str) -> Answer {
+         datums: count("datums"),
+         tolerances: count("tolerances"),
+         dimensions: count("dimensions"),
++        drawings: reply["pmi"]["drawings"].as_u64(),
++        linked: reply["pmi"]["linked"].as_u64(),
+         left_out: left_out.len(),
+         lines: left_out.iter().take(LISTED).filter_map(Value::as_str).map(|line| locale.diagnostic(line)).collect(),
+     })
+ }
+ 
++/// What the file will hold, in the words of the status line once it is written.
++fn holds(app: &SolveApp, found: &Found) -> String {
++    let (datums, tolerances, dimensions) = (found.datums.to_string(), found.tolerances.to_string(), found.dimensions.to_string());
++    let data = || {
++        if found.left_out == 0 {
++            tr!(app, "step_export.pmi_complete", datums = &datums, tolerances = &tolerances, dimensions = &dimensions)
++        } else {
++            tr!(app, "step_export.pmi_partly", datums = &datums, tolerances = &tolerances, dimensions = &dimensions)
++        }
++    };
++    match (found.drawings.map(|n| n.to_string()), found.linked.map(|n| n.to_string())) {
++        (Some(drawings), Some(linked)) => format!("{} {}", data(), tr!(app, "ui.exported_pmi_drawings", drawings = &drawings, linked = &linked)),
++        (Some(drawings), None) => tr!(app, "step_export.pmi_drawings_held", drawings = &drawings),
++        (None, _) => data(),
++    }
++}
++
+ /// The rows below the options: what of the PMI the file will hold, and each item it leaves out.
+ pub(crate) fn rows(app: &SolveApp, host: &mut impl ToolBody) {
+     let preview = &app.step_pmi_preview;
+@@ -190,13 +215,7 @@ pub(crate) fn rows(app: &SolveApp, host: &mut impl ToolBody) {
+             return;
+         }
+     };
+-    let (datums, tolerances, dimensions) = (found.datums.to_string(), found.tolerances.to_string(), found.dimensions.to_string());
+-    let holds = if found.left_out == 0 {
+-        tr!(app, "step_export.pmi_complete", datums = &datums, tolerances = &tolerances, dimensions = &dimensions)
+-    } else {
+-        tr!(app, "step_export.pmi_partly", datums = &datums, tolerances = &tolerances, dimensions = &dimensions)
+-    };
+-    render(host, [Field::content("step_pmi_holds", Content::Note(&holds))]);
++    render(host, [Field::content("step_pmi_holds", Content::Note(&holds(app, found)))]);
+     if found.left_out == 0 {
+         return;
+     }
+@@ -305,6 +324,33 @@ mod tests {
+         assert!(!h.app.step_pmi_preview.busy() && h.app.step_pmi_preview.answer.is_none(), "closed with its dialog");
+     }
+ 
++    /// The check follows what is chosen under Write as: it finds what the export then says of the data
++    /// and of the drawings, and with drawings alone the dialog says that the file holds no data.
++    #[test]
++    fn step_options_check_what_is_written_as_data_and_as_drawings() {
++        let mut h = options_over_a_plate();
++        tick_pmi(&mut h);
++        for (index, form) in ["both", "data", "drawings"].into_iter().enumerate() {
++            match &mut h.app.dialog.as_mut().unwrap().kind {
++                Kind::StepExport { pmi_form, .. } => *pmi_form = index,
++                _ => panic!("STEP options is open"),
++            }
++            h.frames(3);
++            h.settle();
++            let shown = found(&h);
++            let mut params = StepOptions::of(&h.app, false, Some(index), 0, false).params(&h.app.session);
++            assert_eq!(params.get("pmi_form").and_then(Value::as_str).unwrap_or("both"), form);
++            params["path"] = json!(h.dir.join(format!("{form}.step")).to_string_lossy());
++            let pmi = h.app.run(EXPORT, params).unwrap()["pmi"].clone();
++            let counts = [shown.datums, shown.tolerances, shown.dimensions].map(Some);
++            assert_eq!(counts, ["datums", "tolerances", "dimensions"].map(|key| pmi[key].as_u64()), "{form}: {pmi}");
++            assert_eq!((shown.drawings, shown.linked), (pmi["drawings"].as_u64(), pmi["linked"].as_u64()), "{form}: {pmi}");
++            assert_eq!(json!(shown.lines), pmi["not_written"], "{form}");
++            let said = holds(&h.app, &shown);
++            assert_eq!((said.contains("datums"), said.contains("drawings only")), (form != "drawings", form == "drawings"), "{said}");
++        }
++    }
++
+     /// The lines are the reply's own, in its order, for a design whose components each have a Top.
+     #[test]
+     fn step_options_name_the_component_of_each_plane_left_out() {
+@@ -323,7 +369,7 @@ mod tests {
+         tick_pmi(&mut h);
+         let shown = found(&h);
+         assert!(shown.lines[0].contains("on Top (PartA): ") && shown.lines[1].contains("on Top (PartB): "), "{shown:?}");
+-        let mut params = StepOptions::of(&h.app, false, true, 0, false).params(&h.app.session);
++        let mut params = StepOptions::of(&h.app, false, Some(0), 0, false).params(&h.app.session);
+         params["path"] = json!(h.dir.join("Parts.step").to_string_lossy());
+         let reply = h.app.run(EXPORT, params).unwrap();
+         assert_eq!(reply["pmi"]["not_written"], json!(shown.lines));
+@@ -338,7 +384,7 @@ mod tests {
+         let plane = h.app.run("annotation.plane.add", json!({"on": {"view": "front"}})).unwrap()["plane"].clone();
+         let corners = [0, 10].map(|z| json!({"vertex": [0, 0, z], "body": "Plate"}));
+         h.app.run("sketch.dimension", json!({"sketch": plane, "entities": corners, "type": "horizontal", "text_at": [10, 20]})).unwrap();
+-        let options = StepOptions::of(&h.app, false, true, 0, false);
++        let options = StepOptions::of(&h.app, false, Some(0), 0, false);
+         let mut params = options.params(&h.app.session);
+         params["dry_run"] = json!(true);
+         let reply = h.app.run(EXPORT, params).unwrap();
+diff --git a/crates/ui-egui/src/toolbar.rs b/crates/ui-egui/src/toolbar.rs
+index 1f1f2bc77bf..694ec417469 100644
+--- a/crates/ui-egui/src/toolbar.rs
++++ b/crates/ui-egui/src/toolbar.rs
+@@ -1354,11 +1354,16 @@ fn step_pmi_default(app: &SolveApp) -> bool {
+ /// The AP242 editions STEP options offers, in its order: the first is what every other export writes.
+ const STEP_EDITIONS: [u8; 4] = [1, 2, 3, 4];
+ 
++/// What STEP options offers to write of each annotation (`pmi_form`), in its order: the first is what
++/// a file has unless something else is chosen.
++const STEP_PMI_FORMS: [&str; 3] = ["both", "data", "drawings"];
++
+ /// What STEP options asks of an export.
+ #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+ pub(crate) struct StepOptions {
+     named_selections: bool,
+-    pmi: bool,
++    /// An index into [`STEP_PMI_FORMS`]; None leaves the PMI out.
++    pmi: Option<usize>,
+     /// An index into [`STEP_EDITIONS`].
+     edition: usize,
+     /// File › Export › Visible bodies only (#26619).
+@@ -1369,7 +1374,7 @@ pub(crate) struct StepOptions {
+ 
+ impl StepOptions {
+     /// The dialog's choices with the preferences every STEP export follows.
+-    pub(crate) fn of(app: &SolveApp, named_selections: bool, pmi: bool, edition: usize, sketch_curves: bool) -> Self {
++    pub(crate) fn of(app: &SolveApp, named_selections: bool, pmi: Option<usize>, edition: usize, sketch_curves: bool) -> Self {
+         let (visible_only, instance_suffix) = (app.preferences.export_visible_only, app.preferences.step_export_instance_suffix);
+         Self { named_selections, pmi, edition, visible_only, instance_suffix, sketch_curves }
+     }
+@@ -1386,8 +1391,11 @@ impl StepOptions {
+         if self.named_selections {
+             params["named_selections"] = json!(true);
+         }
+-        if self.pmi {
++        if let Some(form) = self.pmi {
+             params["pmi"] = json!(true);
++            if let Some(form) = STEP_PMI_FORMS.get(form).filter(|_| form > 0) {
++                params["pmi_form"] = json!(form);
++            }
+             // A flat file of a design with components names the placed bodies it holds.
+             if !self.named_selections && !self.visible_only && !session.doc.occurrences.is_empty() {
+                 let world = crate::open_meshing::session_world(session);
 diff --git a/xtask/src/step_records.rs b/xtask/src/step_records.rs
 index 93f98d89111..dd63ba8be7c 100644
 --- a/xtask/src/step_records.rs
