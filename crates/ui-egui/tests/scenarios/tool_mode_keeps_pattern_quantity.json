@@ -9,10 +9,10 @@
  {"text": "5"},
  {"expect": {"dialog": "count: \"5\""}},
  {"click": {"handle": "dialog:Type"}},
- {"click": {"handle": "dialog:Type:Circular"}},
+ {"click": {"handle": "dialog:Type:ui.pattern_type_circular"}},
  {"expect": {"dialog": "PatternCirc { count: \"5\""}},
  {"click": {"handle": "dialog:Type"}},
- {"click": {"handle": "dialog:Type:Path"}},
+ {"click": {"handle": "dialog:Type:ui.path"}},
  {"expect": {"dialog": "PathPattern { count: \"5\""}},
  {"key": "Escape"},
  {"expect": {"dialog": null, "errors": 0}}

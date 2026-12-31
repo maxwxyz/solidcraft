@@ -1,11 +1,33 @@
 {
-  "en": {
-    "cmd.solid_pattern_follow": "Component Pattern",
-    "ui.heading_follow_pattern": "COMPONENT PATTERN",
-    "ui.pattern_follow_input": "Hole Pattern",
-    "ui.pattern_follow_input_tip": "Click the pattern that made the holes in the History, or the wall of one of its holes",
-    "ui.pattern_follow_note": "Put the parts in one hole, then pick the pattern that made the holes. Each copy of that hole gets the parts; count, spacing and left out copies are that pattern's, also when it changes later. Other holes made by the same feature need a pattern of their own.",
-    "ui.pattern_type_follow": "Follow Pattern"
+  "ar": {
+    "cmd.solid_pattern_follow": "نمط مكوّنات",
+    "ui.heading_follow_pattern": "نمط مكوّنات",
+    "ui.pattern_follow_input": "نمط الثقوب",
+    "ui.pattern_follow_input_tip": "انقر في الخط الزمني على النمط الذي أنشأ الثقوب، أو على جدار أحد ثقوبه",
+    "ui.pattern_follow_note": "ضع الأجزاء في ثقب واحد، ثم اختر النمط الذي أنشأ الثقوب. تحصل كل نسخة من ذلك الثقب على الأجزاء، ويؤخذ العدد والتباعد والنسخ المستبعدة من ذلك النمط، حتى عند تغييره لاحقًا. أما الثقوب الأخرى التي أنشأتها الميزة نفسها فتحتاج إلى نمط خاص بها.",
+    "ui.pattern_type_circular": "دائري",
+    "ui.pattern_type_follow": "اتباع نمط",
+    "ui.pattern_type_rectangular": "مستطيلي"
+  },
+  "bg": {
+    "ui.pattern_type_circular": "Кръгов",
+    "ui.pattern_type_rectangular": "Правоъгълен"
+  },
+  "bs": {
+    "ui.pattern_type_circular": "Kružni",
+    "ui.pattern_type_rectangular": "Pravougaoni"
+  },
+  "ca": {
+    "ui.pattern_type_circular": "Circular",
+    "ui.pattern_type_rectangular": "Rectangular"
+  },
+  "cs": {
+    "ui.pattern_type_circular": "Kruhově",
+    "ui.pattern_type_rectangular": "Obdélníkový"
+  },
+  "da": {
+    "ui.pattern_type_circular": "Cirkulær",
+    "ui.pattern_type_rectangular": "Rektangulær"
   },
   "de": {
     "cmd.solid_pattern_follow": "Komponentenmuster",
@@ -13,23 +35,47 @@
     "ui.pattern_follow_input": "Bohrungsmuster",
     "ui.pattern_follow_input_tip": "Klicken Sie im Verlauf auf das Muster, das die Bohrungen erzeugt hat, oder auf die Wand einer seiner Bohrungen",
     "ui.pattern_follow_note": "Setzen Sie die Teile in eine Bohrung und wählen Sie dann das Muster, das die Bohrungen erzeugt hat. Jede Kopie dieser Bohrung erhält die Teile. Anzahl, Abstand und ausgelassene Kopien sind die dieses Musters, auch wenn es sich später ändert. Weitere Bohrungen desselben Features brauchen ein eigenes Muster.",
-    "ui.pattern_type_follow": "Muster folgen"
+    "ui.pattern_type_circular": "Kreisförmig",
+    "ui.pattern_type_follow": "Muster folgen",
+    "ui.pattern_type_rectangular": "Rechteckig"
   },
-  "ko": {
-    "cmd.solid_pattern_follow": "구성 요소 패턴",
-    "ui.heading_follow_pattern": "구성 요소 패턴",
-    "ui.pattern_follow_input": "구멍 패턴",
-    "ui.pattern_follow_input_tip": "타임라인에서 구멍을 만든 패턴을 클릭하거나 그 구멍 중 하나의 벽을 클릭하세요",
-    "ui.pattern_follow_note": "부품을 한 구멍에 놓은 다음 구멍을 만든 패턴을 선택하세요. 그 구멍의 모든 복사본에 부품이 배치됩니다. 개수, 간격, 제외한 복사본은 그 패턴의 것이며 나중에 바뀌어도 따릅니다. 같은 피처가 만든 다른 구멍에는 별도의 패턴이 필요합니다.",
-    "ui.pattern_type_follow": "패턴 따르기"
+  "el": {
+    "ui.pattern_type_circular": "Κυκλική",
+    "ui.pattern_type_rectangular": "Ορθογώνια"
   },
-  "ar": {
-    "cmd.solid_pattern_follow": "نمط مكوّنات",
-    "ui.heading_follow_pattern": "نمط مكوّنات",
-    "ui.pattern_follow_input": "نمط الثقوب",
-    "ui.pattern_follow_input_tip": "انقر في الخط الزمني على النمط الذي أنشأ الثقوب، أو على جدار أحد ثقوبه",
-    "ui.pattern_follow_note": "ضع الأجزاء في ثقب واحد، ثم اختر النمط الذي أنشأ الثقوب. تحصل كل نسخة من ذلك الثقب على الأجزاء، ويؤخذ العدد والتباعد والنسخ المستبعدة من ذلك النمط، حتى عند تغييره لاحقًا. أما الثقوب الأخرى التي أنشأتها الميزة نفسها فتحتاج إلى نمط خاص بها.",
-    "ui.pattern_type_follow": "اتباع نمط"
+  "en": {
+    "cmd.solid_pattern_follow": "Component Pattern",
+    "ui.heading_follow_pattern": "COMPONENT PATTERN",
+    "ui.pattern_follow_input": "Hole Pattern",
+    "ui.pattern_follow_input_tip": "Click the pattern that made the holes in the History, or the wall of one of its holes",
+    "ui.pattern_follow_note": "Put the parts in one hole, then pick the pattern that made the holes. Each copy of that hole gets the parts; count, spacing and left out copies are that pattern's, also when it changes later. Other holes made by the same feature need a pattern of their own.",
+    "ui.pattern_type_circular": "Circular",
+    "ui.pattern_type_follow": "Follow Pattern",
+    "ui.pattern_type_rectangular": "Rectangular"
+  },
+  "es": {
+    "ui.pattern_type_circular": "Circular",
+    "ui.pattern_type_rectangular": "Rectangular"
+  },
+  "eu": {
+    "ui.pattern_type_circular": "Zirkularra",
+    "ui.pattern_type_rectangular": "Laukizuzena"
+  },
+  "fa": {
+    "ui.pattern_type_circular": "دایروی",
+    "ui.pattern_type_rectangular": "مستطیلی"
+  },
+  "fi": {
+    "ui.pattern_type_circular": "Ympyrä",
+    "ui.pattern_type_rectangular": "Suorakulmainen"
+  },
+  "fr": {
+    "ui.pattern_type_circular": "Circulaire",
+    "ui.pattern_type_rectangular": "Rectangulaire"
+  },
+  "gl": {
+    "ui.pattern_type_circular": "Circular",
+    "ui.pattern_type_rectangular": "Rectangular"
   },
   "he": {
     "cmd.solid_pattern_follow": "מערך רכיבים",
@@ -37,7 +83,25 @@
     "ui.pattern_follow_input": "מערך חורים",
     "ui.pattern_follow_input_tip": "לחץ בציר הזמן על המערך שיצר את החורים, או על הדופן של אחד מחוריו",
     "ui.pattern_follow_note": "הצב את החלקים בחור אחד ואז בחר את המערך שיצר את החורים. כל עותק של אותו חור מקבל את החלקים. הכמות, המרווח והעותקים שהושמטו נלקחים מאותו מערך, גם כשהוא משתנה מאוחר יותר. חורים אחרים שיצרה אותה תכונה זקוקים למערך משלהם.",
-    "ui.pattern_type_follow": "מעקב אחר מערך"
+    "ui.pattern_type_circular": "מעגלי",
+    "ui.pattern_type_follow": "מעקב אחר מערך",
+    "ui.pattern_type_rectangular": "מלבני"
+  },
+  "hr": {
+    "ui.pattern_type_circular": "Kružni",
+    "ui.pattern_type_rectangular": "Pravokutni"
+  },
+  "hu": {
+    "ui.pattern_type_circular": "Kör alakú",
+    "ui.pattern_type_rectangular": "Téglalap alakú"
+  },
+  "id": {
+    "ui.pattern_type_circular": "Melingkar",
+    "ui.pattern_type_rectangular": "Persegi panjang"
+  },
+  "it": {
+    "ui.pattern_type_circular": "Circolare",
+    "ui.pattern_type_rectangular": "Rettangolare"
   },
   "ja": {
     "cmd.solid_pattern_follow": "コンポーネントパターン",
@@ -45,7 +109,83 @@
     "ui.pattern_follow_input": "穴のパターン",
     "ui.pattern_follow_input_tip": "タイムラインで穴を作ったパターンをクリックするか、その穴の壁をクリックします",
     "ui.pattern_follow_note": "部品を一つの穴に置いてから、穴を作ったパターンを選択します。その穴のすべてのコピーに部品が配置されます。個数、間隔、除外したコピーはそのパターンのもので、後で変更しても従います。同じフィーチャが作った他の穴には、別のパターンが必要です。",
-    "ui.pattern_type_follow": "パターンに従う"
+    "ui.pattern_type_circular": "円形",
+    "ui.pattern_type_follow": "パターンに従う",
+    "ui.pattern_type_rectangular": "長方形"
+  },
+  "ka": {
+    "ui.pattern_type_circular": "წრიული",
+    "ui.pattern_type_rectangular": "მართკუთხა"
+  },
+  "ko": {
+    "cmd.solid_pattern_follow": "구성 요소 패턴",
+    "ui.heading_follow_pattern": "구성 요소 패턴",
+    "ui.pattern_follow_input": "구멍 패턴",
+    "ui.pattern_follow_input_tip": "타임라인에서 구멍을 만든 패턴을 클릭하거나 그 구멍 중 하나의 벽을 클릭하세요",
+    "ui.pattern_follow_note": "부품을 한 구멍에 놓은 다음 구멍을 만든 패턴을 선택하세요. 그 구멍의 모든 복사본에 부품이 배치됩니다. 개수, 간격, 제외한 복사본은 그 패턴의 것이며 나중에 바뀌어도 따릅니다. 같은 피처가 만든 다른 구멍에는 별도의 패턴이 필요합니다.",
+    "ui.pattern_type_circular": "원형",
+    "ui.pattern_type_follow": "패턴 따르기",
+    "ui.pattern_type_rectangular": "직사각형"
+  },
+  "lo": {
+    "ui.pattern_type_circular": "ຮູບວົງມົນ",
+    "ui.pattern_type_rectangular": "ສີ່ແຈສາກ"
+  },
+  "lv": {
+    "ui.pattern_type_circular": "Apļveida",
+    "ui.pattern_type_rectangular": "Taisnstūra"
+  },
+  "ms": {
+    "ui.pattern_type_circular": "Bulat",
+    "ui.pattern_type_rectangular": "Segi empat tepat"
+  },
+  "nb": {
+    "ui.pattern_type_circular": "Sirkulær",
+    "ui.pattern_type_rectangular": "Rektangulær"
+  },
+  "nl": {
+    "ui.pattern_type_circular": "Cirkelvormig",
+    "ui.pattern_type_rectangular": "Rechthoekig"
+  },
+  "pl": {
+    "ui.pattern_type_circular": "Kołowy",
+    "ui.pattern_type_rectangular": "Prostokątny"
+  },
+  "pt-BR": {
+    "ui.pattern_type_circular": "Circular",
+    "ui.pattern_type_rectangular": "Retangular"
+  },
+  "pt-PT": {
+    "ui.pattern_type_circular": "Circular",
+    "ui.pattern_type_rectangular": "Retangular"
+  },
+  "ro": {
+    "ui.pattern_type_circular": "Circular",
+    "ui.pattern_type_rectangular": "Dreptunghiular"
+  },
+  "ru": {
+    "ui.pattern_type_circular": "Круговой",
+    "ui.pattern_type_rectangular": "Прямоугольная"
+  },
+  "sk": {
+    "ui.pattern_type_circular": "Kruhové",
+    "ui.pattern_type_rectangular": "Pravouhlý"
+  },
+  "sr": {
+    "ui.pattern_type_circular": "Кружни",
+    "ui.pattern_type_rectangular": "Правоугаони"
+  },
+  "sv": {
+    "ui.pattern_type_circular": "Cirkulär",
+    "ui.pattern_type_rectangular": "Rektangulär"
+  },
+  "tr": {
+    "ui.pattern_type_circular": "Dairesel",
+    "ui.pattern_type_rectangular": "Dikdörtgen"
+  },
+  "uk": {
+    "ui.pattern_type_circular": "Круговий",
+    "ui.pattern_type_rectangular": "Прямокутний"
   },
   "vi": {
     "cmd.solid_pattern_follow": "Mảng thành phần",
@@ -53,7 +193,9 @@
     "ui.pattern_follow_input": "Mảng lỗ",
     "ui.pattern_follow_input_tip": "Nhấp vào mảng đã tạo các lỗ trong dòng lịch sử thiết kế, hoặc vào thành của một lỗ trong mảng đó",
     "ui.pattern_follow_note": "Đặt các chi tiết vào một lỗ, rồi chọn mảng đã tạo các lỗ. Mỗi bản sao của lỗ đó nhận các chi tiết. Số lượng, khoảng cách và các bản sao bị bỏ là của mảng đó, kể cả khi nó thay đổi về sau. Các lỗ khác do cùng một đối tượng tạo ra cần mảng riêng.",
-    "ui.pattern_type_follow": "Theo mảng"
+    "ui.pattern_type_circular": "Tròn",
+    "ui.pattern_type_follow": "Theo mảng",
+    "ui.pattern_type_rectangular": "Hình chữ nhật"
   },
   "zh": {
     "cmd.solid_pattern_follow": "组件阵列",
@@ -61,6 +203,12 @@
     "ui.pattern_follow_input": "孔阵列",
     "ui.pattern_follow_input_tip": "在时间轴中单击生成这些孔的阵列，或单击其中一个孔的孔壁",
     "ui.pattern_follow_note": "先将零件放入一个孔中，然后选择生成这些孔的阵列。该孔的每个副本都会得到这些零件。数量、间距和省略的副本均取自该阵列，之后更改时也会跟随。同一特征生成的其他孔需要单独的阵列。",
-    "ui.pattern_type_follow": "跟随阵列"
+    "ui.pattern_type_circular": "圆周",
+    "ui.pattern_type_follow": "跟随阵列",
+    "ui.pattern_type_rectangular": "矩形"
+  },
+  "zh-TW": {
+    "ui.pattern_type_circular": "圓周",
+    "ui.pattern_type_rectangular": "矩形"
   }
 }
