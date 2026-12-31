@@ -45,4 +45,4 @@ SolidCraft leaves out only what is marked invisible (`invisible_items`, `crates/
 - [ ] A Boolean set to show its tools instead of the result has a decided behaviour and a test. This report did not test that setting.
 
 ## Related
-- #26600 and PR #40279 are about shapes that the file marks hidden. The check with that PR is still running.
+- #26600 and PR #40279 are about shapes that the file marks hidden. The PR does not solve this case (its changes were applied to 0.78.0 and built for this check): all three files still show the extra body, with and without "Include hidden shapes" for pd_cut. The file marks the tool bodies as visible, so the PR has nothing to act on.

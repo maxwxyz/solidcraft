@@ -48,4 +48,4 @@ SolidCraft leaves out only what is marked invisible (`invisible_items`, `crates/
 - [ ] The same holds with "Import with cadmpeg", which gives 102 bodies too.
 
 ## Related
-- #26600 and PR #40279 are about shapes that the file marks hidden. The check with that PR is still running.
+- #26600 and PR #40279 are about shapes that the file marks hidden. The PR does not solve this case (its changes were applied to 0.78.0 and built for this check): still 102 bodies, and the crate is still visible. It leaves out the hidden originals, but not the copies of them in the storey and the house.
