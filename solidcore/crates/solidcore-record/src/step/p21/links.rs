@@ -20,6 +20,7 @@
 
 use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
 
 use super::{Entity, Error, Exchange, Lexer, Param, Progress};
 
@@ -298,9 +299,22 @@ fn is_body(e: &Entity) -> bool {
     })
 }
 
+/// Whether an entity is of the kind an attribute takes.
+type Fits = fn(&Entity) -> bool;
+
+/// What an instance's id stands for in a file that may refer to others.
+enum Stands {
+    /// The file's own instance.
+    Own,
+    /// A reference that was not found.
+    Lost,
+    /// The instance of another member, by the member's place and its id there.
+    In(usize, u64),
+}
+
 /// What the attribute `index` of a record `name` takes, where a wrong type would give another
 /// assembly rather than an error: a test for it, and its name in words.
-fn wanted(name: &str, index: usize) -> Option<(fn(&Entity) -> bool, &'static str)> {
+fn wanted(name: &str, index: usize) -> Option<(Fits, &'static str)> {
     match (name, index) {
         (_, 3 | 4) if USAGES.contains(&name) => Some((is_definition, "a product definition")),
         ("SHAPE_DEFINITION_REPRESENTATION", 1) => Some((is_representation, "a representation")),
@@ -393,22 +407,24 @@ impl<'a> Joining<'a> {
         Ok(joining)
     }
 
-    /// The instance a reference `id` of `member` stands for. `None` for an id that is no
-    /// reference; `Some(None)` for a reference that was not found.
-    fn link(&self, member: usize, id: u64) -> Option<Option<(usize, u64)>> {
-        let m = self.members.get(member)?;
-        // The file's own instance goes before a reference by the same id.
-        if m.exchange.get(id).is_some() || !m.links.references.contains_key(&id) {
-            return None;
+    /// What `id` of `member` stands for.
+    fn link(&self, member: usize, id: u64) -> Stands {
+        match self.members.get(member) {
+            // The file's own instance goes before a reference by the same id.
+            Some(m) if m.exchange.get(id).is_none() && m.links.references.contains_key(&id) => m
+                .bound
+                .get(&id)
+                .map_or(Stands::Lost, |&(to, target)| Stands::In(to, target)),
+            _ => Stands::Own,
         }
-        Some(m.bound.get(&id).copied())
     }
 
     /// The id `id` of `member` has in the joined file. `None` for a link that is left out.
     fn joined_id(&self, member: usize, id: u64) -> Option<u64> {
         let (member, id) = match self.link(member, id) {
-            None => (member, id),
-            Some(target) => target.filter(|_| !self.unfit.contains_key(&(member, id)))?,
+            Stands::Own => (member, id),
+            Stands::In(to, target) if !self.unfit.contains_key(&(member, id)) => (to, target),
+            Stands::In(..) | Stands::Lost => return None,
         };
         Some(id.saturating_add(*self.offsets.get(member)?))
     }
@@ -438,7 +454,7 @@ impl<'a> Joining<'a> {
                     let Some((fits, wanted)) = wanted(&record.name, index) else {
                         continue;
                     };
-                    let Some(Some((to, target))) = self.link(member, id) else {
+                    let Stands::In(to, target) = self.link(member, id) else {
                         continue;
                     };
                     let found = self.entity(to, target);
@@ -464,10 +480,14 @@ impl<'a> Joining<'a> {
     fn targets(&self) -> BTreeSet<u64> {
         let mut targets = BTreeSet::new();
         for (member, m) in self.members.iter().enumerate() {
-            targets.extend(m.bound.keys().filter_map(|id| {
-                self.link(member, *id)?;
-                self.joined_id(member, *id)
-            }));
+            targets.extend(
+                m.bound
+                    .keys()
+                    .filter_map(|id| match self.link(member, *id) {
+                        Stands::Own => None,
+                        Stands::Lost | Stands::In(..) => self.joined_id(member, *id),
+                    }),
+            );
         }
         targets
     }
@@ -563,8 +583,10 @@ impl<'a> Joining<'a> {
                 for r in e.records.iter().filter(|r| may_lose_items(&r.name, 1)) {
                     if let Some(list) = r.params.get(1) {
                         each_ref(list, &mut |item| {
-                            let (at, item) =
-                                self.link(member, item).flatten().unwrap_or((member, item));
+                            let (at, item) = match self.link(member, item) {
+                                Stands::In(to, target) => (to, target),
+                                Stands::Own | Stands::Lost => (member, item),
+                            };
                             let Some(entity) = self.entity(at, item) else {
                                 return;
                             };
@@ -679,7 +701,7 @@ impl<'a> Joining<'a> {
                 else {
                     continue;
                 };
-                out.push_str(&format!("#{joined}="));
+                let _ = write!(out, "#{joined}=");
                 let mut at = start;
                 for (range, id) in refs {
                     out.push_str(m.text.get(at..range.start).unwrap_or_default());
@@ -688,7 +710,9 @@ impl<'a> Joining<'a> {
                         .joined_id(member, id)
                         .filter(|id| !left_out.contains(id))
                     {
-                        Some(id) => out.push_str(&format!("#{id}")),
+                        Some(id) => {
+                            let _ = write!(out, "#{id}");
+                        }
                         // An item of a list that may lose it, with the comma before or after it.
                         None if out.trim_end().ends_with(',') => {
                             out.truncate(out.trim_end().len() - 1);
