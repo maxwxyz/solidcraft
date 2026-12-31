@@ -1545,6 +1545,24 @@ mod tests {
         let faces = doc.feature_look_faces(&body);
         assert_eq!(faces.faces.iter().map(|(face, _)| *face).collect::<Vec<_>>(), [1, 2, 4], "a merge of the pocket's own faces is the pocket's");
         assert_eq!(faces.unsure.iter().map(|(face, _)| *face).collect::<Vec<_>>(), [0, 6]);
+        // What a command or the window tells of a feature: the faces that show its look, those that
+        // keep one given to them by hand, and those that are left out.
+        doc.appearances.faces = vec![FaceLook {
+            body: "B".into(),
+            point: crate::naming::face_spots(&body)[1].unwrap().point,
+            look: look([200, 0, 0]),
+            name: Some("F2:wall#[F3:left]".into()),
+            strict_name: false,
+            name_only: false,
+            certificate: None,
+        }];
+        let mut state = crate::ModelState::default();
+        state.bodies.push(body.clone());
+        let made = doc.faces_made_by(&state, &[2, 3]);
+        let on = |faces: &[(String, usize)]| faces.iter().map(|(_, face)| *face).collect::<Vec<_>>();
+        assert_eq!([on(&made[&2].faces), on(&made[&2].covered), on(&made[&2].unsure)], [vec![2], vec![1], vec![0, 6]]);
+        assert_eq!([on(&made[&3].faces), on(&made[&3].covered), on(&made[&3].unsure)], [vec![3], vec![], vec![]]);
+        assert_eq!([1, 3, 6].map(|face| crate::feature_faces::feature_of_face(&body, face)), [Some(2), Some(3), None]);
         doc.identification.features = BTreeMap::from([(2, [1, 2, 3])]);
         assert_eq!(doc.identification_faces(&body).into_iter().map(|(face, _)| face).collect::<Vec<_>>(), [1, 2, 4], "the same faces");
     }
@@ -1565,7 +1583,8 @@ mod tests {
             certificate: None,
         };
         doc.appearances.faces = vec![on(6, "F2:floor", false), on(5, "F1:end", true)];
-        let state = crate::ModelState { bodies: vec![body.clone()], ..Default::default() };
+        let mut state = crate::ModelState::default();
+        state.bodies.push(body.clone());
         let held = HandLooks::of(&doc, &state);
         for (name, by_hand) in [
             ("F2:floor", true),

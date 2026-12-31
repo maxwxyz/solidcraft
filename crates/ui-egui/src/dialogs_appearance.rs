@@ -14,8 +14,8 @@ use solidcraft_engine::{Sel, StepId};
 use std::sync::{Arc, Weak};
 
 use crate::SolveApp;
-use crate::dialogs::Kind;
 use crate::appearance_targets::{self, ApplyTo};
+use crate::dialogs::Kind;
 use crate::selection::SelInput;
 use crate::viewport::Hit;
 
@@ -337,7 +337,14 @@ pub fn start(app: &SolveApp, id: &str) -> Option<(Kind, Vec<SelInput>)> {
 }
 
 /// The command giving `targets` (bodies, faces, features or placed components) a look.
-pub(crate) fn apply_params(doc: &Document, targets: &[Sel], color: [u8; 3], opacity: f64, look: Option<&str>, pbr: Option<PbrParameters>) -> Option<Value> {
+pub(crate) fn apply_params(
+    doc: &Document,
+    targets: &[Sel],
+    color: [u8; 3],
+    opacity: f64,
+    look: Option<&str>,
+    pbr: Option<PbrParameters>,
+) -> Option<Value> {
     let bodies: Vec<String> = targets.iter().filter_map(|x| if let Sel::Body { name } = x { Some(name.clone()) } else { None }).collect();
     let faces: Vec<Value> = targets
         .iter()
@@ -345,10 +352,8 @@ pub(crate) fn apply_params(doc: &Document, targets: &[Sel], color: [u8; 3], opac
         .collect();
     let features: Vec<u64> = targets.iter().filter_map(|x| if let Sel::Feature { id } = x { Some(*id) } else { None }).collect();
     // Two placements of a component are one target, named by its id as assignment takes it.
-    let components: std::collections::BTreeSet<u64> = targets
-        .iter()
-        .filter_map(|x| if let Sel::Occurrence { path } = x { appearance_targets::component_at(doc, path) } else { None })
-        .collect();
+    let components: std::collections::BTreeSet<u64> =
+        targets.iter().filter_map(|x| if let Sel::Occurrence { path } = x { appearance_targets::component_at(doc, path) } else { None }).collect();
     if bodies.is_empty() && faces.is_empty() && features.is_empty() && components.is_empty() {
         return None;
     }
@@ -441,10 +446,9 @@ fn drop_target(app: &SolveApp, apply_to: ApplyTo) -> Vec<Sel> {
         Some(Hit::Face { body, index, .. }) if apply_to == ApplyTo::Features => {
             appearance_targets::feature_on(&app.session, body, *index).map(|id| Sel::Feature { id }).into_iter().collect()
         }
-        Some(Hit::Face { body, .. }) if apply_to == ApplyTo::Components => crate::dialogs::occurrence_path_of_body(&app.session, body)
-            .map(|path| Sel::Occurrence { path })
-            .into_iter()
-            .collect(),
+        Some(Hit::Face { body, .. }) if apply_to == ApplyTo::Components => {
+            crate::dialogs::occurrence_path_of_body(&app.session, body).map(|path| Sel::Occurrence { path }).into_iter().collect()
+        }
         Some(Hit::Face { body, .. } | Hit::Edge { body, .. } | Hit::Vertex { body, .. }) => vec![Sel::Body { name: body.clone() }],
         _ => app.viewport.hover_bodies.iter().map(|n| Sel::Body { name: n.clone() }).collect(),
     }
@@ -1847,7 +1851,9 @@ mod tests {
 
         // Two boxes joined flush share their tops: which of them made it is not certain.
         h.app.run("solid.box", json!({"name": "Left", "body_name": "Bar", "corner": [0, 60, 0], "length": 20, "width": 10, "height": 10})).unwrap();
-        h.app.run("solid.box", json!({"name": "Right", "operation": "join", "corner": [20, 60, 0], "length": 20, "width": 10, "height": 10})).unwrap();
+        h.app
+            .run("solid.box", json!({"name": "Right", "operation": "join", "corner": [20, 60, 0], "length": 20, "width": 10, "height": 10}))
+            .unwrap();
         let world = crate::open_meshing::session_world(&h.app.session);
         let bar = world.body("Bar").unwrap();
         let at = |x: f64| solidcraft_engine::doc::appearance::one_face_at(bar, Vec3::new(x, 65.0, 10.0)).unwrap();
