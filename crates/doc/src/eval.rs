@@ -38,8 +38,8 @@ use crate::drawing::cutting_line::CuttingLine;
 use crate::expr::{self, Kind, Value};
 use crate::lineage::Traced;
 use crate::{
-    AxisRef, DocError, Document, Feature, FeatureId, FeatureKind, HoleKind, Operation, PatternAddress, PatternKind, PatternMarker, PatternMember,
-    PatternMemberIdentity, PatternMemberKey, PatternStep, PlaneRef, PlaneTrimPiece, ProfileSel, Result, ScaleAbout,
+    AxisRef, BodyList, DocError, Document, Feature, FeatureId, FeatureKind, HoleKind, Operation, PatternAddress, PatternKind, PatternMarker,
+    PatternMember, PatternMemberIdentity, PatternMemberKey, PatternStep, PlaneRef, PlaneTrimPiece, ProfileSel, Result, ScaleAbout,
 };
 
 type JointFaces = (Body, kernel::Result<Arc<[kernel::FaceInfo]>>);
@@ -2311,7 +2311,7 @@ impl MovedBy<'_> {
 /// `mb` as it was before the feature that is being built, where that feature has changed it: one copy
 /// of a repeated face move has moved a face, and the next one is on the same body. `bodies` are the
 /// bodies the feature began with.
-fn before_this<'a>(bodies: Option<&'a [ModelBody]>, mb: &ModelBody) -> Option<&'a ModelBody> {
+fn before_this<'a>(bodies: Option<&'a BodyList>, mb: &ModelBody) -> Option<&'a ModelBody> {
     bodies?.iter().find(|b| b.name == mb.name).filter(|b| !b.body.same(&mb.body))
 }
 
@@ -2746,7 +2746,7 @@ pub struct ModelState {
     /// Modelled threads (a Thread cut into the body), by feature. They are the body's groove, not
     /// a cosmetic marking, and `model.threads` lists them beside the cosmetic ones (#26387).
     pub modelled_threads: BTreeMap<u64, Vec<ThreadInfo>>,
-    pub bodies: Vec<ModelBody>,
+    pub bodies: BodyList,
     /// Stored names of joined mirror pieces now contained in their source body.
     pub(crate) merged_mirror_pieces: BTreeMap<String, String>,
     /// Shared between states: a feature that does not change a sketch keeps it as it was.
@@ -3010,7 +3010,7 @@ impl ModelState {
     /// This state with `bodies` in place of its own, the rest copied: a picture of some of a
     /// model's bodies (the bodies of a design being opened that are meshed so far) without
     /// copying every body of the model first and then dropping them.
-    pub fn with_bodies(&self, bodies: Vec<ModelBody>) -> ModelState {
+    pub fn with_bodies(&self, bodies: impl Into<BodyList>) -> ModelState {
         // Every field named, so a new one is not left out.
         let ModelState {
             first_box_pick,
@@ -3071,7 +3071,7 @@ impl ModelState {
             origin_failures: OriginFailures::default(),
             threads: threads.clone(),
             modelled_threads: modelled_threads.clone(),
-            bodies,
+            bodies: bodies.into(),
             sketches: sketches.clone(),
             sketch_copies: sketch_copies.clone(),
             body_counter: *body_counter,
@@ -10896,8 +10896,8 @@ impl ModelState {
         if !same_rest || self.bodies.len() < before.bodies.len() || self.threads.len() < before.threads.len() {
             return None;
         }
-        let (prefix, added_bodies) = self.bodies.split_at(before.bodies.len());
-        if !prefix.iter().zip(&before.bodies).all(|(a, b)| a.name == b.name && a.key == b.key && a.body.same(&b.body)) {
+        let added_bodies: Vec<ModelBody> = self.bodies.iter().skip(before.bodies.len()).cloned().collect();
+        if !self.bodies.iter().zip(&before.bodies).all(|(a, b)| a.name == b.name && a.key == b.key && a.body.same(&b.body)) {
             return None;
         }
         if !added_bodies.iter().all(|b| b.feature == feature) {
@@ -10913,8 +10913,8 @@ impl ModelState {
                 return None;
             }
         }
-        let blocked = import_blocked_names(before, added_bodies, &import_names_stored(f, added_bodies));
-        Some(Change::Import(ImportChange { bodies: Arc::from(added_bodies.to_vec()), threads: Arc::from(added_threads.to_vec()), blocked }))
+        let blocked = import_blocked_names(before, &added_bodies, &import_names_stored(f, &added_bodies));
+        Some(Change::Import(ImportChange { bodies: Arc::from(added_bodies), threads: Arc::from(added_threads.to_vec()), blocked }))
     }
 
     /// How feature `feature`, which read the bodies `read` of `before`, took it to this state
@@ -19129,8 +19129,8 @@ fn tools_clear_note(target: &ModelBody, names: &[String], tools: &[Traced], op: 
 /// so it adds nothing (a cut that takes nothing says so, #9969). It names the body when one
 /// is left, and `check` says what to look at.
 fn join_adds_nothing_note(st: &ModelState, check: &str) -> String {
-    let inside = match st.bodies.as_slice() {
-        [only] => format!("`{}`", only.name),
+    let inside = match st.bodies.only() {
+        Some(only) => format!("`{}`", only.name),
         _ => "the bodies".to_string(),
     };
     format!("the join adds no material: what it builds lies inside {inside} already; {check}")
@@ -19945,7 +19945,7 @@ fn apply_traced_with(
                 let pieces = kept_pieces(&mb, removed, doc.model_body_offset(&mb), state, &mut taken, f, &mut kept_slot)?;
                 split.extend(pieces);
             }
-            state.bodies = split;
+            state.bodies = split.into();
         }
         Operation::NewBody => {}
     }
@@ -20422,7 +20422,7 @@ fn separate_touching(
         }
     }
     split.extend(named.iter().skip(1).map(|b| b.name.clone()));
-    state.bodies.splice(i..=i, named);
+    state.bodies.replace(i, named);
     Ok(most)
 }
 
@@ -20696,7 +20696,7 @@ pub(crate) fn body_at(st: &ModelState, body: &Option<crate::BodyName>, points: &
     let p = points.first().ok_or_else(|| DocError::Invalid("no faces selected".into()))?;
     // Only one body to choose from: its box cannot change the answer, and measuring the exact box of
     // a body with a rounded edge a notch cuts through took 15 s of an Offset Face's 17 s (#18294).
-    if let [_] = st.bodies.as_slice() {
+    if st.bodies.len() == 1 {
         return Ok(0);
     }
     let gaps: Vec<f64> = st.bodies.iter().map(|b| box_dist(b, *p)).collect();
@@ -30924,7 +30924,7 @@ impl CopiedEdges {
 /// the whole of it, and the second finds its edge gone.
 struct EarlierCopies {
     /// The bodies before the first copy.
-    before: Vec<ModelBody>,
+    before: BodyList,
     /// Each copy's body, by its place in `before`, and its edges' images there.
     copies: Vec<(usize, Vec<(usize, Mat, Vec3)>)>,
     /// The edges the first of `copies` had on their bodies before them, for as many as were asked.
@@ -38678,7 +38678,7 @@ fn replay_planned(
                 let nb = mb.traced().then(offset_faces_noting(
                     MovedBy { doc, f, history },
                     &mb,
-                    before_this(began_with.as_deref(), &mb),
+                    before_this(began_with.as_ref(), &mb),
                     &moved,
                     d,
                     warning,
@@ -38757,7 +38757,7 @@ fn replay_planned(
                     }
                 };
                 let target = st.bodies.get_mut(i).ok_or_else(|| DocError::Unknown(format!("body `{body}`")))?;
-                let before = before_this(began_with.as_deref(), target);
+                let before = before_this(began_with.as_ref(), target);
                 moved.apply(MovedBy { doc, f, history }, target, before)?;
             }
             continue;
@@ -43995,7 +43995,7 @@ fn eval_feature_kind(
             }
             let mut taken = st.bodies.iter().map(|b| b.name.clone()).collect();
             let bodies = newly_separated_pieces(doc, remade, had, &mut taken, f, &mut 0)?;
-            st.bodies.splice(i..i + 1, bodies);
+            st.bodies.replace(i, bodies);
             // a wall left thicker than asked (#36479) or running out thin (#42230): never silently
             for wall in said {
                 append_warning(warning, wall);
@@ -47395,7 +47395,7 @@ fn slot_body_state(doc: &Document, st: &ModelState, kind: &FeatureKind, comp: u6
             *b = shown;
         }
     }
-    Ok(Some(ModelState { bodies, ..ModelState::default() }))
+    Ok(Some(ModelState { bodies: bodies.into(), ..ModelState::default() }))
 }
 
 /// The move of `tool` from its own frame into the one its face point is kept in, as the feature
@@ -47462,7 +47462,7 @@ pub fn offset_face_names_one_piece(st: &ModelState, kind: &FeatureKind, names: &
     if !matches!(kind, FeatureKind::OffsetFace { .. }) {
         return false;
     }
-    let own: Vec<_> = kind.face_body().map(|n| st.bodies.iter().filter(|b| b.name == n).cloned().collect()).unwrap_or_default();
+    let own: BodyList = kind.face_body().map(|n| st.bodies.iter().filter(|b| b.name == n).cloned().collect()).unwrap_or_default();
     if own.is_empty() {
         return crate::name_lookup::names_one_piece(st, names);
     }
@@ -48408,7 +48408,7 @@ mod display_preparation_tests {
 
     fn state() -> ModelState {
         let body = kernel::box_solid(Vec3::ZERO, Vec3::new(2.0, 3.0, 4.0)).unwrap();
-        ModelState { bodies: vec![ModelBody::new("Box".into(), body, 1)], ..Default::default() }
+        ModelState { bodies: vec![ModelBody::new("Box".into(), body, 1)].into(), ..Default::default() }
     }
 
     #[test]
@@ -48500,7 +48500,7 @@ mod display_preparation_tests {
             };
             bodies.push(ModelBody::new(format!("Simple{}", i + 1), body.unwrap(), 1));
         }
-        ModelState { bodies, ..Default::default() }
+        ModelState { bodies: bodies.into(), ..Default::default() }
     }
 
     /// [`ModelState::warm_display`] before the copies were spread: the cold bodies in body order.
@@ -50118,7 +50118,8 @@ mod named_face_lookup_tests {
 
         let pin = kernel::cylinder(Vec3::ZERO, Vec3::Z, 5.0, 10.0).unwrap();
         let mesh = kernel::mesh_body(&[Vec3::ZERO, Vec3::X, Vec3::Y], &[[0, 1, 2]]).unwrap();
-        let st = ModelState { bodies: vec![ModelBody::new("Pin".into(), pin, 1), ModelBody::new("Mesh".into(), mesh, 2)], ..ModelState::default() };
+        let st =
+            ModelState { bodies: vec![ModelBody::new("Pin".into(), pin, 1), ModelBody::new("Mesh".into(), mesh, 2)].into(), ..ModelState::default() };
         let wall = face_at(&st, Vec3::new(0.0, 5.0, 5.0), None).unwrap();
         let (_, cap) = face_at(&st, Vec3::new(0.0, 0.0, 10.0), None).unwrap();
         let rim = Vec3::new(0.0, 5.0, 10.0);
@@ -50147,7 +50148,10 @@ mod named_face_lookup_tests {
         let picked = Plane::from_normal(at, Vec3::Z).unwrap();
         for mesh_first in [false, true] {
             let brep = ModelBody::new("Other".into(), other.clone(), 2);
-            let st = ModelState { bodies: if mesh_first { vec![facet.clone(), brep] } else { vec![brep, facet.clone()] }, ..ModelState::default() };
+            let st = ModelState {
+                bodies: if mesh_first { vec![facet.clone(), brep].into() } else { vec![brep, facet.clone()].into() },
+                ..ModelState::default()
+            };
             for name in [Some(name.as_str()), None] {
                 let (reopened, note) = face_plane(&st, &picked, at, name).unwrap();
                 assert_eq!(reopened, picked, "mesh first: {mesh_first}, name: {name:?}");
@@ -50195,7 +50199,8 @@ mod named_face_lookup_tests {
         for failed_first in [true, false] {
             let failed = ModelBody::new("Unavailable".into(), unavailable.clone(), 1);
             let good = ModelBody::new("Support".into(), valid.clone(), 2);
-            let mut st = ModelState { bodies: if failed_first { vec![failed, good] } else { vec![good, failed] }, ..ModelState::default() };
+            let mut st =
+                ModelState { bodies: if failed_first { vec![failed, good].into() } else { vec![good, failed].into() }, ..ModelState::default() };
             let mut doc = Document::new("Unavailable support query");
             let plane = PlaneRef::Face { plane: picked, at: picked.origin, name: None, anchor: None, centred: false };
             let sketch = solidcraft_sketch::Sketch::new();
@@ -50265,7 +50270,7 @@ mod named_face_lookup_tests {
         for pin_first in [false, true] {
             let mut st = ModelState::default();
             let (b, p) = (ModelBody::new("Block".into(), block.clone(), 1), ModelBody::new("Pin".into(), pin.clone(), 2));
-            st.bodies = if pin_first { vec![p, b] } else { vec![b, p] };
+            st.bodies = if pin_first { vec![p, b].into() } else { vec![b, p].into() };
             for (at, want) in [(Vec3::new(13.0, 10.0, 5.0), "Pin"), (Vec3::new(15.0, 10.0, 5.0), "Block")] {
                 let i = body_at(&st, &None, &[at]).unwrap();
                 assert_eq!(st.bodies[i].name, want, "pick at {at:?}, pin first: {pin_first}");
@@ -50282,7 +50287,7 @@ mod named_face_lookup_tests {
         for part_first in [false, true] {
             let mut st = ModelState::default();
             let (p, a) = (ModelBody::new("Part".into(), part.clone(), 1), ModelBody::new("Around".into(), around.clone(), 2));
-            st.bodies = if part_first { vec![p, a] } else { vec![a, p] };
+            st.bodies = if part_first { vec![p, a].into() } else { vec![a, p].into() };
             for (z, want) in [(10.0, "Part"), (10.0 + 1e-9, "Part"), (10.0 + 1e-6, "Part"), (14.0, "Around"), (15.0 + 1e-9, "Around")] {
                 let i = body_at(&st, &None, &[Vec3::new(5.0, 5.0, z)]).unwrap();
                 assert_eq!(st.bodies[i].name, want, "pick at z = {z}, part first: {part_first}");
@@ -50299,7 +50304,7 @@ mod named_face_lookup_tests {
         for left_first in [false, true] {
             let mut st = ModelState::default();
             let (l, r) = (ModelBody::new("Left".into(), left.clone(), 1), ModelBody::new("Right".into(), right.clone(), 2));
-            st.bodies = if left_first { vec![l, r] } else { vec![r, l] };
+            st.bodies = if left_first { vec![l, r].into() } else { vec![r, l].into() };
             for (x, want) in [(10.0, "Left"), (10.0 + 5e-7, "Right")] {
                 let i = body_at(&st, &None, &[Vec3::new(x, 5.0, 5.0)]).unwrap();
                 assert_eq!(st.bodies[i].name, want, "pick at x = {x}, left first: {left_first}");
@@ -50333,8 +50338,10 @@ mod named_face_lookup_tests {
         let edge = Vec3::new(20.0, 0.0, 20.0);
         let rounded = kernel::fillet(&block, &[edge], 1.0).unwrap();
         let other = kernel::box_solid(Vec3::new(15.0, -10.0, 15.0), Vec3::new(25.0, 10.0, 20.0)).unwrap();
-        let st =
-            ModelState { bodies: vec![ModelBody::new("Block".into(), rounded, 1), ModelBody::new("Other".into(), other, 2)], ..Default::default() };
+        let st = ModelState {
+            bodies: vec![ModelBody::new("Block".into(), rounded, 1), ModelBody::new("Other".into(), other, 2)].into(),
+            ..Default::default()
+        };
         let mut doc = Document::new("t");
         let kind = FeatureKind::Fillet {
             faces: Vec::new(),

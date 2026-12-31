@@ -713,7 +713,7 @@ pub struct CopiedModel {
 
 fn model_state_with_bodies(bodies: Vec<solidcraft_doc::ModelBody>) -> Arc<solidcraft_doc::ModelState> {
     let mut state = solidcraft_doc::ModelState::default();
-    state.bodies = bodies;
+    state.bodies = bodies.into();
     Arc::new(state)
 }
 

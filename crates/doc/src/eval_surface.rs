@@ -1516,7 +1516,7 @@ pub(super) fn eval(
             // Keep the unstitched pieces at the source body's slot so re-stitching them
             // preserves the body's rank in `st.bodies`.
             if count > 0
-                && let Some(tail) = st.bodies.get_mut(insert_at..)
+                && let Some(tail) = st.bodies.shared_mut().get_mut(insert_at..)
                 && count <= tail.len()
             {
                 tail.rotate_right(count);

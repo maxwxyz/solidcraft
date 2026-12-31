@@ -3140,7 +3140,7 @@ pub(crate) fn cmd_bench_open(args: &[String]) -> Result<(), String> {
     let q = solidcraft_engine::doc::display_quality::DisplayQuality::parse(level).ok_or("--display: coarse, normal, fine or ultra")?;
     let plans = |st: &solidcraft_engine::doc::ModelState| {
         let t = std::time::Instant::now();
-        solidcraft_engine::kernel::for_each_on_threads(&st.bodies, 16, |b| {
+        solidcraft_engine::kernel::for_each_on_threads(st.bodies.shared(), 16, |b| {
             if as_drawn {
                 let _ = b.plan_mesh_in_place_at(q);
             } else {

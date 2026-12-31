@@ -1154,7 +1154,8 @@ fn placements_of_a_mesh_measure_themselves() {
     assert!(super::placed_mesh::PlacedMeasure::new(&source, &placed, &turn).is_none());
 }
 
-fn assert_measures_match_kernel(bodies: &[ModelBody]) -> usize {
+fn assert_measures_match_kernel<'a>(bodies: impl IntoIterator<Item = &'a ModelBody>) -> usize {
+    let bodies: Vec<&ModelBody> = bodies.into_iter().collect();
     let (measured, work) = measure(|| bodies.iter().map(|b| b.measure().unwrap()).collect::<Vec<_>>());
     for (b, m) in bodies.iter().zip(&measured) {
         let own = kernel::measure(&b.body).unwrap();
@@ -11308,7 +11309,7 @@ fn shape_index_matches_same_shape_for_lazy_moved_and_ready_bodies() {
     assert!(!moved_a.same_shape(&moved_other));
     assert!(!moved_a.lazy_move_made() && !moved_b.lazy_move_made());
 
-    let state_of = |body: kernel::Body| ModelState { bodies: vec![ModelBody::new("A".into(), body, 1)], ..ModelState::default() };
+    let state_of = |body: kernel::Body| ModelState { bodies: vec![ModelBody::new("A".into(), body, 1)].into(), ..ModelState::default() };
     let before_lazy = state_of(moved_a.clone());
     let after_lazy = state_of(moved_b.clone());
     let after_other = state_of(moved_other.clone());
@@ -11348,7 +11349,7 @@ fn frame_joint_stock_is_charged_once_and_keeps_its_naming_source_alive() {
     let mut stock = post(450.0);
     stock.names = crate::naming::NameCell::same(&source);
     let bytes = stock.body.retained_bytes();
-    let plain = ModelState { bodies: vec![post(400.0)], ..ModelState::default() };
+    let plain = ModelState { bodies: vec![post(400.0)].into(), ..ModelState::default() };
     let mut fitted = plain.clone();
     fitted.frame_members.push(crate::frame::MemberRecord {
         feature: 1,
@@ -23631,10 +23632,10 @@ fn what_a_thread_reads_beside_its_target_follows_bodies_added_removed_renamed_re
     st.bodies[screw].name = "Renamed".to_owned();
     assert_eq!(check("target renamed", &st), None);
     let mut st = base.clone();
-    st.bodies.swap(plate, screw);
+    st.bodies.shared_mut().swap(plate, screw);
     check("neighbour and target swapped", &st).unwrap();
     let mut st = base.clone();
-    st.bodies.swap(plate, far);
+    st.bodies.shared_mut().swap(plate, far);
     assert_ne!(check("neighbour and a far body swapped", &st).unwrap(), kept);
     // The same name over other geometry: the neighbour's body is a far plate's; the target's too.
     let mut st = base.clone();
