@@ -116,8 +116,20 @@ to the new file. The assembly's root colour stays in the assembly. After extract
 **Insert Design**, open the linked part itself to see its saved marks. In the assembly,
 you can give the linked component or its bodies their own identification colours.
 
+To mark several things at once, select them in the Browser, the History or the view, then
+right-click one of them. The menu says how many objects it colours and shows **Mixed colors**
+when they differ. Right-clicking a face offers the colour for its whole body. **More Colors…** opens
+the colour picker for any other colour. Each choice is one undo step.
+
+Everything without an identification colour keeps its own colour, finish and transparency. To see
+the automatic component colours there instead, uncheck **Keep original appearance for unmarked
+geometry**: click the Component Colors pill in the view, or right-click **Component Colors** under
+**Inspect › Check**. The X on the pill turns the colours off.
+
 Scripts use `appearance.identification_color` with either a `body` name, a `feature` id or a `component`
-id (0 for the design root). Set `color` to `[255, 0, 0]` or `"#ff0000"` for red, or omit it
+id (0 for the design root), or with the lists `bodies`, `features` and `components` for several at
+once. `inspect.colored_components` with `"keep_original": false` shows the automatic colours beside
+the marked ones. Set `color` to `[255, 0, 0]` or `"#ff0000"` for red, or omit it
 to clear the colour. For a body or component, add `"uniform": true` to show one colour.
 
 **Surface Types** (Solid › Inspect) colours every face by the surface the kernel stores it on, in
