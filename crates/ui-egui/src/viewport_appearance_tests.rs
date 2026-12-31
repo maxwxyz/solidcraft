@@ -532,6 +532,51 @@ fn feature_colours_follow_the_cut_in_the_view_and_on_hover() {
     assert_eq!(colours(&app), [[51, 85, 119, 255]; 2]);
 }
 
+/// #45740: beside identification colours the window draws everything unmarked as it does without
+/// Component Colors: its colour, face colours, finish and transparency.
+#[test]
+fn unmarked_bodies_keep_their_look_beside_identification_colors() {
+    let mut app = SolveApp::new(Session::default(), Services::default());
+    app.ui.ground_shadow = false;
+    app.set_origin_shown(false);
+    app.run("solid.box", json!({"length":20,"width":20,"height":10,"body_name":"Plate"})).unwrap();
+    let metal = json!({"metallic":1.0,"roughness":0.3,"dielectric_ior":1.5});
+    app.run("appearance.assign", json!({"bodies":["Plate"],"color":"#335577","pbr":metal})).unwrap();
+    let cut = app.run("solid.cylinder", json!({"base":[10,10,-1],"radius":3,"height":12,"operation":"cut"})).unwrap()["feature"].clone();
+    app.run("solid.box", json!({"corner":[40,0,0],"length":20,"width":20,"height":10,"operation":"new_body","body_name":"Guard"})).unwrap();
+    app.run("appearance.assign", json!({"bodies":["Guard"],"color":"#2244cc","opacity":0.4})).unwrap();
+    app.run("appearance.assign", json!({"faces":[[50,10,10]],"color":"#cc3344"})).unwrap();
+    app.run("select.clear", json!({})).unwrap();
+    let state = app.session.world_state().unwrap();
+    let look = |app: &SolveApp, name: &str| {
+        let resolved = super::resolve_appearance(app, &app.session.doc, state.body(name).unwrap());
+        let mut faces: Vec<_> = resolved.face_looks.iter().map(|(f, l)| (*f, l.color, l.opacity.to_bits())).collect();
+        faces.sort_unstable();
+        (resolved.component, resolved.body, resolved.opacity.to_bits(), resolved.pbr.is_some(), faces)
+    };
+    let (plate, guard) = (look(&app, "Plate"), look(&app, "Guard"));
+    app.run("appearance.identification_color", json!({"feature":cut,"color":[200,20,20]})).unwrap();
+    assert_eq!(look(&app, "Guard"), guard);
+    let marked = look(&app, "Plate");
+    assert_eq!((marked.0, marked.1, marked.2, marked.3), (plate.0, plate.1, plate.2, plate.3), "the finish of the unmarked faces");
+    assert_eq!(marked.4.iter().map(|f| f.1).collect::<Vec<_>>(), [[200, 20, 20]], "the hole's wall alone");
+
+    // The cached looks follow a mark that has the very colour the palette gives.
+    let cached = |app: &SolveApp| super::cached_appearance(app, &app.session.doc, state.body("Guard").unwrap()).component;
+    assert_eq!(cached(&app), None);
+    let automatic = app.session.doc.component_identification_color(0);
+    app.run("appearance.identification_color", json!({"body":"Guard","color":automatic})).unwrap();
+    assert_eq!(cached(&app), Some(Color32::from_rgb(automatic[0], automatic[1], automatic[2])));
+    app.run("edit.undo", json!({})).unwrap();
+    assert_eq!(cached(&app), None);
+    let key = super::scene_key(&app);
+    app.run("inspect.colored_components", json!({"keep_original":false})).unwrap();
+    assert_ne!(super::scene_key(&app), key);
+    assert!(look(&app, "Guard").0.is_some(), "the automatic colours by choice");
+    app.run("inspect.colored_components", json!({"enabled":false,"keep_original":true})).unwrap();
+    assert_eq!((look(&app, "Plate"), look(&app, "Guard")), (plate, guard));
+}
+
 #[test]
 fn hovering_and_clearing_selection_reuses_the_cached_face_appearances() {
     let mut app = SolveApp::new(Session::default(), Services::default());
@@ -2279,4 +2324,33 @@ fn a_sketch_curve_blending_into_its_coloured_host_gets_a_halo_and_keeps_its_colo
         assert_eq!(drawn(Some(on_ink), true).0, 0, "dark {dark}: a hidden host changes nothing");
     }
     solidcraft_theme::set_dark(original_dark);
+}
+
+/// Preferences › Sketch › Sketch line thickness draws a sketch's curves thicker, construction
+/// curves and the rim beneath them included, and redraws the sketch when it changes (#12374).
+#[test]
+fn sketch_curves_are_as_thick_as_the_preference_sets_them() {
+    let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
+    let mut app = SolveApp::new(Session::default(), Services::default());
+    app.run("sketch.create", json!({"plane": "XY"})).unwrap();
+    app.run("sketch.line", json!({"points": [[-4, 0], [4, 0]]})).unwrap();
+    app.run("sketch.line", json!({"points": [[-4, 2], [4, 2]], "construction": true})).unwrap();
+    app.run("sketch.finish", json!({})).unwrap();
+    // Every width the sketch's lines are drawn at, thinnest first.
+    let widths = |app: &SolveApp| {
+        let scene = super::build_sketch_scene(app, &super::projection(app, rect));
+        let (lines, _) = scene.overlay.as_chunks::<{ crate::gpu::LINE_SIZE }>();
+        let mut widths: Vec<f32> = lines.iter().map(|line| f32::from_le_bytes([line[28], line[29], line[30], line[31]])).collect();
+        widths.sort_by(f32::total_cmp);
+        widths.dedup();
+        widths
+    };
+    crate::prefs::set(&mut app, &json!({"sketch_halo": false, "dimension_rim": false})).unwrap();
+    assert_eq!(widths(&app), [1.2, 2.0], "the default draws the usual widths");
+    let usual = super::sketch_scene_key(&app, &super::projection(&app, rect));
+    crate::prefs::set(&mut app, &json!({"sketch_line_scale": 2.0})).unwrap();
+    assert_eq!(widths(&app), [2.4, 4.0]);
+    assert_ne!(super::sketch_scene_key(&app, &super::projection(&app, rect)), usual, "the change redraws the sketch");
+    crate::prefs::set(&mut app, &json!({"sketch_halo": true})).unwrap();
+    assert_eq!(widths(&app), [2.4, 4.0, 4.4, 6.0], "the rim still shows a pixel on each side");
 }

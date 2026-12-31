@@ -70,6 +70,32 @@ fn details_descriptions_are_pure_and_live_edits_preserve_custom_companions() {
     assert_eq!(h.app.session.analysis, before, "drawing never snaps arbitrary vectors to an axis");
 }
 
+/// A limit given as an expression goes on following its parameter after another setting of the
+/// card is changed; a limit edited on the card is the number typed.
+#[test]
+fn thickness_details_keep_a_limit_that_follows_a_parameter() {
+    use crate::ui_kit::DetailValue as V;
+    let mut h = Harness::new();
+    h.app.run("solid.box", json!({"length":10,"width":10,"height":10})).unwrap();
+    h.app.run("parameters.add", json!({"name": "wall", "expression": "2 mm"})).unwrap();
+    h.app.run("inspect.thickness", json!({"min": "wall", "max": "wall * 3", "edge_margin": "wall / 4"})).unwrap();
+    let limits = |h: &Harness| match h.app.session.analysis {
+        Some(solidcraft_engine::SurfaceAnalysis::Thickness { min, max, edge_margin, .. }) => (min, max, edge_margin),
+        _ => panic!("the analysis stays on"),
+    };
+    let edit = |h: &mut Harness, id: &str, value: V| {
+        let effect = h.app.session.status_items().remove(0);
+        let params = crate::viewport_details::edit_params(&h.app, &effect, id, &value).unwrap();
+        h.app.run(&effect.command, params).unwrap();
+    };
+    edit(&mut h, "focus", V::Check(true));
+    h.app.run("parameters.change", json!({"name": "wall", "expression": "4 mm"})).unwrap();
+    assert_eq!(limits(&h), (4.0, Some(12.0), 1.0), "all three still follow");
+    edit(&mut h, "max", V::Length { value: 20.0, units: "mm".into(), decimals: 2 });
+    h.app.run("parameters.change", json!({"name": "wall", "expression": "2 mm"})).unwrap();
+    assert_eq!(limits(&h), (2.0, Some(20.0), 0.5), "the typed limit stays, the others follow");
+}
+
 /// Thickness Analysis's card edits its thinnest and thickest wall, in mm whatever the design's
 /// unit, and keeps the other: a bare number would be read in the design's unit.
 #[test]
@@ -208,6 +234,41 @@ fn section_details_live_fields_reconstruct_arbitrary_plane_without_losing_compan
     h.app.run("inspect.section", params).unwrap();
     assert_eq!(h.app.session.section.len(), 1);
     assert!((plane(&h).1 - flipped.1).len() < 1e-9);
+}
+
+/// The Section card saves its edit to the saved section on show, which stays on the plane it follows.
+#[test]
+fn section_details_keep_a_saved_section_on_the_plane_it_follows() {
+    use crate::ui_kit::DetailValue as V;
+    let mut h = Harness::new();
+    h.app.run("parameters.add", json!({"name":"station","expression":"10 mm"})).unwrap();
+    h.app.run("parameters.add", json!({"name":"gap","expression":"2 mm"})).unwrap();
+    h.app.run("construct.plane.offset", json!({"name":"Datum","base":"XY","offset":"station"})).unwrap();
+    h.app.run("inspect.section", json!({"plane":"Datum","offset":"gap","follow":true,"save":"Cut"})).unwrap();
+    let edit = |h: &mut Harness, id: &str, value: V| {
+        let effect = h.app.session.status_items().remove(0);
+        let params = crate::viewport_details::edit_params(&h.app, &effect, id, &value).unwrap();
+        h.app.run("inspect.section", params).unwrap();
+    };
+    let offset = |h: &Harness| h.app.session.doc.saved_sections[0].planes[0].attachment.as_ref().map(|a| a.offset.clone());
+    let height = |h: &Harness| h.app.session.section[0].origin.z;
+    let start = height(&h);
+    edit(&mut h, "hatch", V::Check(false));
+    assert_eq!(offset(&h).as_deref(), Some("gap"), "hatch lines");
+    assert!(!h.app.session.section_hatch);
+    assert!((height(&h) - start).abs() < 1e-9);
+    let flip = h.app.session.section[0].normal.z < 0.0;
+    edit(&mut h, "flip", V::Check(!flip));
+    assert_eq!(offset(&h).as_deref(), Some("gap"), "flip");
+    assert!((height(&h) - start).abs() < 1e-9);
+    assert_eq!(h.app.session.section[0].normal.z < 0.0, !flip);
+    h.app.run("parameters.change", json!({"name":"gap","expression":"4 mm"})).unwrap();
+    assert!((height(&h) - start).abs() > 1.0, "the typed offset still drives the cut");
+    // A new distance replaces the typed offset; the cut still follows its plane.
+    edit(&mut h, "offset", V::Length { value: 25.0, units: "mm".into(), decimals: 2 });
+    assert!((height(&h) - 25.0).abs() < 1e-9);
+    h.app.run("parameters.change", json!({"name":"station","expression":"13 mm"})).unwrap();
+    assert!((height(&h) - 28.0).abs() < 1e-9, "{}", height(&h));
 }
 
 #[test]
@@ -4386,4 +4447,51 @@ fn an_analysis_takes_its_direction_from_an_edge_a_sketch_line_and_a_hidden_origi
         let way = [(a.x, b.x), (a.y, b.y), (a.z, b.z)].map(|(from, to)| if (from - to).abs() < 1e-6 { 0.0 } else { 1.0 });
         along(&mut h, Sel::Edge { body: "Box".into(), index, point: a }, way);
     }
+}
+
+/// #45740: while Component Colors is on, a pill says what it shows; its close turns it off and
+/// keeps the marks, and its card chooses what unmarked geometry looks like.
+#[test]
+fn the_component_colors_pill_says_what_it_shows_and_its_close_ends_it() {
+    use solidcraft_engine::status_items::StatusId;
+    let mut h = Harness::new();
+    h.app.run("solid.box", json!({"length": 5, "width": 5, "height": 5, "body_name": "Block"})).unwrap();
+    h.settle();
+    let effect = |h: &Harness| h.app.session.status_items().into_iter().find(|e| e.id == StatusId::ComponentColors);
+    let pill = |h: &Harness| effect(h).and_then(|e| crate::viewport_status::presentation(&h.app, &e));
+    assert!(pill(&h).is_none());
+    h.app.run("inspect.colored_components", json!({"enabled": true})).unwrap();
+    h.settle();
+    let item = pill(&h).unwrap();
+    assert_eq!((item.name.as_str(), item.setting.as_str()), ("Component Colors", "All components"));
+    h.app.run("appearance.identification_color", json!({"body": "Block", "color": "#ff0000"})).unwrap();
+    h.settle();
+    assert_eq!(pill(&h).unwrap().setting, "Marked geometry only");
+
+    // The card's choice is the user's: every open design and the next one follow it.
+    let details = crate::viewport_details::description(&h.app, &effect(&h).unwrap());
+    let keep = details.settings.iter().find(|s| s.id == "keep_original").unwrap();
+    assert_eq!(keep.value, crate::ui_kit::DetailValue::Check(true));
+    let owner = crate::viewport_status::identity(&effect(&h).unwrap());
+    let change = crate::ui_kit::DetailEvent::Change("keep_original".into(), crate::ui_kit::DetailValue::Check(false));
+    crate::viewport_details::dispatch(&mut h.app, &egui::Context::default(), &owner, change);
+    assert!(!h.app.preferences.keep_unmarked_appearance && !h.app.session.keep_original_looks);
+    assert_eq!(pill(&h).unwrap().setting, "All components");
+    h.app.run("file.new", json!({"name": "Next"})).unwrap();
+    assert!(!h.app.session.keep_original_looks);
+    // The same choice at Component Colors itself, under Inspect, Check.
+    let target = crate::context_menu::Target::ToolbarCommand { id: "inspect.colored_components".into() };
+    let choice = crate::context_menu::items(&h.app, &target).into_iter().find(|i| i.checked.is_some()).unwrap();
+    assert_eq!((choice.label.as_str(), choice.checked), ("Keep original appearance for unmarked geometry", Some(false)));
+    crate::context_menu::run_item(&mut h.app, &choice, egui::Pos2::ZERO);
+    assert!(h.app.preferences.keep_unmarked_appearance && h.app.session.keep_original_looks);
+    assert!(h.app.session.colored_components.is_none(), "the choice alone does not turn the colours on");
+
+    h.app.run("solid.box", json!({"length": 5, "width": 5, "height": 5, "body_name": "Block"})).unwrap();
+    h.app.run("appearance.identification_color", json!({"body": "Block", "color": "#ff0000"})).unwrap();
+    h.settle();
+    let close = format!("viewport_status:{}:close", pill(&h).unwrap().id);
+    h.step(&json!({"click": {"handle": close}})).unwrap();
+    assert!(h.app.session.colored_components.is_none() && pill(&h).is_none());
+    assert!(h.app.session.doc.identification_body("Block").is_some(), "the mark stays in the design");
 }

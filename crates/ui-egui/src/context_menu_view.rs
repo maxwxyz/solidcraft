@@ -311,6 +311,7 @@ pub(crate) fn run(app: &mut SolveApp, item: &Item, p: &Value, bodies: &[String],
             };
         }
         "ui.customOpacity" => crate::opacity_menu::ask(app, p),
+        "ui.identificationColor" => crate::identification_menu::ask(app, p),
         _ => return false,
     }
     true
@@ -351,6 +352,10 @@ fn section_view(app: &mut SolveApp, on: Sel) {
     let adding = !app.session.section.is_empty() || !app.session.section_hidden.is_empty();
     let section_hatch = app.session.section_hatch;
     app.start_section_edit();
+    if let Some(d) = app.dialog.as_mut() {
+        // It may have opened on the box on show, whose picks are parts.
+        crate::dialogs::section_box::choose(&app.session, d, false);
+    }
     if let Some(d) = app.dialog.as_mut()
         && let crate::dialogs::Kind::Section { add, flip, hatch, edit, .. } = &mut d.kind
     {

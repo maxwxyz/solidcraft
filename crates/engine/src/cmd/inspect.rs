@@ -91,10 +91,13 @@ pub static COMMANDS: &[CommandSpec] = &[
         .output(output_schema_for::<ValueAtResult>)
         .params(
             "body: name; at: [x,y,z] a world-space point on the body in mm (it may lie on the display mesh: it is moved to the nearest \
-             point of the exact faces; one farther off than 1 mm, or than 0.3 % of a large body's size, is refused); values: [draft, curvature] \
-             (at least one); pull?: X, Y, Z or [x,y,z] direction for draft (default +Z) → face (model.faces index), at (the point on the exact \
+             point of the exact faces; one farther off than 1 mm, or than 0.3 % of a large body's size, is refused); values: [draft, curvature, thickness, overhang] \
+             (at least one); pull?: X, Y, Z or [x,y,z] direction for draft (default +Z); thickness: method? (ray or ball), edge_margin? (length); \
+             overhang: direction? (build axis), angle?, angle_tolerance_deg? (0…90). Defaults from the active analysis or ray, 0, +Z, 45, 0 \
+             → face (model.faces index), at (the point on the exact \
              face), normal (outward), draft_deg? (90° less the angle between normal and pull: positive where the face looks along the pull), \
-             curvature? {max_per_mm, min_per_mm (positive round the material), min_radius_mm (null: flat)}, exact, note? (why a value asked for \
+             curvature? {max_per_mm, min_per_mm (positive round the material), min_radius_mm (null: flat)}, thickness_mm?, overhang_deg? (positive downward), \
+             overhang? (past the limit and off the plate), on_build_plate?, exact, note? (why a value asked for \
              is left out: the tip of a cone has no normal). Mesh bodies refused",
         ),
     CommandSpec::new("inspect.face_kernel_info", "Face Kernel Info", crate::checked!("inspect.face_kernel_info", face_kernel_info))
@@ -114,7 +117,11 @@ pub static COMMANDS: &[CommandSpec] = &[
         .noundo()
         .contract(&COLORED_COMPONENTS_CONTRACT)
         .output(output_schema_for::<ColoredComponentsResult>)
-        .params("enabled?: bool (omitted: toggle); temporary component colours, without changing appearances"),
+        .params(
+            "enabled?: bool (omitted: toggle); temporary component colours, without changing appearances. keep_original?: bool (default true): \
+             beside identification colours, unmarked geometry keeps its own appearance, or false gives it the automatic component colours; \
+             alone it leaves the colours on or off. clear?: true hides the colours",
+        ),
     CommandSpec::new("inspect.surface_types", "Surface Types", crate::checked!("inspect.surface_types", surface_types))
         .at("SOLID", "INSPECT")
         .icon("inspect")
@@ -126,13 +133,14 @@ pub static COMMANDS: &[CommandSpec] = &[
              B-spline, NURBS), in the component colours' palette, without changing appearances",
         ),
     CommandSpec::new("inspect.measure", "Measure", crate::checked!("inspect.measure", measure))
+        .for_viewing()
         .at("SOLID", "INSPECT")
         .icon("measure")
         .key("I")
         .noundo().read_only()
         .contract(&MEASURE_CONTRACT)
         .output(output_schema_for::<MeasureResult>)
-        .params("bodies?: [names] (default all), or body?: name for one; within?: {min:[x,y,z], max:[x,y,z]} (world mm); mode?: intersects|inside (default intersects, includes touching); names_only?: bool (each world body's name and its definition's, nothing measured); count_only?: bool (only body_count of matching bodies, nothing listed or measured); summary?: bool (per body only name, volume_mm3, bbox, faces and closed, plus total.volume_mm3 and total.bbox); limit?: integer (>=1, page the bodies list, adding offset and truncated while body_count keeps the total matching count and total sums the page); offset?: integer (>=0, skip this many matching bodies first) → closed per body; volume_mm3, center_of_mass, density_g_cm3 and mass_g only for closed, consistently oriented bodies (mass_g 0 for a body left out of the mass, body.mass); area, bbox and counts for all; total.bbox is the union of measured body boxes in the page (omitted when none); total.open_bodies_skipped counts bodies excluded from volume/mass totals; unmeasured_bodies?: [{body, reason}] and warnings? name bodies that could not be measured at all (left out of every total); warnings? also says when an assembly deeper than 64 levels or with more than 100000 placements leaves bodies out of body_count and the totals; or items: [1-2 selections, or 3-64 round edges or cylinder faces with parallel axes] (face/edge: type, body, and point on it or index from model.faces/model.edges, or both) → length/area/volume; a face's perimeter_mm, with outer_perimeter_mm and inner_perimeter_mm on a flat face with holes; area_moments of a flat face {centroid, x_axis, y_axis, ixx_mm4, iyy_mm4, ixy_mm4} about its centroid, with a straight edge along the face as the second item the X axis runs along that edge; diameter, radius, circumference or arc_length/angle_deg of circles, arcs and cylinders; slot sizes; min (distance_mm, from, to), max, center_distance (centre to centre, or from an axis) and angle; part_offsets for two faces on one placed part (path, name and signed delta, max_delta or center_delta in its axes, mm); three or more round items (a row of holes, a bolt circle): spacing {pattern: line|circle|none, order, gaps (centre to centre, in order along the row or round the circle), span, even, pitch, odd_gaps, and for a circle pcd, pcd_center, angle_deg}"),
+        .params("bodies?: [names] (default all), or body?: name for one; within?: {min:[x,y,z], max:[x,y,z]} (world mm); mode?: intersects|inside (default intersects, includes touching); names_only?: bool (each world body's name and its definition's, nothing measured); count_only?: bool (only body_count of matching bodies, nothing listed or measured); summary?: bool (per body only name, volume_mm3, bbox, faces and closed, plus total.volume_mm3 and total.bbox); limit?: integer (>=1, page the bodies list, adding offset and truncated while body_count keeps the total matching count and total sums the page); offset?: integer (>=0, skip this many matching bodies first) → closed per body; volume_mm3, center_of_mass, density_g_cm3 and mass_g only for closed, consistently oriented bodies (mass_g 0 for a body left out of the mass, body.mass); area, bbox and counts for all; total.bbox is the union of measured body boxes in the page (omitted when none); total.open_bodies_skipped counts bodies excluded from volume/mass totals; unmeasured_bodies?: [{body, reason}] and warnings? name bodies that could not be measured at all (left out of every total); warnings? also says when an assembly deeper than 64 levels or with more than 100000 placements leaves bodies out of body_count and the totals; or items: [1-2 selections, or 3-64 round edges or cylinder faces with parallel axes] (face/edge: type, body, and point on it or index from model.faces/model.edges, or both) → length/area/volume; a face's perimeter_mm, with outer_perimeter_mm and inner_perimeter_mm on a flat face with holes; area_moments of a flat face {centroid, x_axis, y_axis, ixx_mm4, iyy_mm4, ixy_mm4} about its centroid, with a straight edge along the face as the second item the X axis runs along that edge; diameter, radius, circumference or arc_length/angle_deg of circles, arcs and cylinders, diameter and radius of a flat face bounded by one circle; slot sizes; min (distance_mm, from, to), max, center_distance (centre to centre, or from an axis) and angle; part_offsets for two faces on one placed part (path, name and signed delta, max_delta or center_delta in its axes, mm); three or more round items (a row of holes, a bolt circle): spacing {pattern: line|circle|none, order, gaps (centre to centre, in order along the row or round the circle), span, even, pitch, odd_gaps, and for a circle pcd, pcd_center, angle_deg}"),
     CommandSpec::new("document.inspect", "Inspect Design", crate::checked!("document.inspect", inspect))
         .icon("inspect")
         .noundo().read_only()
@@ -226,7 +234,7 @@ pub static COMMANDS: &[CommandSpec] = &[
         .icon("colored_components")
         .contract(&IDENTIFICATION_COLOR_CONTRACT)
         .output(output_schema_for::<IdentificationColorResult>)
-        .params("One of body: name, feature: id or component: id (0 for the design). color?: #rrggbb or [r,g,b], omitted to clear. Setting a colour turns Component Colors on. uniform?: true covers local colours on a body or component without removing them."),
+        .params("One of body: name, feature: id or component: id (0 for the design), or the lists bodies, features and components, alone or together, in one undo step (one unknown entry refuses all). color?: #rrggbb or [r,g,b], omitted to clear. Setting a colour turns Component Colors on. uniform?: true covers local colours on a body or component without removing them."),
     CommandSpec::new("appearance.assign", "Appearance", crate::checked!("appearance.assign", appearance))
         .at("SOLID", "MODIFY")
         .icon("appearance")
@@ -1059,7 +1067,7 @@ fn inspect(s: &mut Session, p: &Value) -> Result<Value> {
                 let (error, warning) = (r.and_then(|r| r.error.clone()), r.and_then(|r| r.warning.clone()));
                 let error_code = r.and_then(|r| r.error_code.as_ref()).map(Into::into);
                 let note = r.and_then(|r| r.info_note(&s.doc));
-                let notice = r.and_then(|r| r.state.kept_separate(f.id)).map(|k| super::features::kept_separate_notice(f.id, k));
+                let notice = super::features::kept_separate_notice(s, f.id);
                 if timeline_detail == TimelineDetail::Summary {
                     return TimelineRow::Summary(TimelineSummary {
                         id: f.id,
@@ -1366,10 +1374,12 @@ fn distance_to_body(s: &mut Session, p: &Value) -> Result<Value> {
 /// How far from a body's faces a point is still read as one on them, at least (mm).
 const VALUE_REACH: f64 = 1.0;
 
-/// `inspect.value_at`: the draft and the curvature of a body's surface at one point, from the
+/// `inspect.value_at`: requested measurements at one point, from the
 /// exact face nearest it.
 fn value_at(s: &mut Session, p: &Value) -> Result<Value> {
+    use super::surface_analysis::{edge_margin_mm, overhang_settings, thickness_at};
     use solidcraft_doc::display_quality::DisplayQuality;
+    use solidcraft_feature_fabrication::overhang::read_point;
     use solidcraft_kernel::{KernelError, Members, angle_between_deg, point_closest};
 
     let cmd = "inspect.value_at";
@@ -1378,8 +1388,17 @@ fn value_at(s: &mut Session, p: &Value) -> Result<Value> {
         return Err(bad(cmd, "`body` must be a name of 1 to 512 bytes"));
     }
     if args.values.is_empty() {
-        return Err(bad(cmd, "`values` must name at least one of draft and curvature"));
+        return Err(bad(cmd, "`values` must name at least one of draft, curvature, thickness or overhang"));
     }
+    let (method, margin) = s.thickness_settings();
+    let edge_margin = edge_margin_mm(s, p, cmd, margin)?;
+    let (direction, angle, tolerance) = match s.analysis {
+        Some(crate::SurfaceAnalysis::Overhang { direction, angle, angle_tolerance_deg }) => {
+            (Some(crate::schema::AxisDir(direction)), Some(angle), Some(angle_tolerance_deg))
+        }
+        _ => (None, None, None),
+    };
+    let settings = overhang_settings(cmd, args.direction.or(direction), args.angle.or(angle), args.angle_tolerance_deg.or(tolerance))?;
     let st = s.world_state()?;
     let b = st.body(&args.body).ok_or_else(|| bad(cmd, format!("no body `{}`", args.body)))?;
     let body = &b.body;
@@ -1425,7 +1444,53 @@ fn value_at(s: &mut Session, p: &Value) -> Result<Value> {
     });
     let normal = normal.map(|n| <[f64; 3]>::from(n).map(|c| c + 0.0));
     let at = hit.to.into();
-    reply(cmd, ValueAtResult { body: b.name.clone(), face, at, normal, draft_deg, curvature, exact: true, note, param_warnings: Vec::new() })
+    let mut missing = |message: String| {
+        if let Some(why) = &mut note {
+            why.push_str(". ");
+            why.push_str(&message);
+        } else {
+            note = Some(message);
+        }
+    };
+    let thickness_mm = if normal.is_some() && wants(SurfaceValue::Thickness) {
+        match thickness_at(b, face, hit.to, args.method.unwrap_or(method), edge_margin) {
+            Ok(mm) => Some(mm),
+            Err(reason) => {
+                missing(format!("thickness not measured here: {reason}"));
+                None
+            }
+        }
+    } else {
+        None
+    };
+    let reading = if let Some(n) = normal.filter(|_| wants(SurfaceValue::Overhang)) {
+        if let Some(level) = s.overhang_plate_level(settings.direction) {
+            Some(read_point(body, face, at, n, settings, level)?)
+        } else {
+            missing("overhang not measured here: no build plate level for the visible bodies".into());
+            None
+        }
+    } else {
+        None
+    };
+    reply(
+        cmd,
+        ValueAtResult {
+            body: b.name.clone(),
+            face,
+            at,
+            normal,
+            draft_deg,
+            curvature,
+            thickness_mm,
+            overhang_deg: reading.as_ref().map(|r| r.angle_deg),
+            overhang: reading.as_ref().map(|r| r.overhang),
+            on_build_plate: reading.map(|r| r.on_build_plate),
+            exact: true,
+            note,
+            param_warnings: Vec::new(),
+        },
+    )
 }
 
 fn model_faces(s: &mut Session, p: &Value) -> Result<Value> {
@@ -2270,64 +2335,93 @@ fn set_identification_color(s: &mut Session, p: &Value) -> Result<Value> {
     let args: IdentificationColorParams = serde_json::from_value(p.clone()).map_err(|e| bad(CMD, e.to_string()))?;
     let uniform = args.uniform;
     let color = args.color.map(|c| c.0);
-    if uniform && (args.feature.is_some() || color.is_none()) {
+    let several = args.bodies.is_some() || args.features.is_some() || args.components.is_some();
+    let single = [args.body.is_some(), args.feature.is_some(), args.component.is_some()].into_iter().filter(|given| *given).count();
+    if single + usize::from(several) != 1 {
+        return Err(bad(CMD, "choose exactly one body, feature or component, or lists of them"));
+    }
+    let bodies = args.body.into_iter().chain(args.bodies.unwrap_or_default().0).collect::<Vec<_>>();
+    let features = args.feature.into_iter().chain(args.features.unwrap_or_default()).collect::<Vec<_>>();
+    let components = args.component.into_iter().chain(args.components.unwrap_or_default()).collect::<Vec<_>>();
+    if bodies.is_empty() && features.is_empty() && components.is_empty() {
+        return Err(bad(CMD, "the lists name no body, feature or component"));
+    }
+    if uniform && (!features.is_empty() || color.is_none()) {
         return Err(bad(CMD, "uniform needs a body or component and a color"));
     }
+    // Every target is checked before the first change, so a refused call leaves the design as it was.
+    let bodies = if bodies.is_empty() {
+        Vec::new()
+    } else {
+        let state = s.world_state()?;
+        let shown = state.bodies_by_name();
+        let definition = |name: &String| {
+            let body = shown.get(name.as_str()).ok_or_else(|| bad(CMD, format!("no body `{name}`")))?;
+            Ok(body.definition_name().to_string())
+        };
+        bodies.iter().map(definition).collect::<Result<Vec<_>>>()?
+    };
+    for &id in &features {
+        if !s.doc.feature(id).is_some_and(|f| f.kind.can_supply_bodies()) {
+            return Err(bad(CMD, "choose a feature that creates or changes a body"));
+        }
+    }
+    if components.iter().any(|&id| id != 0 && !s.doc.components.iter().any(|c| c.id == id)) {
+        return Err(bad(CMD, "unknown component"));
+    }
     let tint = color.map(|color| Tint { color, uniform });
-    match (args.body, args.feature, args.component) {
-        (Some(name), None, None) => {
-            let state = s.world_state()?;
-            let body = state.body(&name).ok_or_else(|| bad(CMD, format!("no body `{name}`")))?;
-            let name = body.definition_name();
-            let bodies = &mut s.doc_mut().identification.bodies;
-            if let Some(tint) = tint {
-                bodies.insert(name.to_string(), tint);
-            } else {
-                bodies.remove(name);
-            }
+    let doc = s.doc_mut();
+    for name in bodies {
+        match tint {
+            Some(tint) => drop(doc.identification.bodies.insert(name, tint)),
+            None => drop(doc.identification.bodies.remove(&name)),
         }
-        (None, Some(id), None) => {
-            if !s.doc.feature(id).is_some_and(|f| f.kind.can_supply_bodies()) {
-                return Err(bad(CMD, "choose a feature that creates or changes a body"));
-            }
-            let features = &mut s.doc_mut().identification.features;
-            if let Some(color) = color {
-                features.insert(id, color);
-            } else {
-                features.remove(&id);
-            }
+    }
+    for id in features {
+        match color {
+            Some(color) => drop(doc.identification.features.insert(id, color)),
+            None => drop(doc.identification.features.remove(&id)),
         }
-        (None, None, Some(0)) => s.doc_mut().identification.root = tint,
-        (None, None, Some(id)) => {
-            let doc = s.doc_mut();
-            let component = doc.components.iter_mut().find(|c| c.id == id).ok_or_else(|| bad(CMD, "unknown component"))?;
+    }
+    for id in components {
+        if id == 0 {
+            doc.identification.root = tint;
+            continue;
+        }
+        if let Some(component) = doc.components.iter_mut().find(|c| c.id == id) {
             component.identification_color = color;
-            let assemblies = &mut doc.identification.assemblies;
-            if color.is_some() {
-                assemblies.insert(id, uniform);
-            } else {
-                assemblies.remove(&id);
-            }
         }
-        _ => return Err(bad(CMD, "choose exactly one body, feature or component")),
+        match color {
+            Some(_) => drop(doc.identification.assemblies.insert(id, uniform)),
+            None => drop(doc.identification.assemblies.remove(&id)),
+        }
     }
     if color.is_some() {
-        s.colored_components = Some(());
+        s.show_component_colors(true);
+        s.identification_marked = true;
     }
     typed_reply(CMD, IdentificationColorResult { color, uniform, enabled: s.colored_components.is_some(), param_warnings: Vec::new() })
 }
 
 fn colored_components(s: &mut Session, p: &Value) -> Result<Value> {
-    if p.get("enabled").is_some_and(|v| !v.is_boolean()) {
-        return Err(bad("inspect.colored_components", "enabled must be a boolean"));
+    const CMD: &str = "inspect.colored_components";
+    for key in ["enabled", "keep_original", "clear"] {
+        if p.get(key).is_some_and(|v| !v.is_boolean()) {
+            return Err(bad(CMD, format!("{key} must be a boolean")));
+        }
     }
-    let enabled = bool_(p, "enabled").unwrap_or(s.colored_components.is_none());
-    if enabled && s.colored_components.is_none() {
-        s.colored_components = Some(());
-    } else if !enabled {
-        s.colored_components = None;
+    let shown = s.colored_components.is_some();
+    let keep = bool_(p, "keep_original");
+    let clear = bool_(p, "clear") == Some(true);
+    if clear && bool_(p, "enabled") == Some(true) {
+        return Err(bad(CMD, "clear hides the colours, so it cannot go with enabled: true"));
     }
-    typed_reply("inspect.colored_components", ColoredComponentsResult { enabled, param_warnings: Vec::new() })
+    let enabled = !clear && bool_(p, "enabled").unwrap_or(if keep.is_some() { shown } else { !shown });
+    if let Some(keep) = keep {
+        s.keep_original_looks = keep;
+    }
+    s.show_component_colors(enabled);
+    typed_reply(CMD, ColoredComponentsResult { enabled, keep_original: s.keep_original_looks, param_warnings: Vec::new() })
 }
 
 fn surface_types(s: &mut Session, p: &Value) -> Result<Value> {
