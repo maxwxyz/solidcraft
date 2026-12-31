@@ -141,7 +141,7 @@ index ac8e0903cc..fc39ad7c7e 100644
      fn reads_are_told_from_changes() {
          for (m, p) in [
 diff --git a/crates/engine/tests/unit/cmd/timeline_rebuild_tests.rs b/crates/engine/tests/unit/cmd/timeline_rebuild_tests.rs
-index f66fa40bf5..25f7b3b053 100644
+index f66fa40bf5..54c03cf690 100644
 --- a/crates/engine/tests/unit/cmd/timeline_rebuild_tests.rs
 +++ b/crates/engine/tests/unit/cmd/timeline_rebuild_tests.rs
 @@ -607,6 +607,47 @@ fn rebuilt_beside_the_reference_and_undone_at_once() {
@@ -169,23 +169,23 @@ index f66fa40bf5..25f7b3b053 100644
 +    assert!(failed.is_err() && s.active_component == own);
 +}
 +
-+/// The half disc on (0, 0) to (10, 0), its round starting on the y axis: held by a width of 10 to
-+/// its far edge and a height of 5. At a height of 6 the round through both, (10 − r)² + (6 − r)² =
-+/// r², has r = 16 − √120 and passes the axis by 2r − 10 = 0.091: the part is no longer 10 wide.
++/// The segment of a round over (0, 0) to (10, 0), 4 high: r = (5² + 4²) / 8 with its centre below
++/// the chord, so the width of 10 is that of the chord. At a height of 6, r = (5² + 6²) / 12 = 61/12
++/// with its centre above it: the round bulges past both ends, and the part is 2r wide.
 +#[test]
 +fn an_edit_the_whole_width_does_not_survive_is_refused() {
 +    let dir = tempfile::tempdir().unwrap();
 +    let mut made = Session::default();
 +    run(&mut made, "sketch.create", json!({"name": "S", "plane": "xy"}));
 +    run(&mut made, "sketch.line", json!({"points": [[0, 0], [10, 0]], "ids": ["a"]}));
-+    run(&mut made, "sketch.arc.center_point", json!({"center": [5, 0], "start": "a.end", "end": "a.start"}));
++    run(&mut made, "sketch.arc.center_point", json!({"center": [5, -1.125], "start": "a.end", "end": "a.start"}));
 +    run(&mut made, "sketch.finish", json!({}));
 +    run(&mut made, "solid.extrude", json!({"sketch": "S", "distance": 6, "operation": "new"}));
 +    let mut s = as_step(&mut made, dir.path());
-+    let check = run(&mut s, "inspect.check_timeline", json!({"trials": [{"set": {"height": 6}}, {"set": {"width": 12, "height": 6}}]}));
++    // Half as large again is the same shape: r = 1.5 · 5.125, and the chord stays the widest.
++    let check = run(&mut s, "inspect.check_timeline", json!({"trials": [{"set": {"height": 6}}, {"set": {"width": 15, "height": 6}}]}));
 +    let why = check["trials"][0]["why"].as_str().unwrap_or_default();
-+    let wide = 2.0 * (16.0 - 120f64.sqrt());
-+    assert!(why.contains("`width` at 10 mm") && why.contains(&format!("{wide:.6} mm")), "{check}");
++    assert!(why.contains("`width` at 10 mm") && why.contains("10.166667 mm"), "{check}");
 +    assert!(check["trials"][1]["why"].is_null(), "the same shape, larger: {check}");
 +}
 +
@@ -193,9 +193,27 @@ index f66fa40bf5..25f7b3b053 100644
  /// one is square to another.
  #[test]
 diff --git a/crates/ui-egui/src/dialogs.rs b/crates/ui-egui/src/dialogs.rs
-index 825111b8d9..3adf2b877b 100644
+index 825111b8d9..d0939b4fd8 100644
 --- a/crates/ui-egui/src/dialogs.rs
 +++ b/crates/ui-egui/src/dialogs.rs
+@@ -1491,7 +1491,7 @@ fn computes_on_ok(d: &Dialog) -> bool {
+ #[cfg(not(target_arch = "wasm32"))]
+ pub(crate) fn begin_applying(app: &SolveApp, d: &Dialog) -> Option<Applying> {
+     let wait = app.apply_off_thread?;
+-    let rebuilds_here = matches!(&d.kind, Kind::RebuildTimeline(f) if f.here().is_some());
++    let rebuilds_here = matches!(&d.kind, Kind::RebuildTimeline(f) if f.goes_here());
+     let on_a_mesh = matches!(d.kind, Kind::MeshReduce { .. } | Kind::MeshConvert { .. });
+     if !(computes_on_ok(d) || on_a_mesh || rebuilds_here || d.editing.is_some()) {
+         return None;
+@@ -11637,7 +11637,7 @@ pub(crate) fn run_dialog(app: &mut SolveApp, d: &Dialog) -> Result<(), String> {
+         return crate::dialogs_insert_design::run(app, f);
+     }
+     if let Kind::RebuildTimeline(f) = &d.kind
+-        && f.here().is_none()
++        && !f.goes_here()
+     {
+         return crate::dialogs_rebuild_timeline::run(app, f);
+     }
 @@ -14516,7 +14516,7 @@ fn feature_commands(app: &SolveApp, d: &Dialog, preview: bool) -> Result<Vec<(St
          }
          Kind::Sketch | Kind::Measure { .. } => return Ok(Vec::new()),
@@ -206,7 +224,7 @@ index 825111b8d9..3adf2b877b 100644
          Kind::Sheet(k) => return crate::dialogs_sheet::commands(app, k, &d.inputs, &d.extra),
          Kind::Surface(k) => return crate::dialogs_surface::commands(app, k, &d.inputs, &d.extra),
 diff --git a/crates/ui-egui/src/dialogs_rebuild_timeline.rs b/crates/ui-egui/src/dialogs_rebuild_timeline.rs
-index 2263ae7826..c8752bcd21 100644
+index 2263ae7826..e8a5c6acf0 100644
 --- a/crates/ui-egui/src/dialogs_rebuild_timeline.rs
 +++ b/crates/ui-egui/src/dialogs_rebuild_timeline.rs
 @@ -8,11 +8,13 @@
@@ -271,15 +289,21 @@ index 2263ae7826..c8752bcd21 100644
      }
  }
  
-@@ -153,15 +174,21 @@ impl RebuildForm {
+@@ -152,16 +173,27 @@ impl RebuildForm {
+         self.tried.as_ref()?.result.as_ref().ok().filter(|t| t.why.is_none())
      }
  
++    /// Whether the result goes in this design, not in a new one.
++    pub(crate) fn goes_here(&self) -> bool {
++        self.into == HERE
++    }
++
      /// The command that puts the result in this design, where that is where it goes.
 -    pub(crate) fn here(&self) -> Option<(String, Value)> {
 -        let mut params = self.shown.as_ref().filter(|_| self.into == HERE)?.params.clone();
 +    /// Not before what is typed has been read and matches: Enter comes with the change it ends.
 +    pub(crate) fn here(&self, app: &SolveApp) -> Result<Option<(String, Value)>, String> {
-+        if self.into != HERE {
++        if !self.goes_here() {
 +            return Ok(None);
 +        }
 +        let shown = self.shown.as_ref().filter(|_| self.ready(app)).ok_or_else(|| tr!("rebuild_timeline.wait").to_string())?;
@@ -298,7 +322,7 @@ index 2263ae7826..c8752bcd21 100644
  }
  
  pub(crate) fn start(s: &Session) -> Dialog {
-@@ -207,8 +234,14 @@ pub(crate) fn evidence(kind: &Kind) -> Option<Vec<Sel>> {
+@@ -207,8 +239,14 @@ pub(crate) fn evidence(kind: &Kind) -> Option<Vec<Sel>> {
  /// Start reading the body with `params`: beside the window when the app runs work there, else now.
  fn read(app: &SolveApp, params: Value) -> Job {
      let (stop, reply) = (Stop::new(), Reply::default());
@@ -315,7 +339,7 @@ index 2263ae7826..c8752bcd21 100644
      let mut copy = app.session.scratch();
      // Where the part shows now, as the command reads it.
      copy.pending_poses.clone_from(&app.session.pending_poses);
-@@ -384,7 +417,7 @@ pub(crate) fn fields(host: &mut impl ToolBody, app: &SolveApp, d: &mut Dialog) -
+@@ -384,7 +422,7 @@ pub(crate) fn fields(host: &mut impl ToolBody, app: &SolveApp, d: &mut Dialog) -
              Err(_) => {}
          }
          form.rows_from = job.design.clone();
@@ -324,7 +348,7 @@ index 2263ae7826..c8752bcd21 100644
      }
  
      let mut enter = false;
-@@ -409,11 +442,11 @@ pub(crate) fn fields(host: &mut impl ToolBody, app: &SolveApp, d: &mut Dialog) -
+@@ -409,11 +447,11 @@ pub(crate) fn fields(host: &mut impl ToolBody, app: &SolveApp, d: &mut Dialog) -
  
      match asked(app, base, &form.rows, &form.drive) {
          Ok(params) => {
@@ -339,7 +363,7 @@ index 2263ae7826..c8752bcd21 100644
              let known = form.job.is_none() && form.shown.as_ref().is_some_and(whole);
              if !reading && !known {
                  form.trial = None;
-@@ -696,7 +729,8 @@ pub(crate) fn overlay(app: &SolveApp, painter: &egui::Painter, proj: &Proj, d: &
+@@ -696,7 +734,8 @@ pub(crate) fn overlay(app: &SolveApp, painter: &egui::Painter, proj: &Proj, d: &
      let straight = proposal.kind == TimelineKind::Straight;
      // The axis, a little past the faces that show it, whether or not they close to a section.
      if let Some([a, b]) = proposal.axis.as_ref().and_then(|a| a.ends).map(|e| e.map(|[x, y, z]| Vec3::new(x, y, z)))
@@ -349,7 +373,7 @@ index 2263ae7826..c8752bcd21 100644
      {
          painter.extend(ui_kit::dashed_line(&l, painter.clip_rect(), Stroke::new(1.5, t.accent), 9.0, 4.0));
      }
-@@ -771,7 +805,7 @@ fn dimension_lines(
+@@ -771,7 +810,7 @@ fn dimension_lines(
              painter.circle_filled(end, 2.0, about);
          }
          let value = length(app, d.value.unwrap_or(d.measured));
