@@ -1,0 +1,1262 @@
+diff --git a/crates/doc/src/document.rs b/crates/doc/src/document.rs
+index 93e3b25b4a..65b60cab29 100644
+--- a/crates/doc/src/document.rs
++++ b/crates/doc/src/document.rs
+@@ -8667,7 +8667,8 @@ pub struct DesignLink {
+     pub step_names: Option<String>,
+     /// The source fingerprint as this design last read it. `content-v1:` prefixes a SHA-256
+     /// of the source's authored parts. An unprefixed SHA-256 covers the whole file
+-    /// ([`Self::file_digest`]), as saved by older links or when only that digest is available.
++    /// ([`Self::file_digest`]), as saved by older links or when only that digest is available;
++    /// for a STEP file that takes parts from others, the text of all of them joined.
+     /// Links made before either fingerprint have none and are taken as up to date.
+     #[serde(default, skip_serializing_if = "Option::is_none")]
+     pub file_sha256: Option<String>,
+diff --git a/crates/engine/src/cmd/component_link.rs b/crates/engine/src/cmd/component_link.rs
+index 826e60eda2..3c5fbd638e 100644
+--- a/crates/engine/src/cmd/component_link.rs
++++ b/crates/engine/src/cmd/component_link.rs
+@@ -1625,7 +1625,8 @@ fn read_step_once(
+     let probe = DesignLink { step_names: Some(step_names.to_string()), ..Default::default() };
+     let ((_, feature, ..), ..) = source_bodies(file, &bytes, &probe, mode, validation, false, false).map_err(|e| e.to_string())?;
+     let solidcraft_io::StepFeature { name, kind, body_names, invisible, warnings, import } = feature;
+-    Ok((name, kind, body_names, invisible, warnings, import, FileDigests::of_with_whole(&bytes, false, true)))
++    let digests = FileDigests::of_linked_step(file, &bytes).unwrap_or_else(|| FileDigests::of_with_whole(&bytes, false, true));
++    Ok((name, kind, body_names, invisible, warnings, import, digests))
+ }
+ 
+ /// [`left_out_bodies`] for a linked STEP file at `file`: read again as Update Links reads it
+@@ -2411,7 +2412,8 @@ fn read_and_inspect_native_link(file: &Path, own: Option<&str>, need_whole: bool
+             let (paths_res, content_res) = solidcraft_io::inspect_design_links_and_content_sha256(&bytes);
+             let paths = paths_res.ok();
+             let content = content_res.ok().map(|d| format!("{CONTENT_DIGEST_PREFIX}{d}"));
+-            let digests = FileDigests::from_content_and_bytes(content, &bytes, need_whole);
++            let linked = FileDigests::of_linked_step(file, &bytes);
++            let digests = linked.unwrap_or_else(|| FileDigests::from_content_and_bytes(content, &bytes, need_whole));
+             if let Some(stamp) = stamp
+                 && (paths.is_some() || digests.content.is_some() || !solidcraft_io::is_design_path(&abs.to_string_lossy()))
+             {
+@@ -2423,10 +2425,12 @@ fn read_and_inspect_native_link(file: &Path, own: Option<&str>, need_whole: bool
+             let (paths_res, content_res) = solidcraft_io::inspect_design_links_and_content_sha256(&bytes);
+             let paths = paths_res.ok();
+             let content = content_res.ok().map(|d| format!("{CONTENT_DIGEST_PREFIX}{d}"));
+-            let digests = FileDigests::from_content_and_bytes(content, &bytes, need_whole);
++            let linked = FileDigests::of_linked_step(file, &bytes);
++            let digests = linked.unwrap_or_else(|| FileDigests::from_content_and_bytes(content, &bytes, need_whole));
+             (paths, digests)
+         }
+     };
++    let bytes_hash = sha256.source_hash(bytes_hash);
+     let has_links = link_paths.as_ref().is_some_and(|paths| paths.iter().any(|path| !path.is_empty()));
+     // A design's links must not lead back to this design: the link then keeps its bodies.
+     if let Some(paths) = link_paths {
+@@ -2528,14 +2532,56 @@ fn content_fingerprint(bytes: &[u8]) -> Option<String> {
+ struct FileDigests {
+     /// `None` for an importer's file, a STEP file, or a design that can't be read.
+     content: Option<String>,
+-    /// Whole-file SHA-256; `Some` whenever `content` is `None` or a legacy digest was requested.
++    /// Whole-file SHA-256; `Some` whenever `content` is `None` or a legacy digest was requested. Of a
++    /// STEP file that takes parts from others, that of all of them joined.
+     whole: Option<String>,
++    others: Others,
++}
++
++/// The other files a STEP file takes parts from: what it gives changes with them.
++#[derive(Clone, Debug, Default, PartialEq, Eq)]
++enum Others {
++    /// Any other file, which is all there is to read.
++    #[default]
++    None,
++    /// Every file that was looked for, as it was then.
++    Read(Vec<solidcraft_io::step_files::Asked>),
++    /// They could not be followed.
++    Unknown,
++}
++
++/// The hash a read of a source is remembered by: of its bytes (`bytes_hash`) and, for a STEP file that
++/// takes parts from others, of `joined`, the digest of all of them.
++fn source_hash(bytes_hash: u64, joined: Option<&str>) -> u64 {
++    joined.map_or(bytes_hash, |joined| digest(&(bytes_hash, joined)))
+ }
+ 
+ impl FileDigests {
+     fn from_content_and_bytes(content: Option<String>, bytes: &[u8], need_whole: bool) -> Self {
+         let whole = if content.is_none() || need_whole { Some(DesignLink::file_digest(bytes)) } else { None };
+-        FileDigests { content, whole }
++        FileDigests { content, whole, others: Others::None }
++    }
++
++    /// The digests of `bytes`, read from `file`, with the files it takes parts from. `None` for a file
++    /// that takes none.
++    fn of_linked_step(file: &Path, bytes: &[u8]) -> Option<Self> {
++        if !solidcraft_io::step_anchors::has_links(bytes) {
++            return None;
++        }
++        let shown = file.to_string_lossy();
++        let files = solidcraft_io::step_files::Files::Beside(&shown);
++        Some(match solidcraft_io::step_anchors::resolve(bytes, files, &files.main_file()) {
++            Ok(joined) if joined.linked => {
++                FileDigests { content: None, whole: Some(DesignLink::file_digest(&joined.bytes)), others: Others::Read(joined.others) }
++            }
++            Ok(_) => Self::of(bytes, true),
++            Err(_) => FileDigests { others: Others::Unknown, ..Self::of(bytes, true) },
++        })
++    }
++
++    /// [`source_hash`] of the file these are of.
++    fn source_hash(&self, bytes_hash: u64) -> u64 {
++        source_hash(bytes_hash, self.whole.as_deref().filter(|_| matches!(self.others, Others::Read(_))))
+     }
+ 
+     /// The digests of `bytes`; `any`: an importer's file, which has no content fingerprint.
+@@ -2685,6 +2731,20 @@ struct DigestEntry {
+     link_paths: Option<Vec<String>>,
+ }
+ 
++impl DigestEntry {
++    /// Whether a file with this `stamp` now is still the one the entry is about, and so are the files
++    /// it takes parts from.
++    fn is_current(&self, stamp: (std::time::SystemTime, u64), own: Option<&str>) -> bool {
++        let same = |(file, then): &solidcraft_io::step_files::Asked| solidcraft_io::vfs::design_path_stamp(&file.to_string_lossy(), own) == *then;
++        self.stamp == stamp
++            && match &self.digests.others {
++                Others::None => true,
++                Others::Read(files) => files.iter().all(same),
++                Others::Unknown => false,
++            }
++    }
++}
++
+ struct DigestCache {
+     generation: u64,
+     entries: LruCache<(PathBuf, bool), DigestEntry>,
+@@ -2713,7 +2773,7 @@ fn lookup_cached_sha256(file: &Path, own: Option<&str>, any: bool, need_whole: b
+     let stamp = solidcraft_io::vfs::design_path_stamp(&file.to_string_lossy(), own);
+     if let Some(stamp) = stamp
+         && let Some(entry) = cache.entries.get(&(file.to_path_buf(), any))
+-        && entry.stamp == stamp
++        && entry.is_current(stamp, own)
+         && (!need_whole || entry.digests.has_whole())
+     {
+         return Some(DigestLookup::Hit(entry.digests.clone()));
+@@ -2739,7 +2799,7 @@ fn lookup_cached_for_bytes(
+     };
+     if let Some(stamp) = publish_stamp
+         && let Some(entry) = cache.entries.get(&(file.to_path_buf(), any))
+-        && entry.stamp == stamp
++        && entry.is_current(stamp, own)
+         && entry.bytes_hash == bytes_hash
+         && (!need_whole || entry.digests.has_whole())
+     {
+@@ -2773,7 +2833,8 @@ fn compute_file_sha256(file: &Path, own: Option<&str>, any: bool, need_whole: bo
+     FILE_HASH_COMPUTED.with(|n| n.set(n.get() + 1));
+     let bytes = read_link(file, own, any).ok()?;
+     let bytes_hash = digest(bytes.as_slice());
+-    Some((FileDigests::of_with_whole(&bytes, any, need_whole), bytes_hash))
++    let linked = if any { None } else { FileDigests::of_linked_step(file, &bytes) };
++    Some((linked.unwrap_or_else(|| FileDigests::of_with_whole(&bytes, any, need_whole)), bytes_hash))
+ }
+ 
+ /// The digests of the file at `file` now, `None` when it can't be read. `component.links` asks
+@@ -2845,11 +2906,16 @@ impl DigestCache {
+     /// stored, either has a written length, and goes here, or has another length than its file has
+     /// now, and misses on its next lookup as it would after a clear. The entries under a written
+     /// path go too. Files no save wrote keep the time and length check they had before. The
+-    /// generation still moves on, so a read that overlapped the save publishes nothing.
++    /// generation still moves on, so a read that overlapped the save publishes nothing. The same goes
++    /// for the files a STEP file takes parts from.
+     fn forget_written(&mut self, written: &[(PathBuf, u64)]) {
+         self.generation = self.generation.wrapping_add(1);
+         let paths: Vec<PathBuf> = written.iter().map(|(path, _)| absolute(path)).collect();
+-        self.entries.retain(|(file, _), entry| !(paths.contains(file) || written.iter().any(|&(_, len)| len == entry.stamp.1)));
++        let is_written = |file: &PathBuf, len: Option<u64>| paths.contains(file) || written.iter().any(|&(_, now)| Some(now) == len);
++        self.entries.retain(|(file, _), entry| {
++            let others = if let Others::Read(files) = &entry.digests.others { files.as_slice() } else { &[] };
++            !(is_written(file, Some(entry.stamp.1)) || others.iter().any(|(file, then)| is_written(file, then.map(|(_, len)| len))))
++        });
+     }
+ }
+ 
+@@ -2924,7 +2990,9 @@ fn source_bodies(
+     if mode.flat_names {
+         feature.body_names = solidcraft_io::flat_body_names(&feature.import, &feature.body_names);
+     }
+-    remember_read(file, None, Some(names.as_str()), mode, digest(bytes), &feature, &[], &[], &Default::default(), &[], &[]);
++    let joined = resolved.linked.then(|| DesignLink::file_digest(&resolved.bytes));
++    let hash = source_hash(digest(bytes), joined.as_deref());
++    remember_read(file, None, Some(names.as_str()), mode, hash, &feature, &[], &[], &Default::default(), &[], &[]);
+     Ok((
+         (feature.name.clone(), feature, Vec::new(), Default::default(), Vec::new(), Vec::new(), Vec::new()),
+         tree::SourceTree::default(),
+@@ -9781,7 +9849,7 @@ fn list_links(s: &mut Session, p: &Value) -> Result<Value> {
+                 if current_generation == stat_generation
+                     && let Some(stamp) = stamp
+                     && let Some(entry) = cache.entries.get(&(abs.clone(), any))
+-                    && entry.stamp == stamp
++                    && entry.is_current(stamp, own)
+                     && (!need_whole || entry.digests.has_whole())
+                 {
+                     digests_map.insert((abs, any), Some(entry.digests.clone()));
+diff --git a/crates/engine/src/cmd/component_link_reads_tests.rs b/crates/engine/src/cmd/component_link_reads_tests.rs
+index 8b2adb12a5..0e44e6b8bf 100644
+--- a/crates/engine/src/cmd/component_link_reads_tests.rs
++++ b/crates/engine/src/cmd/component_link_reads_tests.rs
+@@ -705,9 +705,9 @@ mod digests_keep {
+ 
+     fn digests(content: u64, any: bool) -> FileDigests {
+         if any {
+-            FileDigests { content: None, whole: Some(format!("{content:016x}")) }
++            FileDigests { content: None, whole: Some(format!("{content:016x}")), others: Others::None }
+         } else {
+-            FileDigests { content: Some(format!("content-v1:{content:016x}")), whole: None }
++            FileDigests { content: Some(format!("content-v1:{content:016x}")), whole: None, others: Others::None }
+         }
+     }
+ 
+@@ -885,7 +885,7 @@ mod digests_keep {
+         let mut cache = new_cache();
+         for (name, stamp) in names.iter().zip(stamps) {
+             for any in [false, true] {
+-                let digests = FileDigests { content: None, whole: Some(name.to_string_lossy().into_owned()) };
++                let digests = FileDigests { content: None, whole: Some(name.to_string_lossy().into_owned()), others: Others::None };
+                 cache.entries.insert((name.clone(), any), DigestEntry { stamp, bytes_hash: 0, digests, link_paths: None });
+             }
+         }
+diff --git a/crates/engine/src/cmd/file_step_xml.rs b/crates/engine/src/cmd/file_step_xml.rs
+index 5e1accbd0d..99d6fb08a3 100644
+--- a/crates/engine/src/cmd/file_step_xml.rs
++++ b/crates/engine/src/cmd/file_step_xml.rs
+@@ -462,8 +462,9 @@ pub(super) fn add(
+     if stop.is_stopped() || solidcraft_doc::progress::cancelled() {
+         return Err(failed("the import was cancelled".into()));
+     }
+-    let unread = files.unread();
++    let mut unread = files.unread();
+     if contents.iter().all(|(_, keys)| keys.is_empty()) {
++        unread.append(&mut files.said);
+         return Err(failed(nothing_read(&unread, matches!(from, Files::Packed(_)))));
+     }
+     // A file read to see whether a shape is whole there is in no part when another shape was taken.
+diff --git a/crates/engine/tests/unit/cmd/step_files_tests.rs b/crates/engine/tests/unit/cmd/step_files_tests.rs
+index a1d93eaa4d..46824ac5d1 100644
+--- a/crates/engine/tests/unit/cmd/step_files_tests.rs
++++ b/crates/engine/tests/unit/cmd/step_files_tests.rs
+@@ -213,6 +213,61 @@ fn a_link_that_leads_nowhere_leaves_out_its_part_alone() {
+     }
+ }
+ 
++/// A link that was made to a plain file follows it once it takes its parts from others, and then follows
++/// those: Update Links sees one of them change, go and come back, though the file it links stays as it
++/// was, also in a design saved and opened again.
++#[test]
++fn a_linked_file_that_takes_parts_from_others_follows_them() {
++    let dir = folder("linked", &[(MAIN, cube(5.0, "pin"))]);
++    let (mut s, _) = inserted(&dir.path(MAIN));
++    assert_eq!(shown(&s), [(0.0, 125.0)]);
++    assert_eq!(s.doc.links.len(), 1, "a plain file is linked");
++    for (name, bytes) in cubes(3.0, false) {
++        let path = dir.0.join(name);
++        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
++        std::fs::write(path, bytes).unwrap();
++    }
++    let updated = |s: &mut Session| run(s, "component.update_links", json!({}));
++    let changed = |s: &mut Session| run(s, "component.links", json!({}))["links"][0]["changed"].clone();
++    updated(&mut s);
++    assert_eq!(shown(&s), [(0.0, 8.0), (10.0, 27.0)]);
++    assert_eq!(updated(&mut s)["updated"], json!([]), "nothing changed");
++    let right = dir.path("right/part.stp");
++    for (size, volumes) in [(Some(4.0), vec![(0.0, 8.0), (10.0, 64.0)]), (None, vec![(0.0, 8.0)]), (Some(3.0), vec![(0.0, 8.0), (10.0, 27.0)])] {
++        match size {
++            Some(size) => std::fs::write(&right, cube(size, "pin")).unwrap(),
++            None => std::fs::remove_file(&right).unwrap(),
++        }
++        assert_eq!(changed(&mut s), json!(true), "{size:?}");
++        let saved = solidcraft_io::write_design_container(&s.doc).unwrap();
++        let mut opened = crate::session_new(solidcraft_io::read_design(&saved).unwrap());
++        for s in [&mut s, &mut opened] {
++            let reply = updated(s);
++            assert_eq!(shown(s), volumes, "{size:?}: {reply}");
++            assert_eq!(size.is_none(), warnings(&reply).contains("the file was not found"), "{reply}");
++            assert_eq!(updated(s)["updated"], json!([]), "{size:?}: nothing changed since");
++            assert_eq!(changed(s), json!(false), "{size:?}");
++        }
++    }
++}
++
++/// A file whose link leads to a file without the name asked for takes nothing from there, nor from a
++/// third file that one links to: opened and inserted.
++#[test]
++fn a_file_that_does_not_give_the_part_brings_in_no_third_one() {
++    let mut files = cubes(3.0, false);
++    files[0].1 = pair("left/part.stp#pin", "right/part.stp#gone", false);
++    files[2].1 = pair("../third.stp#pin", "../third.stp#pin", false);
++    files.push(("third.stp", cube(4.0, "pin")));
++    let dir = folder("third", &files);
++    let (s, reply) = inserted(&dir.path(MAIN));
++    assert_eq!(shown(&s), [(0.0, 8.0)], "{reply}");
++    let mut s = Session::default();
++    let reply = run(&mut s, "doc.open", json!({"path": dir.path(MAIN)}));
++    assert_eq!(shown(&s), [(0.0, 8.0)], "{reply}");
++    assert!(warnings(&reply).contains("nothing by that name"), "{reply}");
++}
++
+ /// Several files that could each be the main one are listed, never guessed at, and `root` picks one.
+ #[test]
+ fn the_main_file_of_an_archive_is_chosen_not_guessed() {
+@@ -257,6 +312,12 @@ fn a_packed_step_xml_takes_its_parts_from_the_archive() {
+     let said = alone.map_or_else(|e| e.to_string(), |reply| reply.to_string());
+     assert!(said.contains("could be read from the archive") && said.contains("not found: `block.stp`"), "{said}");
+     assert!(shown(&s).is_empty());
++    // A part that is there but needs a file that is not: that one is named.
++    let needs = pair("missing.stp#pin", "missing.stp#pin", false);
++    let xml = step_xml("milli metre", &[("Block", "block.stp", &[])], "").into_bytes();
++    std::fs::write(dir.path("needs.stpA"), packed(&[("block.stp", needs), ("main.stpx", xml)])).unwrap();
++    let refused = s.execute("file.insert_step", &json!({"path": dir.path("needs.stpA")})).unwrap_err().to_string();
++    assert!(refused.contains("missing.stp") && refused.contains("is not in the archive"), "{refused}");
+ }
+ 
+ /// A watch that asks to stop at once.
+diff --git a/crates/io/Cargo.toml b/crates/io/Cargo.toml
+index 1850fa9763..83a584c6f5 100644
+--- a/crates/io/Cargo.toml
++++ b/crates/io/Cargo.toml
+@@ -94,6 +94,8 @@ gethostname = { workspace = true }
+ # A temporary file in its target folder; also a rename that never replaces a file (src/safe_write.rs, create_atomic).
+ tempfile = { workspace = true }
+ same-file = { workspace = true }
++# Opens the files a STEP file links to from its folder (src/step_files.rs), safe API.
++cap-std = { workspace = true }
+ # Whether the process named in a lock is still running (src/design_lock.rs); the workspace's
+ # MIT-licensed process lookup, safe API.
+ sysinfo = { workspace = true }
+diff --git a/crates/io/src/formats/write.rs b/crates/io/src/formats/write.rs
+index 5a6ec0e2ef..95e2e66f12 100644
+--- a/crates/io/src/formats/write.rs
++++ b/crates/io/src/formats/write.rs
+@@ -114,13 +114,13 @@ impl Format {
+     pub const FREECAD: Format = Format(&super::freecad::KIND);
+ 
+     /// From a file name or extension (`part.stl`, `step`, `stp`…). A STEP file packed with GZip has
+-    /// both its endings (`part.step.gz`).
++    /// both its endings (`part.step.gz`, `step.gz`).
+     ///
+     /// # Errors
+     /// No format is written under that name.
+     pub fn from_name(name: &str) -> Result<Format> {
+         let name = name.to_ascii_lowercase();
+-        let both = name.strip_suffix(".gz").map_or(&*name, |rest| if rest.contains('.') { rest } else { &name });
++        let both = name.strip_suffix(".gz").unwrap_or(&name);
+         let last = both.rsplit('.').next().unwrap_or(both);
+         let ext = if both.len() < name.len() && matches!(last, "step" | "stp") {
+             format!("{last}.gz")
+diff --git a/crates/io/src/lib.rs b/crates/io/src/lib.rs
+index d1d9cbd7b6..9e8bc1eab9 100644
+--- a/crates/io/src/lib.rs
++++ b/crates/io/src/lib.rs
+@@ -5240,6 +5240,10 @@ mod tests {
+         assert!(dwg.contains("this is a DWG file") && dwg.contains("STEP") && dwg.contains("DXF"), "{dwg}");
+         assert!(matches!(export(&m.state(), &["nope".into()], Format::STEP, "t"), Err(IoError::Empty)));
+         assert_eq!(Format::from_name("a.STP").unwrap(), Format::STEP);
++        for name in ["step.gz", "STP.GZ", "a.step.gz", "a.b.stp.gz", "stpz"] {
++            assert_eq!(Format::from_name(name).unwrap(), Format::STEP, "{name}");
++        }
++        assert!(["gz", "a.gz", "a.stl.gz", "step.gz.gz", "mystep.gz"].iter().all(|name| Format::from_name(name).is_err()));
+         assert!(is_step_path("/x/Part.STEP") && is_step_path("a.stp") && !is_step_path("a.step.json") && !is_step_path("step"));
+         let f = step_import_feature(s.as_bytes(), "/tmp/My Part.step").unwrap();
+         // Named after the exported product (the export was called `t`).
+diff --git a/crates/io/src/step_anchors.rs b/crates/io/src/step_anchors.rs
+index 3180966809..f7452034b6 100644
+--- a/crates/io/src/step_anchors.rs
++++ b/crates/io/src/step_anchors.rs
+@@ -9,14 +9,14 @@
+ //! and only what needs it is missing.
+ 
+ use std::borrow::Cow;
+-use std::collections::{BTreeMap, HashMap};
++use std::collections::{BTreeMap, BTreeSet, HashMap};
+ 
+ use solidcraft_kernel::api::record::step::p21::links::{self, Links, Member, Target};
+ use solidcraft_kernel::api::record::step::p21::{self, Exchange};
+ use solidcraft_kernel::{guard, watch};
+ 
+ use crate::safe_zip::checked_path;
+-use crate::step_files::{Files, Refused};
++use crate::step_files::{Asked, Files, Refused};
+ use crate::step_links::Progress;
+ use crate::step_xml::{Named, shown_path};
+ use crate::{IoError, Result, limits, step_package, step_text, step_xml};
+@@ -87,6 +87,9 @@ pub struct Resolved<'a> {
+     /// That the text holds a copy of what the links lead to. Nothing is wrong with the file, so this is
+     /// for the import's reply and never for the feature it makes.
+     pub copied: Option<String>,
++    /// The files on the disk the text also depends on: every one a link was looked for in, found or
++    /// not, as it was just before.
++    pub others: Vec<Asked>,
+ }
+ 
+ /// The path a link in the file at `from` names, below the same folder or in the same archive, and
+@@ -179,6 +182,9 @@ struct Following<'a> {
+     bytes: usize,
+     entities: usize,
+     missed: BTreeMap<Missed, Named>,
++    /// The places in `loaded` of the files a link that is followed leads through.
++    led: BTreeSet<usize>,
++    others: Vec<Asked>,
+ }
+ 
+ fn cancelled() -> IoError {
+@@ -215,6 +221,7 @@ impl Following<'_> {
+         if self.by_path.len() >= MAX_FILES {
+             return Err(IoError::Invalid(format!("the file links to more than {MAX_FILES} other STEP files")));
+         }
++        self.others.extend(self.files.on_disk(path));
+         let found = match self.files.read(path) {
+             Err((why, detail)) => Err((why.into(), detail)),
+             Ok(bytes) if step_package::is_packed(&bytes) => Err((Missed::Broken, Some("it is a packed file".into()))),
+@@ -234,6 +241,7 @@ impl Following<'_> {
+     /// The instance `resource`, named in the file `at`, stands for.
+     fn follow(&mut self, mut at: usize, resource: &str) -> Result<std::result::Result<(usize, u64), Why>> {
+         let mut resource = resource.to_owned();
++        let mut way = Vec::new();
+         for _ in 0..MAX_STEPS {
+             let from = self.loaded.get(at).map(|file| file.path.clone()).unwrap_or_default();
+             let (path, name) = match target(&from, &resource) {
+@@ -244,13 +252,17 @@ impl Following<'_> {
+                 Ok(at) => at,
+                 Err(why) => return Ok(Err(why)),
+             };
++            way.push(at);
+             let Some(file) = self.loaded.get(at) else { return Ok(Err((Missed::Missing, None))) };
+             let next = match file.links.anchors.get(&name) {
+                 None => return Ok(Err((Missed::NoName, None))),
+                 Some(None) => return Ok(Err((Missed::Twice, None))),
+                 Some(Some(Target::Value)) => return Ok(Err((Missed::Value, None))),
+                 Some(Some(Target::Resource(next))) => next,
+-                Some(Some(Target::Entity(id))) if file.exchange.get(*id).is_some() => return Ok(Ok((at, *id))),
++                Some(Some(Target::Entity(id))) if file.exchange.get(*id).is_some() => {
++                    self.led.extend(way);
++                    return Ok(Ok((at, *id)));
++                }
+                 Some(Some(Target::Entity(id))) => match file.links.references.get(id) {
+                     None => return Ok(Err((Missed::NoName, Some(format!("it stands for #{id}, which the file does not have"))))),
+                     Some(None) => return Ok(Err((Missed::Twice, None))),
+@@ -270,10 +282,15 @@ impl Following<'_> {
+         }
+     }
+ 
+-    /// Follow every link of every file, those of the files found on the way too.
+-    fn run(&mut self) -> Result<()> {
+-        let mut at = 0;
+-        while let Some(file) = self.loaded.get(at) {
++    /// Follow every link of the file opened, and of each file one of them leads to. A file that was
++    /// only looked into, as one without the name asked for, gives nothing, so its links do not count.
++    /// The places in `loaded` of those files.
++    fn run(&mut self) -> Result<Vec<usize>> {
++        let mut reached = vec![0];
++        let mut next = 0;
++        while let Some(at) = reached.get(next).copied()
++            && let Some(file) = self.loaded.get(at)
++        {
+             let references = file.links.references.clone();
+             // The file's own instance goes before a link by the same number.
+             let own: Vec<bool> = references.keys().map(|id| file.exchange.get(*id).is_some()).collect();
+@@ -287,6 +304,9 @@ impl Following<'_> {
+                 };
+                 match found {
+                     Ok(target) => {
++                        if !reached.contains(&target.0) {
++                            reached.push(target.0);
++                        }
+                         if let Some(file) = self.loaded.get_mut(at) {
+                             file.bound.insert(id, target);
+                         }
+@@ -298,9 +318,9 @@ impl Following<'_> {
+                     }
+                 }
+             }
+-            at += 1;
++            next += 1;
+         }
+-        Ok(())
++        Ok(reached)
+     }
+ }
+ 
+@@ -320,7 +340,7 @@ pub fn has_links(bytes: &[u8]) -> bool {
+ /// # Errors
+ /// The work was cancelled, or all the files together are over the limits of one STEP file.
+ pub fn resolve<'a>(bytes: &'a [u8], files: Files<'_>, at: &str) -> Result<Resolved<'a>> {
+-    let as_it_is = |linked, warnings| Resolved { bytes: Cow::Borrowed(bytes), linked, warnings, copied: None };
++    let as_it_is = |linked, warnings| Resolved { bytes: Cow::Borrowed(bytes), linked, warnings, copied: None, others: Vec::new() };
+     // Only a file with the section has links: the others are not copied to find that out.
+     if !has_links(bytes) {
+         return Ok(as_it_is(false, Vec::new()));
+@@ -338,13 +358,15 @@ pub fn resolve<'a>(bytes: &'a [u8], files: Files<'_>, at: &str) -> Result<Resolv
+         bytes: limits::max_step_bytes().saturating_sub(bytes.len()),
+         entities: p21::MAX_ENTITIES,
+         missed: BTreeMap::new(),
++        led: BTreeSet::new(),
++        others: Vec::new(),
+     };
+     if let Err((_, why)) = following.load(at.to_owned(), text)? {
+         let why = why.map(|why| format!(": {why}")).unwrap_or_default();
+         return Ok(as_it_is(true, vec![format!("the links to other STEP files were not followed{why}")]));
+     }
+     following.by_path.insert(at.to_owned(), Ok(0));
+-    following.run()?;
++    let reached = following.run()?;
+ 
+     let members: Vec<Member<'_>> =
+         following.loaded.iter().map(|f| Member { text: &f.text, links: &f.links, exchange: &f.exchange, bound: &f.bound }).collect();
+@@ -370,7 +392,7 @@ pub fn resolve<'a>(bytes: &'a [u8], files: Files<'_>, at: &str) -> Result<Resolv
+     if !warnings.is_empty() {
+         warnings.push("What needs a link that leads nowhere is missing from the import".into());
+     }
+-    let values: usize = following.loaded.iter().map(|f| f.links.values).sum();
++    let values: usize = reached.iter().filter_map(|at| following.loaded.get(*at)).map(|f| f.links.values).sum();
+     if values > 0 {
+         warnings.push(format!("{} to a value, which is not read", counted(values, "link leads", "links lead")));
+     }
+@@ -379,7 +401,8 @@ pub fn resolve<'a>(bytes: &'a [u8], files: Files<'_>, at: &str) -> Result<Resolv
+         warnings.push(format!("{parts} in no link and was left out"));
+     }
+     let mut others = Named::default();
+-    following.loaded.iter().skip(1).for_each(|file| others.add(|| format!("`{}`", shown_path(&file.path))));
++    let led = following.led.iter().filter(|at| **at > 0).filter_map(|at| following.loaded.get(*at));
++    led.for_each(|file| others.add(|| format!("`{}`", shown_path(&file.path))));
+     let copied = (others.count > 0).then(|| {
+         format!(
+             "The design holds a copy of what it took from {}: {others}. It does not follow later changes of {}, and a STEP export writes one file without the links",
+@@ -387,7 +410,7 @@ pub fn resolve<'a>(bytes: &'a [u8], files: Files<'_>, at: &str) -> Result<Resolv
+             if others.count == 1 { "that file" } else { "those files" },
+         )
+     });
+-    Ok(Resolved { bytes: Cow::Owned(joined.text.into_bytes()), linked: true, warnings, copied })
++    Ok(Resolved { bytes: Cow::Owned(joined.text.into_bytes()), linked: true, warnings, copied, others: following.others })
+ }
+ 
+ #[cfg(test)]
+@@ -478,6 +501,18 @@ mod tests {
+         }
+     }
+ 
++    /// A link that leads nowhere brings in nothing of the file it was looked for in: not what that file
++    /// takes from another one, which is not even read.
++    #[test]
++    fn a_file_that_gives_nothing_brings_in_no_others() {
++        let b = file("REFERENCE;\n#2=<c.stp#C>;\nENDSEC;\n", "#1=PRODUCT_DEFINITION('b','',$,$);\n#3=USES(#2);\n");
++        let c = file("ANCHOR;\n<C>=#1;\nENDSEC;\n", "#1=PRODUCT_DEFINITION('c','',$,$);\n#2=MANIFOLD_SOLID_BREP('c',$);\n");
++        let (ex, warnings, copied) = read("#2=<b.stp#B>;\n", &[("top/b.stp", &b), ("top/c.stp", &c)]);
++        assert_eq!(ex.entities.values().map(|e| e.name()).collect::<Vec<_>>(), ["OWN"]);
++        assert!(warnings.len() == 2 && warnings[0].contains("the file has nothing by that name"), "{warnings:?}");
++        assert_eq!(copied, None, "nothing was taken");
++    }
++
+     /// A long way of names that is no circle ends too: at the 64th name, not at the 65th.
+     #[test]
+     fn a_link_is_followed_through_64_names_at_most() {
+@@ -495,7 +530,7 @@ mod tests {
+     fn a_file_without_links_is_handed_on_as_it_is() {
+         for text in [file("", "#1=A();\n"), file("ANCHOR;\n<x>=#1;\nENDSEC;\n", "#1=A();\n"), "nothing".into()] {
+             let resolved = resolve(text.as_bytes(), Files::None, "").unwrap();
+-            assert!(matches!(resolved, Resolved { bytes: Cow::Borrowed(_), linked: false, ref warnings, copied: None } if warnings.is_empty()));
++            assert!(matches!(resolved, Resolved { bytes: Cow::Borrowed(_), linked: false, ref warnings, copied: None, .. } if warnings.is_empty()));
+         }
+         // A damaged section does not keep the file's own bodies out.
+         let damaged = file("REFERENCE;\n#2=nowhere;\nENDSEC;\n", "#1=A();\n");
+diff --git a/crates/io/src/step_files.rs b/crates/io/src/step_files.rs
+index 120d45471c..43cd4843ab 100644
+--- a/crates/io/src/step_files.rs
++++ b/crates/io/src/step_files.rs
+@@ -3,7 +3,7 @@
+ //! a path or by a link in the folder, and nothing on a network.
+ 
+ use std::borrow::Cow;
+-use std::path::Path;
++use std::path::{Path, PathBuf};
+ 
+ use crate::{limits, step_package::Package, vfs};
+ 
+@@ -18,6 +18,10 @@ pub enum Files<'a> {
+     None,
+ }
+ 
++/// A file on the disk that was asked for, and its time and size then: `None` when it was not there, or
++/// where no times are kept.
++pub type Asked = (PathBuf, Option<(std::time::SystemTime, u64)>);
++
+ /// Why a file is not read.
+ #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+ pub enum Refused {
+@@ -37,6 +41,14 @@ impl<'a> Files<'a> {
+         }
+     }
+ 
++    /// Where [`Self::read`] looks on the disk for `below`, and what is there now. `None` in an archive.
++    pub fn on_disk(&self, below: &str) -> Option<Asked> {
++        let Self::Beside(file) = self else { return None };
++        let path = folder_of(file).join(below);
++        let stamp = vfs::design_path_stamp(&path.to_string_lossy(), Some(file));
++        Some((path, stamp))
++    }
++
+     /// The bytes of the file at `below`, a path [`crate::safe_zip::checked_path`] made, below the
+     /// folder or in the archive.
+     ///
+@@ -47,7 +59,7 @@ impl<'a> Files<'a> {
+             Self::Packed(package) => package.file(below).map(Cow::Borrowed).ok_or((Refused::Missing, None)),
+             Self::None => Err((Refused::Missing, None)),
+             Self::Beside(file) => {
+-                let folder = Path::new(file).parent().filter(|f| !f.as_os_str().is_empty()).unwrap_or(Path::new("."));
++                let folder = folder_of(file);
+                 let path = folder.join(below);
+                 let named = path.to_string_lossy();
+                 let failed = |e: std::io::Error| match e.kind() {
+@@ -56,24 +68,69 @@ impl<'a> Files<'a> {
+                 };
+                 // As any other path a file names, and what an agent may not read stays refused.
+                 vfs::check_design_path(&named, Some(file)).map_err(failed)?;
+-                // A link in the folder can lead out of it. The file the links lead to now is the one
+-                // that is read, so a link changed after this check changes nothing.
+                 #[cfg(not(target_arch = "wasm32"))]
+-                let found = {
++                let read = {
+                     let folder = vfs::canonicalize(&folder.to_string_lossy()).map_err(failed)?;
+                     let found = vfs::canonicalize(&named).map_err(failed)?;
+-                    if !found.starts_with(folder) {
++                    let Ok(inside) = found.strip_prefix(&folder) else {
+                         return Err((Refused::Outside, Some("a link to a file outside the folder".into())));
+-                    }
+-                    found
++                    };
++                    vfs::check(&found.to_string_lossy()).and_then(|()| read_inside(&folder, inside))
+                 };
+                 #[cfg(target_arch = "wasm32")]
+-                let found = &path;
+-                let Some(found) = found.to_str() else {
+-                    return Err((Refused::Broken, Some("its path is not Unicode text".into())));
+-                };
+-                limits::read(found, limits::Kind::Step).map(Cow::Owned).map_err(failed)
++                let read = limits::read(&named, limits::Kind::Step);
++                read.map(Cow::Owned).map_err(failed)
+             }
+         }
+     }
+ }
++
++fn folder_of(file: &str) -> &Path {
++    Path::new(file).parent().filter(|f| !f.as_os_str().is_empty()).unwrap_or(Path::new("."))
++}
++
++/// The bytes of the regular file `inside`, a path below `folder`. The file is opened from the folder,
++/// so no link on the way leads out of it.
++#[cfg(not(target_arch = "wasm32"))]
++fn read_inside(folder: &Path, inside: &Path) -> std::io::Result<Vec<u8>> {
++    use std::io::{Error, ErrorKind, Read as _};
++    let kind = limits::Kind::Step;
++    let usable = |meta: cap_std::fs::Metadata| {
++        if !meta.is_file() {
++            return Err(Error::new(ErrorKind::InvalidInput, "not a regular file"));
++        }
++        limits::check(kind, meta.len()).map_err(|e| Error::new(ErrorKind::InvalidData, e))?;
++        Ok(meta.len())
++    };
++    let folder = cap_std::fs::Dir::open_ambient_dir(folder, cap_std::ambient_authority())?;
++    // Before it is opened too: opening a pipe waits for a writer.
++    usable(folder.metadata(inside)?)?;
++    let file = folder.open(inside)?;
++    let len = usable(file.metadata()?)?;
++    let mut bytes = Vec::with_capacity(len.min(16 << 20) as usize);
++    // One more byte than allowed tells a file that grew over the limit.
++    file.take(kind.limit().saturating_add(1)).read_to_end(&mut bytes).inspect_err(vfs::unread)?;
++    limits::check(kind, bytes.len() as u64).map_err(|e| Error::new(ErrorKind::InvalidData, e))?;
++    Ok(bytes)
++}
++
++#[cfg(all(test, unix))]
++#[allow(clippy::unwrap_used)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn a_file_is_read_from_its_folder_and_not_from_outside() {
++        let outer = tempfile::tempdir().unwrap();
++        let folder = outer.path().join("in");
++        std::fs::create_dir_all(folder.join("sub")).unwrap();
++        std::fs::write(folder.join("sub/part.stp"), "part").unwrap();
++        std::fs::write(outer.path().join("part.stp"), "outside").unwrap();
++        assert_eq!(read_inside(&folder, Path::new("sub/part.stp")).unwrap(), b"part");
++        std::os::unix::fs::symlink(outer.path().join("part.stp"), folder.join("file.stp")).unwrap();
++        std::os::unix::fs::symlink(outer.path(), folder.join("way")).unwrap();
++        for inside in ["file.stp", "way/part.stp", "../part.stp", "sub", "none.stp"] {
++            assert!(read_inside(&folder, Path::new(inside)).is_err(), "{inside}");
++        }
++    }
++}
+diff --git a/crates/io/src/step_package.rs b/crates/io/src/step_package.rs
+index e02d3bdb70..c3e17e69a5 100644
+--- a/crates/io/src/step_package.rs
++++ b/crates/io/src/step_package.rs
+@@ -185,7 +185,7 @@ pub fn open<'a>(bytes: &'a [u8], root: Option<&str>) -> Result<Opened<'a>, Error
+ 
+ /// Which of the STEP files `step`, in the archive's order, is the main one: see [`open`].
+ fn main_file(step: &[String], files: &BTreeMap<String, Vec<u8>>, index: Option<&[u8]>) -> Result<String, Error> {
+-    let named = index.map(root_names).unwrap_or_default();
++    let named = index.map(root_names).transpose()?.unwrap_or_default();
+     if !named.is_empty() {
+         let mut held: Vec<String> = named.iter().filter(|name| files.contains_key(*name)).cloned().collect();
+         return match (held.pop(), held.is_empty()) {
+@@ -218,32 +218,41 @@ fn main_file(step: &[String], files: &BTreeMap<String, Vec<u8>>, index: Option<&
+ 
+ /// The main files an archive's `stpa.ini` names, each once: `Names = "a.stpx" "sub/b.stpx"` under
+ /// `[root files]`, with `;` before a comment.
+-fn root_names(index: &[u8]) -> Vec<String> {
++fn root_names(index: &[u8]) -> Result<Vec<String>, Error> {
+     let text = String::from_utf8_lossy(index);
+-    let (mut here, mut names) = (false, Vec::new());
++    let (mut here, mut names, mut known) = (false, Vec::new(), BTreeSet::new());
+     for line in text.trim_start_matches('\u{feff}').lines().map(str::trim) {
++        if solidcraft_kernel::watch::cancelled() {
++            return Err(Error::Cancelled);
++        }
+         if let Some(section) = line.strip_prefix('[') {
+             here = section.split(']').next().is_some_and(|name| name.trim().eq_ignore_ascii_case("root files"));
+         } else if let Some((key, value)) = line.split_once('=').filter(|_| here)
+             && key.trim().eq_ignore_ascii_case("names")
+         {
++            let mut quoted = false;
++            let comment = value.find(|c| {
++                quoted ^= c == '"';
++                c == ';' && !quoted
++            });
++            let value = value.get(..comment.unwrap_or(value.len())).unwrap_or(value);
+             // Every second piece is between quotes; a name without them is taken too.
+             let pieces = value.split('"').enumerate();
+             let given: Vec<&str> = if value.contains('"') {
+                 pieces.filter(|(i, _)| i % 2 == 1).map(|(_, name)| name.trim()).collect()
+             } else {
+-                value.split(';').next().unwrap_or_default().split_whitespace().collect()
++                value.split_whitespace().collect()
+             };
+             for name in given.into_iter().filter(|name| !name.is_empty()) {
+                 let name = name.replace('\\', "/");
+                 let name = name.strip_prefix("./").unwrap_or(&name).to_owned();
+-                if !names.contains(&name) {
++                if known.insert(name.clone()) {
+                     names.push(name);
+                 }
+             }
+         }
+     }
+-    names
++    Ok(names)
+ }
+ 
+ fn no_step_file(other: &[safe_zip::File]) -> Error {
+@@ -571,6 +580,10 @@ mod tests {
+         assert_eq!(index("[root files]\nNames = \"c.stp\"\n").unwrap_err(), Error::IndexNamesNone { named: vec!["c.stp".into()], files: names() });
+         assert_eq!(index("[root files]\nNames = \"b.stp\" \"a.stp\"").unwrap_err(), Error::SeveralRoots(vec!["b.stp".into(), "a.stp".into()]));
+         assert_eq!(index("[root files]\nNames = b.stp ; the lid").unwrap(), "b.stp");
++        assert_eq!(index("[root files]\nNames = b.stp ; before that \"a.stp\"").unwrap(), "b.stp");
++        assert_eq!(index("[root files]\nNames = \"b.stp\" ; before that \"a.stp\"").unwrap(), "b.stp");
++        let named = index("[root files]\nNames = \"a;b.stp\" \"c.stp\" \"a;b.stp\"").unwrap_err();
++        assert_eq!(named, Error::IndexNamesNone { named: vec!["a;b.stp".into(), "c.stp".into()], files: names() });
+         assert_eq!(index("[root files]\nNames =").unwrap_err(), Error::SeveralRoots(names()), "an index that names nothing");
+         assert_eq!(open(STEP, Some("a.stp")).unwrap_err(), Error::NoArchive);
+         assert_eq!(open(&gz(STEP), Some("a.stp")).unwrap_err(), Error::NoArchive);
+@@ -589,6 +602,20 @@ mod tests {
+         fn progress(&self, _: &'static str, _: usize, _: usize) {}
+     }
+ 
++    /// Many names are read in one pass, each once and in their order, and a cancelled read ends on the way.
++    #[test]
++    fn a_long_index_is_read_once_and_can_be_cancelled() {
++        let mut text = String::from("[root files]\n");
++        (0..20_000).chain(0..20_000).for_each(|n| text.push_str(&format!("Names = {n}.stp\n")));
++        let names = root_names(text.as_bytes()).unwrap();
++        assert_eq!(names.len(), 20_000);
++        assert!(names.iter().enumerate().all(|(n, name)| *name == format!("{n}.stp")));
++        let watch = std::sync::Arc::new(StopAt { after: 3, looks: Default::default() });
++        let stopped = solidcraft_kernel::watch::watching(watch.clone(), || root_names(text.as_bytes()));
++        assert_eq!(stopped.unwrap_err(), Error::Cancelled);
++        assert_eq!(watch.looks.load(std::sync::atomic::Ordering::Relaxed), 4);
++    }
++
+     /// 8 MB that pack to a few KB stop on the way, not when they are all there.
+     #[test]
+     fn unpacking_stops_when_it_is_cancelled() {
+diff --git a/crates/ui-egui/src/file_load.rs b/crates/ui-egui/src/file_load.rs
+index 853488b536..0e144ae175 100644
+--- a/crates/ui-egui/src/file_load.rs
++++ b/crates/ui-egui/src/file_load.rs
+@@ -2880,7 +2880,10 @@ fn show_root_question(app: &mut SolveApp, ctx: &egui::Context) {
+         question.request.options.insert("root".into(), json!(root));
+         question.request.serial = crate::operations::serial();
+         // A full queue says so on the status line.
++        #[cfg(not(target_arch = "wasm32"))]
+         let _ = queue(app, question.request);
++        #[cfg(target_arch = "wasm32")]
++        let _ = begin_request(app, question.request);
+     }
+ }
+ 
+diff --git a/crates/ui-egui/src/toolbar.rs b/crates/ui-egui/src/toolbar.rs
+index 9e5e0aeffc..330246c11a 100644
+--- a/crates/ui-egui/src/toolbar.rs
++++ b/crates/ui-egui/src/toolbar.rs
+@@ -4695,7 +4695,7 @@ mod header_report_tests {
+         crate::keymap::press(&mut h.app, "Alt+Shift+F7", false);
+         h.frames(3);
+         h.settle();
+-        assert_eq!(offered.borrow().last().cloned(), Some(("Bracket.step".to_string(), vec!["step".to_string()])));
++        assert_eq!(offered.borrow().last().cloned(), Some(("Bracket.step".to_string(), vec!["step".to_string(), "stpz".to_string()])));
+         let step = std::fs::read(h.dir.join("Bracket.step")).unwrap();
+         assert!(step.starts_with(b"ISO-10303-21;"), "a STEP file is written");
+ 
+diff --git a/docs/book/src/guide/files.md b/docs/book/src/guide/files.md
+index 88780a5e12..5595c03fa8 100644
+--- a/docs/book/src/guide/files.md
++++ b/docs/book/src/guide/files.md
+@@ -209,8 +209,9 @@ unsaved design, and inserting it adds its bodies to the current design. With **S
+ files**, the parts are written as `.sc` designs, and the top one of these is opened or inserted.
+ 
+ A **STEP package** (`.stpA`) and a **packed STEP XML file** (`.stpxZ`) hold several files: one main file
+-and the parts it needs. SolidCraft opens the file that the package's `stpa.ini` names, or the only one
+-that no other file in the package refers to. When several files could be the main one, SolidCraft asks
++and the parts it needs. SolidCraft opens the file that the package's `stpa.ini` names, else the file
++`ISO-10303.p21`, else the only STEP file, else the only one that no other file in the package refers to.
++When several files could be the main one, SolidCraft asks
+ which to open (from a command, name it with `root`). Everything is read from the package itself,
+ nothing beside it.
+ 
+diff --git a/solidcore/crates/solidcore-record/src/step/p21.rs b/solidcore/crates/solidcore-record/src/step/p21.rs
+index f6aeef4fed..7794c3f3eb 100644
+--- a/solidcore/crates/solidcore-record/src/step/p21.rs
++++ b/solidcore/crates/solidcore-record/src/step/p21.rs
+@@ -382,9 +382,16 @@ struct Lexer<'a> {
+     counted: Cell<(usize, usize)>,
+     // Depth and part limits have historically been Syntax errors. Never recover them.
+     limit_hit: bool,
+-    /// The entity references met, when [`links`] asks for them: where each is in the text, and
+-    /// its id.
+-    refs: Option<Vec<(std::ops::Range<usize>, u64)>>,
++    /// The entity references met, when [`links`] asks for them.
++    refs: Option<Vec<Reference>>,
++}
++
++/// An entity reference in a text.
++struct Reference {
++    at: std::ops::Range<usize>,
++    id: u64,
++    /// The comma it follows in its list, with nothing but white space and comments between.
++    comma: Option<usize>,
+ }
+ 
+ /// Why a text was refused. Its message is the one `parse` returned as a string before it had
+@@ -697,6 +704,10 @@ impl Lexer<'_> {
+             return self.fail("parameters nested too deeply");
+         }
+         self.count_param()?;
++        let comma = self
++            .i
++            .checked_sub(1)
++            .filter(|i| self.s.get(*i) == Some(&b','));
+         self.ws()?;
+         let Some(c) = self.peek() else {
+             return self.fail("unexpected end of file");
+@@ -735,7 +746,8 @@ impl Lexer<'_> {
+                     return self.fail("bad entity reference");
+                 };
+                 if let Some(refs) = &mut self.refs {
+-                    refs.push((st - 1..self.i, id));
++                    let at = st - 1..self.i;
++                    refs.push(Reference { at, id, comma });
+                 }
+                 Ok(Param::Ref(id))
+             }
+diff --git a/solidcore/crates/solidcore-record/src/step/p21/links.rs b/solidcore/crates/solidcore-record/src/step/p21/links.rs
+index f97d6a66a6..c8684759ce 100644
+--- a/solidcore/crates/solidcore-record/src/step/p21/links.rs
++++ b/solidcore/crates/solidcore-record/src/step/p21/links.rs
+@@ -22,7 +22,7 @@ use std::cell::Cell;
+ use std::collections::{BTreeMap, BTreeSet};
+ use std::fmt::Write as _;
+ 
+-use super::{Entity, Error, Exchange, Lexer, Param, Progress};
++use super::{Entity, Error, Exchange, Lexer, Param, Progress, Reference};
+ 
+ /// What an anchor names.
+ #[derive(Clone, Debug, PartialEq, Eq)]
+@@ -330,9 +330,12 @@ fn wanted(name: &str, index: usize) -> Option<(Fits, &'static str)> {
+     }
+ }
+ 
+-/// Whether the attribute `index` of a record `name` is a list that means the same with one item
+-/// less.
+-fn may_lose_items(name: &str, index: usize) -> bool {
++/// Whether `param`, the attribute `index` of a record `name`, is a list that means the same with one
++/// item less. The one representation a `SHAPE_DEFINITION_REPRESENTATION` takes is no list.
++fn may_lose_items(name: &str, index: usize, param: &Param) -> bool {
++    if !matches!(param, Param::List(_)) {
++        return false;
++    }
+     match index {
+         1 => name.ends_with("REPRESENTATION"),
+         2 => matches!(
+@@ -343,6 +346,26 @@ fn may_lose_items(name: &str, index: usize) -> bool {
+     }
+ }
+ 
++/// A shell or a face, of which bodies are made.
++fn is_part_of_a_body(e: &Entity) -> bool {
++    e.records.iter().any(|r| {
++        r.name.ends_with("_SHELL")
++            || r.name.ends_with("_FACE")
++            || matches!(r.name.as_str(), "FACE_SURFACE" | "FACE")
++    })
++}
++
++/// Whether an entity only says how others look: it does not use them.
++fn is_presentation(e: &Entity) -> bool {
++    e.records.iter().any(|r| {
++        r.name.ends_with("STYLED_ITEM")
++            || matches!(
++                r.name.as_str(),
++                "PRESENTATION_LAYER_ASSIGNMENT" | "INVISIBILITY"
++            )
++    })
++}
++
+ /// The attribute `index` of the first of `names` that `e` has, when it is a reference.
+ fn attribute(e: &Entity, names: &[&str], index: usize) -> Option<u64> {
+     names
+@@ -367,6 +390,9 @@ struct Joining<'a> {
+     members: &'a [Member<'a>],
+     /// What is added to the ids of each member.
+     offsets: Vec<u64>,
++    /// Whether the root's links, or those of a file they lead to, lead to each member. Nothing is
++    /// taken from the others.
++    reached: Vec<bool>,
+     unfit: BTreeMap<(usize, u64), Unfit>,
+ }
+ 
+@@ -401,6 +427,7 @@ impl<'a> Joining<'a> {
+         let mut joining = Self {
+             members,
+             offsets,
++            reached: reached(members),
+             unfit: BTreeMap::new(),
+         };
+         joining.unfit = joining.find_unfit();
+@@ -419,13 +446,19 @@ impl<'a> Joining<'a> {
+         }
+     }
+ 
++    /// The member the instance `id` of `member` stands for is in, and its id there. `None` for a
++    /// link that is left out.
++    fn place(&self, member: usize, id: u64) -> Option<(usize, u64)> {
++        match self.link(member, id) {
++            Stands::Own => Some((member, id)),
++            Stands::In(to, target) if !self.unfit.contains_key(&(member, id)) => Some((to, target)),
++            Stands::In(..) | Stands::Lost => None,
++        }
++    }
++
+     /// The id `id` of `member` has in the joined file. `None` for a link that is left out.
+     fn joined_id(&self, member: usize, id: u64) -> Option<u64> {
+-        let (member, id) = match self.link(member, id) {
+-            Stands::Own => (member, id),
+-            Stands::In(to, target) if !self.unfit.contains_key(&(member, id)) => (to, target),
+-            Stands::In(..) | Stands::Lost => return None,
+-        };
++        let (member, id) = self.place(member, id)?;
+         Some(id.saturating_add(*self.offsets.get(member)?))
+     }
+ 
+@@ -433,9 +466,15 @@ impl<'a> Joining<'a> {
+         self.members.get(member)?.exchange.get(id)
+     }
+ 
+-    fn entities(&self) -> impl Iterator<Item = (usize, u64, &'a Entity)> + use<'a> {
+-        let members = self.members;
+-        members.iter().enumerate().flat_map(|(at, m)| {
++    fn is_reached(&self, member: usize) -> bool {
++        self.reached.get(member).copied().unwrap_or_default()
++    }
++
++    /// The instances of the members that are reached.
++    fn entities(&self) -> impl Iterator<Item = (usize, u64, &'a Entity)> + '_ {
++        let members = self.members.iter().enumerate();
++        let reached = members.filter(|(at, _)| self.is_reached(*at));
++        reached.flat_map(|(at, m)| {
+             m.exchange
+                 .entities
+                 .iter()
+@@ -480,6 +519,9 @@ impl<'a> Joining<'a> {
+     fn targets(&self) -> BTreeSet<u64> {
+         let mut targets = BTreeSet::new();
+         for (member, m) in self.members.iter().enumerate() {
++            if !self.is_reached(member) {
++                continue;
++            }
+             targets.extend(
+                 m.bound
+                     .keys()
+@@ -580,8 +622,9 @@ impl<'a> Joining<'a> {
+                 }
+                 let mut lists_a_body = false;
+                 let mut items = Vec::new();
+-                for r in e.records.iter().filter(|r| may_lose_items(&r.name, 1)) {
+-                    if let Some(list) = r.params.get(1) {
++                for r in &e.records {
++                    let list = r.params.get(1);
++                    if let Some(list) = list.filter(|list| may_lose_items(&r.name, 1, list)) {
+                         each_ref(list, &mut |item| {
+                             let (at, item) = match self.link(member, item) {
+                                 Stands::In(to, target) => (to, target),
+@@ -616,6 +659,54 @@ impl<'a> Joining<'a> {
+         with_body
+     }
+ 
++    /// The bodies that only the representations `dropped` list, with the shells and faces that are in
++    /// no other: left in, they would be read as bodies of no product.
++    fn bodies_only_in(&self, dropped: &BTreeSet<u64>, targets: &BTreeSet<u64>) -> BTreeSet<u64> {
++        let mut out = BTreeSet::new();
++        if dropped.is_empty() {
++            return out;
++        }
++        // How often each body, shell and face is referred to, and the ones each of them, and each
++        // representation that is dropped, refers to.
++        let mut uses = BTreeMap::<u64, usize>::new();
++        let mut parts = BTreeMap::<u64, Vec<u64>>::new();
++        let is_piece = |e: &Entity| is_body(e) || is_part_of_a_body(e);
++        for (member, id, e) in self.entities().filter(|(_, _, e)| !is_presentation(e)) {
++            let Some(joined) = self.joined_id(member, id) else {
++                continue;
++            };
++            let mut pieces = Vec::new();
++            for param in e.records.iter().flat_map(|r| &r.params) {
++                each_ref(param, &mut |id| {
++                    let found = self.place(member, id);
++                    let found = found.and_then(|(to, target)| self.entity(to, target));
++                    if found.is_some_and(is_piece) {
++                        pieces.extend(self.joined_id(member, id));
++                    }
++                });
++            }
++            for piece in &pieces {
++                *uses.entry(*piece).or_default() += 1;
++            }
++            if !pieces.is_empty() && (is_piece(e) || dropped.contains(&joined)) {
++                parts.insert(joined, pieces);
++            }
++        }
++        let mut todo: Vec<u64> = dropped.iter().copied().collect();
++        while let Some(at) = todo.pop() {
++            for piece in parts.remove(&at).unwrap_or_default() {
++                let Some(left) = uses.get_mut(&piece) else {
++                    continue;
++                };
++                *left = left.saturating_sub(1);
++                if *left == 0 && !targets.contains(&piece) && out.insert(piece) {
++                    todo.push(piece);
++                }
++            }
++        }
++        out
++    }
++
+     /// The instances left out: `seeds`, the ones that need a link that is left out, and the ones
+     /// that need those.
+     fn left_out(&self, seeds: BTreeSet<u64>) -> BTreeSet<u64> {
+@@ -627,7 +718,7 @@ impl<'a> Joining<'a> {
+             };
+             for record in &entity.records {
+                 for (index, param) in record.params.iter().enumerate() {
+-                    if may_lose_items(&record.name, index) {
++                    if may_lose_items(&record.name, index, param) {
+                         continue;
+                     }
+                     each_ref(param, &mut |id| match self.joined_id(member, id) {
+@@ -664,7 +755,8 @@ impl<'a> Joining<'a> {
+         watch: Option<&dyn Progress>,
+         out: &mut String,
+     ) -> Result<(), Error> {
+-        let Some(m) = self.members.get(member) else {
++        let reached = self.members.get(member).filter(|_| self.is_reached(member));
++        let Some(m) = reached else {
+             return Ok(());
+         };
+         let mut lx = lexer(m.text.as_bytes());
+@@ -703,7 +795,14 @@ impl<'a> Joining<'a> {
+                 };
+                 let _ = write!(out, "#{joined}=");
+                 let mut at = start;
+-                for (range, id) in refs {
++                for Reference {
++                    at: range,
++                    id,
++                    comma,
++                } in refs
++                {
++                    // A comma that went with the item before is not there any more.
++                    let comma = comma.filter(|comma| *comma >= at);
+                     out.push_str(m.text.get(at..range.start).unwrap_or_default());
+                     at = range.end;
+                     match self
+@@ -714,16 +813,20 @@ impl<'a> Joining<'a> {
+                             let _ = write!(out, "#{id}");
+                         }
+                         // An item of a list that may lose it, with the comma before or after it.
+-                        None if out.trim_end().ends_with(',') => {
+-                            out.truncate(out.trim_end().len() - 1);
+-                        }
+-                        None => {
+-                            let rest = m.text.get(at..).unwrap_or_default();
+-                            let after = rest.trim_start();
+-                            if after.starts_with(',') {
+-                                at += rest.len() - after.len() + 1;
++                        None => match comma {
++                            Some(comma) => {
++                                let since = m.text.get(comma + 1..range.start).unwrap_or_default();
++                                out.truncate(out.len().saturating_sub(since.len() + 1));
++                                out.push_str(since);
+                             }
+-                        }
++                            None => {
++                                let mut after = lexer(m.text.as_bytes());
++                                after.i = at;
++                                if after.eat(b',')? {
++                                    at = after.i;
++                                }
++                            }
++                        },
+                     }
+                 }
+                 out.push_str(m.text.get(at..lx.i).unwrap_or_default());
+@@ -733,6 +836,21 @@ impl<'a> Joining<'a> {
+     }
+ }
+ 
++/// Which of `members` the links of the first lead to, or those of a member they lead to.
++fn reached(members: &[Member<'_>]) -> Vec<bool> {
++    let mut reached = vec![false; members.len()];
++    let mut todo = vec![0];
++    while let Some(at) = todo.pop() {
++        let (Some(known), Some(member)) = (reached.get_mut(at), members.get(at)) else {
++            continue;
++        };
++        if !std::mem::replace(known, true) {
++            todo.extend(member.bound.values().map(|(to, _)| *to));
++        }
++    }
++    reached
++}
++
+ /// One exchange file of `members`, the first of them the root: see the module's description.
+ ///
+ /// # Errors
+@@ -746,8 +864,9 @@ pub fn join(members: &[Member<'_>], watch: Option<&dyn Progress>) -> Result<Join
+     let targets = joining.targets();
+     let unused = joining.unused_definitions(&targets);
+     let products_left_out = unused.len();
+-    let bodies = joining.unused_bodies(&targets, &unused);
+-    let left_out = joining.left_out(unused.into_iter().chain(bodies).collect());
++    let dropped = joining.unused_bodies(&targets, &unused);
++    let bodies = joining.bodies_only_in(&dropped, &targets);
++    let left_out = joining.left_out(unused.into_iter().chain(dropped).chain(bodies).collect());
+     let mut text = root
+         .text
+         .get(..root.links.header_end)
+diff --git a/solidcore/crates/solidcore-record/src/step/p21/links/tests.rs b/solidcore/crates/solidcore-record/src/step/p21/links/tests.rs
+index 09f67daa57..97d8144328 100644
+--- a/solidcore/crates/solidcore-record/src/step/p21/links/tests.rs
++++ b/solidcore/crates/solidcore-record/src/step/p21/links/tests.rs
+@@ -145,6 +145,41 @@ fn a_missing_link_takes_only_what_needs_it() {
+     assert_eq!(items(7), Param::List(Vec::new()));
+ }
+ 
++/// A comment beside the item that goes does not hide its comma, and a comment that holds one is none.
++#[test]
++fn an_item_goes_with_its_comma_past_comments() {
++    for (list, left) in [
++        ("#2/*c*/,#4", vec![4]),
++        ("#4,/*c*/#2", vec![4]),
++        ("#4/*,*/,/*,*/ #2 /*,*/", vec![4]),
++        ("/*,*/#2,#4", vec![4]),
++        ("#2,/*c*/#2,#4", vec![4]),
++        ("#4,#2/*c*/,#2 , #4", vec![4, 4]),
++        ("/*,*/#2/*,*/", vec![]),
++    ] {
++        let root = file(
++            "REFERENCE;\n#2=<gone.stp#pin>;\nENDSEC;\n",
++            &format!("#4=FREE();\n#5=SHAPE_REPRESENTATION('',({list}),#4);\n"),
++        );
++        let j = joined(&[&root], &[&[]]);
++        let ex = parse(&j.text).unwrap_or_else(|e| panic!("{list}: {e}: {}", j.text));
++        let want = left.into_iter().map(Param::Ref).collect();
++        assert_eq!(ex.get(5).unwrap().params()[1], Param::List(want), "{list}");
++    }
++}
++
++/// The one representation an instance takes is no item of a list: without it the instance goes.
++#[test]
++fn an_instance_goes_with_the_one_representation_it_takes() {
++    let root = file(
++        "REFERENCE;\n#2=<gone.stp#pin>;\nENDSEC;\n",
++        "#1=SHAPE_DEFINITION_REPRESENTATION(#4,#2);\n#4=FREE();\n\
++         #5=CONTEXT_DEPENDENT_SHAPE_REPRESENTATION(#4,#2);\n#6=NEEDS(#1);\n",
++    );
++    let j = joined(&[&root], &[&[]]);
++    assert_eq!(names(&j.text), [(4, "FREE".to_owned())]);
++}
++
+ #[test]
+ fn an_instance_of_the_wrong_type_is_named_and_left_out() {
+     let root = file(
+@@ -180,21 +215,41 @@ fn products_of_a_linked_file_that_no_link_uses_stay_out() {
+         "#1=PRODUCT_DEFINITION('used','',$,$);\n#2=PRODUCT_DEFINITION('inside','',$,$);\n#3=PRODUCT_DEFINITION('spare','',$,$);\n\
+          #4=NEXT_ASSEMBLY_USAGE_OCCURRENCE('1','','',#1,#2,$);\n\
+          #5=PRODUCT_DEFINITION_SHAPE('','',#3);\n#6=SHAPE_DEFINITION_REPRESENTATION(#5,#7);\n\
+-         #7=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#8),$);\n#8=MANIFOLD_SOLID_BREP('spare',$);\n\
++         #7=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#8,#16),$);\n#8=MANIFOLD_SOLID_BREP('spare',#13);\n\
++         #13=CLOSED_SHELL('',(#14,#17));\n#14=ADVANCED_FACE('',(),$,.T.);\n#15=STYLED_ITEM('',(),#8);\n\
+          #9=PRODUCT_DEFINITION_SHAPE('','',#2);\n#10=SHAPE_DEFINITION_REPRESENTATION(#9,#11);\n\
+-         #11=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#12),$);\n#12=MANIFOLD_SOLID_BREP('inside',$);\n",
++         #11=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#12),$);\n#12=MANIFOLD_SOLID_BREP('inside',#18);\n\
++         #16=MANIFOLD_SOLID_BREP('both',$);\n#17=ADVANCED_FACE('both',(),$,.T.);\n\
++         #18=CLOSED_SHELL('',(#17));\n#19=ADVANCED_BREP_SHAPE_REPRESENTATION('',(#16),$);\n\
++         #20=SHAPE_REPRESENTATION_RELATIONSHIP('','',#11,#19);\n",
+     );
+     let j = joined(&[&root, &other], &[&[(2, 1, 1)], &[]]);
+     assert_eq!(j.products_left_out, 1);
+     let ex = parse(&j.text).unwrap();
+-    for id in [101, 102, 104, 109, 110, 111, 112] {
++    // Body 16 and face 17 are in what stays too; body 8 goes with its shell, its face and its look.
++    for id in [101, 102, 104, 109, 110, 111, 112, 116, 117, 118, 119] {
+         assert!(ex.get(id).is_some(), "#{id}");
+     }
+-    for id in [103, 105, 106, 107] {
++    for id in [103, 105, 106, 107, 108, 113, 114, 115] {
+         assert!(ex.get(id).is_none(), "#{id}");
+     }
+ }
+ 
++/// Only what the links lead to is taken: a file they do not reach adds nothing, though it is there and
++/// has a link of its own.
++#[test]
++fn a_file_no_link_leads_to_adds_nothing() {
++    let root = file("REFERENCE;\n#2=<b.stp#pin>;\nENDSEC;\n", "#1=FREE();\n");
++    let b = file("REFERENCE;\n#2=<c.stp#pin>;\nENDSEC;\n", "#1=USES(#2);\n");
++    let c = file(
++        "",
++        "#1=PRODUCT_DEFINITION('c','',$,$);\n#2=MANIFOLD_SOLID_BREP('c',$);\n",
++    );
++    let j = joined(&[&root, &b, &c], &[&[], &[(2, 2, 1)], &[]]);
++    assert_eq!(names(&j.text), [(1, "FREE".to_owned())]);
++    assert_eq!(j.products_left_out, 0);
++}
++
+ #[test]
+ fn ids_too_large_to_move_are_refused() {
+     let root = file("", "#18446744073709551615=A();\n");
