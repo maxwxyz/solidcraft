@@ -18,6 +18,7 @@ Je ein Commit direkt auf dem PR-Kopf, `main` nicht gemergt, nichts auf die PR-Zw
 - Commit 1, Text-IDs: `83e703a2cfe4dd73704d4fbd5de093f81da60565`, dieselbe Änderung wie in 44051; die Übersetzungsdatei ist gleich ergänzt.
 - Commit 2, französischer Name: `325144e7c8a34d0842a62db43c87c4b491a8263a`. Der Eintrag fehlte dort auch. Das ist die Spitze.
 - Lief auf der Spitze: ui_kit_guard_tests, „pattern“ und „i18n“: 346 bestanden, 0 fehlgeschlagen. Szenarien `tool_mode_keeps_*`: 7 bestanden. `lists`, `fmt --check` und `i18n --check` sauber.
+- Clippy `--all-targets -D warnings` auf `325144e7c8` für solidcraft-doc, solidcraft-engine und solidcraft-ui-egui: sauber.
 
 ## 44292
 
@@ -33,7 +34,8 @@ Je ein Commit direkt auf dem PR-Kopf, `main` nicht gemergt, nichts auf die PR-Zw
 - Commit: `adb9e30d77e421d307418efdef8f8301fb699135`
 - ID: `ui.radius` (vorhanden, in allen Sprachen derselbe Text wie „Radius“ heute).
 - Die Auswahl wird nur über die Position gelesen, kein Test und kein Szenario nannte das alte Wort.
-- Lief: ui_kit_guard_tests, Rib- und Web-Tests und „i18n“: 396 bestanden, 0 fehlgeschlagen. `lists` und `fmt --check` sauber. `i18n --check` lief hier nicht, der Commit ändert keine Übersetzungsdatei.
+- Lief: ui_kit_guard_tests, Rib- und Web-Tests und „i18n“: 396 bestanden, 0 fehlgeschlagen. `lists` und `fmt --check` sauber.
+- Clippy `--all-targets -D warnings` auf `adb9e30d77` für solidcraft-doc, solidcraft-engine, solidcraft-io, solidcraft-kernel, solidcraft-ui-egui und cad-geom (in `solidcore/`): sauber.
 
 ## Für alle vier
 
