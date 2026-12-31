@@ -288,11 +288,13 @@ const RIB_START_PICKS: Accept = selection::VERTICES | selection::POINTS | select
 const RIB_AXIS_PICKS: Accept = AXES | EDGES | selection::SKETCH_LINES;
 /// The picks of a rib on a face, in their order, and where Edit Feature keeps the reference of each
 /// until another pick replaces it.
-const RIB_FACE_INPUTS: [&str; 3] = ["Face", "ui.rib_start_point", "Direction"];
+const RIB_FACE_INPUTS: [&str; 3] = ["ui.rib_face", "ui.rib_start_point", "ui.direction"];
 const RIB_FACE_KEYS: [&str; 3] = ["rib_face", "rib_start", "rib_along"];
+/// The curves a rib or web is drawn from.
+const RIB_CURVES: &str = "ui.curves";
 /// The picks of either source of a rib, which stand under its Source row: the row keeps its place
 /// when the source changes.
-const RIB_SOURCE_PICKS: [&str; 4] = ["Curves", "Face", "ui.rib_start_point", "Direction"];
+const RIB_SOURCE_PICKS: [&str; 4] = [RIB_CURVES, RIB_FACE_INPUTS[0], RIB_FACE_INPUTS[1], RIB_FACE_INPUTS[2]];
 /// What Align's From and To pick: model geometry, planes and the origin, and sketch points and
 /// circles (a frame the bodies follow, #6257).
 const ALIGN_PICKS: Accept = FACES | EDGES | selection::VERTICES | PLANES | selection::ORIGIN | selection::POINTS | CURVES;
@@ -16859,7 +16861,7 @@ fn rib_line_pick(s: &Session, line: &solidcraft_engine::doc::construct::GeoRef) 
 
 /// The curves a rib or web is drawn from. Those of a rib stand under its Source, which a web has not.
 fn rib_curves_input(web: bool) -> SelInput {
-    let input = SelInput::new("Curves", CURVES, true);
+    let input = SelInput::new(RIB_CURVES, CURVES, true);
     if web { input } else { input.follows_control() }
 }
 
@@ -16889,9 +16891,9 @@ pub(crate) fn rib_source_inputs(d: &mut Dialog) {
         // The new picks go in before the old ones leave, so the list is never empty.
         if on_face {
             face(mode_drafts, inputs, active);
-            mode_drafts.pick(inputs, active, "Curves", CURVES, false);
+            mode_drafts.pick(inputs, active, RIB_CURVES, CURVES, false);
         } else {
-            mode_drafts.pick_as(inputs, active, "Curves", || rib_curves_input(false), true);
+            mode_drafts.pick_as(inputs, active, RIB_CURVES, || rib_curves_input(false), true);
             face(mode_drafts, inputs, active);
         }
     }

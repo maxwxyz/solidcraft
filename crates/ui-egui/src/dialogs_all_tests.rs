@@ -2198,7 +2198,10 @@ fn a_rib_is_made_from_a_point_and_a_direction_in_its_window() {
     for (reversed, ends) in [(false, (30.0, 60.0)), (true, (0.0, 30.0))] {
         let mut h = rib_on_a_face_window();
         let d = h.app.dialog.as_mut().unwrap();
-        assert_eq!(d.inputs.iter().map(|i| (i.label, i.items.len())).collect::<Vec<_>>(), [("Face", 1), ("ui.rib_start_point", 0), ("Direction", 1)]);
+        assert_eq!(
+            d.inputs.iter().map(|i| (i.label, i.items.len())).collect::<Vec<_>>(),
+            [("ui.rib_face", 1), ("ui.rib_start_point", 0), ("ui.direction", 1)]
+        );
         let Kind::Rib { reverse, .. } = &mut d.kind else { panic!("a rib") };
         *reverse = reversed;
         rib_previewed(&mut h);
@@ -2303,15 +2306,15 @@ fn a_rib_window_keeps_the_picks_of_both_sources() {
         h.settle();
         h.app.dialog.as_ref().unwrap().inputs.iter().map(|i| (i.label, i.items.len())).collect::<Vec<_>>()
     };
-    assert_eq!(source(&mut h, false), [("Curves", 0)]);
+    assert_eq!(source(&mut h, false), [("ui.curves", 0)]);
     assert!(apply_commands(&h.app, h.app.dialog.as_ref().unwrap()).is_err(), "curves are asked for");
-    assert_eq!(source(&mut h, true), [("Face", 1), ("ui.rib_start_point", 0), ("Direction", 1)]);
+    assert_eq!(source(&mut h, true), [("ui.rib_face", 1), ("ui.rib_start_point", 0), ("ui.direction", 1)]);
     // The Source row stays first for both, with the picks under it.
     for face in [false, true] {
         source(&mut h, face);
         let rows = crate::scenario::handles("dialog:row:");
         let y = |name: &str| rows.iter().find(|(n, _)| n == &format!("dialog:row:{name}")).unwrap_or_else(|| panic!("{name}: {rows:?}")).1.y;
-        assert!(y("prefs.source") < y(if face { "Face" } else { "Curves" }), "{face}: {rows:?}");
+        assert!(y("prefs.source") < y(if face { "ui.rib_face" } else { "ui.curves" }), "{face}: {rows:?}");
     }
     // Without a direction nothing is made.
     let d = h.app.dialog.as_mut().unwrap();
@@ -2320,6 +2323,34 @@ fn a_rib_window_keeps_the_picks_of_both_sources() {
 
     let mut d = Dialog::for_command(&h.app, "solid.web").unwrap();
     assert!(crate::dialogs::tool_definitions::fields(&mut d).unwrap().iter().all(|field| field.id != "source"));
+}
+
+/// #36498: the Rib window names its picks and choices by message ids, and shows for each what the
+/// English label shows, in English and in a translation.
+#[test]
+fn a_rib_window_shows_its_picks_in_the_language_of_the_app() {
+    for (language, face_label) in [("en", "Face"), ("de", "Fläche")] {
+        let mut h = rib_on_a_face_window();
+        h.app.preferences.language = language.into();
+        let _language = solidcraft_ui_text::scope(language);
+        for (face, labels) in [(false, &["Curves", "Sketch", "In plane"][..]), (true, &["Face", "Direction", "Sketch"][..])] {
+            let Kind::Rib { on_face, .. } = &mut h.app.dialog.as_mut().unwrap().kind else { panic!("a rib") };
+            *on_face = face;
+            h.settle();
+            let input = egui::RawInput { screen_rect: Some(h.ctx.content_rect()), focused: true, ..Default::default() };
+            let output = h.ctx.run_ui(input, |ui| {
+                h.app.logic(ui.ctx());
+                h.app.ui(ui);
+            });
+            let shown: Vec<_> = crate::test_support::text_shapes(&output).map(|text| text.galley.text().to_string()).collect();
+            for label in labels {
+                let label = solidcraft_ui_text::tr_label(label);
+                assert!(shown.iter().any(|text| text == label), "{language}, on a face {face}: no {label} in {shown:?}");
+            }
+            assert_eq!(shown.iter().any(|text| text == face_label), face, "{language}: {shown:?}");
+            assert!(!shown.iter().any(|text| text.starts_with("ui.")), "{language}: an id is shown in {shown:?}");
+        }
+    }
 }
 
 #[test]
