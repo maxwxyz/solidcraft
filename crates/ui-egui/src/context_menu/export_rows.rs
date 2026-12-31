@@ -29,6 +29,11 @@ impl Taken {
         Taken { bodies: bodies.into_iter().filter(|b| seen.insert(b.clone())).collect(), ..Self::default() }
     }
 
+    /// The whole design, with every placement's bodies.
+    fn design(app: &SolveApp) -> Self {
+        Taken { component: Some(0), ..Self::bodies(crate::browser::bodies_of_component(app, 0)) }
+    }
+
     /// A row that stands for several bodies under a name of its own: a group, a folder, a saved
     /// selection.
     pub(crate) fn named(name: &str, bodies: impl IntoIterator<Item = String>) -> Self {
@@ -58,8 +63,7 @@ impl Taken {
         match target {
             Target::Body { name } => Self::bodies([name.clone()]),
             Target::Occurrence { path } => placement(app, path),
-            // Every placement's, as the whole design's Export… writes them.
-            Target::Component { id: 0 } => Taken { component: Some(0), ..Self::bodies(crate::browser::bodies_of_component(app, 0)) },
+            Target::Component { id: 0 } => Self::design(app),
             Target::Component { id } => Taken { component: Some(*id), ..Self::bodies(component_bodies(app, *id)) },
             _ => Self::default(),
         }
@@ -104,8 +108,7 @@ impl Taken {
 struct Selected {
     /// Bodies and placements, in the order they were selected.
     parts: Vec<Sel>,
-    /// Components picked in the Browser. The design's own row is not one of them: it stands for
-    /// everything, and it can still be picked from before when a command selects something else.
+    /// Components picked in the Browser, the design (0) among them.
     components: Vec<u64>,
 }
 
@@ -116,7 +119,7 @@ impl Selected {
         } else {
             app.session.selection.iter().filter(|s| matches!(s, Sel::Body { .. } | Sel::Occurrence { .. })).cloned().collect()
         };
-        Selected { parts, components: app.tree.picked_components.iter().copied().filter(|id| *id != 0).collect() }
+        Selected { parts, components: app.tree.picked_components.clone() }
     }
 
     fn rows(&self) -> usize {
@@ -133,6 +136,9 @@ impl Selected {
     }
 
     fn taken(&self, app: &SolveApp) -> Taken {
+        if self.components.contains(&0) {
+            return Taken::design(app);
+        }
         let components = self.components.iter().flat_map(|id| crate::browser::bodies_of_component(app, *id));
         let all = Taken::bodies(self.parts.iter().flat_map(|part| bodies_of(app, part)).chain(components));
         // Bodies and components together have no name in common but the design's.

@@ -3890,23 +3890,61 @@ mod export_rows {
         let bodies = item.params.unwrap()["bodies"].clone();
         d.h.app.run("file.export", json!({"path": file.to_string_lossy(), "bodies": bodies})).unwrap();
         let text = std::fs::read_to_string(&file).unwrap();
-        assert_eq!(text.matches("PRODUCT('Bracket'").count(), 1);
+        assert_eq!(text.matches("PRODUCT('','Bracket'").count(), 1);
         assert_eq!(text.matches("MANIFOLD_SOLID_BREP('Plate'").count(), 1, "one definition");
         assert!(text.matches("NEXT_ASSEMBLY_USAGE_OCCURRENCE(").count() >= 2, "in two places");
     }
 
-    /// A component picked in the Browser counts like a placement, but not the design's own row,
-    /// which stays picked when a command selects something else.
+    /// A component picked in the Browser counts like a placement, and the design's own row stands
+    /// for everything, also when a body is selected with it.
     #[test]
-    fn picked_components_count_and_the_designs_row_does_not() {
+    fn a_component_picked_with_a_body_is_written_too() {
         let mut d = design();
+        let (pin, lid) = (Target::Body { name: "Pin".into() }, Target::Body { name: "Lid".into() });
         d.select(&[body("Pin")]);
-        d.h.app.tree.picked_components = vec![0];
-        assert_eq!(d.export(&Target::Body { name: "Pin".into() }).1, written(&[("Pin", 40)]));
-        d.h.app.tree.picked_components = vec![d.bracket];
-        let all = written(&[&[("Pin", 40)], &PLACED[..]].concat());
-        for target in [Target::Body { name: "Pin".into() }, Target::Component { id: d.bracket }] {
-            assert_eq!(d.export(&target), ("Assembly.step".to_string(), all.clone()), "{target:?}");
+        for (picked, bodies) in [(d.bracket, &[("Pin", 40)][..]), (0, &[("Base", 0), ("Lid", 20), ("Pin", 40)])] {
+            d.h.app.tree.picked_components = vec![picked];
+            let all = written(&[bodies, &PLACED[..]].concat());
+            for target in [&pin, &Target::Component { id: picked }] {
+                assert_eq!(d.export(target), ("Assembly.step".to_string(), all.clone()), "{target:?} with {picked}");
+            }
+            assert_eq!(d.export(&lid).1, written(&[("Lid", 20)]), "outside the selection");
+        }
+    }
+
+    /// Below a placement a row takes that placement only, however deep: Bracket holds the component
+    /// Clip in a group, and Clip holds one body. A group takes the groups inside it.
+    #[test]
+    fn rows_below_a_placement_take_that_placement() {
+        let mut d = design();
+        let [first, second] = d.placed.clone();
+        d.h.app.run("component.activate", json!({"component": d.bracket})).unwrap();
+        let clip = d.h.app.run("component.create", json!({"name": "Clip"})).unwrap();
+        let (component, inner) = (clip["component"].as_u64().unwrap(), clip["occurrence"].as_u64().unwrap());
+        let nut = json!({"length": 10, "width": 10, "height": 10, "corner": [100, 0, 0], "operation": "new_body", "body_name": "Nut"});
+        d.h.app.run("solid.box", nut).unwrap();
+        d.h.app.run("component.activate", json!({"component": 0})).unwrap();
+        let fixings = json!({"component": d.bracket, "folder": "components", "name": "Fixings", "items": [inner.to_string()]});
+        d.h.app.run("browser.group", fixings).unwrap();
+        let outer = d.h.app.run("browser.group", json!({"folder": "components", "name": "Outer", "items": [first[0].to_string()]})).unwrap();
+        // Out of Copies, into a group inside Outer.
+        let within = json!({"folder": "components", "name": "Within", "items": [second[0].to_string()], "parent": outer["group"]});
+        d.h.app.run("browser.group", within).unwrap();
+        d.h.frames(3);
+        let all = [("Plate", 60), ("Rib", 80), ("Nut", 100), ("Plate", 260), ("Rib", 280), ("Nut", 300)];
+        let cases = [
+            (Target::Group { id: d.group("Fixings"), scope: format!("o:{}", first[0]) }, "Fixings.step", &all[2..3]),
+            (Target::Group { id: d.group("Fixings"), scope: format!("o:{}", second[0]) }, "Fixings.step", &all[5..]),
+            (Target::Occurrence { path: vec![second[0], inner] }, "Nut.step", &all[5..]),
+            // One body names the file itself, as in its own row.
+            (folder(component, &format!("o:{}/{inner}", second[0])), "Nut.step", &all[5..]),
+            // The Bodies folder is the component's own bodies, without Clip's.
+            (folder(d.bracket, &format!("o:{}", second[0])), "Bracket.step", &all[3..5]),
+            (Target::Group { id: d.group("Within"), scope: "c0".into() }, "Within.step", &all[3..]),
+            (Target::Group { id: d.group("Outer"), scope: "c0".into() }, "Outer.step", &all[..]),
+        ];
+        for (target, name, bodies) in cases {
+            assert_eq!(d.export(&target), (name.to_string(), written(bodies)), "{target:?}");
         }
     }
 
