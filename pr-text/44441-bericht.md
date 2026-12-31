@@ -36,7 +36,7 @@ Die Namen runder Ecken gibt es erst seit 44054. Namen, deren Kurven in anderer R
 - Engine-Integrationstests `thin_extrude`: 40 bestanden (38 vorher und 2 neue).
 - `xtask layers`, `app-geometry`, `lists`: bestanden. `rustfmt` und `cargo fmt` für cad-geom: sauber.
 - Gegenprobe mit der alten CLI für die Hinweise 1 und 3, Ergebnis in der Tabelle.
-- Clippy für die geänderten Crates läuft noch, Ergebnis folgt.
+- Clippy mit `-D warnings`: cad-geom (alle Ziele) sowie `solidcraft-sketch`, `solidcraft-doc`, `solidcraft-engine` und `solidcraft-ui-egui` (Bibliotheken) sauber.
 
 ## Nicht gelaufen
 
