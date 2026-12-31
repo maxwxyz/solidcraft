@@ -36,6 +36,7 @@ Je ein Commit direkt auf dem PR-Kopf, `main` nicht gemergt, nichts auf die PR-Zw
 - Die Auswahl wird nur über die Position gelesen, kein Test und kein Szenario nannte das alte Wort.
 - Lief: ui_kit_guard_tests, Rib- und Web-Tests und „i18n“: 396 bestanden, 0 fehlgeschlagen. `lists` und `fmt --check` sauber.
 - Clippy `--all-targets -D warnings` auf `adb9e30d77` für solidcraft-doc, solidcraft-engine, solidcraft-io, solidcraft-kernel, solidcraft-ui-egui und cad-geom (in `solidcore/`): sauber.
+- `i18n --check` auf `adb9e30d77`: sauber.
 
 ## Für alle vier
 
