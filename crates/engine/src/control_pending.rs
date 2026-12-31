@@ -28,8 +28,21 @@ const READ_METHODS: &[&str] = &[
 ];
 
 /// Commands that write a file and leave the design as it is. `file.save` and `file.save_as`
-/// count: they mark the design saved, but change nothing in it.
-const FILE_COMMANDS: &[&str] = &["assembly.propagate", "file.export", "file.save", "file.save_all", "file.save_as", "file.save_mesh"];
+/// count: they mark the design saved, but change nothing in it. The library ones write a library's
+/// files.
+const FILE_COMMANDS: &[&str] = &[
+    "assembly.propagate",
+    "file.export",
+    "file.save",
+    "file.save_all",
+    "file.save_as",
+    "file.save_mesh",
+    "library.create",
+    "library.entry.add",
+    "library.entry.copy",
+    "library.entry.edit",
+    "library.entry.remove",
+];
 
 /// Commands that write a file only when given an `output_path`.
 #[rustfmt::skip]
@@ -76,6 +89,17 @@ pub fn command_effect(id: &str, params: &Value) -> Effect {
     }
     if id == "inspect.compare" && params.get("color").is_some_and(|c| !matches!(c, Value::Null | Value::Bool(false))) {
         return Effect::Changes;
+    }
+    // One file for each part, into a `folder`.
+    if id == "file.export_parts" {
+        return if params.get("dry_run").and_then(Value::as_bool) == Some(true) { Effect::ReadsOnly } else { Effect::WritesFile };
+    }
+    // The rebuilt design is saved to `path`, opens in a tab, or with `here` goes into this design.
+    // A blank `path` is none, as the command reads it.
+    if id == "import.rebuild_timeline" {
+        let saved = params.get("path").and_then(Value::as_str).is_some_and(|p| !p.trim().is_empty());
+        let here = params.get("here").and_then(Value::as_bool) == Some(true);
+        return if saved && !here { Effect::WritesFile } else { Effect::Changes };
     }
     let exports = id.split('.').skip(1).any(|part| part.starts_with("export"));
     let given = |key: &str| params.get(key).is_some_and(|p| !p.is_null());
@@ -136,6 +160,16 @@ mod tests {
         assert_eq!(effect("control.joint_drive", &json!({"action": "finish"})), Effect::Changes);
     }
 
+    /// As the command reads `path` and `here`: only a path that names a file, without `here`, saves one.
+    #[test]
+    fn a_rebuilt_timeline_writes_a_file_only_where_its_command_does() {
+        let of = |p: Value| command_effect("import.rebuild_timeline", &p);
+        assert_eq!(of(json!({"path": "part.solidcraft"})), Effect::WritesFile);
+        for p in [json!({}), json!({"path": null}), json!({"path": " "}), json!({"here": true}), json!({"here": true, "path": ""})] {
+            assert_eq!(of(p.clone()), Effect::Changes, "{p}");
+        }
+    }
+
     #[test]
     fn reads_are_told_from_changes() {
         for (m, p) in [
@@ -155,6 +189,7 @@ mod tests {
             ("engine.execute", json!({"command": "browser.find", "params": {"text": "Plate"}})),
             ("engine.execute", json!({"command": "component.links", "params": {}})),
             ("engine.execute", json!({"command": "parameters.export", "params": {"format": "csv"}})),
+            ("engine.execute", json!({"command": "file.export_parts", "params": {"folder": "/tmp/parts", "dry_run": true}})),
         ] {
             assert!(reads_only(m, &p), "{m} {p}");
             assert_eq!(effect(m, &p), Effect::ReadsOnly, "{m} {p}");
@@ -192,10 +227,16 @@ mod tests {
     fn file_writers_are_told_apart() {
         for (m, p) in [
             ("engine.execute", json!({"command": "file.export", "params": {"path": "/tmp/a.step"}})),
+            ("engine.execute", json!({"command": "file.export_parts", "params": {"folder": "/tmp/parts"}})),
             ("engine.execute", json!({"command": "file.save", "params": {}})),
             ("engine.execute", json!({"command": "file.save_as", "params": {"path": "/tmp/a.solidcraft"}})),
             ("engine.execute", json!({"command": "file.save_mesh", "params": {"path": "/tmp/a.stl"}})),
             ("engine.execute", json!({"command": "sketch.export_dxf", "params": {"path": "/tmp/a.dxf"}})),
+            ("engine.execute", json!({"command": "library.create", "params": {"place": "/tmp/shop", "name": "Shop"}})),
+            ("engine.execute", json!({"command": "library.entry.add", "params": {"library": "user.shop"}})),
+            ("engine.execute", json!({"command": "library.entry.copy", "params": {"entry": "user.shop/material-steel", "to": "user.shop"}})),
+            ("engine.execute", json!({"command": "library.entry.edit", "params": {"entry": "user.shop/material-steel"}})),
+            ("engine.execute", json!({"command": "library.entry.remove", "params": {"entry": "user.shop/material-steel"}})),
             ("engine.execute", json!({"command": "motion.simulate", "params": {"duration": 1, "output_path": "/tmp/run.json"}})),
             ("ui.render", json!({"path": "/tmp/a.png"})),
             ("ui.screenshot", json!({"path": "/tmp/a.png"})),
