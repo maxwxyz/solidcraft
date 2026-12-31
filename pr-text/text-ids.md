@@ -26,7 +26,9 @@ Je ein Commit direkt auf dem PR-Kopf, `main` nicht gemergt, nichts auf die PR-Zw
 - Commit: `a0e453b4219baadd838a3e6765cfba85a6927c2b`
 - IDs: `ui.hole_far_none` (neu, mit den heutigen Übersetzungen von „None“, weil keine vorhandene ID in allen Sprachen denselben Text hat), `ui.counterbore` und `ui.countersink` (vorhanden).
 - Die Liste wird nur über die Position gelesen, kein Test und kein Szenario nannte die alten Wörter.
-- Lief: ui_kit_guard_tests, „hole“ und „i18n“: 602 bestanden, 0 fehlgeschlagen, 2 im Bestand als ignoriert markiert. `lists` und `fmt --check` sauber. `i18n --check` lief hier nicht.
+- Lief: ui_kit_guard_tests, „hole“ und „i18n“: 602 bestanden, 0 fehlgeschlagen, 2 im Bestand als ignoriert markiert. `lists` und `fmt --check` sauber.
+- Clippy `--all-targets -D warnings` auf `a0e453b421` für solidcraft-doc, solidcraft-engine, solidcraft-ui-kit, solidcraft-ui-intent, ui-kit-gallery, solidcraft-ui-egui und cad-geom (in `solidcore/`): sauber.
+- `i18n --check` auf `a0e453b421`: sauber.
 
 ## 44442
 
