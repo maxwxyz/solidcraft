@@ -791,7 +791,7 @@ pub(crate) fn sheet_fit(cell: Rect, paper: Vec2, manual: Option<(Vec2, f64)>, tr
 }
 
 /// The part of the canvas no ribbon, Browser, History or navigation bar covers.
-fn free_area(app: &SolveApp, canvas: Rect) -> Rect {
+pub(crate) fn free_area(app: &SolveApp, canvas: Rect) -> Rect {
     let mut area = crate::shell::workspace_content(app, crate::shell::content_rect(app, canvas));
     // The ribbon, the Browser and the History float over the canvas in the classic layout: the
     // sheet is framed beside them, not under them (#19070). Each takes the side that costs the paper the least room.
@@ -1278,8 +1278,13 @@ fn offscreen_arrow(area: Rect, sheet: Rect, margin: f32) -> Option<(Pos2, egui::
     if !inset.is_positive() || !sheet.is_finite() || !sheet.is_positive() || area.intersects(sheet) {
         return None;
     }
+    edge_towards(inset, sheet.center())
+}
+
+/// Where the ray from the centre of `inset` towards `to` leaves it, and the way it goes.
+pub(crate) fn edge_towards(inset: Rect, to: Pos2) -> Option<(Pos2, egui::Vec2)> {
     let centre = inset.center();
-    let toward = sheet.center() - centre;
+    let toward = to - centre;
     let distance = (inset.width() * 0.5 / toward.x.abs()).min(inset.height() * 0.5 / toward.y.abs());
     Some((centre + toward * distance, toward.normalized()))
 }

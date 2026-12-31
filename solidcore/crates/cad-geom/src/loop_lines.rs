@@ -63,11 +63,7 @@ pub fn straight_runs(lp: &Loop2, material_inside: bool) -> (Vec<StraightRun>, Ve
     // it: an anticlockwise outer loop, or a clockwise hole.
     let material_left = lp.is_ccw() == material_inside;
     let away = |dir: Vec2| {
-        if material_left {
-            -dir.perp()
-        } else {
-            dir.perp()
-        }
+        if material_left { -dir.perp() } else { dir.perp() }
     };
     // Each piece in order: a straight run (its ends and way) or a curve (None).
     let mut pieces: Vec<Option<(Vec2, Vec2, Vec2)>> = Vec::new();
@@ -86,8 +82,7 @@ pub fn straight_runs(lp: &Loop2, material_inside: bool) -> (Vec<StraightRun>, Ve
     }
     // The last run goes on into the first across the loop's start.
     if pieces.len() > 1
-        && let (Some(Some((first_a, _, first_way))), Some(Some((last_a, last_b, last_way)))) =
-            (pieces.first().copied(), pieces.last().copied())
+        && let (Some(Some((first_a, _, first_way))), Some(Some((last_a, last_b, last_way)))) = (pieces.first().copied(), pieces.last().copied())
         && last_b.dist(first_a) <= MEET
         && last_way.dot(first_way) > SAME_WAY
     {
@@ -96,29 +91,16 @@ pub fn straight_runs(lp: &Loop2, material_inside: bool) -> (Vec<StraightRun>, Ve
             *a = last_a;
         }
     }
-    let runs: Vec<StraightRun> = pieces
-        .iter()
-        .flatten()
-        .map(|&(a, b, way)| StraightRun {
-            a,
-            b,
-            away: away(way),
-        })
-        .collect();
+    let runs: Vec<StraightRun> = pieces.iter().flatten().map(|&(a, b, way)| StraightRun { a, b, away: away(way) }).collect();
     let mut corners = Vec::new();
     let n = pieces.len();
     if n > 1 {
         for i in 0..n {
-            let (Some(Some((_, end, into))), Some(Some((start, _, out)))) =
-                (pieces.get(i), pieces.get((i + 1) % n))
-            else {
+            let (Some(Some((_, end, into))), Some(Some((start, _, out)))) = (pieces.get(i), pieces.get((i + 1) % n)) else {
                 continue;
             };
             if end.dist(*start) <= MEET && into.dot(*out) <= SAME_WAY {
-                corners.push(LoopCorner {
-                    at: *start,
-                    away: [away(*into), away(*out)],
-                });
+                corners.push(LoopCorner { at: *start, away: [away(*into), away(*out)] });
             }
         }
     }
@@ -129,26 +111,10 @@ pub fn straight_runs(lp: &Loop2, material_inside: bool) -> (Vec<StraightRun>, Ve
 /// and radius (within 1e-9), all turning one way, a whole turn in all (within 1e-9 rad).
 #[must_use]
 pub fn loop_circle(lp: &Loop2) -> Option<(Vec2, f64)> {
-    let Some(Seg2::Arc {
-        center,
-        radius,
-        sweep,
-        ..
-    }) = lp.segs.first()
-    else {
+    let Some(Seg2::Arc { center, radius, sweep, .. }) = lp.segs.first() else {
         return None;
     };
-    let total: f64 = lp
-        .segs
-        .iter()
-        .filter_map(|s| {
-            if let Seg2::Arc { sweep, .. } = s {
-                Some(*sweep)
-            } else {
-                None
-            }
-        })
-        .sum();
+    let total: f64 = lp.segs.iter().filter_map(|s| if let Seg2::Arc { sweep, .. } = s { Some(*sweep) } else { None }).sum();
     let circular = lp.segs.iter().all(
         |s| matches!(s, Seg2::Arc { center: c, radius: r, sweep: a, .. } if c.dist(*center) < 1e-9 && (*r - *radius).abs() < 1e-9 && a.signum() == sweep.signum()),
     );
@@ -177,6 +143,15 @@ pub fn parallel(a: [Vec2; 2], b: [Vec2; 2]) -> bool {
 pub fn foot(p: Vec2, line: [Vec2; 2]) -> Option<Vec2> {
     let along = (line[1] - line[0]).normalized()?;
     Some(line[0] + along * (p - line[0]).dot(along))
+}
+
+/// How far `p`'s [`foot`] is past an end of the piece from `line[0]` to `line[1]`: which end (0 or
+/// 1) and the distance from it along the line. `None` on the piece and when it has no length.
+#[must_use]
+pub fn past_end(p: Vec2, line: [Vec2; 2]) -> Option<(usize, f64)> {
+    let along = (line[1] - line[0]).normalized()?;
+    let [before, after] = [(line[0] - p).dot(along), (p - line[1]).dot(along)];
+    if before > 0.0 { Some((0, before)) } else { (after > 0.0).then_some((1, after)) }
 }
 
 /// `p` moved square to the line through `line[0]` and `line[1]`, as far and to the side that `by`
@@ -213,12 +188,7 @@ pub fn facing(a: [Vec2; 2], b: [Vec2; 2]) -> Option<[Vec2; 2]> {
 /// them: the point on its +x side, the one on its −x side, and the first again.
 #[must_use]
 pub fn circle_marks(center: Vec2, radius: f64) -> [Vec2; 3] {
-    let arc = Seg2::Arc {
-        center,
-        radius,
-        start: 0.0,
-        sweep: std::f64::consts::TAU,
-    };
+    let arc = Seg2::Arc { center, radius, start: 0.0, sweep: std::f64::consts::TAU };
     [arc.start(), arc.mid(), arc.end()]
 }
 
@@ -227,10 +197,7 @@ pub fn circle_marks(center: Vec2, radius: f64) -> [Vec2; 3] {
 #[must_use]
 pub fn band_beside(start: Vec2, way: Vec2, along: (f64, f64), aside: Vec2) -> Region2 {
     let (from, to) = (start + way * along.0, start + way * along.1);
-    Region2 {
-        outer: Loop2::polygon(&[from, to, to + aside, from + aside]).ccw(),
-        holes: Vec::new(),
-    }
+    Region2 { outer: Loop2::polygon(&[from, to, to + aside, from + aside]).ccw(), holes: Vec::new() }
 }
 
 /// The stretches of the edges `mine` that the edges `others` share, of those of `mine` that run
@@ -238,13 +205,7 @@ pub fn band_beside(start: Vec2, way: Vec2, along: (f64, f64), aside: Vec2) -> Re
 /// Two edges share what of them lies on one line, within `on_line`, when that is longer than
 /// `on_line`.
 #[must_use]
-pub fn shared_sides(
-    mine: &[(Vec2, Vec2)],
-    others: &[(Vec2, Vec2)],
-    e: Vec2,
-    on_line: f64,
-    square: f64,
-) -> Vec<[Vec2; 2]> {
+pub fn shared_sides(mine: &[(Vec2, Vec2)], others: &[(Vec2, Vec2)], e: Vec2, on_line: f64, square: f64) -> Vec<[Vec2; 2]> {
     let mut out = Vec::new();
     for &(p, q) in mine {
         let Some(d) = (q - p).normalized() else {
@@ -273,29 +234,15 @@ pub fn shared_sides(
 /// With no such overlap the whole finite, nonzero side survives. Otherwise only gaps longer
 /// than `on_line` survive, including at either end.
 #[must_use]
-pub fn uncut_stretches(
-    [a, b]: [Vec2; 2],
-    slits: &[[Vec2; 2]],
-    on_line: f64,
-    square: f64,
-) -> Vec<[Vec2; 2]> {
+pub fn uncut_stretches([a, b]: [Vec2; 2], slits: &[[Vec2; 2]], on_line: f64, square: f64) -> Vec<[Vec2; 2]> {
     let side = Seg2::Line { a, b };
     if !side.length().is_finite() || a == b {
         return Vec::new();
     }
     // Measure across the side's normal so shared_sides clips each collinear slit to
     // the finite side and returns both ends in the side's direction.
-    let others: Vec<_> = slits
-        .iter()
-        .filter_map(|&[p, q]| (p.is_finite() && q.is_finite()).then_some((p, q)))
-        .collect();
-    let mut covered = shared_sides(
-        &[(a, b)],
-        &others,
-        side.start_tangent().perp(),
-        on_line,
-        square,
-    );
+    let others: Vec<_> = slits.iter().filter_map(|&[p, q]| (p.is_finite() && q.is_finite()).then_some((p, q))).collect();
+    let mut covered = shared_sides(&[(a, b)], &others, side.start_tangent().perp(), on_line, square);
     if covered.is_empty() {
         return vec![[a, b]];
     }
@@ -359,12 +306,7 @@ mod tests {
     use super::*;
 
     fn polygon(points: &[(f64, f64)]) -> Loop2 {
-        Loop2::polygon(
-            &points
-                .iter()
-                .map(|&(x, y)| Vec2::new(x, y))
-                .collect::<Vec<_>>(),
-        )
+        Loop2::polygon(&points.iter().map(|&(x, y)| Vec2::new(x, y)).collect::<Vec<_>>())
     }
 
     /// A 100 × 60 rectangle anticlockwise from the origin: four runs, each facing out of it, and a
@@ -374,20 +316,9 @@ mod tests {
         let lp = polygon(&[(0.0, 0.0), (100.0, 0.0), (100.0, 60.0), (0.0, 60.0)]);
         let (runs, corners) = straight_runs(&lp, true);
         let aways: Vec<Vec2> = runs.iter().map(|r| r.away).collect();
-        assert_eq!(
-            aways,
-            [
-                Vec2::new(0.0, -1.0),
-                Vec2::new(1.0, 0.0),
-                Vec2::new(0.0, 1.0),
-                Vec2::new(-1.0, 0.0)
-            ]
-        );
+        assert_eq!(aways, [Vec2::new(0.0, -1.0), Vec2::new(1.0, 0.0), Vec2::new(0.0, 1.0), Vec2::new(-1.0, 0.0)]);
         assert_eq!(corners.len(), 4);
-        let at = corners
-            .iter()
-            .find(|c| c.at == Vec2::new(100.0, 0.0))
-            .unwrap();
+        let at = corners.iter().find(|c| c.at == Vec2::new(100.0, 0.0)).unwrap();
         assert_eq!(at.away, [Vec2::new(0.0, -1.0), Vec2::new(1.0, 0.0)]);
         // Clockwise, the same rectangle's runs still face out of it.
         let (runs, _) = straight_runs(&lp.reversed(), true);
@@ -401,20 +332,10 @@ mod tests {
     /// one run of the bottom edge, joined across the loop's start, and no corner on it.
     #[test]
     fn lines_along_one_line_are_one_run_across_the_loops_start() {
-        let lp = polygon(&[
-            (40.0, 0.0),
-            (100.0, 0.0),
-            (100.0, 60.0),
-            (0.0, 60.0),
-            (0.0, 0.0),
-        ]);
+        let lp = polygon(&[(40.0, 0.0), (100.0, 0.0), (100.0, 60.0), (0.0, 60.0), (0.0, 0.0)]);
         let (runs, corners) = straight_runs(&lp, true);
         assert_eq!(runs.len(), 4, "{runs:?}");
-        assert!(
-            runs.iter()
-                .any(|r| r.a == Vec2::new(0.0, 0.0) && r.b == Vec2::new(100.0, 0.0)),
-            "{runs:?}"
-        );
+        assert!(runs.iter().any(|r| r.a == Vec2::new(0.0, 0.0) && r.b == Vec2::new(100.0, 0.0)), "{runs:?}");
         assert_eq!(corners.len(), 4);
         assert!(corners.iter().all(|c| c.at != Vec2::new(40.0, 0.0)));
     }
@@ -425,26 +346,10 @@ mod tests {
         use std::f64::consts::PI;
         let lp = Loop2 {
             segs: vec![
-                Seg2::Line {
-                    a: Vec2::new(0.0, 0.0),
-                    b: Vec2::new(20.0, 0.0),
-                },
-                Seg2::Arc {
-                    center: Vec2::new(20.0, 5.0),
-                    radius: 5.0,
-                    start: -PI / 2.0,
-                    sweep: PI,
-                },
-                Seg2::Line {
-                    a: Vec2::new(20.0, 10.0),
-                    b: Vec2::new(0.0, 10.0),
-                },
-                Seg2::Arc {
-                    center: Vec2::new(0.0, 5.0),
-                    radius: 5.0,
-                    start: PI / 2.0,
-                    sweep: PI,
-                },
+                Seg2::Line { a: Vec2::new(0.0, 0.0), b: Vec2::new(20.0, 0.0) },
+                Seg2::Arc { center: Vec2::new(20.0, 5.0), radius: 5.0, start: -PI / 2.0, sweep: PI },
+                Seg2::Line { a: Vec2::new(20.0, 10.0), b: Vec2::new(0.0, 10.0) },
+                Seg2::Arc { center: Vec2::new(0.0, 5.0), radius: 5.0, start: PI / 2.0, sweep: PI },
             ],
         };
         let (runs, corners) = straight_runs(&lp, true);
@@ -458,29 +363,12 @@ mod tests {
     fn two_half_arcs_are_one_circle() {
         use std::f64::consts::PI;
         let c = Vec2::new(30.0, 40.0);
-        let halves = Loop2 {
-            segs: [0.0, PI]
-                .map(|start| Seg2::Arc {
-                    center: c,
-                    radius: 5.0,
-                    start,
-                    sweep: PI,
-                })
-                .to_vec(),
-        };
+        let halves = Loop2 { segs: [0.0, PI].map(|start| Seg2::Arc { center: c, radius: 5.0, start, sweep: PI }).to_vec() };
         assert_eq!(loop_circle(&halves), Some((c, 5.0)));
         let half = Loop2 {
             segs: vec![
-                Seg2::Arc {
-                    center: c,
-                    radius: 5.0,
-                    start: 0.0,
-                    sweep: PI,
-                },
-                Seg2::Line {
-                    a: Vec2::new(25.0, 40.0),
-                    b: Vec2::new(35.0, 40.0),
-                },
+                Seg2::Arc { center: c, radius: 5.0, start: 0.0, sweep: PI },
+                Seg2::Line { a: Vec2::new(25.0, 40.0), b: Vec2::new(35.0, 40.0) },
             ],
         };
         assert_eq!(loop_circle(&half), None);
@@ -488,20 +376,28 @@ mod tests {
 
     /// The point (3, 4) stands on the x axis at (3, 0); lines along x either way are parallel, a
     /// slanted one isn't.
+    /// From X = 10 to 70 mm: X = -960 is 970 before the start, 1040 is 970 past the end (#44756).
+    #[test]
+    fn a_point_past_a_line_says_which_end_and_how_far() {
+        let line = [Vec2::new(10.0, 0.0), Vec2::new(70.0, 0.0)];
+        assert_eq!(past_end(Vec2::new(-960.0, 0.0), line), Some((0, 970.0)));
+        assert_eq!(past_end(Vec2::new(1040.0, 0.0), line), Some((1, 970.0)));
+        assert_eq!(past_end(Vec2::new(1040.0, 5.0), [line[1], line[0]]), Some((0, 970.0)));
+        for on in [10.0, 40.0, 70.0] {
+            assert_eq!(past_end(Vec2::new(on, 3.0), line), None);
+        }
+        assert_eq!(past_end(Vec2::new(3.0, 4.0), [Vec2::ZERO, Vec2::ZERO]), None);
+        assert_eq!(past_end(Vec2::new(f64::NAN, 4.0), line), None);
+    }
+
     #[test]
     fn a_foot_is_square_under_its_point() {
         let x_axis = [Vec2::ZERO, Vec2::new(10.0, 0.0)];
         assert_eq!(foot(Vec2::new(3.0, 4.0), x_axis), Some(Vec2::new(3.0, 0.0)));
         assert_eq!(foot(Vec2::new(3.0, 4.0), [Vec2::ZERO, Vec2::ZERO]), None);
-        assert!(parallel(
-            x_axis,
-            [Vec2::new(5.0, 2.0), Vec2::new(-1.0, 2.0)]
-        ));
+        assert!(parallel(x_axis, [Vec2::new(5.0, 2.0), Vec2::new(-1.0, 2.0)]));
         assert!(!parallel(x_axis, [Vec2::ZERO, Vec2::new(10.0, 1.0)]));
-        assert!(
-            same_way(Vec2::new(1.0, 0.0), Vec2::new(1.0, 0.0))
-                && !same_way(Vec2::new(1.0, 0.0), Vec2::new(-1.0, 0.0))
-        );
+        assert!(same_way(Vec2::new(1.0, 0.0), Vec2::new(1.0, 0.0)) && !same_way(Vec2::new(1.0, 0.0), Vec2::new(-1.0, 0.0)));
     }
 
     /// The point (7, -2) takes the 4 up that (3, 4) stands off the x axis, and nothing along it.
@@ -518,18 +414,9 @@ mod tests {
     #[test]
     fn parallel_lines_face_each_other_where_they_overlap() {
         let a = [Vec2::new(0.0, 0.0), Vec2::new(60.0, 0.0)];
-        assert_eq!(
-            facing(a, [Vec2::new(90.0, 20.0), Vec2::new(30.0, 20.0)]),
-            Some([Vec2::new(45.0, 0.0), Vec2::new(45.0, 20.0)])
-        );
-        assert_eq!(
-            facing(a, [Vec2::new(80.0, 20.0), Vec2::new(90.0, 20.0)]),
-            Some([Vec2::new(60.0, 0.0), Vec2::new(60.0, 20.0)])
-        );
-        assert_eq!(
-            facing(a, [Vec2::new(-30.0, -5.0), Vec2::new(-10.0, -5.0)]),
-            Some([Vec2::new(0.0, 0.0), Vec2::new(0.0, -5.0)])
-        );
+        assert_eq!(facing(a, [Vec2::new(90.0, 20.0), Vec2::new(30.0, 20.0)]), Some([Vec2::new(45.0, 0.0), Vec2::new(45.0, 20.0)]));
+        assert_eq!(facing(a, [Vec2::new(80.0, 20.0), Vec2::new(90.0, 20.0)]), Some([Vec2::new(60.0, 0.0), Vec2::new(60.0, 20.0)]));
+        assert_eq!(facing(a, [Vec2::new(-30.0, -5.0), Vec2::new(-10.0, -5.0)]), Some([Vec2::new(0.0, 0.0), Vec2::new(0.0, -5.0)]));
         assert_eq!(facing(a, [Vec2::new(0.0, 5.0), Vec2::new(10.0, 6.0)]), None);
     }
 
@@ -537,10 +424,7 @@ mod tests {
     #[test]
     fn a_circles_marks_are_either_side_of_its_centre() {
         let [start, mid, end] = circle_marks(Vec2::new(30.0, 40.0), 5.0);
-        assert!(
-            start.dist(Vec2::new(35.0, 40.0)) < 1e-12 && end.dist(start) < 1e-12,
-            "{start:?} {end:?}"
-        );
+        assert!(start.dist(Vec2::new(35.0, 40.0)) < 1e-12 && end.dist(start) < 1e-12, "{start:?} {end:?}");
         assert!(mid.dist(Vec2::new(25.0, 40.0)) < 1e-12, "{mid:?}");
     }
 
@@ -548,14 +432,7 @@ mod tests {
     /// whichever side it lies on.
     #[test]
     fn a_band_beside_a_line_is_the_rectangle_on_that_side() {
-        let band = |aside: f64| {
-            band_beside(
-                Vec2::new(1.0, 0.0),
-                Vec2::new(0.0, 1.0),
-                (2.0, 5.0),
-                Vec2::new(aside, 0.0),
-            )
-        };
+        let band = |aside: f64| band_beside(Vec2::new(1.0, 0.0), Vec2::new(0.0, 1.0), (2.0, 5.0), Vec2::new(aside, 0.0));
         for (aside, inside) in [(4.0, Vec2::new(3.0, 3.0)), (-4.0, Vec2::new(-1.0, 3.0))] {
             let r = band(aside);
             assert!((r.outer.signed_area() - 12.0).abs() < 1e-12, "{aside}");
@@ -571,10 +448,7 @@ mod tests {
         let p = Vec2::new;
         let mine = [(p(0.0, 0.0), p(0.0, 10.0)), (p(0.0, 0.0), p(10.0, 0.0))];
         let shared = |others: &[(Vec2, Vec2)]| shared_sides(&mine, others, p(1.0, 0.0), 1e-7, 0.1);
-        assert_eq!(
-            shared(&[(p(0.0, 20.0), p(0.0, 4.0)), (p(0.0, 0.0), p(10.0, 0.0))]),
-            [[p(0.0, 4.0), p(0.0, 10.0)]]
-        );
+        assert_eq!(shared(&[(p(0.0, 20.0), p(0.0, 4.0)), (p(0.0, 0.0), p(10.0, 0.0))]), [[p(0.0, 4.0), p(0.0, 10.0)]]);
         assert!(shared(&[(p(1.0, 0.0), p(1.0, 10.0)), (p(0.0, 10.0), p(0.0, 12.0))]).is_empty());
     }
 
@@ -592,15 +466,9 @@ mod tests {
         assert!(remaining(side, &[cut(0.0, 4.0), cut(10.0, 4.0)]).is_empty());
         assert_eq!(remaining(side, &[cut(3.0, -1.0)]), [cut(3.0, 10.0)]);
         assert_eq!(remaining(side, &[cut(7.0, 11.0)]), [cut(0.0, 7.0)]);
-        assert_eq!(
-            remaining(side, &[cut(8.0, 2.0)]),
-            [cut(0.0, 2.0), cut(8.0, 10.0)]
-        );
+        assert_eq!(remaining(side, &[cut(8.0, 2.0)]), [cut(0.0, 2.0), cut(8.0, 10.0)]);
         let slits = [cut(4.0, 2.0), cut(7.0, 9.0), cut(3.0, 5.0), cut(8.0, 7.0)];
-        assert_eq!(
-            remaining(cut(10.0, 0.0), &slits),
-            [cut(10.0, 9.0), cut(7.0, 5.0), cut(2.0, 0.0)]
-        );
+        assert_eq!(remaining(cut(10.0, 0.0), &slits), [cut(10.0, 9.0), cut(7.0, 5.0), cut(2.0, 0.0)]);
     }
 
     #[test]
@@ -634,10 +502,7 @@ mod tests {
         // A gap five times ON_LINE on a 1 m side is below the curve splitter's 1e-9 parameter step.
         let tip = Vec2::new(5e-7, 0.0);
         let end = Vec2::new(1000.0, 0.0);
-        assert_eq!(
-            remaining([Vec2::ZERO, end], &[[end, tip]]),
-            [[Vec2::ZERO, tip]]
-        );
+        assert_eq!(remaining([Vec2::ZERO, end], &[[end, tip]]), [[Vec2::ZERO, tip]]);
     }
 
     #[test]
@@ -669,21 +534,8 @@ mod tests {
         let p = Vec2::new;
         let line = |a: f64, b: f64, y: f64| [p(a, y), p(b, y)];
         assert_eq!(
-            join_stretches(
-                vec![
-                    line(8.0, 9.0, 0.0),
-                    line(2.0, 5.0, 0.0),
-                    line(0.0, 1.0, 1.0),
-                    line(0.0, 2.0, 0.0),
-                    line(4.0, 6.0, 0.0),
-                ],
-                1e-7
-            ),
-            [
-                line(0.0, 6.0, 0.0),
-                line(0.0, 1.0, 1.0),
-                line(8.0, 9.0, 0.0)
-            ]
+            join_stretches(vec![line(8.0, 9.0, 0.0), line(2.0, 5.0, 0.0), line(0.0, 1.0, 1.0), line(0.0, 2.0, 0.0), line(4.0, 6.0, 0.0),], 1e-7),
+            [line(0.0, 6.0, 0.0), line(0.0, 1.0, 1.0), line(8.0, 9.0, 0.0)]
         );
     }
 }
