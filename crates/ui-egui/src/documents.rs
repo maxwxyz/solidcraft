@@ -3163,12 +3163,17 @@ pub(crate) fn run_in_new_tab(app: &mut SolveApp, id: &str, params: Value) -> Res
     let request_read_only = params.get("read_only").and_then(Value::as_bool) == Some(true);
     if id == "doc.open"
         && let Some(path) = params.get("path").and_then(Value::as_str)
-        && params
-            .as_object()
-            .is_some_and(|p| p.iter().all(|(key, value)| key == "path" || value.is_null() || (key == "read_only" && value.is_boolean())))
+        && params.as_object().is_some_and(|p| {
+            p.iter()
+                .all(|(key, value)| key == "path" || value.is_null() || (matches!(key.as_str(), "read_only" | "for_viewing") && value.is_boolean()))
+        })
         && !(request_read_only && session_at(app, path).is_some_and(Session::is_dirty))
         && reuse_path_read_only(app, path, request_read_only)?
     {
+        let shown = tab_for_path(app, path) == Some(app.docs.current_tab());
+        if shown && params.get("for_viewing").and_then(Value::as_bool) == Some(true) {
+            crate::file_load::view_again(app);
+        }
         let s = session_at(app, path).unwrap_or(&app.session);
         return reused_open_reply(s, path);
     }

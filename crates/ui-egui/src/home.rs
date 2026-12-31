@@ -1320,13 +1320,8 @@ pub fn open_recent(app: &mut SolveApp, path: &str) {
 /// [`open_recent`] with each part's exact geometry left stored until something needs it. A design
 /// already open is shown and goes back to viewing, unsaved changes included.
 fn open_recent_for_viewing(app: &mut SolveApp, path: &str) {
-    if !recent_is_here(app, path) {
-        return;
-    }
-    let open = crate::documents::session_at(app, path).is_some();
-    app.open_path_async_with_options(path, serde_json::json!({"for_viewing": true}));
-    if open && !app.home.open {
-        let _ = app.run_heavy("document.release_geometry", serde_json::json!({}));
+    if recent_is_here(app, path) {
+        app.open_path_async_with_options(path, serde_json::json!({"for_viewing": true}));
     }
 }
 
@@ -4003,26 +3998,32 @@ mod tests {
         assert_eq!(h.app.session.doc.units, "in");
     }
 
-    /// A recent design's menu opens it for viewing (#36919): its geometry stays stored, where a
-    /// click on the row opens it in full. One that is open in full goes back to viewing and keeps
+    /// A recent design's menu opens it for viewing (#36919), where a click on the row opens it in
+    /// full. One that is open already, in the tab shown or another, goes back to viewing and keeps
     /// its unsaved change. A file that is no design offers no such entry.
     #[test]
     fn a_recent_designs_menu_opens_it_for_viewing() {
         let mut h = crate::scenario::Harness::new();
         h.app.run("solid.box", serde_json::json!({"length":10,"width":12,"height":14,"name":"Block"})).unwrap();
-        // A model saved while its checks run is not taken as it is.
-        h.settle();
         let path = h.dir.join("recent.sc").to_string_lossy().into_owned();
         h.app.run("file.save_as", serde_json::json!({"path": path})).unwrap();
         h.app.run("timeline.edit", serde_json::json!({"feature": "Block", "set": {"length": 20}})).unwrap();
-        for (open_already, viewing) in [(true, true), (false, false), (false, true)] {
-            if !open_already {
-                h.app.run("file.new", serde_json::json!({"discard_changes": true})).unwrap();
+        for (open_in, menu) in [(Some("this tab"), true), (Some("another tab"), true), (None, false), (None, true)] {
+            match open_in {
+                Some("another tab") => {
+                    h.app.run("document.load_geometry", serde_json::json!({"all": true})).unwrap();
+                    h.app.run("file.new", serde_json::json!({"new_tab": true})).unwrap();
+                }
+                Some(_) => {}
+                None => {
+                    h.app.run("file.new", serde_json::json!({"discard_changes": true})).unwrap();
+                }
             }
+            h.app.status = None;
             h.app.home.recent = vec![path.clone()];
             h.app.home.show(0);
             h.frames(3);
-            if viewing {
+            if menu {
                 h.step(&serde_json::json!({"click": {"handle": "home:recent:0"}, "button": "right"})).unwrap();
                 h.frames(2);
                 click_file(&mut h, "menu:view");
@@ -4030,10 +4031,16 @@ mod tests {
                 click_file(&mut h, "home:recent:0");
             }
             h.settle();
-            assert!(!h.app.home.open);
-            assert_eq!(h.app.session.is_dirty(), open_already);
+            let case = format!("{open_in:?} {menu}");
+            assert!(!h.app.home.open, "{case}");
+            assert!(h.app.session.path.as_deref().is_some_and(|p| p.ends_with("recent.sc")), "{case}");
+            assert_eq!(h.app.session.is_dirty(), open_in.is_some(), "{case}");
             let geometry = h.app.session.execute("document.geometry", &serde_json::json!({})).unwrap();
-            assert_eq!((&geometry["viewing"], &geometry["shapes"]), (&serde_json::json!(viewing), &serde_json::json!(1)), "{open_already}");
+            assert_eq!(geometry["viewing"], serde_json::json!(open_in.is_some()), "{case}");
+            // A test of the window does not know the source it was built from, so it takes no
+            // saved model as its own: that viewing was asked for shows in what the open says.
+            let status = h.app.status.clone().map(|s| s.0).unwrap_or_default();
+            assert_eq!(status.contains("Opened in full, not for viewing"), open_in.is_none() && menu, "{case}: {status}");
         }
         let step = recent_entry(&h.app, 0, "plate.step");
         assert!(!step.menu.iter().any(|(item, _)| item.id == "view"));

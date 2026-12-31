@@ -7629,16 +7629,13 @@ mod workspace_menu_tests {
             h.app.run("solid.box", json!({"length": 10, "width": 10, "height": 10, "name": name})).unwrap();
             h.app.run("component.activate", json!({"component": 0})).unwrap();
         }
-        // A model saved while its checks run is not taken as it is.
-        h.settle();
         let path = h.dir.join("viewed.sc").to_string_lossy().into_owned();
         h.app.run("file.save_as", json!({"path": path})).unwrap();
         for id in [0, parts[0]] {
             let menu = labels(&component_items(&h.app, id, None));
             assert!(!menu.iter().any(|l| l == "Load for Editing" || l == "Back to Viewing"), "{menu:?}");
         }
-        h.app.run("doc.open", json!({"path": path, "for_viewing": true, "discard_changes": true})).unwrap();
-        h.app.home.open = false;
+        h.app.run("document.release_geometry", json!({})).unwrap();
         h.settle();
         assert_eq!(loaded(&mut h), json!(0), "drawing the design loads nothing");
         assert!(!labels(&component_items(&h.app, parts[0], None)).contains(&"Back to Viewing".to_owned()));

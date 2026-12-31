@@ -1285,6 +1285,14 @@ pub(crate) fn queue(app: &mut SolveApp, mut request: Request) -> Result<(), Stri
     Ok(())
 }
 
+/// The design shown, which was open already when it was asked for with `for_viewing` (#36919):
+/// it lets its loaded geometry go and keeps its unsaved changes.
+pub(crate) fn view_again(app: &mut SolveApp) {
+    if let Err(e) = app.run_heavy("document.release_geometry", json!({})) {
+        app.set_status(e, true);
+    }
+}
+
 /// Answer each ordinary open separately, including queued requests for the same file.
 /// Validate the caller's scope before looking at existing sessions or resolving paths.
 fn reuse_open(app: &mut SolveApp, request: &Request) -> Option<Result<(), String>> {
@@ -1335,6 +1343,9 @@ fn reuse_open(app: &mut SolveApp, request: &Request) -> Option<Result<(), String
             // asked for (on a worker, so a large design does not hold up this request).
             if request.auto_verify && on_active {
                 crate::verify_job::start_after_reuse(app);
+            }
+            if on_active && request.options.get("for_viewing").and_then(Value::as_bool) == Some(true) {
+                view_again(app);
             }
             let drawing_file = if solidcraft_engine::io::is_drawing_path(&request.path) {
                 let opened = if on_active {

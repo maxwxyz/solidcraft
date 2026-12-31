@@ -7,6 +7,8 @@ in memory, because an edit may need any.
 `doc.open` with `for_viewing: true` decodes each shape once to check it and then keeps only its
 stored bytes. On the Home page it is Open for Viewing in the menu of a recent design. Nothing opens
 this way unless asked for.
+A design that is already open in the window is shown and goes back to viewing, with its unsaved
+changes.
 
 ## What is in memory
 
@@ -14,6 +16,10 @@ this way unless asked for.
 - For each shape its stored bytes and its counts (faces, edges, vertices, tolerance).
 - The display of each shape shown, made from the stored bytes the first time it is drawn. The
   decoded geometry is let go afterwards. Placements of a part share one display, as always.
+
+The states after the steps of the timeline share the bodies that a step left alone
+(`solidcraft_doc::BodyList`), in every open design: a step's state costs a pointer for each of them,
+and a copy only of the bodies it changes.
 
 ## What loads a part
 
