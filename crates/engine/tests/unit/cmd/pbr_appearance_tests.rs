@@ -1563,3 +1563,64 @@ fn a_features_finish_is_over_a_carried_one_and_is_not_carried_on() {
     let later = 1.0 - std::f64::consts::FRAC_1_SQRT_2;
     assert_eq!(colors_on(&s, "Plate", [[30.0, 10.0 + later, 4.0 + later]]), [Some(GRAY)], "the round is not the pocket's");
 }
+
+/// What shows a finish on a face shows the feature's the same way: the file picture, the Render
+/// scene and every export that knows face colours match a plate whose faces were each given it.
+/// An identification colour on the same faces is in none of them.
+#[test]
+fn exports_and_pictures_show_the_features_finish_like_one_given_to_each_face() {
+    let dir = std::env::temp_dir().join(format!("solidcraft-feature-finish-exports-{}", std::process::id()));
+    let mut by_feature = blue_pocket();
+    let pocket = by_feature.doc.features.iter().find(|f| f.name == "Pocket").unwrap().id;
+    let finishes = by_feature.doc.appearances.clone();
+    did(&mut by_feature, "appearance.identification_color", json!({"feature": pocket, "color": [250, 120, 10]}));
+    assert_eq!(by_feature.doc.appearances, finishes, "the mark gives no finish");
+    pocket_shows(&by_feature, "Plate", [0.0; 3], BLUE, RED);
+    let mut by_face = machined_plate();
+    let faces: Vec<[f64; 3]> = WALL_PIECES.into_iter().chain(WALLS).chain([FLOOR]).collect();
+    did(&mut by_face, "appearance.assign", json!({"faces": faces, "color": "#2040c0"}));
+    pocket_shows(&by_face, "Plate", [0.0; 3], BLUE, RED);
+    let mut plain = machined_plate();
+
+    let picture = |s: &Session| crate::thumbnail::png(s).expect("a picture of the plate");
+    assert!(picture(&by_feature) == picture(&by_face), "the file picture");
+    assert!(picture(&by_feature) != picture(&plain), "the file picture shows it");
+    let looks = |s: &Session| {
+        let mut faces = product_scene::extract(s).unwrap().meshes.remove(0).faces.iter().map(|f| (f.face, f.color)).collect::<Vec<_>>();
+        faces.sort_unstable();
+        faces
+    };
+    assert_eq!(looks(&by_feature), looks(&by_face), "the Render scene");
+    assert_eq!(looks(&by_feature).len(), 6, "five faces and the painted one");
+
+    for format in ["step", "stpx", "3mf", "obj", "glb", "usda", "3dm"] {
+        let written = |s: &mut Session, folder: &str| {
+            let dir = dir.join(folder).join(format);
+            std::fs::create_dir_all(&dir).unwrap();
+            did(s, "file.export", json!({"path": dir.join(format!("plate.{format}"))}));
+            let mut files: Vec<_> = std::fs::read_dir(&dir)
+                .unwrap()
+                .map(|f| f.unwrap().path())
+                .map(|f| (f.file_name().unwrap().to_string_lossy().into_owned(), std::fs::read(f).unwrap()))
+                .collect();
+            files.sort();
+            files
+        };
+        let (feature, face, plain) = (written(&mut by_feature, "feature"), written(&mut by_face, "face"), written(&mut plain, "plain"));
+        assert!(!feature.is_empty(), "{format}");
+        assert!(feature == face, "{format}: the faces of the feature are written as if each were given the finish");
+        assert!(feature != plain, "{format}: the finish is written");
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A script holds no finishes, a feature's either: the export says so.
+#[test]
+fn a_script_export_says_that_a_features_finish_is_left_out() {
+    let mut s = Session::default();
+    did(&mut s, "solid.box", json!({"name": "Block", "length": 60, "width": 40, "height": 10}));
+    let script = |s: &mut Session| did(s, "timeline.export_script", json!({})).to_string();
+    assert!(!script(&mut s).contains("appearances (colours"));
+    did(&mut s, "appearance.assign", json!({"features": ["Block"], "color": "#2040c0"}));
+    assert!(script(&mut s).contains("appearances (colours of bodies, features and faces)"));
+}

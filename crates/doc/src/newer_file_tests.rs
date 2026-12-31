@@ -227,7 +227,8 @@ fn older_edits_keep_identification_on_the_same_output_without_a_finish() {
     }
 }
 
-/// The last release knows `appearances`, not the features' looks in it (#45714).
+/// The last release knows `appearances`, not the features' looks in it (#45714). It keeps them, and
+/// says so when it can't: clearing the design's last other look there drops the whole section.
 #[test]
 fn older_edits_keep_the_looks_of_features() {
     use crate::appearance::Look;
@@ -250,10 +251,16 @@ fn older_edits_keep_the_looks_of_features() {
             old.appearances.bodies.insert("Stock".into(), Look::custom([1, 2, 3], 1.));
         }
         let mut edited = saved(&old);
-        assert!(foreign.restore_into(&mut edited).is_empty());
+        let lost = foreign.restore_into(&mut edited);
         let reopened = Document::from_json(&edited.to_string()).unwrap();
-        assert_eq!(reopened.appearances.features[&pad].color, [200, 30, 30]);
-        assert_eq!(reopened.appearances.bodies.len(), usize::from(!clear));
+        if clear {
+            assert!(matches!(&lost[..], [what] if what.contains("appearances")), "{lost:?}");
+            assert!(reopened.appearances.is_empty());
+        } else {
+            assert!(lost.is_empty(), "{lost:?}");
+            assert_eq!(reopened.appearances.features[&pad].color, [200, 30, 30]);
+            assert_eq!(reopened.appearances.bodies["Stock"].color, [1, 2, 3]);
+        }
     }
 }
 
