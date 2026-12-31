@@ -147,8 +147,26 @@ pub(crate) fn flattened(s: &Session, opts: &FlattenOptions) -> Result<Flattened>
             f.component = base.component;
             f.body_names = vec![base.name.clone()];
         }
+        // Its faces keep the looks their features gave them as looks of their own.
+        let from_features = s.doc.feature_looks_on_faces(b, |_| true);
         if base.faces.is_empty() {
             mesh_faces.extend(solidcraft_doc::naming::face_names(b).iter().filter(|n| !n.is_empty()).cloned());
+            if !from_features.is_empty() {
+                let (n, s) = (from_features.len(), if from_features.len() == 1 { "" } else { "s" });
+                left_out.push(format!("{}: the appearances features gave {n} face{s}: a mesh has no faces to show them on", base.name));
+            }
+        }
+        for (face, point, look) in from_features {
+            let Some(index) = base.faces.get(face).and_then(|(_, index)| *index) else { continue };
+            doc.appearances.faces.push(solidcraft_doc::appearance::FaceLook {
+                body: base.name.clone(),
+                point,
+                look,
+                name: Some(format!("F{id}:face:{index}")),
+                strict_name: false,
+                name_only: false,
+                certificate: None,
+            });
         }
         for (old, face) in base.faces {
             if old.is_empty() {
@@ -240,12 +258,14 @@ fn flat_document(doc: &Document, bodies: &BTreeSet<&str>, left_out: &mut Vec<Str
     flat.materials.retain(|b, _| keep(b));
     flat.print_faces.retain(|b, _| keep(b));
     flat.collision_shapes.retain(|b, _| keep(b));
+    flat.body_visual_styles.retain(|b, _| keep(b));
     flat.edgeless_bodies.retain(keep);
     flat.triangle_edge_bodies.retain(keep);
     flat.massless_bodies.retain(keep);
     flat.body_masses.retain(|b, _| keep(b));
     flat.appearances.bodies.retain(|b, _| keep(b));
     flat.appearances.faces.retain(|f| keep(&f.body));
+    flat.appearances.features.clear();
     flat.identification.bodies.retain(|b, _| keep(b));
     // The root's and the components' stay: the assembly goes along.
     let colored = std::mem::take(&mut flat.identification.features).len();
@@ -273,6 +293,10 @@ fn flat_document(doc: &Document, bodies: &BTreeSet<&str>, left_out: &mut Vec<Str
         left_out.push(format!("{} weld symbols", doc.welds.len()));
         flat.welds.clear();
         flat.weld_sequence.clear();
+    }
+    if !doc.measurements.is_empty() {
+        left_out.push(format!("{} kept measurements: their faces and edges are named by the history", doc.measurements.len()));
+        flat.measurements.clear();
     }
     if !doc.design_notes.entries.is_empty() {
         left_out.push("the Assistant's saved notes: they are about the history".into());

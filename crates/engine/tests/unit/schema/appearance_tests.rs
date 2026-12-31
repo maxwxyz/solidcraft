@@ -14,14 +14,14 @@ use crate::schema::{ParamCheck, input_schema_for, issues, output_schema_for};
 fn schemas_and_the_key_check_agree() {
     assert_keys(
         input_schema_for::<AppearanceAssignParams>(),
-        &["appearance", "bodies", "body", "color", "components", "emissive", "entry", "faces", "name", "opacity", "pbr"],
+        &["appearance", "bodies", "body", "color", "components", "emissive", "entry", "faces", "features", "name", "opacity", "pbr"],
     );
     assert_keys(input_schema_for::<AppearanceChainParams>(), &["target"]);
     assert_keys(input_schema_for::<AppearanceLibraryParams>(), &[]);
     assert_keys(input_schema_for::<AppearanceFavoriteParams>(), &["favorite", "look"]);
-    assert_keys(input_schema_for::<AppearanceListParams>(), &["active_only", "body"]);
+    assert_keys(input_schema_for::<AppearanceListParams>(), &["active_only", "body", "features"]);
     assert_keys(input_schema_for::<AppearancePaintParams>(), &["appearance", "color", "done", "emissive", "name", "opacity", "pbr"]);
-    assert_keys(input_schema_for::<AppearancePasteParams>(), &["bodies", "body", "components", "faces"]);
+    assert_keys(input_schema_for::<AppearancePasteParams>(), &["bodies", "body", "components", "faces", "features"]);
     assert_keys(input_schema_for::<AppearancePickUpParams>(), &["target"]);
     assert_keys(input_schema_for::<AppearanceReplaceParams>(), &["from", "scope", "to"]);
 }

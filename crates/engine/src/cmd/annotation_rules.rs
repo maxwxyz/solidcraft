@@ -1,7 +1,7 @@
 //! Which tolerances fit what they are put on (#36558): five rules read off the exact model, the
 //! same for `annotation.choices {plane, controls}`, which says why a type doesn't fit the pick, and
 //! `annotation.check`, which lists a frame that doesn't. A rule has one name, its [`CheckKind`], in
-//! both replies. A drawing's frames are judged by the same rules ([`super::drawing_gdt_rules`]).
+//! both replies.
 //!
 //! They come after the grammar ([`solidcraft_geom::gdt`]). A frame they object to is still one its
 //! standard can write, so adding or editing it is never refused.
@@ -19,7 +19,6 @@ use cad_geom::loop_lines::{foot, parallel};
 use cad_geom::vector::direction_between;
 use solidcraft_doc::annotations::{AnnotationPlane, ModelControls};
 use solidcraft_doc::drawing::dimension::{EdgePick, EdgePoints, ModelEdge, ModelFace, Reference, ReferencePart, ReferenceShape};
-use solidcraft_doc::drawing::gdt::Choices;
 use solidcraft_doc::{Document, Mat};
 use solidcraft_geom::gdt::{Characteristic, Standard, ZoneShape};
 use solidcraft_geom::{PlaneGeom, Vec2Geom};
@@ -29,13 +28,15 @@ use solidcraft_sketch::{ConstraintKind, CurveKind, DimFrame, Link, LinkKind, Lin
 use super::annotation::{PlaneNow, plane_now};
 use super::annotation_check::{not_a_size, other_component};
 use crate::Session;
-use crate::schema::annotation::{CheckKind, ModelChoiceResult, ShapeWord};
+use crate::schema::annotation::{CheckKind, ShapeWord};
 
 /// One rule: its name, the standards it is known to hold in, and what it answers (`None` when it
 /// has nothing to say about a tolerance of that type).
 #[derive(Clone, Copy)]
 pub(crate) struct Rule {
     pub kind: CheckKind,
+    /// Bump when this rule changes what it judges or how it decides.
+    pub revision: u32,
     pub standards: &'static [Standard],
     answer: fn(&Asked) -> Option<Answer>,
 }
@@ -46,20 +47,20 @@ const ISO_AND_ASME: &[Standard] = &[Standard::Iso1101_2017Iso5459_2024, Standard
 /// no clause of a standard. A standard a rule doesn't list gets "unchecked" where the rule would
 /// have answered, so a new one starts with no findings and is added here rule by rule.
 pub(crate) const RULES: &[Rule] = &[
-    Rule { kind: CheckKind::ShapeMismatch, standards: ISO_AND_ASME, answer: form_fits_shape },
-    Rule { kind: CheckKind::SelfDatum, standards: ISO_AND_ASME, answer: datum_is_another },
-    Rule { kind: CheckKind::AngleMismatch, standards: ISO_AND_ASME, answer: datum_is_at_the_angle },
-    Rule { kind: CheckKind::NoDatumAxis, standards: ISO_AND_ASME, answer: datum_has_an_axis },
-    Rule { kind: CheckKind::ZoneShape, standards: ISO_AND_ASME, answer: round_zone_has_an_axis },
+    Rule { kind: CheckKind::ShapeMismatch, revision: 1, standards: ISO_AND_ASME, answer: form_fits_shape },
+    Rule { kind: CheckKind::SelfDatum, revision: 1, standards: ISO_AND_ASME, answer: datum_is_another },
+    Rule { kind: CheckKind::AngleMismatch, revision: 1, standards: ISO_AND_ASME, answer: datum_is_at_the_angle },
+    Rule { kind: CheckKind::NoDatumAxis, revision: 1, standards: ISO_AND_ASME, answer: datum_has_an_axis },
+    Rule { kind: CheckKind::ZoneShape, revision: 1, standards: ISO_AND_ASME, answer: round_zone_has_an_axis },
 ];
 
 /// Two directions within this angle, in degrees, are at the same angle: the kernel's own measure of
 /// parallel edges.
-pub(super) const SAME_ANGLE: f64 = PARALLEL_ANGLE.to_degrees();
+const SAME_ANGLE: f64 = PARALLEL_ANGLE.to_degrees();
 /// The most datums a reason names.
 const MAX_NAMED: usize = 3;
 
-enum Answer {
+pub(super) enum Answer {
     Fits,
     Mismatch(String),
     Unchecked(String),
@@ -132,13 +133,22 @@ impl Verdict {
 
 /// What `rules` say about `asked` in `standard`.
 pub(crate) fn judge(rules: &[Rule], standard: Standard, asked: &Asked) -> Verdict {
+    judge_recording(rules, standard, asked, |_, _| {})
+}
+
+/// Observe even a successful check and a rule with no application, without judging twice.
+pub(super) fn judge_recording(rules: &[Rule], standard: Standard, asked: &Asked, mut record: impl FnMut(CheckKind, Option<&Answer>)) -> Verdict {
     let mut verdict = Verdict::default();
     for rule in rules {
-        match (rule.answer)(asked) {
-            None => {}
+        let answer = match (rule.answer)(asked) {
             Some(_) if !rule.standards.contains(&standard) => {
-                verdict.unchecked.push((rule.kind, format!("the rule for {} isn't checked for this standard yet", about(rule.kind))));
+                Some(Answer::Unchecked(format!("the rule for {} isn't checked for this standard yet", about(rule.kind))))
             }
+            answer => answer,
+        };
+        record(rule.kind, answer.as_ref());
+        match answer {
+            None => {}
             Some(Answer::Fits) => {}
             Some(Answer::Mismatch(why)) => verdict.mismatches.push((rule.kind, why)),
             Some(Answer::Unchecked(why)) => verdict.unchecked.push((rule.kind, why)),
@@ -184,39 +194,7 @@ pub(super) fn fix(kind: CheckKind) -> String {
 }
 
 impl Element {
-    pub(super) const UNKNOWN: Element = Element { shape: Shape::Unknown, place: None };
-
-    /// The one face or edge that `reference` finds on `s`'s model, unknown where it finds none.
-    pub(super) fn of(s: &Session, reference: Reference<'_>) -> Element {
-        let found = s.doc.reference_shape(&s.model, reference);
-        found.map_or(Element::UNKNOWN, |(part, shape)| Element { shape: Shape::Model(shape), place: Some(Place::Model(part)) })
-    }
-
-    /// Something of `shape` that isn't told apart from anything else like it.
-    pub(super) fn unplaced(shape: Shape) -> Element {
-        Element { shape, place: None }
-    }
-
-    /// A drawing's size `id`: its shape, and what it measures on the model as [`measured`] gives it.
-    pub(super) fn of_size(id: String, shape: Shape, measured: Vec<ReferencePart>) -> Element {
-        Element { shape, place: Some(Place::Dimension { plane: 0, constraint: id, measured }) }
-    }
-
-    /// Whether it is on the same faces or edges of the part as `other`, on whichever placement of the
-    /// part either was picked.
-    pub(super) fn on_same_feature(&self, other: &Element) -> bool {
-        let (own, theirs) = (self.parts(), other.parts());
-        !own.is_empty() && own.len() == theirs.len() && own.iter().zip(theirs).all(|(a, b)| a.is_same_feature(b))
-    }
-
-    /// The faces or edges of the model it is on; none where it isn't told.
-    fn parts(&self) -> &[ReferencePart] {
-        match &self.place {
-            Some(Place::Model(part)) => std::slice::from_ref(part),
-            Some(Place::Dimension { measured, .. }) => measured,
-            None => &[],
-        }
-    }
+    const UNKNOWN: Element = Element { shape: Shape::Unknown, place: None };
 
     /// The same face, edge or dimension as `other`, or another dimension of the same wall, round edge
     /// or pair of flat faces, on this plane or another.
@@ -281,7 +259,7 @@ impl Element {
     }
 
     /// It, in a sentence.
-    pub(super) fn noun(&self) -> &'static str {
+    fn noun(&self) -> &'static str {
         match self.word() {
             ShapeWord::FlatFace => "a flat face",
             ShapeWord::CylinderFace => "a cylinder's face",
@@ -301,6 +279,14 @@ impl Element {
 fn is_form(characteristic: Characteristic) -> bool {
     use Characteristic::*;
     matches!(characteristic, Straightness | Flatness | Roundness | Cylindricity)
+}
+
+/// The shape advice from `annotation.choices` for a face the editor has already resolved.
+/// A new frame may not have an annotation plane yet. An unchecked shape is not a mismatch.
+pub fn annotation_shape_mismatch(standard: Standard, characteristic: Characteristic, shape: ReferenceShape) -> bool {
+    let on = Element { shape: Shape::Model(shape), place: None };
+    let asked = Asked { characteristic, zone: ZoneShape::Width, on: &on, datums: &[], named: false };
+    judge(RULES, standard, &asked).mismatches.iter().any(|(kind, _)| *kind == CheckKind::ShapeMismatch)
 }
 
 /// `shape_mismatch`: a form tolerance needs the shape it is the form of.
@@ -432,39 +418,6 @@ fn round_zone_has_an_axis(asked: &Asked) -> Option<Answer> {
     }
 }
 
-/// A frame's types and options as `annotation.choices` and `drawing.gdt.choices` list them for one of
-/// `characteristic`: what the grammar allows (`found`), then what `fits` says of a type, or of a
-/// diameter zone, on the pick itself.
-pub(super) fn choice_lists(
-    found: Choices,
-    characteristic: Characteristic,
-    fits: impl Fn(Characteristic, ZoneShape) -> Verdict,
-) -> (Vec<ModelChoiceResult>, Vec<ModelChoiceResult>) {
-    let name = |c: Characteristic| serde_json::to_value(c).ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default();
-    let round = fits(characteristic, ZoneShape::Diameter).only(CheckKind::ZoneShape);
-    let option = |name: &str, why: Option<String>| choice(name.into(), why, Verdict::default());
-    let characteristics = found.characteristics.into_iter().map(|(c, why)| choice(name(c), why, fits(c, ZoneShape::Width))).collect();
-    let options = vec![
-        choice("diameter".into(), found.diameter, round),
-        option("material", found.material),
-        option("projected", found.projected),
-        option("datums", found.datums),
-    ];
-    (characteristics, options)
-}
-
-/// One choice: the grammar's reason against it first, since a frame like that is refused, then the
-/// first rule it breaks, then what couldn't be told.
-fn choice(name: String, refused: Option<String>, verdict: Verdict) -> ModelChoiceResult {
-    let (why_not, rule) = match (refused, verdict.mismatches.into_iter().next()) {
-        (Some(why), _) => (Some(why), None),
-        (None, Some((rule, why))) => (Some(why), Some(rule)),
-        (None, None) => (None, None),
-    };
-    let unchecked = if why_not.is_none() { verdict.unchecked.into_iter().next().map(|(_, why)| why) } else { None };
-    ModelChoiceResult { name, why_not, rule, unchecked }
-}
-
 /// `items` in a sentence, the first [`MAX_NAMED`] of them.
 fn listed(items: &[String]) -> String {
     let mut out = items.iter().take(MAX_NAMED).cloned().collect::<Vec<_>>().join(", ");
@@ -477,9 +430,13 @@ fn listed(items: &[String]) -> String {
 /// What `controls` on `plane` names, as the exact model has it now; `now` is the plane's dimensions
 /// as the model has them.
 pub(crate) fn element(s: &Session, plane: &AnnotationPlane, now: &PlaneNow, controls: &ModelControls) -> Element {
+    let found = |reference| {
+        let (part, shape) = s.doc.reference_shape(&s.model, reference)?;
+        Some(Element { shape: Shape::Model(shape), place: Some(Place::Model(part)) })
+    };
     match controls {
-        ModelControls::Face { face, .. } => Element::of(s, Reference::Face(face)),
-        ModelControls::Edge { edge, .. } => Element::of(s, Reference::Edge(edge)),
+        ModelControls::Face { face, .. } => found(Reference::Face(face)).unwrap_or(Element::UNKNOWN),
+        ModelControls::Edge { edge, .. } => found(Reference::Edge(edge)).unwrap_or(Element::UNKNOWN),
         ModelControls::Dimension { constraint } => {
             let shape = size(s, plane, now, constraint);
             let measured = shape.and_then(|_| measured(s, plane, now, constraint)).unwrap_or_default();
@@ -585,11 +542,11 @@ fn faces_apart(s: &Session, (along, ends): (Vec3, [(End<'_>, Vec<usize>); 2]), a
 }
 
 /// The design with each part where it is shown, also after a move that isn't captured yet, and
-/// `plane`'s own plane there: what the plane's sketch is found again on
+/// the plane of `plane`'s sketch, in its part's frame: what the sketch is found again on
 /// ([`super::sketch_project::refresh_detail`]).
 pub(super) fn shown_on<'a>(s: &'a Session, plane: &AnnotationPlane) -> Option<(Cow<'a, Document>, Plane)> {
     let shown = super::sketch_project::placed_candidate(s, &s.doc);
-    let frame = shown.annotation_plane_frame(&shown.evaluation_values(), &s.model.state(), plane).ok()?;
+    let frame = shown.annotation_sketch_plane(&shown.evaluation_values(), &s.model.state(), plane).ok()?;
     Some((shown, frame))
 }
 

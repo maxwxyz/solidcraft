@@ -558,6 +558,9 @@ impl JsonSchema for PerforationCutParam {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct FlangeParams {
+    /// Copy unambiguous source face appearances to new flange and bend faces on the corresponding sheet side. Defaults to true on creation.
+    #[serde(default)]
+    pub transfer_appearance: Option<bool>,
     /// Which flange: base, edge or contour, in any case. Default: edge when `edges` is given,
     /// else contour when `curves` is given, else base.
     #[serde(default)]
@@ -2139,6 +2142,11 @@ pub struct FlatPatternResult {
     /// Left out when there are none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub beads: Vec<FlatBead>,
+    /// The cuts with no width, each from its start to its end: a tear relief's, where the stretches of a
+    /// split edge part, and along the sides of a flange that fills its hole's edge. They aren't in the
+    /// outline. Left out when there are none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub slits: Vec<[FlatPoint; 2]>,
     /// In the warn parameter-check mode: what the call's parameters got wrong.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub param_warnings: Vec<String>,

@@ -1345,6 +1345,7 @@ fn linked_design_properties_keep_opaque_pbr_and_face_color_after_reload() {
         look: Look::custom([190, 20, 30], 0.65),
         name: None,
         strict_name: false,
+        name_only: false,
         certificate: None,
     });
     run(&mut part, "file.save", json!({}));
@@ -1387,6 +1388,7 @@ fn linked_face_overrides_update_independently_and_preserve_local_edits_and_remov
             look: Look::custom(color, 1.0),
             name: None,
             strict_name: false,
+            name_only: false,
             certificate: None,
         });
     }
@@ -1472,6 +1474,7 @@ fn linked_face_removal_without_a_body_look_does_not_reveal_baked_source_paint() 
         look: Look::custom([190, 20, 30], 0.65),
         name: None,
         strict_name: false,
+        name_only: false,
         certificate: None,
     });
     run(&mut part, "file.save", json!({}));
@@ -1828,6 +1831,7 @@ fn unchanged_linked_face_overrides_do_not_reorder_assignments_or_report_updates(
         look: Look::custom([190, 20, 30], 0.65),
         name: None,
         strict_name: false,
+        name_only: false,
         certificate: None,
     });
     run(&mut part, "file.save", json!({}));
@@ -5799,6 +5803,7 @@ fn update_links_split_face_follows_each_stored_pick() {
         look: solidcraft_doc::appearance::Look::custom([190, 20, 30], 1.0),
         name: Some(whole_face.name.clone()),
         strict_name: true,
+        name_only: false,
         certificate: whole_face.certificate.clone(),
     });
     let names = assembly.doc.to_json();
@@ -7007,6 +7012,7 @@ fn relink_sync_names_cycle_renames_drawing_centre_circles_and_undoes() {
             ModelEdge { body: "Beta".into(), origin_feature: beta_body.feature, name: beta_edges[1].clone(), path: vec![occ] },
         ],
         overshoot_mm: 2.0,
+        from_centre: false,
     })]);
     s.doc_mut().put_drawing(std::sync::Arc::new(d));
 

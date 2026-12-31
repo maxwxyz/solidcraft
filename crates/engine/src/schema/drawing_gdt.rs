@@ -7,9 +7,8 @@ use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
-use solidcraft_geom::gdt::{Characteristic, Feature, MaterialModifier, Standard};
+use solidcraft_geom::gdt::{Characteristic, MaterialModifier, Standard};
 
-use super::annotation::{ModelChoiceResult, ShapeWord};
 use super::drawing_dimension::{ArrowResult, DimensionIdParam, EdgeParam, FaceParam};
 use super::drawing_view::ViewIdParam;
 
@@ -113,7 +112,7 @@ pub fn standard_word(standard: Standard) -> &'static str {
 }
 
 /// A material modifier, or none.
-#[derive(Clone, Copy, Debug, PartialEq, Deserialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum MaterialParam {
     /// No modifier: the standard's default.
@@ -140,8 +139,7 @@ impl MaterialParam {
 /// cylinder's or a circular edge's diameter dimension: it controls the surface the diameter measures.
 /// For a position or concentricity frame, a rim or the wall of a whole round hole or boss controls its
 /// axis: the record then shows `{"axis": {"edge": …}}` or `{"axis": {"face": {"face": …, "end": […]}}}`.
-/// `drawing.gdt.choices` with `view` and `controls` knows such a rim or wall; with `pick: surface`
-/// alone it doesn't.
+/// `drawing.gdt.choices` with `pick: surface` doesn't know a pick is such a rim or wall.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum ControlsParam {
@@ -171,6 +169,10 @@ pub struct FrameAddParams {
     pub at: [f64; 2],
     pub characteristic: CharacteristicParam,
     pub tolerance_mm: f64,
+    /// Words or a mark right after the number, such as TBD: at most 24 capital letters, digits,
+    /// spaces and . , - / ( ) *, starting with a letter, a bracket or *. The standard's checks don't read it.
+    #[serde(default)]
+    pub tolerance_text: Option<String>,
     /// A diameter (⌀) zone.
     #[serde(default)]
     pub diameter: bool,
@@ -196,6 +198,8 @@ pub struct FrameSet {
     pub at: Option<[f64; 2]>,
     pub characteristic: Option<CharacteristicParam>,
     pub tolerance_mm: Option<f64>,
+    /// Words or a mark right after the number, or "" to take them away.
+    pub tolerance_text: Option<String>,
     pub diameter: Option<bool>,
     pub material: Option<MaterialParam>,
     /// A height, or 0 to take the projected zone away.
@@ -269,31 +273,15 @@ pub struct StandardParams {
     pub standard: StandardParam,
 }
 
-/// What may go on a pick, for `characteristic`: on a kind of pick (`pick` alone), on `controls` of
-/// `view`, or on what placed frame `frame` controls. The last two also say what fits the picked face,
-/// axis or size itself.
+/// What a pick of `controls` (or frame `frame`'s) may take, for `characteristic`.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(deny_unknown_fields)]
 pub struct ChoicesParams {
     /// `surface` (an edge or a face), `diameter` (a cylinder's or a circular edge's diameter
-    /// dimension) or `size` (any other size dimension). Needed without `controls` and `frame`, which
-    /// say it themselves.
-    #[serde(default)]
-    pub pick: Option<PickKind>,
-    /// The view `controls` is picked on, read in the configuration and position it draws.
-    #[serde(default)]
-    pub view: Option<ViewIdParam>,
-    /// What the frame would control, as `drawing.gdt.frame.add` takes it.
-    #[serde(default)]
-    pub controls: Option<ControlsParam>,
-    /// A placed frame, for what it controls, in place of `view` and `controls`.
-    #[serde(default)]
-    pub frame: Option<FrameId>,
+    /// dimension) or `size` (any other size dimension).
+    pub pick: PickKind,
     pub characteristic: CharacteristicParam,
-    /// The datums the frame would name, in its order (default: whichever of the drawing's fits).
-    #[serde(default)]
-    pub datums: Vec<DatumRefParam>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize, JsonSchema)]
@@ -304,66 +292,26 @@ pub enum PickKind {
     Diameter,
 }
 
-impl PickKind {
-    /// What the grammar takes it for.
-    pub fn feature(self) -> Feature {
-        match self {
-            PickKind::Surface => Feature::Surface,
-            PickKind::Size => Feature::DerivedFeatureOfSize,
-            PickKind::Diameter => Feature::DiameterOfSize,
-        }
-    }
-}
-
-/// A picked line that more than one face could be: not told which, so no choice is refused for it.
+/// One choice and why it is closed, when it is.
 #[derive(Debug, Serialize, JsonSchema)]
-pub struct UnclearResult {
-    pub why: String,
-    /// What each of those faces is.
-    pub shapes: Vec<ShapeWord>,
-}
-
-/// A feature control frame of the model on the feature picked. It keeps its component's standard,
-/// whatever the drawing's is.
-#[derive(Debug, Serialize, JsonSchema)]
-pub struct ModelFrameResult {
-    /// The frame, its annotation plane and its component, by id, as `annotation.list` has them.
-    pub frame: u64,
-    pub plane: u64,
-    pub component: u64,
-    pub characteristic: String,
-    /// `iso` or `asme`: the model's own.
-    pub standard: String,
-    /// The frame as its own standard writes it; none while that refuses it.
+pub struct ChoiceResult {
+    pub name: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub text: Option<String>,
-    /// The drawing's `standard` is another one, so a frame of the drawing doesn't say the same.
-    pub other_standard: bool,
+    pub why_not: Option<String>,
 }
 
-/// What `drawing.gdt.choices` returns: as `annotation.choices` for a component, for the drawing.
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct ChoicesResult {
     pub standard: String,
-    /// With a pick: what a frame of the characteristic would be on, on the exact model.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub shape: Option<ShapeWord>,
-    /// With a pick: why the line picked could be more than one face. The choices that depend on which
-    /// are then `unchecked`, and none of them has a rule's reason against it.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub unclear: Option<UnclearResult>,
-    pub characteristics: Vec<ModelChoiceResult>,
+    pub characteristics: Vec<ChoiceResult>,
     /// diameter, maximum/least material, projected and datums, each with why it is closed.
-    pub options: Vec<ModelChoiceResult>,
+    pub options: Vec<ChoiceResult>,
     pub needs_datum: bool,
     /// The datum letters on the drawing, by id.
     pub letters: Vec<String>,
     /// The letter a new datum feature gets.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub next_letter: Option<String>,
-    /// With a pick: the model's own frames on that feature.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub model_frames: Vec<ModelFrameResult>,
 }
 
 /// Where a frame's or datum feature's parts sit on its sheet, in paper millimetres from the sheet's

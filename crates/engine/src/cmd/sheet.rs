@@ -84,7 +84,7 @@ pub static COMMANDS: &[CommandSpec] = &[
          type?: base|edge|contour (default from the inputs). \
          Thickness, K-factor and bend radius come from the rule (sheet.manage_rules); passing them here is refused \
          (but an edge flange's own k_factor), and so is the corner or bend relief, k_factor or bend_allowance on a base or contour flange",
-        feature_common_doc!(),
+        feature_common_doc!(transfer_appearance), feature_common_doc!(),
     )),
     CommandSpec::new("sheet.path_flange", "Path Flange", crate::checked!("sheet.path_flange", path_flange)).begins_edit()
         .at("SHEET METAL", "CREATE")
@@ -2923,7 +2923,7 @@ fn cut_at_boundary(text: &str, max: usize) -> &str {
 /// body's file already has (in any case, or in another Unicode form of the same letters, as a
 /// disk that ignores both sees it) gets `_2`, `_3`…. A body's name is cut only where the whole file
 /// name would pass [`FILE_NAME_BYTES`]; `None` when `path`'s own name leaves no room for one.
-fn body_paths(path: &str, bodies: &[String]) -> Option<Vec<String>> {
+pub fn body_paths(path: &str, bodies: &[String]) -> Option<Vec<String>> {
     let p = std::path::Path::new(path);
     let stem = p.file_stem().map_or_else(|| "flat".to_string(), |s| s.to_string_lossy().to_string());
     let ext = p.extension().map_or_else(|| "dxf".to_string(), |e| e.to_string_lossy().to_string());

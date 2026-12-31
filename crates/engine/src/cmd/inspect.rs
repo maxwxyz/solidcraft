@@ -55,6 +55,9 @@ const COMMANDS_CONTRACT: TypedContract<CommandsParams> = TypedContract::new();
 #[path = "appearance_chain.rs"]
 mod appearance_chain;
 
+#[path = "appearance_features.rs"]
+mod appearance_features;
+
 #[path = "appearance_gestures.rs"]
 pub(super) mod appearance_gestures;
 
@@ -91,10 +94,13 @@ pub static COMMANDS: &[CommandSpec] = &[
         .output(output_schema_for::<ValueAtResult>)
         .params(
             "body: name; at: [x,y,z] a world-space point on the body in mm (it may lie on the display mesh: it is moved to the nearest \
-             point of the exact faces; one farther off than 1 mm, or than 0.3 % of a large body's size, is refused); values: [draft, curvature] \
-             (at least one); pull?: X, Y, Z or [x,y,z] direction for draft (default +Z) → face (model.faces index), at (the point on the exact \
+             point of the exact faces; one farther off than 1 mm, or than 0.3 % of a large body's size, is refused); values: [draft, curvature, thickness, overhang] \
+             (at least one); pull?: X, Y, Z or [x,y,z] direction for draft (default +Z); thickness: method? (ray or ball), edge_margin? (length); \
+             overhang: direction? (build axis), angle?, angle_tolerance_deg? (0…90). Defaults from the active analysis or ray, 0, +Z, 45, 0 \
+             → face (model.faces index), at (the point on the exact \
              face), normal (outward), draft_deg? (90° less the angle between normal and pull: positive where the face looks along the pull), \
-             curvature? {max_per_mm, min_per_mm (positive round the material), min_radius_mm (null: flat)}, exact, note? (why a value asked for \
+             curvature? {max_per_mm, min_per_mm (positive round the material), min_radius_mm (null: flat)}, thickness_mm?, overhang_deg? (positive downward), \
+             overhang? (past the limit and off the plate), on_build_plate?, exact, note? (why a value asked for \
              is left out: the tip of a cone has no normal). Mesh bodies refused",
         ),
     CommandSpec::new("inspect.face_kernel_info", "Face Kernel Info", crate::checked!("inspect.face_kernel_info", face_kernel_info))
@@ -126,13 +132,14 @@ pub static COMMANDS: &[CommandSpec] = &[
              B-spline, NURBS), in the component colours' palette, without changing appearances",
         ),
     CommandSpec::new("inspect.measure", "Measure", crate::checked!("inspect.measure", measure))
+        .for_viewing()
         .at("SOLID", "INSPECT")
         .icon("measure")
         .key("I")
         .noundo().read_only()
         .contract(&MEASURE_CONTRACT)
         .output(output_schema_for::<MeasureResult>)
-        .params("bodies?: [names] (default all), or body?: name for one; within?: {min:[x,y,z], max:[x,y,z]} (world mm); mode?: intersects|inside (default intersects, includes touching); names_only?: bool (each world body's name and its definition's, nothing measured); count_only?: bool (only body_count of matching bodies, nothing listed or measured); summary?: bool (per body only name, volume_mm3, bbox, faces and closed, plus total.volume_mm3 and total.bbox); limit?: integer (>=1, page the bodies list, adding offset and truncated while body_count keeps the total matching count and total sums the page); offset?: integer (>=0, skip this many matching bodies first) → closed per body; volume_mm3, center_of_mass, density_g_cm3 and mass_g only for closed, consistently oriented bodies (mass_g 0 for a body left out of the mass, body.mass); area, bbox and counts for all; total.bbox is the union of measured body boxes in the page (omitted when none); total.open_bodies_skipped counts bodies excluded from volume/mass totals; unmeasured_bodies?: [{body, reason}] and warnings? name bodies that could not be measured at all (left out of every total); warnings? also says when an assembly deeper than 64 levels or with more than 100000 placements leaves bodies out of body_count and the totals; or items: [1-2 selections, or 3-64 round edges or cylinder faces with parallel axes] (face/edge: type, body, and point on it or index from model.faces/model.edges, or both) → length/area/volume; a face's perimeter_mm, with outer_perimeter_mm and inner_perimeter_mm on a flat face with holes; area_moments of a flat face {centroid, x_axis, y_axis, ixx_mm4, iyy_mm4, ixy_mm4} about its centroid, with a straight edge along the face as the second item the X axis runs along that edge; diameter, radius, circumference or arc_length/angle_deg of circles, arcs and cylinders; slot sizes; min (distance_mm, from, to), max, center_distance (centre to centre, or from an axis) and angle; part_offsets for two faces on one placed part (path, name and signed delta, max_delta or center_delta in its axes, mm); three or more round items (a row of holes, a bolt circle): spacing {pattern: line|circle|none, order, gaps (centre to centre, in order along the row or round the circle), span, even, pitch, odd_gaps, and for a circle pcd, pcd_center, angle_deg}"),
+        .params("bodies?: [names] (default all), or body?: name for one; within?: {min:[x,y,z], max:[x,y,z]} (world mm); mode?: intersects|inside (default intersects, includes touching); names_only?: bool (each world body's name and its definition's, nothing measured); count_only?: bool (only body_count of matching bodies, nothing listed or measured); summary?: bool (per body only name, volume_mm3, bbox, faces and closed, plus total.volume_mm3 and total.bbox); limit?: integer (>=1, page the bodies list, adding offset and truncated while body_count keeps the total matching count and total sums the page); offset?: integer (>=0, skip this many matching bodies first) → closed per body; volume_mm3, center_of_mass, density_g_cm3 and mass_g only for closed, consistently oriented bodies (mass_g 0 for a body left out of the mass, body.mass); area, bbox and counts for all; total.bbox is the union of measured body boxes in the page (omitted when none); total.open_bodies_skipped counts bodies excluded from volume/mass totals; unmeasured_bodies?: [{body, reason}] and warnings? name bodies that could not be measured at all (left out of every total); warnings? also says when an assembly deeper than 64 levels or with more than 100000 placements leaves bodies out of body_count and the totals; or items: [1-2 selections, or 3-64 round edges or cylinder faces with parallel axes] (face/edge: type, body, and point on it or index from model.faces/model.edges, or both) → length/area/volume; a face's perimeter_mm, with outer_perimeter_mm and inner_perimeter_mm on a flat face with holes; area_moments of a flat face {centroid, x_axis, y_axis, ixx_mm4, iyy_mm4, ixy_mm4} about its centroid, with a straight edge along the face as the second item the X axis runs along that edge; diameter, radius, circumference or arc_length/angle_deg of circles, arcs and cylinders, diameter and radius of a flat face bounded by one circle; slot sizes; min (distance_mm, from, to), max, center_distance (centre to centre, or from an axis) and angle; part_offsets for two faces on one placed part (path, name and signed delta, max_delta or center_delta in its axes, mm); three or more round items (a row of holes, a bolt circle): spacing {pattern: line|circle|none, order, gaps (centre to centre, in order along the row or round the circle), span, even, pitch, odd_gaps, and for a circle pcd, pcd_center, angle_deg}"),
     CommandSpec::new("document.inspect", "Inspect Design", crate::checked!("document.inspect", inspect))
         .icon("inspect")
         .noundo().read_only()
@@ -185,14 +192,14 @@ pub static COMMANDS: &[CommandSpec] = &[
         .noundo().read_only()
         .contract(&BODY_LIST_CONTRACT)
         .output(output_schema_for::<ModelEdges>)
-        .params("body: name"),
+        .params("body: name, at?: feature id|name (the body as it was right after that feature, without moving the history marker; not past the marker)"),
     CommandSpec::new("model.faces", "List Faces", crate::checked!("model.faces", model_faces))
         .icon("inspect")
         .noundo().read_only()
         .contract(&BODY_LIST_CONTRACT)
         .output(output_schema_for::<ModelFaces>)
         .params(
-        "body: name → per face: index, name (what face.delete, sheet.convert `face`, solid.shell … take in place of a point), exact, area, centroid (not always on the face), \
+        "body: name, at?: feature id|name (as model.edges' at) → per face: index, name (what face.delete, sheet.convert `face`, solid.shell … take in place of a point), exact, area, centroid (not always on the face), \
          plane_normal, point (a point on the face that picks it), cylinder? ({origin, axis, radius} of a cylindrical face), \
          surface_type (plane|cylinder|cone|sphere|torus|spline|other), cone? ({apex, axis, half_angle_deg}), sphere? ({center, radius}), \
          torus? ({center, axis, major, minor})",
@@ -235,9 +242,10 @@ pub static COMMANDS: &[CommandSpec] = &[
         .output(crate::schema::output_schema_for::<AppearanceAssignResult>)
         .params(
         "bodies?: [names]; faces?: [[x,y,z] on faces] (body?: which body, default the nearest); components?: [names or ids, or occurrence names]; \
+             features?: [ids or names]: the look shows on the faces the feature made, wherever later features cut, copy or move them, under a look given to the face itself and over the body's (→ features: how many faces each has in the model, notes); \
              appearance?: library name or stable starter.* ID (appearance.library), or in the app a look's name or entry ID in the kept local library (a name several looks share is refused) | color: \"#rrggbb\" or [r, g, b] (0–255), opacity? (0–1, default 1); \
              entry?: a library appearance entry's id (library.entry.list), in place of the look keys: its look, copied with its receipt (library.entry.status); \
-             name?: inert copied look label (requires color, mutually exclusive with appearance); pbr?: {metallic:0..1, roughness:0.045..1, dielectric_ior:1..3} (all three required; requires color/appearance and opacity 1); a starter ID or registered starter name resolves its recipe before color overrides; omitted pbr retains that response and pbr: null explicitly clears it. Unavailable glass recipes refuse through either selector. Other custom labels with an explicit color retain legacy scalar behavior. emissive?: {color, strength: 0 (off) to 10000} (requires color/appearance): the glow of a lit surface such as an LED, saved with the look and written to GLB; the views do not draw it yet; left out, the look has no glow. Neither appearance nor color (or color: null): clear, so the face follows its body, the body its component, the component its material; a clear at the exact point a face look is stored at (appearance.list) takes it away even where a rebuild left that point on no face",
+             name?: inert copied look label (requires color, mutually exclusive with appearance); pbr?: {metallic:0..1, roughness:0.045..1, dielectric_ior:1..3} (all three required; requires color/appearance and opacity 1); a starter ID or registered starter name resolves its recipe before color overrides; omitted pbr retains that response and pbr: null explicitly clears it. Unavailable glass recipes refuse through either selector. Other custom labels with an explicit color retain legacy scalar behavior. emissive?: {color, strength: 0 (off) to 10000} (requires color/appearance): the glow of a lit surface such as an LED, saved with the look and written to GLB; the views do not draw it yet; left out, the look has no glow. Neither appearance nor color (or color: null): clear, so the face follows the feature that made it, that its body, the body its component, the component its material; a clear at the exact point a face look is stored at (appearance.list) takes it away even where a rebuild left that point on no face",
     ),
     CommandSpec::new("appearance.copy", "Copy Look", crate::checked!("appearance.copy", appearance_gestures::copy)).icon("copy").noundo().key("Ctrl+Alt+C")
         .contract(&COPY_CONTRACT).output(crate::schema::output_schema_for::<AppearanceCopyResult>)
@@ -245,7 +253,7 @@ pub static COMMANDS: &[CommandSpec] = &[
     CommandSpec::new("appearance.paste", "Paste Look", crate::checked!("appearance.paste", appearance_gestures::paste)).icon("paste").key("Ctrl+Alt+V")
         .contract(&PASTE_CONTRACT).output(crate::schema::output_schema_for::<AppearanceAssignResult>)
         .params(
-            "bodies/faces/components: appearance.assign targets, and no look keys: the look is the one appearance.copy put in the clipboard. \
+            "bodies/faces/features/components: appearance.assign targets, and no look keys: the look is the one appearance.copy put in the clipboard. \
              Applies it atomically in one undo step; no dialogs.",
         ),
     CommandSpec::new("appearance.favorite", "Favorite Look", crate::checked!("appearance.favorite", appearance_gestures::favorite)).icon("favorite_look").noundo().doc_only()
@@ -254,14 +262,14 @@ pub static COMMANDS: &[CommandSpec] = &[
     CommandSpec::new("appearance.chain", "Appearance Chain", crate::checked!("appearance.chain", appearance_chain::chain)).icon("inspect").noundo()
         .contract(&CHAIN_CONTRACT).output(crate::schema::output_schema_for::<AppearanceChainResult>)
         .params(
-            "target: {body: name} | {body: name, face: zero-based model.faces index} | {component: name or id}; a placed copy's name (`KB (K:2)`, `K:2`) means the body or component it shows. Returns steps [{step: face|body|component|material, look: {name,color,opacity,pbr?} or null}] in precedence order and active (step or null). Component material is the common default look of its directly owned bodies, null if mixed/empty. Imported paint is a display fallback outside the four steps. Read-only; no dialogs",
+            "target: {body: name} | {body: name, face: zero-based model.faces index} | {component: name or id}; a placed copy's name (`KB (K:2)`, `K:2`) means the body or component it shows. Returns steps [{step: face|body|component|material, look: {name,color,opacity,pbr?} or null}] in precedence order, with feature (the look of the feature that made the face) and transferred (one a feature carried to it) after face where a face has one, and active (step or null). Component material is the common default look of its directly owned bodies, null if mixed/empty. Imported paint is a display fallback outside the steps. Read-only; no dialogs",
         ),
     CommandSpec::new("appearance.replace", "Replace Appearance", crate::checked!("appearance.replace", appearance_chain::replace))
         .icon("appearance")
         .contract(&REPLACE_CONTRACT)
         .output(crate::schema::output_schema_for::<AppearanceReplaceResult>)
         .params(
-            "from: library name | saved look {name,color,opacity,pbr?} (copy appearance.list in_design); to: library name | assignment look {appearance? | color, name?, opacity?, pbr?} (appearance.assign rules; no clear). Matches the full look including name and PBR. scope?: {bodies?: [names], components?: [names or ids]} (a placed copy's name means the body or component it shows), at most 10000 targets; body scope includes face overrides, component scope selects only the component override. Omitted scope means all overrides, including hidden/suppressed ones; physical defaults are unchanged. Duplicate targets count once. Returns count of rewritten overrides; zero adds no history. One undo step, atomic; no dialogs. Designs above 100000 overrides refuse",
+            "from: library name | saved look {name,color,opacity,pbr?} (copy appearance.list in_design); to: library name | assignment look {appearance? | color, name?, opacity?, pbr?} (appearance.assign rules; no clear). Matches the full look including name and PBR. scope?: {bodies?: [names], components?: [names or ids], features?: [ids or names]} (a placed copy's name means the body or component it shows), at most 10000 targets; body scope includes face overrides, component and feature scope select only their own override. Omitted scope means all overrides, including hidden/suppressed ones; physical defaults are unchanged. Duplicate targets count once. Returns count of rewritten overrides; zero adds no history. One undo step, atomic; no dialogs. Designs above 100000 overrides refuse",
         ),
     CommandSpec::new("appearance.library", "Appearance Library", crate::checked!("appearance.library", appearance_library))
         .icon("library")
@@ -452,7 +460,7 @@ fn measure(s: &mut Session, p: &Value) -> Result<Value> {
         if ["count_only", "limit", "offset"].iter().any(|k| p.get(k).is_some()) {
             return Err(bad(cmd, MEASURE_ITEMS_NO_PAGING));
         }
-        return super::measure_sel::measure_items(s, items);
+        return super::measure_sel::measure_selections(s, items);
     }
     let region = measure_region(p, cmd)?;
     let limit = read_limit(p.get("limit")).map_err(|e| bad(cmd, e))?;
@@ -1059,7 +1067,7 @@ fn inspect(s: &mut Session, p: &Value) -> Result<Value> {
                 let (error, warning) = (r.and_then(|r| r.error.clone()), r.and_then(|r| r.warning.clone()));
                 let error_code = r.and_then(|r| r.error_code.as_ref()).map(Into::into);
                 let note = r.and_then(|r| r.info_note(&s.doc));
-                let notice = r.and_then(|r| r.state.kept_separate(f.id)).map(|k| super::features::kept_separate_notice(f.id, k));
+                let notice = super::features::kept_separate_notice(s, f.id);
                 if timeline_detail == TimelineDetail::Summary {
                     return TimelineRow::Summary(TimelineSummary {
                         id: f.id,
@@ -1220,9 +1228,36 @@ fn body_of<'a>(st: &'a solidcraft_doc::ModelState, p: &Value, cmd: &str) -> Resu
     st.body(n).ok_or_else(|| bad(cmd, format!("no body `{n}`")))
 }
 
+/// The model `model.edges` and `model.faces` list a body of: the one at the history marker, or
+/// with `at` the one the history holds right after that feature. A body missing there is refused
+/// with the feature's name.
+fn listed_body<'a>(s: &Session, st: &'a mut Option<Arc<solidcraft_doc::ModelState>>, p: &Value, cmd: &str) -> Result<&'a solidcraft_doc::ModelBody> {
+    let at = match p.get("at") {
+        None | Some(Value::Null) => None,
+        Some(v @ (Value::Number(_) | Value::String(_))) => Some(v),
+        Some(_) => return Err(bad(cmd, "`at` must be a feature id or name")),
+    };
+    let Some(at) = at else {
+        return body_of(st.insert(s.world_state()?), p, cmd);
+    };
+    let id = super::edit::feature_id(s, Some(at), cmd)?;
+    let index = s.doc.feature_index(id).ok_or_else(|| bad(cmd, format!("no feature `{at}`")))?;
+    let name = s.doc.feature(id).map(|f| f.name.clone()).unwrap_or_default();
+    if s.doc.marker.is_some_and(|m| index >= m) {
+        return Err(bad(cmd, format!("{name} is past the history marker, so the history holds no model after it; roll the history forward past it")));
+    }
+    // A feature that was not built (suppressed) leaves the model of the last one before it.
+    let held = s.doc.features.get(..=index).unwrap_or_default().iter().rev().find_map(|f| s.model.result(f.id).filter(|r| !r.skipped));
+    let held = held.map(|r| r.state.clone()).unwrap_or_default();
+    let placed =
+        if s.doc.occurrences.is_empty() { held } else { Arc::new(solidcraft_doc::world_state(&s.doc, &held).map_err(|e| bad(cmd, e.to_string()))?) };
+    let n = str_(p, "body").ok_or_else(|| bad(cmd, "`body` is required"))?;
+    st.insert(placed).body(n).ok_or_else(|| bad(cmd, format!("no body `{n}` after {name}")))
+}
+
 fn model_edges(s: &mut Session, p: &Value) -> Result<Value> {
-    let st = s.world_state()?;
-    let b = body_of(&st, p, "model.edges")?;
+    let mut st = None;
+    let b = listed_body(s, &mut st, p, "model.edges")?;
     let edges = edge_rows(b)?;
     reply("model.edges", ModelEdges { body: b.name.clone(), edges, param_warnings: Vec::new() })
 }
@@ -1339,10 +1374,12 @@ fn distance_to_body(s: &mut Session, p: &Value) -> Result<Value> {
 /// How far from a body's faces a point is still read as one on them, at least (mm).
 const VALUE_REACH: f64 = 1.0;
 
-/// `inspect.value_at`: the draft and the curvature of a body's surface at one point, from the
+/// `inspect.value_at`: requested measurements at one point, from the
 /// exact face nearest it.
 fn value_at(s: &mut Session, p: &Value) -> Result<Value> {
+    use super::surface_analysis::{edge_margin_mm, overhang_settings, thickness_at};
     use solidcraft_doc::display_quality::DisplayQuality;
+    use solidcraft_feature_fabrication::overhang::read_point;
     use solidcraft_kernel::{KernelError, Members, angle_between_deg, point_closest};
 
     let cmd = "inspect.value_at";
@@ -1351,8 +1388,17 @@ fn value_at(s: &mut Session, p: &Value) -> Result<Value> {
         return Err(bad(cmd, "`body` must be a name of 1 to 512 bytes"));
     }
     if args.values.is_empty() {
-        return Err(bad(cmd, "`values` must name at least one of draft and curvature"));
+        return Err(bad(cmd, "`values` must name at least one of draft, curvature, thickness or overhang"));
     }
+    let (method, margin) = s.thickness_settings();
+    let edge_margin = edge_margin_mm(s, p, cmd, margin)?;
+    let (direction, angle, tolerance) = match s.analysis {
+        Some(crate::SurfaceAnalysis::Overhang { direction, angle, angle_tolerance_deg }) => {
+            (Some(crate::schema::AxisDir(direction)), Some(angle), Some(angle_tolerance_deg))
+        }
+        _ => (None, None, None),
+    };
+    let settings = overhang_settings(cmd, args.direction.or(direction), args.angle.or(angle), args.angle_tolerance_deg.or(tolerance))?;
     let st = s.world_state()?;
     let b = st.body(&args.body).ok_or_else(|| bad(cmd, format!("no body `{}`", args.body)))?;
     let body = &b.body;
@@ -1398,12 +1444,58 @@ fn value_at(s: &mut Session, p: &Value) -> Result<Value> {
     });
     let normal = normal.map(|n| <[f64; 3]>::from(n).map(|c| c + 0.0));
     let at = hit.to.into();
-    reply(cmd, ValueAtResult { body: b.name.clone(), face, at, normal, draft_deg, curvature, exact: true, note, param_warnings: Vec::new() })
+    let mut missing = |message: String| {
+        if let Some(why) = &mut note {
+            why.push_str(". ");
+            why.push_str(&message);
+        } else {
+            note = Some(message);
+        }
+    };
+    let thickness_mm = if normal.is_some() && wants(SurfaceValue::Thickness) {
+        match thickness_at(b, face, hit.to, args.method.unwrap_or(method), edge_margin) {
+            Ok(mm) => Some(mm),
+            Err(reason) => {
+                missing(format!("thickness not measured here: {reason}"));
+                None
+            }
+        }
+    } else {
+        None
+    };
+    let reading = if let Some(n) = normal.filter(|_| wants(SurfaceValue::Overhang)) {
+        if let Some(level) = s.overhang_plate_level(settings.direction) {
+            Some(read_point(body, face, at, n, settings, level)?)
+        } else {
+            missing("overhang not measured here: no build plate level for the visible bodies".into());
+            None
+        }
+    } else {
+        None
+    };
+    reply(
+        cmd,
+        ValueAtResult {
+            body: b.name.clone(),
+            face,
+            at,
+            normal,
+            draft_deg,
+            curvature,
+            thickness_mm,
+            overhang_deg: reading.as_ref().map(|r| r.angle_deg),
+            overhang: reading.as_ref().map(|r| r.overhang),
+            on_build_plate: reading.map(|r| r.on_build_plate),
+            exact: true,
+            note,
+            param_warnings: Vec::new(),
+        },
+    )
 }
 
 fn model_faces(s: &mut Session, p: &Value) -> Result<Value> {
-    let st = s.world_state()?;
-    let b = body_of(&st, p, "model.faces")?;
+    let mut st = None;
+    let b = listed_body(s, &mut st, p, "model.faces")?;
     let faces = face_rows(b)?;
     reply("model.faces", ModelFaces { body: b.name.clone(), faces, param_warnings: Vec::new() })
 }
@@ -1636,6 +1728,7 @@ use crate::schema::appearance::{
     AppearanceAssignParams, AppearanceAssignResult, AppearanceChainParams, AppearanceChainResult, AppearanceCopyParams, AppearanceCopyResult,
     AppearanceFavoriteParams, AppearanceFavoriteResult, AppearanceLibraryParams, AppearanceLibraryResult, AppearanceListParams, AppearanceListResult,
     AppearancePasteParams, AppearanceReplaceParams, AppearanceReplaceResult, BodyLooks, ComponentLookReply, FaceIndexLook, FaceLookReply, FaceSpot,
+    FeatureLookReply,
     ImportedFace, LibraryAppearance, LookInDesign, LookReply, LookSourceReply, PbrReply, PlainAppearance, StarterAppearance,
 };
 
@@ -1723,8 +1816,9 @@ pub(super) fn appearance(s: &mut Session, p: &Value) -> Result<Value> {
         let id = s.component_or_placement(&c).map_err(|error| bad(cmd, error.to_string()))?.ok_or_else(|| bad(cmd, format!("no component `{c}`")))?;
         comps.push(id);
     }
-    if bodies.is_empty() && faces.is_empty() && comps.is_empty() {
-        return Err(bad(cmd, "give `bodies`, `faces` or `components`"));
+    let features = appearance_features::targets(s, cmd, p)?;
+    if bodies.is_empty() && faces.is_empty() && comps.is_empty() && features.is_empty() {
+        return Err(bad(cmd, "give `bodies`, `faces`, `features` or `components`"));
     }
     // Persistent names of the picked faces: of a side made from several sketch lines, the line's
     // under the pick (#35622).
@@ -1749,6 +1843,8 @@ pub(super) fn appearance(s: &mut Session, p: &Value) -> Result<Value> {
             })
         })
         .collect();
+    let mut notes = Vec::new();
+    let clearing = if look.is_none() { appearance_features::faces_to_clear(s, &faces, &mut notes) } else { Vec::new() };
     let previous_body_looks: Vec<(String, Option<solidcraft_doc::appearance::Look>)> =
         bodies.iter().map(|b| (b.clone(), s.doc.appearances.bodies.get(b).cloned())).collect();
     let doc = s.doc_mut();
@@ -1773,18 +1869,19 @@ pub(super) fn appearance(s: &mut Session, p: &Value) -> Result<Value> {
         }
     }
     let a = &mut doc.appearances;
-    for ((body, pt), shown) in faces.iter().zip(shown) {
+    for (k, ((body, pt), shown)) in faces.iter().zip(shown).enumerate() {
         if shown {
             continue;
         }
         // One entry per face: a new one replaces any at the same spot.
-        a.faces.retain(|f| !(f.body == *body && f.point.dist(*pt) < 1e-9));
+        let clears = clearing.get(k).copied().unwrap_or_default();
+        a.faces.retain(|f| !(f.body == *body && f.point.dist(*pt) < 1e-9 && clears.takes(f)));
         if let Some(l) = &look {
             if a.faces.len() >= 100_000 {
                 return Err(bad(cmd, "too many face appearances"));
             }
             let name = st_names.iter().find(|(b, p, _)| b == body && p.dist(*pt) < 1e-12).and_then(|(_, _, n)| n.clone());
-            a.faces.push(FaceLook { body: body.clone(), point: *pt, look: l.clone(), name, strict_name: false, certificate: None });
+            a.faces.push(FaceLook { body: body.clone(), point: *pt, look: l.clone(), name, strict_name: false, name_only: false, certificate: None });
         }
     }
     for c in &comps {
@@ -1793,37 +1890,56 @@ pub(super) fn appearance(s: &mut Session, p: &Value) -> Result<Value> {
             None => a.components.remove(c),
         };
     }
+    for id in &features {
+        match &look {
+            Some(l) => a.features.insert(*id, l.clone()),
+            None => a.features.remove(id),
+        };
+    }
     // Clearing a face: drop every entry on that face, not just at the same point.
     if look.is_none() && !faces.is_empty() {
         let st = s.model.state();
         let doc = s.doc_mut();
-        let picked: Vec<(String, Option<usize>, Option<String>)> = faces
+        let picked: Vec<(String, Option<usize>, Option<String>, appearance_features::Clears)> = faces
             .iter()
-            .map(|(b, pt)| {
+            .zip(clearing)
+            .map(|((b, pt), clears)| {
                 (
                     b.clone(),
                     st.body(b).and_then(|mb| solidcraft_doc::appearance::face_index_at(mb, *pt)),
                     st_names.iter().find(|(name, p, _)| name == b && p.dist(*pt) < 1e-12).and_then(|(_, _, name)| name.clone()),
+                    clears,
                 )
             })
             .collect();
         doc.appearances.faces.retain(|f| {
-            let idx = st.body(&f.body).and_then(|mb| solidcraft_doc::appearance::face_index_at(mb, f.point));
-            !picked.iter().any(|(b, i, name)| {
+            let mb = st.body(&f.body);
+            // A carried look is on a face by its name alone: one that waits for its face stays,
+            // however near its point is.
+            let idx = mb.filter(|_| !f.name_only).and_then(|mb| solidcraft_doc::appearance::face_index_at(mb, f.point));
+            let carried = f.name.as_deref().filter(|_| f.name_only).zip(mb);
+            !picked.iter().any(|(b, i, name, clears)| {
                 *b == f.body
+                    && clears.takes(f)
                     && (f
                         .name
                         .as_ref()
                         .zip(name.as_ref())
                         .is_some_and(|(a, b)| solidcraft_doc::naming::strip_piece(a) == solidcraft_doc::naming::strip_piece(b))
-                        || (!f.strict_name && i.is_some() && *i == idx))
+                        || (!f.strict_name && i.is_some() && *i == idx)
+                        || carried.zip(*i).is_some_and(|((name, mb), i)| solidcraft_doc::naming::face_has_name(mb, i, name)))
             })
         });
     }
     let faces = faces.iter().map(|(body, p)| FaceSpot { body: body.clone(), point: [p.x, p.y, p.z] }).collect();
     let appearance = look.as_ref().map(LookReply::from);
     let entry = entry.map(str::to_string);
-    appearance_reply(cmd, AppearanceAssignResult { bodies, faces, components: comps, appearance, entry, param_warnings: Vec::new() })
+    let features = appearance_features::reply(s, &features);
+    // What a cleared look leaves behind is no news.
+    if look.is_some() {
+        appearance_features::note_unseen(s, &features, &mut notes);
+    }
+    appearance_reply(cmd, AppearanceAssignResult { bodies, faces, components: comps, features, appearance, notes, entry, param_warnings: Vec::new() })
 }
 
 /// Shared look parser for assignment and atomic replacement.
@@ -2105,6 +2221,7 @@ fn appearance_list(s: &mut Session, p: &Value) -> Result<Value> {
         return Err(bad("appearance.list", "`active_only` must be a boolean"));
     }
     let active_only = bool_(p, "active_only").unwrap_or(false);
+    let asked = p.get("features").is_some_and(|v| !v.is_null()).then(|| appearance_features::targets(s, "appearance.list", p)).transpose()?;
     let st = s.model.state();
     let live_bodies: std::collections::BTreeSet<&str> = st.bodies.iter().map(|b| b.name.as_str()).collect();
     let live_components: std::collections::BTreeSet<u64> = s.doc.components.iter().map(|c| c.id).collect();
@@ -2143,6 +2260,7 @@ fn appearance_list(s: &mut Session, p: &Value) -> Result<Value> {
                         bodies: Vec::new(),
                         faces: Vec::new(),
                         components: Vec::new(),
+                        features: Vec::new(),
                         material_bodies: Vec::new(),
                         imported_bodies: Vec::new(),
                         imported_faces: Vec::new(),
@@ -2174,6 +2292,13 @@ fn appearance_list(s: &mut Session, p: &Value) -> Result<Value> {
             u.components.push(*c);
         }
     }
+    for (id, l) in a.features.iter().filter(|&(id, _)| !active_only || s.doc.feature_in_effect(*id)) {
+        if let Some(u) = used.slot(l, LookSourceReply::Assigned) {
+            u.features.push(*id);
+        }
+    }
+    let mut features = asked.unwrap_or_else(|| a.features.keys().copied().collect());
+    features.retain(|id| !active_only || s.doc.feature_in_effect(*id));
     for shown in s.doc.shown_unassigned_looks(&st) {
         use solidcraft_doc::appearance::LookSource;
         let source = match shown.source {
@@ -2202,6 +2327,10 @@ fn appearance_list(s: &mut Session, p: &Value) -> Result<Value> {
             .iter()
             .filter(|&(c, _)| include_component(*c))
             .map(|(c, l)| ComponentLookReply { component: *c, appearance: LookReply::from(l) })
+            .collect(),
+        features: appearance_features::reply(s, &features)
+            .into_iter()
+            .map(|on| FeatureLookReply { appearance: a.features.get(&on.feature).map(LookReply::from), on })
             .collect(),
         inactive_bodies,
         body: None,

@@ -78,12 +78,12 @@ fn schemas_and_the_key_check_agree() {
         keys.sort_unstable();
         keys
     };
-    assert_keys(input_schema_for::<StitchParams>(), &with(&["allow_open", "bodies", "body_features", "faces_one_way", "stays_surface", "tolerance"]));
+    assert_keys(input_schema_for::<StitchParams>(), &with(&["allow_open", "bodies", "body_features", "faces_one_way", "stays_surface", "tolerance", "transfer_appearance"]));
     assert_keys(
         input_schema_for::<PatchParams>(),
         &["body", "body_name", "body_names", "continuity", "crown", "edges", "name", "participants", "points", "profiles", "profiles_3d", "sketch"],
     );
-    assert_keys(input_schema_for::<UnstitchParams>(), &with(&["body", "edges", "faces"]));
+    assert_keys(input_schema_for::<UnstitchParams>(), &with(&["body", "edges", "faces", "transfer_appearance"]));
     assert_keys(input_schema_for::<ReverseNormalParams>(), &with(&["body", "faces"]));
     assert_keys(
         input_schema_for::<ThickenParams>(),
@@ -100,9 +100,13 @@ fn schemas_and_the_key_check_agree() {
             "targets",
             "thickness",
             "touching",
+            "transfer_appearance",
         ]),
     );
-    assert_keys(input_schema_for::<OffsetParams>(), &with(&["body", "chain", "corners", "distance", "faces", "stays_surface", "tolerance"]));
+    assert_keys(
+        input_schema_for::<OffsetParams>(),
+        &with(&["body", "chain", "corners", "distance", "faces", "stays_surface", "tolerance", "transfer_appearance"]),
+    );
     assert_keys(input_schema_for::<UntrimParams>(), &with(&["face", "holes", "in_place", "outer"]));
     assert_keys(input_schema_for::<FairParams>(), &with(&["body", "faces", "iterations", "keep_edges", "strength", "tolerance"]));
 }
@@ -211,9 +215,9 @@ fn strict_keeps_todays_errors() {
     );
 }
 
-/// #12627: keys of the wrong type that the handlers ignore today (an item of `faces` that isn't
-/// a point is skipped; a `chain`, `outer` or `strength` that isn't the right type is read as left
-/// out) are refused by the contracts: in Warn the call still works, with a warning.
+/// #12627: keys of the wrong type that the handlers ignore today (a `chain`, `outer` or `strength`
+/// that isn't the right type is read as left out) are refused by the contracts: in Warn the call
+/// still works, with a warning.
 #[test]
 fn the_contracts_refuse_what_the_handlers_ignore() {
     let fair = |extra: Value| {
@@ -224,13 +228,9 @@ fn the_contracts_refuse_what_the_handlers_ignore() {
         p
     };
     let cases: Vec<(fn(ParamCheck) -> Session, &str, Value, &str)> = vec![
-        (cube, "surface.unstitch", json!({"body": "Box", "faces": [[5, 5, 10], "top"]}), "faces"),
-        (cube, "surface.unstitch", json!({"body": "Box", "faces": 5}), "faces"),
-        (sheet, "surface.reverse_normal", json!({"body": "Sheet", "faces": "all"}), "faces"),
         (sheet, "surface.stitch", json!({"bodies": ["Sheet"], "tolerance": true}), "tolerance"),
         (sheet, "surface.thicken", json!({"bodies": ["Sheet"], "thickness": 1, "symmetric": "yes"}), "symmetric"),
         (sheet, "surface.thicken", json!({"bodies": ["Sheet"], "thickness": 1, "operation": 5}), "operation"),
-        (cube, "surface.offset", json!({"faces": [[5, 5, 10], "top"], "distance": 1}), "faces"),
         (cube, "surface.offset", json!({"faces": [[5, 5, 10]], "distance": 1, "body": 5}), "body"),
         (cube, "surface.offset", json!({"faces": [[5, 5, 10]], "distance": 1, "chain": "yes"}), "chain"),
         (cube, "surface.offset", json!({"faces": [[5, 5, 10]], "distance": 1, "tolerance": true}), "tolerance"),
@@ -741,6 +741,7 @@ fn solid_loft_contract_describes_sections_guides_and_operations() {
             "sections",
             "targets",
             "touching",
+            "transfer_appearance",
         ],
     );
     let schema = input_schema_for::<SolidLoftParams>();

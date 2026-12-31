@@ -10,11 +10,6 @@
 //! A frame of position or concentricity picked by a rim or the wall of a whole round hole or boss
 //! controls its axis (#35507), as it would on its size dimension; any other frame reads the same pick
 //! as the surface it shows. An edit that changes the characteristic reads the pick again.
-//!
-//! A pick, and whether what a record names is still there, is read on the design as the record's view
-//! draws it ([`ViewSessions`]), as a dimension's is. Whether a frame fits what it is on is judged by the
-//! model's rules ([`super::drawing_gdt_rules`]) and only said: `drawing.gdt.choices` before it is made,
-//! `drawing.check` after. No frame is refused for it.
 
 use std::sync::Arc;
 
@@ -23,21 +18,19 @@ use solidcraft_doc::drawing::Drawing;
 use solidcraft_doc::drawing::dimension::Status;
 use solidcraft_doc::drawing::gdt::{self, Attention, Controls, DatumFeature, FeatureFrame, check_letters, choices};
 use solidcraft_doc::ids;
-use solidcraft_geom::gdt::{Characteristic, DatumReference, Standard, Zone, ZoneShape};
+use solidcraft_geom::gdt::{Characteristic, DatumReference, Feature, Standard, Zone, ZoneShape};
 use solidcraft_kernel::api::Vec2;
 
 use super::CommandSpec;
-use super::annotation_rules::{Verdict, choice_lists};
 use super::drawing_dimension::{dimension_lines, status_words};
-use super::drawing_gdt_rules::{self, Pick};
 use super::drawing_view::check_drawn;
 use crate::drawing_scene::gdt::{Laid, datum_on_sheet, frame_on_sheet};
-use crate::drawing_view::{ViewOnSheet, ViewSessions, view_on_sheet};
+use crate::drawing_view::{ViewOnSheet, view_on_sheet};
 use crate::params::bad;
 use crate::schema::drawing_dimension::ArrowResult;
 use crate::schema::drawing_gdt::{
-    ChangeResult, ChoicesParams, ChoicesResult, ControlsParam, DatumAddParams, DatumEditParams, DatumParams, DatumRefParam, DatumResult,
-    FrameAddParams, FrameEditParams, FrameId, FrameParams, FrameResult, GdtLayoutResult, StandardParams, StandardResult, standard_word,
+    ChangeResult, ChoiceResult, ChoicesParams, ChoicesResult, ControlsParam, DatumAddParams, DatumEditParams, DatumParams, DatumRefParam,
+    DatumResult, FrameAddParams, FrameEditParams, FrameParams, FrameResult, GdtLayoutResult, PickKind, StandardParams, StandardResult, standard_word,
 };
 use crate::schema::{TypedContract, output_schema_for};
 use crate::{EngineError, Result, Session};
@@ -65,10 +58,10 @@ const CHOICES_CONTRACT: TypedContract<ChoicesParams> = TypedContract::new();
 pub static COMMANDS: &[CommandSpec] = &[
     CommandSpec::new(FRAME_ADD, "Add Feature Control Frame", crate::checked!("drawing.gdt.frame.add", frame_add))
         .icon("new").in_drawing().doc_only().contract(&FRAME_ADD_CONTRACT).output(output_schema_for::<FrameResult>)
-        .params("view: id or unambiguous saved Browser name, printed label text, or structural label (trimmed, case-sensitive; ids take priority); controls; at: [x, y] the frame's lower-left corner, paper mm from the view's centre; characteristic: straightness|flatness|roundness|cylindricity|line_profile|surface_profile|parallelism|perpendicularity|angularity|position|concentricity|symmetry|circular_runout|total_runout; tolerance_mm; diameter?: bool; material?: none|maximum|least; projected_height_mm?; datums?: [{letters, material?}] primary to tertiary, letters of the drawing's datum features; dry_run? → what drawing.gdt.frame.inspect answers for it, its layout on the sheet included. The drawing's standard (drawing.gdt.standard) and the pick decide what is allowed (drawing.gdt.choices): an edge or a face is a surface, a size dimension a feature of size; for position or concentricity, a rim (edge) or the wall (face) of a whole round hole or boss is its axis, a feature of size too, saved as controls {axis: {edge|face}}. One undo step."),
+        .params("view: id or unambiguous saved Browser name, printed label text, or structural label (trimmed, case-sensitive; ids take priority); controls; at: [x, y] the frame's lower-left corner, paper mm from the view's centre; characteristic: straightness|flatness|roundness|cylindricity|line_profile|surface_profile|parallelism|perpendicularity|angularity|position|concentricity|symmetry|circular_runout|total_runout; tolerance_mm; tolerance_text?: words or a mark right after the number, such as TBD (at most 24 capital letters, digits, spaces and . , - / ( ) *, starting with a letter, a bracket or *; the standard's checks don't read it); diameter?: bool; material?: none|maximum|least; projected_height_mm?; datums?: [{letters, material?}] primary to tertiary, letters of the drawing's datum features; dry_run? → what drawing.gdt.frame.inspect answers for it, its layout on the sheet included. The drawing's standard (drawing.gdt.standard) and the pick decide what is allowed (drawing.gdt.choices): an edge or a face is a surface, a size dimension a feature of size; for position or concentricity, a rim (edge) or the wall (face) of a whole round hole or boss is its axis, a feature of size too, saved as controls {axis: {edge|face}}. One undo step."),
     CommandSpec::new(FRAME_EDIT, "Edit Feature Control Frame", crate::checked!("drawing.gdt.frame.edit", frame_edit))
         .icon("edit").in_drawing().doc_only().contract(&FRAME_EDIT_CONTRACT).output(output_schema_for::<ChangeResult>)
-        .params("frame: id; set: {controls?, at?, characteristic?, tolerance_mm?, diameter?, material?, projected_height_mm? (0 removes it), datums?}; dry_run? → what changed, and its layout after the change (drawing.gdt.frame.inspect). The frame after the change keeps the add rules: a changed characteristic reads the pick again (a hole's axis for position or concentricity, else the surface it was picked by). One undo step if changed."),
+        .params("frame: id; set: {controls?, at?, characteristic?, tolerance_mm?, tolerance_text? (\"\" removes it), diameter?, material?, projected_height_mm? (0 removes it), datums?}; dry_run? → what changed, and its layout after the change (drawing.gdt.frame.inspect). The frame after the change keeps the add rules: a changed characteristic reads the pick again (a hole's axis for position or concentricity, else the surface it was picked by). One undo step if changed."),
     CommandSpec::new(FRAME_INSPECT, "Inspect Feature Control Frame", crate::checked!("drawing.gdt.frame.inspect", frame_inspect))
         .icon("inspect").in_drawing().noundo().doc_only().contract(&FRAME_CONTRACT).output(output_schema_for::<FrameResult>)
         .params("frame: id → the saved record, its text, its reference's status and why it needs attention (a datum letter no datum feature has, a grammar the standard or pick refuses, a lost reference), and where its sheet draws it now, layout: {text_box: [4 corners], its box in paper mm from the sheet's lower-left corner: start and end along its foot, then end and start along its top; leaders: [[[x, y], [x, y]]], from what it controls to its box (none on a dimension); arrows: [{tip, points: the unit direction}]}, or layout_why: why it isn't drawn. Read-only."),
@@ -92,19 +85,11 @@ pub static COMMANDS: &[CommandSpec] = &[
         .params("standard: iso|asme → the drawing's GD&T standard, saved with it, and needs_attention: frames it refuses (concentricity and symmetry are ISO only). Unset, a drawing on an ISO 216 A-size first sheet reads as ISO, any other as ASME; once it has a dimension, a frame or a datum it keeps the one it reads in when its paper changes. One undo step if changed."),
     CommandSpec::new(CHOICES, "GD&T Choices", crate::checked!("drawing.gdt.choices", choices_of))
         .icon("inspect").in_drawing().noundo().doc_only().contract(&CHOICES_CONTRACT).output(output_schema_for::<ChoicesResult>)
-        .params("pick: surface (an edge or a face) | diameter (a cylinder's or a circular edge's diameter dimension, which also takes runout, of the surface it measures) | size (any other size dimension), or view and controls as drawing.gdt.frame.add takes them, or frame: a placed frame, for what it controls; characteristic, datums?: [{letters}] the frame would name (default: whichever fits) → the drawing's standard, each characteristic with why_not when the pick or standard refuses it, the options (diameter, material, projected, datums) with why_not, needs_datum, the datum letters on the drawing and the next free one. With controls or frame, read in the view's own configuration and position, also shape (what is picked, on the exact model), and each choice that doesn't fit it has why_not with rule: shape_mismatch, self_datum, angle_mismatch, no_datum_axis or zone_shape, as annotation.choices and drawing.check name them, or unchecked where that can't be told (a frame with a rule against it is still accepted); unclear: {why, shapes} when the line picked could be more than one face, which is no mismatch; model_frames: the model's own frames on that feature, each with its own standard, and other_standard when the drawing's is another. Read-only: nothing is added, and undo has no new step."),
+        .params("pick: surface (an edge or a face) | diameter (a cylinder's or a circular edge's diameter dimension, which also takes runout, of the surface it measures) | size (any other size dimension); characteristic → the drawing's standard, each characteristic with why_not when the pick or standard refuses it, the options (diameter, material, projected, datums) with why_not, needs_datum, the datum letters on the drawing and the next free one. Read-only."),
 ];
 
 fn json(value: impl serde::Serialize) -> Result<Value> {
     serde_json::to_value(value).map_err(EngineError::from)
-}
-
-/// The design a pick on view `view` of `record` is read on: `s`, or the copy in the view's own
-/// configuration, whose faces and edges are the ones the view shows. Another position or an exploded
-/// view moves parts and changes none of them, so a pick there is read where the design has the part.
-fn picked_on<'a>(s: &'a Session, sessions: &'a mut ViewSessions<'_>, record: &Drawing, view: u64) -> &'a Session {
-    let evaluates = record.resolve_view(view).is_ok_and(|view| sessions.choice(&view).evaluates());
-    if evaluates { sessions.of_view(record, view) } else { s }
 }
 
 /// `controls` as the record saves it, read on view `view` for a frame of `characteristic` (none for a
@@ -118,14 +103,12 @@ fn read_controls(
     characteristic: Option<Characteristic>,
     cmd: &str,
 ) -> Result<Controls> {
-    let mut sessions = ViewSessions::new(s);
-    let on = picked_on(s, &mut sessions, record, view);
     let controls = match controls {
         ControlsParam::Edge(edge) => {
-            Controls::Edge { edge: on.doc.edge_reference(&on.model, &edge.pick, &edge.path).map_err(|e| bad(cmd, e.to_string()))?, along: None }
+            Controls::Edge { edge: s.doc.edge_reference(&s.model, &edge.pick, &edge.path).map_err(|e| bad(cmd, e.to_string()))?, along: None }
         }
         ControlsParam::Face { face, end } => {
-            Controls::Face { face: on.doc.face_reference(&on.model, &face.pick, &face.path).map_err(|e| bad(cmd, e.to_string()))?, end: *end }
+            Controls::Face { face: s.doc.face_reference(&s.model, &face.pick, &face.path).map_err(|e| bad(cmd, e.to_string()))?, end: *end }
         }
         ControlsParam::Dimension(id) => {
             let dimension = record.dimension(id.0).ok_or_else(|| bad(cmd, format!("the drawing has no dimension {}", ids::encode(id.0))))?;
@@ -139,13 +122,13 @@ fn read_controls(
         }
     };
     let controls = match characteristic {
-        Some(c) => for_characteristic(on, controls, c),
+        Some(c) => for_characteristic(s, controls, c),
         None => controls,
     };
     if let Some(reference) = controls.reference() {
         check_drawn(s, record, view, [reference], cmd)?;
     }
-    let (status, _) = on.doc.resolve_controls(&on.model, record, &controls);
+    let (status, _) = s.doc.resolve_controls(&s.model, record, &controls);
     if !matches!(status, Status::Ok) {
         let (word, why, _) = status_words(status);
         return Err(bad(cmd, why.unwrap_or_else(|| format!("the reference is {word}"))));
@@ -178,11 +161,7 @@ fn check_frame(s: &Session, record: &Drawing, frame: &FeatureFrame, cmd: &str) -
     let as_axis = FeatureFrame { controls: frame.controls.axis(), ..frame.clone() };
     if surface
         && record.check_frame(&as_axis).is_ok()
-        && let Some(Err(status)) = frame.controls.reference().map(|r| {
-            let mut sessions = ViewSessions::new(s);
-            let on = sessions.of_view(record, frame.view);
-            on.doc.whole_round(&on.model, r)
-        })
+        && let Some(Err(status)) = frame.controls.reference().map(|r| s.doc.whole_round(&s.model, r))
     {
         let (word, reason, _) = status_words(status);
         why = format!("{why}: {}", reason.unwrap_or_else(|| format!("the pick is {word}")));
@@ -203,6 +182,13 @@ fn datums(record: &Drawing, given: &[DatumRefParam], cmd: &str) -> Result<Vec<Da
         .collect()
 }
 
+/// The text given to stand beside a tolerance, without spaces around it, or why it can't.
+fn beside_tolerance(text: &str, cmd: &str) -> Result<String> {
+    let text = text.trim();
+    solidcraft_geom::gdt::check_tolerance_text(text).map_err(|e| bad(cmd, e.0))?;
+    Ok(text.to_owned())
+}
+
 fn frame_add(s: &mut Session, p: &Value) -> Result<Value> {
     let request: FrameAddParams = crate::schema::read(FRAME_ADD, p)?;
     let record = s.drawing(FRAME_ADD)?.clone();
@@ -215,9 +201,10 @@ fn frame_add(s: &mut Session, p: &Value) -> Result<Value> {
         material: request.material.and_then(|m| m.modifier()),
         projected_height_mm: request.projected_height_mm,
     };
+    let tolerance_text = beside_tolerance(request.tolerance_text.as_deref().unwrap_or_default(), FRAME_ADD)?;
     let datums = datums(&record, &request.datums, FRAME_ADD)?;
     let id = record.allocate_id(&mut s.ids).map_err(|e| bad(FRAME_ADD, e.to_string()))?;
-    let frame = FeatureFrame { id, view, controls, at: request.at, characteristic: request.characteristic.0, zone, datums };
+    let frame = FeatureFrame { id, view, controls, at: request.at, characteristic: request.characteristic.0, zone, tolerance_text, datums };
     check_frame(s, &record, &frame, FRAME_ADD)?;
     let mut probe = (*record).clone();
     probe.feature_frames.add([Arc::new(frame.clone())]);
@@ -249,7 +236,7 @@ fn frame_edit(s: &mut Session, p: &Value) -> Result<Value> {
     } else if characteristic != old.characteristic {
         // Only a new characteristic reads the saved pick again: giving the one it has (as the
         // panel does on a move) never changes what an older frame controls; a new pick does.
-        new.controls = for_characteristic(ViewSessions::new(s).of_view(&record, old.view), old.controls.clone(), characteristic);
+        new.controls = for_characteristic(s, old.controls.clone(), characteristic);
     }
     if let Some(at) = set.at {
         new.at = at;
@@ -259,6 +246,9 @@ fn frame_edit(s: &mut Session, p: &Value) -> Result<Value> {
     }
     if let Some(value) = set.tolerance_mm {
         new.zone.value_mm = value;
+    }
+    if let Some(text) = &set.tolerance_text {
+        new.tolerance_text = beside_tolerance(text, FRAME_EDIT)?;
     }
     if let Some(diameter) = set.diameter {
         new.zone.shape = if diameter { ZoneShape::Diameter } else { ZoneShape::Width };
@@ -277,6 +267,7 @@ fn frame_edit(s: &mut Session, p: &Value) -> Result<Value> {
         ("at", new.at != old.at),
         ("characteristic", new.characteristic != old.characteristic),
         ("zone", new.zone != old.zone),
+        ("tolerance_text", new.tolerance_text != old.tolerance_text),
         ("datums", new.datums != old.datums),
     ] {
         if differs {
@@ -342,8 +333,8 @@ fn frame_inspect(s: &mut Session, p: &Value) -> Result<Value> {
 /// Why each GD&T record of `d` needs attention, in a sentence, by its id: its reference's status
 /// first, then [`Drawing::gdt_findings`].
 pub fn attention(s: &Session, d: &Drawing) -> Vec<(u64, String)> {
-    let (mut out, mut sessions) = (Vec::new(), ViewSessions::new(s));
-    let mut reference = |view: u64, controls: &Controls| match status_on(&mut sessions, d, view, controls) {
+    let mut out = Vec::new();
+    let reference = |controls: &Controls| match s.doc.resolve_controls(&s.model, d, controls).0 {
         Status::Ok | Status::Overridden => None,
         status => {
             let (word, why, _) = status_words(status);
@@ -351,10 +342,10 @@ pub fn attention(s: &Session, d: &Drawing) -> Vec<(u64, String)> {
         }
     };
     for f in &d.feature_frames {
-        out.extend(reference(f.view, &f.controls).map(|why| (f.id, why)));
+        out.extend(reference(&f.controls).map(|why| (f.id, why)));
     }
     for datum in &d.datum_features {
-        out.extend(reference(datum.view, &datum.controls).map(|why| (datum.id, why)));
+        out.extend(reference(&datum.controls).map(|why| (datum.id, why)));
     }
     for finding in d.gdt_findings() {
         out.push(match finding {
@@ -364,12 +355,6 @@ pub fn attention(s: &Session, d: &Drawing) -> Vec<(u64, String)> {
         });
     }
     out
-}
-
-/// Where what a record on view `view` of `d` controls stands, on the design as that view draws it.
-fn status_on(sessions: &mut ViewSessions, d: &Drawing, view: u64, controls: &Controls) -> Status {
-    let on = sessions.of_view(d, view);
-    on.doc.resolve_controls(&on.model, d, controls).0
 }
 
 /// Where frame `frame` of `d` sits on its sheet now, as the sheet draws it ([`frame_on_sheet`]), or
@@ -420,7 +405,7 @@ fn layout_result(laid: &Laid, on: &ViewOnSheet) -> GdtLayoutResult {
 fn frame_reply(s: &Session, d: &Drawing, id: u64) -> Result<FrameResult> {
     let frame = d.feature_frame(id).ok_or_else(|| bad(FRAME_INSPECT, format!("no feature control frame {}", ids::encode(id))))?;
     let standard = d.gdt_standard_in_use();
-    let (status, ..) = status_words(status_on(&mut ViewSessions::new(s), d, frame.view, &frame.controls));
+    let (status, ..) = status_words(s.doc.resolve_controls(&s.model, d, &frame.controls).0);
     let (layout, layout_why) = frame_layout(s, d, frame);
     Ok(FrameResult {
         frame: ids::encode(id),
@@ -539,7 +524,7 @@ fn datum_inspect(s: &mut Session, p: &Value) -> Result<Value> {
 
 fn datum_reply(s: &Session, d: &Drawing, id: u64) -> Result<DatumResult> {
     let datum = d.datum_feature(id).ok_or_else(|| bad(DATUM_INSPECT, format!("no datum feature {}", ids::encode(id))))?;
-    let (status, ..) = status_words(status_on(&mut ViewSessions::new(s), d, datum.view, &datum.controls));
+    let (status, ..) = status_words(s.doc.resolve_controls(&s.model, d, &datum.controls).0);
     let (layout, layout_why) = datum_layout(s, d, datum);
     Ok(DatumResult {
         datum: ids::encode(id),
@@ -575,59 +560,31 @@ fn standard(s: &mut Session, p: &Value) -> Result<Value> {
     json(StandardResult { standard: standard_word(wanted).into(), changed, needs_attention })
 }
 
-/// `characteristic`'s word, as the record saves it.
-pub(super) fn characteristic_word(characteristic: Characteristic) -> String {
-    serde_json::to_value(characteristic).ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default()
-}
-
 fn choices_of(s: &mut Session, p: &Value) -> Result<Value> {
     let request: ChoicesParams = crate::schema::read(CHOICES, p)?;
     let d = s.drawing(CHOICES)?;
     let standard: Standard = d.gdt_standard_in_use();
-    let characteristic = request.characteristic.0;
-    let pick = picked(s, d, &request)?;
-    let found = match (&pick, request.pick) {
-        (Some(pick), _) => pick.grammar(standard, characteristic),
-        (None, Some(kind)) => choices(standard, kind.feature(), characteristic),
-        (None, None) => return Err(bad(CHOICES, "give `pick` (surface, diameter or size), or `view` and `controls`, or `frame`")),
+    let feature = match request.pick {
+        PickKind::Surface => Feature::Surface,
+        PickKind::Size => Feature::DerivedFeatureOfSize,
+        PickKind::Diameter => Feature::DiameterOfSize,
     };
-    let needs_datum = found.needs_datum;
-    let fits = |c: Characteristic, zone: ZoneShape| pick.as_ref().map_or_else(Verdict::default, |pick| pick.fits(standard, c, zone));
-    let (characteristics, options) = choice_lists(found, characteristic, fits);
+    let found = choices(standard, feature, request.characteristic.0);
+    let name = |c: Characteristic| serde_json::to_value(c).ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default();
+    let option = |name: &str, why: Option<String>| ChoiceResult { name: name.into(), why_not: why };
     json(ChoicesResult {
         standard: standard_word(standard).into(),
-        shape: pick.as_ref().map(|pick| pick.element(characteristic).word()),
-        unclear: pick.as_ref().and_then(Pick::unclear),
-        characteristics,
-        options,
-        needs_datum,
+        characteristics: found.characteristics.into_iter().map(|(c, why)| ChoiceResult { name: name(c), why_not: why }).collect(),
+        options: vec![
+            option("diameter", found.diameter),
+            option("material", found.material),
+            option("projected", found.projected),
+            option("datums", found.datums),
+        ],
+        needs_datum: found.needs_datum,
         letters: d.datum_features.iter().map(|datum| datum.letters.clone()).collect(),
         next_letter: d.next_datum_letter(),
-        model_frames: pick.map(Pick::into_model_frames).unwrap_or_default(),
     })
-}
-
-/// What `request` picks, on the design as its view draws it; `None` when it asks about a kind of pick
-/// only.
-fn picked(s: &Session, d: &Drawing, request: &ChoicesParams) -> Result<Option<Pick>> {
-    let (view, controls) = match (&request.view, &request.controls, request.frame) {
-        (Some(view), Some(controls), None) => {
-            let view = view.resolve(s, CHOICES)?;
-            d.view(view).ok_or_else(|| bad(CHOICES, format!("the drawing has no view {}", ids::encode(view))))?;
-            (view, read_controls(s, d, view, controls, None, CHOICES)?)
-        }
-        (None, None, Some(FrameId(id))) => {
-            let frame = d.feature_frame(id).ok_or_else(|| bad(CHOICES, format!("no feature control frame {}", ids::encode(id))))?;
-            (frame.view, frame.controls.clone())
-        }
-        (None, None, None) if request.datums.is_empty() => return Ok(None),
-        _ => return Err(bad(CHOICES, "give `view` and `controls` together, or `frame` in place of both, and `datums` with either")),
-    };
-    if request.pick.is_some_and(|pick| pick.feature() != d.controlled_feature(&controls.surface())) {
-        return Err(bad(CHOICES, "`pick` isn't what is picked: leave it out"));
-    }
-    let letters: Vec<String> = datums(d, &request.datums, CHOICES)?.into_iter().map(|datum| datum.identifier).collect();
-    drawing_gdt_rules::pick(s, d, view, &controls, &letters).map(Some).map_err(|why| bad(CHOICES, why))
 }
 
 #[cfg(test)]
