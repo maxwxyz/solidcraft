@@ -1,0 +1,17 @@
+# Auftrag 36553
+
+Neuer Auftrag der Projektzentrale: Issue 36553 vollständig lösen, allgemeine Toleranz am Teil und Auskunft, welche Vorgabe für eine Fläche oder ein Maß gilt. 44856 bleibt, wie es ist.
+
+Issue mit allen Kommentaren und dem Entwurf: origin claude/auftrag-36553, Datei auftrag/36553.md. Dazu auf origin claude/auftrag-konzepte-pmi: auftrag/34866.md (Block auf dem Blatt), 36550.md, 36551.md, 36552-flaechengruppen.md. PR-Entwurf 45841, Zweig claude/pmi-general-tolerance, Claim 9c0d96c49d4ba6dbf8c3c9d3c7eaaca99b51df3b. Er baut auf 39068 auf (d80e6f8311, bringt annotation.query, von den Maintainern freigegeben). In 39068 nichts ändern. Auf deinem Sitzungszweig committen, nichts auf den PR-Zweig pushen, main nicht mergen.
+
+Umfang: der Entwurf vom 24.12. ist die Vorlage, aber für den Abschluss des Issues gehört die allgemeine Flächentoleranz (Profil zu A, B, C mit Ausnahmen) mit hinein.
+1. Datensatz annotations.general je Komponente, Befehle annotation.general.set, .clear, .inspect mit dry_run und Ein- und Ausgabeschema, eine Datei in crates/doc/src/format/pending/.
+2. Ein Auflöser, der bei Abfrage aus Nennmaß, Bereich, Art und eigener Angabe den geltenden Wert, Quelle, Grund und Konflikte liefert. Benutzt von annotation.check, annotation.list, annotation.query (include_general) und dem Schriftfeld der Zeichnung. Eigene Angaben gehen immer vor, theoretisch genaue und Hilfsmaße bekommen nie eine allgemeine. Nur ein eigenes Flächenprofil ersetzt das allgemeine, andere eigene Toleranzen stehen daneben.
+3. Sizes, distances und angles getrennt wählbar. Laut Kommentar vom 25.12. schließen ISO 2768:2026 und ISO 22081:2021 Abstände aus. Keine Tabellen aus Normen mitliefern, Werte werden eingegeben oder aus einer Datei geladen. Alte Texte wie „ISO 2768-mK“ bleiben Text.
+4. Fenster in Annotate und die Quelle am gewählten Maß oder an der gewählten Fläche.
+5. Zeichnung: die allgemeine Toleranz des Teils gilt vor der des Zeichenprofils, sobald das Teil eine hat (unsere Antwort auf die offene Frage, unter Rationale begründen, ohne sie sieht jede Zeichnung aus wie bisher, Changes a default: no). STEP: was nicht geschrieben wird, nennt der Export ausdrücklich.
+Nur was ohne Normtext sicher ist, als Regel bauen, den Rest als ungeprüft melden. Unser offener PR 39563 ergänzt annotation.list um kleinsten und größten Wert, 44979 die Formbegrenzung am Maß, 44967 weitere Prüfungen: nichts daraus übernehmen, die Berührung klein halten, Überschneidungen im Bericht nennen.
+
+Wichtig: „PMI“, nicht „GD&T“, ⌀ statt Ø. Alle Abnahmepunkte des Issues als Tests. Vor dem Ende: jeden Punkt abhaken, Clippy --all-targets der geänderten Crates, betroffene Tests, cargo xtask layers, app-geometry, mesh-decisions und lists, wasm32-Prüfung, voller Testbau der geänderten Crates einmal. Autor und Committer nur die noreply-Adresse, keine Zeile Claude-Session. Bericht und englischer PR-Text in pr-text/36553.md (Fixes #36553 und Builds on #39068 je in eigener Zeile, nur nennen, was lief, kein KI-Modell, keine anderen Programme), Bilder vorher (Release 0.79.0) und nachher in pr-text/36553-bilder/. Fehler auf main als pr-text/issue-*.md. Früh einen ersten Stand auf den Sitzungszweig. Sparsam mit Tokens: gezielt lesen, Ausgaben kürzen, nichts doppelt bauen, Untersitzungen mit günstigstem passendem Modell. An Tests nicht sparen.
+
+Nachtrag: Seit main 61f7bf0e9a gibt es solidcraft_engine_app in crates/ui-egui nur noch in Tests, im Programmcode solidcraft_engine::find_command nehmen.
