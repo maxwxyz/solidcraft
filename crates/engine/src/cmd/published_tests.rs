@@ -27,9 +27,7 @@ fn refused(s: &mut Session, id: &str, p: Value, says: &[&str]) {
 }
 
 fn session() -> Session {
-    let mut s = Session::default();
-    s.param_check = ParamCheck::Strict;
-    s
+    Session { param_check: ParamCheck::Strict, ..Session::default() }
 }
 
 fn component(s: &mut Session, name: &str, parent: &Value) -> (Value, Value) {
