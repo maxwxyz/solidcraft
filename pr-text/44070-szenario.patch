@@ -1,0 +1,77 @@
+From cf3991a7f7ece0e6f3f6ec7d2ac962e8a6a13b50 Mon Sep 17 00:00:00 2001
+From: Max Wilfinger <6246609+maxwxyz@users.noreply.github.com>
+Date: Thu, 31 Dec 2026 18:13:40 +0000
+Subject: [PATCH] Windows: a tool window opens at its first row, not where the
+ last one was scrolled
+
+The body's scroll position was kept from one window to the next. A chamfer window scrolled down by a refused pick left
+the next Edit Chamfer scrolled too, with Edges, Edges From and Unlink out of sight.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ crates/ui-egui/src/dialogs.rs           |  6 ++---
+ crates/ui-egui/src/dialogs_all_tests.rs | 31 +++++++++++++++++++++++++
+ 2 files changed, 33 insertions(+), 4 deletions(-)
+
+diff --git a/crates/ui-egui/src/dialogs.rs b/crates/ui-egui/src/dialogs.rs
+index 6e14fd7cf0..5daa3c15a7 100644
+--- a/crates/ui-egui/src/dialogs.rs
++++ b/crates/ui-egui/src/dialogs.rs
+@@ -9835,10 +9835,8 @@ pub fn show(app: &mut SolveApp, ctx: &egui::Context) {
+     // room it was given, so History does not shorten it.
+     let held_by_bar = by_bar.is_some() && moved == egui::Vec2::ZERO;
+     let panel = panel.height_bottom((!weld && !held_by_bar).then(|| crate::shell::bottom_readout_under(app, drag_bounds, column).bottom()));
+-    let reset_scroll = d.reset_scroll;
+-    let panel = panel.reset_scroll(
+-        reset_scroll && matches!(d.kind, Kind::Appearance(_) | Kind::Motion(crate::dialogs_motion::Mo::Configurations { .. }) | Kind::ShaftSpline(_)),
+-    );
++    // A window opens at its first row, not where the one before it was scrolled to.
++    let panel = panel.reset_scroll(d.reset_scroll);
+     // A Press Pull's extrude shows the Press Pull command, not Extrude (#11705).
+     let spec = if press_pull_extrude(&d) {
+         solidcraft_engine_app::find_command("solid.press_pull")
+diff --git a/crates/ui-egui/src/dialogs_all_tests.rs b/crates/ui-egui/src/dialogs_all_tests.rs
+index 339bab8c26..23aabf3a1b 100644
+--- a/crates/ui-egui/src/dialogs_all_tests.rs
++++ b/crates/ui-egui/src/dialogs_all_tests.rs
+@@ -9090,6 +9090,37 @@ fn an_open_window_follows_its_named_selection() {
+     assert_eq!((link_of(&h), first_row(&h)), (None, vec![TOP_FRONT]));
+ }
+ 
++/// A window opens at its first row, however far the one before it was scrolled: a refused pick brings
++/// the last row into view, and the edges and Unlink of the chamfer opened next were out of sight.
++#[test]
++fn a_window_opens_at_its_first_row_after_one_that_was_scrolled() {
++    let mut h = window_with_selection(on_block("edge", &[TOP_FRONT]), "solid.chamfer");
++    h.step(&json!({"call": "ui.resize", "params": {"width": 1280, "height": 720}})).unwrap();
++    h.app.dialog.as_mut().unwrap().link_picks(&h.app.session, "Set");
++    h.frames(4);
++    let first_row = || crate::scenario::rect_of("dialog:row:Edges").unwrap().top();
++    let top = first_row();
++    let at = crate::scenario::rect_of("dialog:row:Distance").unwrap().center();
++    h.step(&json!({"move": [at.x, at.y]})).unwrap();
++    h.app.synthetic.push(egui::Event::MouseWheel {
++        source: egui::MouseWheelSource::Unknown,
++        unit: egui::MouseWheelUnit::Point,
++        delta: egui::vec2(0.0, -400.0),
++        phase: egui::TouchPhase::Move,
++        modifiers: egui::Modifiers::NONE,
++    });
++    h.frames(30);
++    assert!(first_row() < top - 20.0, "scrolled: {} from {top}", first_row());
++    h.app.dialog = None;
++    h.frames(3);
++
++    h.app.run("solid.chamfer", json!({"edges": {"selection": "Set"}, "distance": 2})).unwrap();
++    h.step(&json!({"call": "ui.editFeature", "params": {"feature": "Chamfer1"}})).unwrap();
++    h.frames(3);
++    assert_eq!(first_row(), top);
++    assert!(crate::scenario::handle_at("dialog:unlink_picks").is_some(), "Unlink is in sight");
++}
++
+ /// A window whose named selection has no face in the model says that, not to select faces, which
+ /// its row refuses.
+ #[test]
+-- 
+2.43.0
+
