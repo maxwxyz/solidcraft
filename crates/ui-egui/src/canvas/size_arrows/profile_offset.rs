@@ -104,9 +104,10 @@ pub(in crate::canvas) fn show(
         if matches!(&d.kind, Kind::Extrude { profile_offset, .. } if *profile_offset != before) {
             crate::dialog_pulled_parameter::pulled(doc, d, &before);
         }
+        // A pull can change the offset before the new tip fails to project. Esc must still undo it.
+        let held = pulling(&ctx, d, id);
         if let Some((from, tip)) = drawn {
             grip = Some(arrow_grab(from, tip, scale));
-            let held = pulling(&ctx, d, id);
             if held || old.is_some() {
                 active = Some(Pull { wall, tip, held });
             }
