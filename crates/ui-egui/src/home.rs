@@ -1717,7 +1717,7 @@ fn recent_entry<'a>(app: &'a SolveApp, index: usize, path: &'a str) -> start_pag
     };
     let mut menu = Vec::new();
     if solidcraft_engine::io::is_design_path(path) {
-        menu.push((crate::ui_kit::Item::action("view", tr!(app, "home.open_for_viewing"), "view"), FileAction::ViewRecent(index)));
+        menu.push((crate::ui_kit::Item::action("view", tr!(app, "home.open_for_viewing"), "eye"), FileAction::ViewRecent(index)));
     }
     menu.push((crate::ui_kit::Item::action("forget", app.tr_label("Remove from list"), "delete"), FileAction::ForgetRecent(index)));
     if !cfg!(target_arch = "wasm32") {
@@ -4010,6 +4010,8 @@ mod tests {
     fn a_recent_designs_menu_opens_it_for_viewing() {
         let mut h = crate::scenario::Harness::new();
         h.app.run("solid.box", serde_json::json!({"length":10,"width":12,"height":14,"name":"Block"})).unwrap();
+        // A model saved while its checks run is not taken as it is.
+        h.settle();
         let path = h.dir.join("recent.sc").to_string_lossy().into_owned();
         h.app.run("file.save_as", serde_json::json!({"path": path})).unwrap();
         h.app.run("timeline.edit", serde_json::json!({"feature": "Block", "set": {"length": 20}})).unwrap();

@@ -52,7 +52,7 @@ pub(super) static COMMANDS: &[CommandSpec] = &[
              document.geometry. For a design opened with doc.open's for_viewing; whatever needs a body's exact geometry also loads it by itself",
         ),
     CommandSpec::new(RELEASE, "Back to Viewing", crate::checked!("document.release_geometry", release))
-        .icon("view")
+        .icon("eye")
         .noundo()
         .contract(&RELEASE_CONTRACT)
         .output(output_schema_for::<ReleaseGeometryResult>)

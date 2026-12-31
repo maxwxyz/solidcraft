@@ -7624,11 +7624,13 @@ mod workspace_menu_tests {
         let loaded = |h: &mut crate::scenario::Harness| h.app.session.execute("document.geometry", &json!({})).unwrap()["shapes_loaded"].clone();
         let mut h = crate::scenario::Harness::new();
         let mut parts = Vec::new();
-        for name in ["Base", "Cover"] {
+        for name in ["Base", "Cover", "Lid"] {
             parts.push(h.app.run("component.create", json!({"name": name})).unwrap()["component"].as_u64().unwrap());
             h.app.run("solid.box", json!({"length": 10, "width": 10, "height": 10, "name": name})).unwrap();
             h.app.run("component.activate", json!({"component": 0})).unwrap();
         }
+        // A model saved while its checks run is not taken as it is.
+        h.settle();
         let path = h.dir.join("viewed.sc").to_string_lossy().into_owned();
         h.app.run("file.save_as", json!({"path": path})).unwrap();
         for id in [0, parts[0]] {
@@ -7646,6 +7648,7 @@ mod workspace_menu_tests {
         h.app.run("timeline.edit", json!({"feature": "Cover", "set": {"length": 25}})).unwrap();
         h.app.run("select.set", json!({"items": [Sel::Body { name: h.app.session.model.state().bodies[0].name.clone() }]})).unwrap();
         h.settle();
+        assert_eq!(loaded(&mut h), json!(2), "the lid is neither changed nor read");
         let (camera, selection, document) = (h.app.cam, h.app.session.selection.clone(), h.app.session.doc.clone());
         pick(&mut h, 0, "document.release_geometry");
         assert_eq!(loaded(&mut h), json!(0));
@@ -7660,6 +7663,6 @@ mod workspace_menu_tests {
         pick(&mut h, 0, "document.release_geometry");
         assert_eq!(h.app.session.section, section);
         pick(&mut h, 0, "document.load_geometry");
-        assert_eq!(loaded(&mut h), json!(2));
+        assert_eq!(loaded(&mut h), json!(3));
     }
 }
