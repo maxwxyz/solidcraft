@@ -120,6 +120,8 @@ pub(crate) fn set(app: &mut SolveApp, params: &Value) {
     let command = if show { "view.pmi.add" } else { "view.pmi.remove" };
     match app.run(command, json!({"views": [view], "items": params["items"]})) {
         Err(why) => app.set_status(why, true),
+        // It runs once the design is rebuilt, and the status line says so.
+        Ok(reply) if reply["waiting_for_rebuild"] == true => {}
         Ok(_) => {
             let said = match (show, first) {
                 (true, true) => tr!("ui.view_pmi_first", view = view),
@@ -159,6 +161,10 @@ pub(crate) fn view_rows(app: &mut SolveApp, rows: &mut crate::ui_kit::browser::R
         let picked = app.tree.picked_view_pmi.as_ref().is_some_and(|(v, i)| v == view && *i == item);
         let hit = item_row(app, rows, &format!("view_pmi:{view}"), &item, picked, depth);
         if hit.clicked {
+            // Whatever else was selected lets go, so Delete takes this and only this.
+            crate::browser::let_go_of_all(app);
+            crate::browser::let_go_of_welds(app);
+            crate::model_notes::select(app, None);
             app.tree.picked_view_pmi = Some((view.to_string(), item.clone()));
         }
         if let Some(at) = hit.menu {

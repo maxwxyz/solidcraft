@@ -583,6 +583,15 @@ pub(crate) fn let_go_of_picks(app: &mut SolveApp) {
     t.picked_links.clear();
 }
 
+/// Lets go of the selection and of everything picked in the Browser and the History bar.
+pub(crate) fn let_go_of_all(app: &mut SolveApp) {
+    let_go_of_picks(app);
+    app.tree.picked_components.clear();
+    app.tree.picked_timeline_groups.clear();
+    app.tree.timeline_anchor = None;
+    let _ = app.run("select.clear", json!({}));
+}
+
 /// Puts back the picks parked with the design now shown; picks parked with another session (the
 /// slot's design was replaced meanwhile) are dropped.
 pub(crate) fn restore_picks(app: &mut SolveApp, picks: BrowserPicks) {
@@ -4200,9 +4209,13 @@ pub fn save_view(app: &mut SolveApp, name: Option<&str>) -> Option<String> {
     let r = app.run("view.save", params).ok()?;
     app.tree.collapsed.remove("namedviews");
     app.tree.expanded.insert("namedviews".into());
-    // What shows now is this view.
-    app.session.shown_view = r.get("view").and_then(Value::as_str).map(str::to_string);
-    app.session.shown_view.clone()
+    let view = r.get("view").and_then(Value::as_str)?.to_string();
+    // What shows now is this view. One that keeps its camera only shows no PMI of its own: the view
+    // restored last stays the one new PMI joins.
+    if app.session.doc.named_views.iter().any(|v| v.name == view && v.pmi.is_some()) {
+        app.session.shown_view = Some(view.clone());
+    }
+    Some(view)
 }
 
 /// The menu of a named view.
@@ -4603,13 +4616,7 @@ pub(crate) fn weld_item_row(
 /// does: whatever else was selected or picked in the Browser lets go, as for a joint's row
 /// ([`crate::dialogs_assembly::pick_joint`]), so the weld is what Delete takes.
 pub(crate) fn select_weld(app: &mut SolveApp, id: u64) {
-    app.tree.picked_timeline_groups.clear();
-    app.tree.timeline_anchor = None;
-    app.tree.picked_joints.clear();
-    app.tree.picked_links.clear();
-    app.tree.picked_canvases.clear();
-    app.tree.picked_components.clear();
-    let _ = app.run("select.clear", json!({}));
+    let_go_of_all(app);
     app.tree.selected_weld = Some(id);
     app.tree.selected_weld_in = app.session.uid;
     app.tree.picked_welds = vec![id];
