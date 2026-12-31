@@ -3179,6 +3179,9 @@ struct AppearanceCache {
 struct FaceAppearanceHashes {
     by_body: std::collections::HashMap<String, u64>,
     features: Option<u64>,
+    /// Every identification colour set on purpose and where components lie, which decide together
+    /// whether a body keeps its own look beside marked ones.
+    marks: u64,
 }
 
 fn face_appearance_hashes(doc: &solidcraft_engine::doc::Document) -> FaceAppearanceHashes {
@@ -3195,6 +3198,13 @@ fn face_appearance_hashes(doc: &solidcraft_engine::doc::Document) -> FaceAppeara
         doc.identification.features.hash(&mut h);
         out.features = Some(h.finish());
     }
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    let marks = &doc.identification;
+    (&marks.bodies, &marks.assemblies, &marks.root).hash(&mut h);
+    for c in &doc.components {
+        (c.id, c.parent, c.identification_color).hash(&mut h);
+    }
+    out.marks = h.finish();
     out
 }
 
@@ -3227,6 +3237,8 @@ fn hash_look(look: Option<&solidcraft_engine::doc::appearance::Look>, h: &mut im
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 struct Colouring {
     components: bool,
+    /// Only identification colours are drawn; everything unmarked keeps its own look.
+    marks_only: bool,
     kernel: bool,
 }
 
@@ -3235,7 +3247,7 @@ impl Colouring {
         // Render's hover pass shows the product finish even with Component Colors on in Design.
         let kernel = app.session.surface_types;
         let components = !kernel && app.session.colored_components.is_some() && !crate::render_workspace::active(app);
-        Colouring { components, kernel }
+        Colouring { components, marks_only: components && app.session.shows_marks_only(), kernel }
     }
 }
 
@@ -3271,6 +3283,9 @@ fn look_key(doc: &solidcraft_engine::doc::Document, b: &solidcraft_engine::doc::
     if colored.components {
         let tint = doc.identification_tint(b);
         tint.hash(&mut h);
+        if colored.marks_only {
+            (name, b.component, faces.marks).hash(&mut h);
+        }
         if !tint.uniform
             && let Some(features) = faces.features
         {
@@ -3352,27 +3367,24 @@ fn resolve_appearance(app: &SolveApp, doc: &solidcraft_engine::doc::Document, b:
         };
     }
     let opacity = doc.model_body_opacity(b);
-    if colored.components {
-        let [red, green, blue] = doc.identification_tint(b).color;
+    let identified = colored.components.then(|| solidcraft_engine::view::component_colors(&app.session, doc, b)).flatten();
+    if let Some(solidcraft_engine::view::ComponentColors { body: Some([red, green, blue]), faces }) = identified {
         return ResolvedAppearance {
             component: Some(Color32::from_rgb(red, green, blue)),
             body: None,
             opacity,
             display: app.display_opacity(&b.name),
-            face_looks: doc
-                .identification_faces(b)
-                .into_iter()
-                .map(|(f, color)| (f, solidcraft_engine::doc::appearance::Look::custom(color, opacity)))
-                .collect(),
+            face_looks: faces.into_iter().map(|(f, color)| (f, solidcraft_engine::doc::appearance::Look::custom(color, opacity))).collect(),
             pbr: None,
         };
     }
+    let marks = identified.map(|own| own.faces).unwrap_or_default();
     ResolvedAppearance {
         component: None,
         body: body_color(doc, b),
         opacity,
         display: app.display_opacity(&b.name),
-        face_looks: doc.face_colors(b).into_iter().collect(),
+        face_looks: solidcraft_engine::view::marked_face_looks(doc, b, &marks).into_iter().collect(),
         pbr: doc.model_body_look(b).and_then(|l| l.pbr),
     }
 }
@@ -12478,11 +12490,9 @@ fn highlight_opaque(app: &SolveApp, b: &solidcraft_engine::doc::ModelBody, activ
     let preview_doc = crate::dialogs_motion::preview_doc(app);
     let doc = preview_doc.as_deref().unwrap_or(&app.session.doc);
     // From the cache: a hover asks this every frame, and face appearances are slow to find (#39557).
-    // Identification colours use the body's opacity, even on a face with a transparent finish.
     let preview = preview_doc.as_ref().unwrap_or(&app.session.doc);
-    let faces_opaque = body_style(app, b.definition_name()) == 2
-        || Colouring::of(app).components
-        || cached_appearance(app, preview, b).face_looks.values().all(|l| l.opacity >= 0.999);
+    let faces_opaque =
+        body_style(app, b.definition_name()) == 2 || cached_appearance(app, preview, b).face_looks.values().all(|l| l.opacity >= 0.999);
     !body_faded(app, b, active_bodies)
         && !app.session.body_disabled(&b.name)
         && doc.model_body_opacity(b) * app.display_opacity(&b.name) >= 0.999
