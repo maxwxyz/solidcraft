@@ -17,3 +17,11 @@ Je ein Commit direkt auf dem PR-Kopf, `main` nicht gemergt, nichts auf die PR-Zw
 - Commit 1, Text-IDs: `83e703a2cfe4dd73704d4fbd5de093f81da60565`, dieselbe Änderung wie in 44051; die Übersetzungsdatei ist gleich ergänzt.
 - Commit 2, französischer Name: `325144e7c8a34d0842a62db43c87c4b491a8263a`. Der Eintrag fehlte dort auch. Das ist die Spitze.
 - Lief auf der Spitze: ui_kit_guard_tests, „pattern“ und „i18n“: 346 bestanden, 0 fehlgeschlagen. Szenarien `tool_mode_keeps_*`: 7 bestanden. `lists`, `fmt --check` und `i18n --check` sauber.
+
+## 44292
+
+- PR-Kopf `5bf913ac57f26f4fa4c3ff878c8db26b76883de0`
+- Commit: `a0e453b4219baadd838a3e6765cfba85a6927c2b`
+- IDs: `ui.hole_far_none` (neu, mit den heutigen Übersetzungen von „None“, weil keine vorhandene ID in allen Sprachen denselben Text hat), `ui.counterbore` und `ui.countersink` (vorhanden).
+- Die Liste wird nur über die Position gelesen, kein Test und kein Szenario nannte die alten Wörter.
+- Lief: ui_kit_guard_tests, „hole“ und „i18n“: 602 bestanden, 0 fehlgeschlagen, 2 im Bestand als ignoriert markiert. `lists` und `fmt --check` sauber. `i18n --check` lief hier nicht.
