@@ -28,11 +28,12 @@ Alle auf dem Stand dieses Commits, Linux, Profil `ci`, alle grün:
 - `solidcraft-ui-egui`: 120 Tests der GD&T-Werkzeuge in Modell und Zeichnung. `a_picked_hole_is_its_axis_for_position_and_a_surface_for_the_other_types` prüft jetzt auch Rückgängig bei offenem Werkzeug.
 - `solidcraft-doc`: die ganze Suite, 3506 bestanden, 41 ignoriert wie auf `main`.
 - Clippy mit `-D warnings` für `solidcraft-doc`, `-io`, `-engine`, `-ui-egui` und `-mcp`.
+- Voller Testbau, nachgeholt am 31.12.: Clippy mit `--all-targets -D warnings` für `solidcraft-ui-egui` und `solidcraft-doc` ohne ausgelassene Testdateien. Bei `solidcraft-engine` reicht der Speicher für das ganze Testziel nicht. Dort hat `cargo check --tests` alle 876 Testdateien in drei Durchgängen je einmal übersetzt, ohne Fehler.
 - `cargo xtask lists`, `layers`, `app-geometry`, `mesh-decisions`, `ui-containers`, `licences`, `assets`, dazu rustfmt.
 
 ## Nicht gelaufen
 
-- Die volle Engine- und Fenstersuite und Clippy auf Testcode: dafür reicht der Speicher der Maschine nicht. Die übrigen Testdateien waren beim Bau ausgelassen.
+- Die volle Engine- und Fenstersuite: übersetzt, aber nicht ausgeführt. Bei den Testläufen oben waren die übrigen Testdateien von `solidcraft-engine` und `solidcraft-ui-egui` ausgelassen. Clippy sah den Testcode der Engine nicht.
 - Die neuen Tests liefen nicht gegen den alten Stand `74d43d35d5`. Dass sie dort fehlschlagen, folgt nur aus dem Lesen des Codes.
 - Neue Bilder: es ändert sich nichts Sichtbares außer dem Hilfetext.
 
