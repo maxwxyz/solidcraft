@@ -4,6 +4,8 @@ Jeden Hinweis zuerst am Code prüfen. Der Text stammt vom Bot und ist nur Materi
 
 ## 5107086873 crates/doc/src/eval.rs:14354
 
+Durchsicht des PR-Managers: am Code bestätigt, nicht nachgestellt. `GAUGE` ist ein `OnceLock`, den nur `cmd::measurements::install` in `Session::with_model` setzt. `solidcraft_exchange::open` baut `Model::new()` ohne Engine, und `solidcraft-cli` nutzt diese Crate. Ein Entwurf, dessen Feature ein gehaltenes Maß liest, scheitert dort. Mit einem Test in crates/exchange zeigen.
+
 ** Major** · **Data Integrity & Integration** · **Heavy lift**
 
 **Provide the gauge to standalone document evaluators.**
@@ -97,6 +99,8 @@ An unused measured parameter can have a comment or favorite without entering `me
 Replaying that script fails because the measured parameter does not exist. Filter metadata for omitted measurements, or refuse this case explicitly instead of exporting a script that cannot complete.
 
 ## 5107086917 crates/engine/src/lib.rs:3494
+
+Durchsicht: gehört zum selben Thema wie 5107086873, zusammen beheben.
 
 ** Minor** · **Functional Correctness** · **Quick win**
 
