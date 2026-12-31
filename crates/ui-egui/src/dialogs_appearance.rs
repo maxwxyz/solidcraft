@@ -351,7 +351,7 @@ pub(crate) fn apply_params(
         .filter_map(|x| if let Sel::Face { body, point, .. } = x { Some(json!({"body": body, "point": [point.x, point.y, point.z]})) } else { None })
         .collect();
     let features: Vec<u64> = targets.iter().filter_map(|x| if let Sel::Feature { id } = x { Some(*id) } else { None }).collect();
-    // Two placements of a component are one target, named by its id as assignment takes it.
+    // Two placements of a component are one target.
     let components: std::collections::BTreeSet<u64> =
         targets.iter().filter_map(|x| if let Sel::Occurrence { path } = x { appearance_targets::component_at(doc, path) } else { None }).collect();
     if bodies.is_empty() && faces.is_empty() && features.is_empty() && components.is_empty() {
@@ -362,7 +362,7 @@ pub(crate) fn apply_params(
         p["features"] = json!(features);
     }
     if !components.is_empty() {
-        p["components"] = json!(components.iter().map(u64::to_string).collect::<Vec<_>>());
+        p["components"] = json!(components.iter().map(|id| appearance_targets::component_target(doc, *id)).collect::<Vec<_>>());
     }
     if !bodies.is_empty() {
         p["bodies"] = json!(bodies);
@@ -923,6 +923,9 @@ mod tests {
     }
     fn apply_params(targets: &[Sel], color: [u8; 3], opacity: f64, look: Option<&str>, pbr: Option<PbrParameters>) -> Option<Value> {
         super::apply_params(&Document::default(), targets, color, opacity, look, pbr)
+    }
+    fn drop_target(app: &SolveApp, faces: bool) -> Vec<Sel> {
+        super::drop_target(app, if faces { ApplyTo::Faces } else { ApplyTo::Bodies })
     }
 
     #[test]
@@ -1891,7 +1894,7 @@ mod tests {
         h.frames(3);
         assert!(h.widget("Every placement of the component will show the appearance.").is_some());
         let commands = apply_commands(&h.app, h.app.dialog.as_ref().unwrap()).unwrap();
-        assert_eq!(commands[0].1["components"], json!([component.to_string()]));
+        assert_eq!(commands[0].1["components"], json!([h.app.session.doc.components[0].name]));
         h.step(&json!({"click":{"handle":"dialog:cancel"}})).unwrap();
 
         let menu = crate::context_menu::items(&h.app, &crate::context_menu::Target::Component { id: component });
@@ -1899,5 +1902,14 @@ mod tests {
         crate::context_menu::run_item(&mut h.app, &row, egui::pos2(0.0, 0.0));
         let dialog = h.app.dialog.as_ref().unwrap();
         assert_eq!((dialog.inputs[0].label, dialog.inputs[0].items.as_slice()), ("Components", &[Sel::Occurrence { path }][..]));
+        h.frames(3);
+        h.step(&json!({"click":{"handle":"dialog:cancel"}})).unwrap();
+
+        // A name two components have would mean neither: then it is the id.
+        h.app.run("component.create", json!({"name": "Twin"})).unwrap();
+        let mut doc = (*h.app.session.doc).clone();
+        assert_eq!(appearance_targets::component_target(&doc, component), doc.components[0].name);
+        doc.components[0].name = "Twin".into();
+        assert_eq!(appearance_targets::component_target(&doc, component), component.to_string());
     }
 }

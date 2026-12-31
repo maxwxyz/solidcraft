@@ -14,7 +14,7 @@
   {"expect": {"shown": "Faces that keep an appearance of their own: 1"}},
   {"shot": "feature_appearance_faces"},
   {"click": {"handle": "dialog:cancel"}},
-  {"expect": {"dialog": null, "query": {"command": "appearance.list", "path": ["features"], "value": []}}},
+  {"expect": {"dialog": null, "query": {"command": "appearance.list", "path": ["features"], "value": null}}},
   {"call": "ui.menu", "params": {"x": 180, "y": 260, "target": {"type": "feature", "id": 2}}},
   {"call": "ui.menuPick", "params": {"item": "Paint - Blue"}},
   {"expect": {"errors": 0, "query": {"command": "appearance.list", "path": ["features", 0, "name"], "value": "Pocket"}}},
@@ -22,5 +22,5 @@
   {"expect": {"query": {"command": "appearance.list", "path": ["features", 0, "appearance", "name"], "value": "Paint - Blue"}}},
   {"shot": "feature_appearance_applied"},
   {"call": "engine.execute", "params": {"command": "edit.undo", "params": {}}},
-  {"expect": {"query": {"command": "appearance.list", "path": ["features"], "value": []}}}
+  {"expect": {"query": {"command": "appearance.list", "path": ["features"], "value": null}}}
 ]
