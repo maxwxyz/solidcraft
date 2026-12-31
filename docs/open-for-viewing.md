@@ -40,6 +40,10 @@ says why.
 
 `document.geometry` counts the shapes that are loaded and those that are not.
 
+A part a change makes the timeline compute again is held as computed, like any new part. When bodies
+have the names SolidCraft gave them, the first change of a design computes every feature after the
+changed one again, so the parts those make are held too; later changes compute only what they reach.
+
 ## When a design opens in full
 
 A file without a model this version can take is evaluated, and so is held in full: one saved

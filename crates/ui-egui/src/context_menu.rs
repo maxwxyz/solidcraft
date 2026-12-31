@@ -7616,7 +7616,10 @@ mod workspace_menu_tests {
             items.iter().flat_map(|i| std::iter::once(i.label.clone()).chain(labels(&i.children))).collect()
         }
         fn pick(h: &mut crate::scenario::Harness, id: u64, command: &str) {
-            let item = component_items(&h.app, id, None).into_iter().find(|i| i.id == command).unwrap_or_else(|| panic!("no {command}"));
+            fn find(items: Vec<Item>, command: &str) -> Option<Item> {
+                items.into_iter().find_map(|i| if i.id == command { Some(i) } else { find(i.children, command) })
+            }
+            let item = find(component_items(&h.app, id, None), command).unwrap_or_else(|| panic!("no {command}"));
             assert!(item.enabled, "{command}");
             run_item(&mut h.app, &item, Pos2::ZERO);
             h.settle();
@@ -7626,7 +7629,7 @@ mod workspace_menu_tests {
         let mut parts = Vec::new();
         for name in ["Base", "Cover", "Lid"] {
             parts.push(h.app.run("component.create", json!({"name": name})).unwrap()["component"].as_u64().unwrap());
-            h.app.run("solid.box", json!({"length": 10, "width": 10, "height": 10, "name": name})).unwrap();
+            h.app.run("solid.box", json!({"length": 10, "width": 10, "height": 10, "name": name, "body_name": format!("{name} body")})).unwrap();
             h.app.run("component.activate", json!({"component": 0})).unwrap();
         }
         let path = h.dir.join("viewed.sc").to_string_lossy().into_owned();
