@@ -84,8 +84,8 @@ pub struct Resolved<'a> {
     pub linked: bool,
     /// What the user is told: the links that were not followed, and what they lead to that is not read.
     pub warnings: Vec<String>,
-    /// That the text holds a copy of what the links lead to. Nothing is wrong, so it is for the reply
-    /// to a program alone.
+    /// That the text holds a copy of what the links lead to. Nothing is wrong with the file, so this is
+    /// for the import's reply and never for the feature it makes.
     pub copied: Option<String>,
 }
 
