@@ -6749,10 +6749,10 @@ fn meeting_lines() -> (Harness, String) {
     (h, height)
 }
 
-/// The label of the point past its line, and its text's distance, when it shows.
+/// Where the label of the point past its line is, when it shows.
 fn past_line(h: &mut Harness) -> Option<egui::Rect> {
     h.frames(2);
-    h.target_rect("sketch:point_past_line")
+    crate::scenario::rect_of("sketch:point_past_line")
 }
 
 /// #44756: a small change of a dimension takes the point where two almost parallel lines meet out
@@ -6778,7 +6778,7 @@ fn a_point_moved_far_past_its_lines_is_shown_at_the_edge_of_the_view() {
     assert_eq!((h.app.cam.target, h.app.cam.distance), camera, "the view stays");
     let view = h.app.viewport.rect.unwrap();
     assert!(view.contains_rect(label) && label.center().x > view.center().x, "at the right: {label:?} in {view:?}");
-    assert!(h.widget("940 mm past the line's end").is_some(), "{:?}", h.widgets());
+    assert!(h.widget("940 mm past the line's end").is_some(), "the label says how far");
 
     // X = 10 + 60 / 0.06 = 1010 mm.
     h.step(&json!({"click": [label.center().x, label.center().y]})).unwrap();
