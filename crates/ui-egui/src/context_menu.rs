@@ -7265,6 +7265,50 @@ mod tests {
         assert!(menu(&h, &Target::Viewport).is_none());
     }
 
+    /// #45740: features and bodies picked together are marked and cleared in one step each. A
+    /// Combine no face would show is refused with the reason in the window, and nothing changes.
+    #[test]
+    fn identification_color_marks_features_and_bodies_picked_together_or_says_why_not() {
+        let mut h = Harness::new();
+        h.app.home.open = false;
+        for (name, corner, size) in [("Plate", [0, 0, 0], [40, 30, 10]), ("Tool", [10, 10, 5], [12, 10, 10]), ("Guard", [70, 0, 0], [10, 10, 10])] {
+            let block = json!({"length": size[0], "width": size[1], "height": size[2], "corner": corner, "operation": "new_body", "body_name": name});
+            h.app.run("solid.box", block).unwrap();
+        }
+        let combine =
+            h.app.run("solid.combine", json!({"operation": "cut", "target": "Plate", "tools": ["Tool"]})).unwrap()["feature"].as_u64().unwrap();
+        let pick = |h: &mut Harness, label: &str| {
+            h.app.session.selection = vec![Sel::Feature { id: combine }, Sel::Body { name: "Guard".into() }];
+            let menu =
+                entries(&h.app, &Target::Timeline { feature: combine }).into_iter().find(|i| i.id == "appearance.identification_color").unwrap();
+            assert_eq!(menu.label, "Identification Color (2 objects)");
+            let item = menu.children.iter().find(|i| i.label == label).unwrap();
+            run_item(&mut h.app, item, Pos2::ZERO);
+        };
+        let marked = |h: &Harness| {
+            let state = h.app.session.world_state().unwrap();
+            ["Plate", "Guard"].map(|name| {
+                let marks = h.app.session.doc.identification_marks(state.body(name).unwrap());
+                (marks.body.is_some(), marks.faces.len())
+            })
+        };
+        let undo = h.app.session.undo.len();
+        pick(&mut h, "#E65C5C");
+        assert_eq!(marked(&h), [(false, 5), (true, 0)], "the walls and the floor of the cut, and the other body");
+        assert_eq!(h.app.session.undo.len(), undo + 1);
+        pick(&mut h, "Clear Color");
+        assert_eq!(marked(&h), [(false, 0); 2]);
+        assert_eq!(h.app.session.undo.len(), undo + 2);
+
+        h.app.run("timeline.suppress", json!({"feature": combine})).unwrap();
+        let undo = h.app.session.undo.len();
+        pick(&mut h, "#E65C5C");
+        assert!(h.app.session.doc.identification.is_empty() && h.app.session.undo.len() == undo);
+        let (status, _, error) = h.app.status.clone().unwrap();
+        assert!(error && status.contains("this Combine is not in the model now"), "{status}");
+        assert!(status.contains(&h.app.session.doc.feature(combine).unwrap().name), "it says which one: {status}");
+    }
+
     /// #45740: several components, by their Browser rows, their placements or in the view.
     #[test]
     fn identification_color_menus_act_on_every_selected_component() {

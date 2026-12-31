@@ -108,6 +108,10 @@ You can also colour a component or the design root. A feature's colour takes pri
 the body's, and a body's over its component's. For a single colour across a body or component,
 select **Show one color** after choosing the colour. Clear the checkbox to see individual colours again.
 
+A marked body's faces keep their colour when **Combine** joins, cuts or intersects it with
+another body, and the other body's faces stay as they were. Marking a Combine colours the faces
+its tools brought. If there are none, the window says why and nothing changes.
+
 The design saves these colours. Turn off **Component Colors** to see the usual appearances.
 Identification colours leave physical materials, renders and exports unchanged.
 
