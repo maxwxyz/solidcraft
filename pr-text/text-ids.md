@@ -10,3 +10,10 @@ Je ein Commit direkt auf dem PR-Kopf, `main` nicht gemergt, nichts auf die PR-Zw
 - IDs: `ui.pattern_type_rectangular`, `ui.pattern_type_circular` (neu), `ui.path` (vorhanden).
 - Die Bedienelemente heißen nach der Liste: `dialog:Type:Rectangular` ist jetzt `dialog:Type:ui.pattern_type_rectangular`, ebenso Circular und Path. Vier Teststellen und zwei Szenarien sind angepasst.
 - Lief auf `3a2535c7fd`: ui_kit_guard_tests, alle Tests mit „pattern“ oder „i18n“, darunter der Test für den französischen Namen: 375 bestanden, 0 fehlgeschlagen. Szenarien `tool_mode_keeps_*`: 7 bestanden. `lists`, `fmt --check` und `i18n --check` sauber.
+
+## 44338
+
+- PR-Kopf `be2426230a87331bc8ae1a005b41afca6a48774b`
+- Commit 1, Text-IDs: `83e703a2cfe4dd73704d4fbd5de093f81da60565`, dieselbe Änderung wie in 44051; die Übersetzungsdatei ist gleich ergänzt.
+- Commit 2, französischer Name: `325144e7c8a34d0842a62db43c87c4b491a8263a`. Der Eintrag fehlte dort auch. Das ist die Spitze.
+- Lief auf der Spitze: ui_kit_guard_tests, „pattern“ und „i18n“: 346 bestanden, 0 fehlgeschlagen. Szenarien `tool_mode_keeps_*`: 7 bestanden. `lists`, `fmt --check` und `i18n --check` sauber.
