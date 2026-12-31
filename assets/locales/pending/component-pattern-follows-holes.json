@@ -70,6 +70,7 @@
     "ui.pattern_type_rectangular": "Suorakulmainen"
   },
   "fr": {
+    "cmd.solid_pattern_follow": "Répétition de composants",
     "ui.pattern_type_circular": "Circulaire",
     "ui.pattern_type_rectangular": "Rectangulaire"
   },
