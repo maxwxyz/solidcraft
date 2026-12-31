@@ -43,7 +43,24 @@ So the whole file is one place in `MENTIONS`, as `pmi/review.rs` and `tasks.rs` 
 - `cargo test -p xtask step_records`: 11 passed, 0 failed, `this_tree_passes` among them.
 - `cargo fmt --all --check`: clean.
 
-Not run: clippy for xtask, the other xtask tests, the STEP reader's tests (its code is unchanged).
+### Second round, on `12e071e065a6118afbcdb09210ee78d4718132ac`
+
+| Check | Result |
+|---|---|
+| in `solidcore/`: `cargo clippy --workspace --all-targets --keep-going -- -D warnings` | passes; one manifest warning (unused dependency `spade` in `solidcore-kernel`), which the PR does not touch |
+| panic-site inventory, against `solidcore/` at the merge base `5a781566a226a046935bb80b6983722e7f4a70f2` | passes; no line for `solidcore-step/src/tessellated.rs` or `drawing.rs` is needed |
+| `cargo test -p solidcore-step` | 628 passed, 0 failed, 4 ignored |
+| `cargo clippy -p xtask --all-targets -- -D warnings` | passes |
+| `cargo test -p xtask` | 446 passed, 0 failed |
+| `cargo fmt --all --check` in `solidcore/` | clean |
+
+Nothing in it is caused by the PR, so there is no second commit.
+
+### Trial merge with main `61f7bf0e9a9eab1994dc2916877b3b109a5bbce5`
+
+No conflicts. Twelve files changed on both sides and merge by themselves, `xtask/src/step_records.rs` and `xtask/step-records.txt` among them. On the merged tree `cargo xtask step-records` passes (143 used, 0 kept, 98 named, 1325 helper, 851 silent), and so do the panic-site inventory and clippy for `solidcore-step`. The merge was thrown away and is on no branch.
+
+Not run: the app crates (kernel adapter, engine, window) with clippy and tests, the wasm build, the kernel rig; on the merged tree only the three checks above.
 
 ## Two sentences for a comment
 
