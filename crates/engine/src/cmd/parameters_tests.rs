@@ -4487,3 +4487,25 @@ fn a_dimensions_first_point_stays_when_the_edit_turns_the_step_beside_it() {
     assert!((a.x - 35.0).abs() < 1e-6 && (a.y - 5.0).abs() < 1e-6, "{a:?}");
     assert!((b.x - 35.0).abs() < 1e-6 && (b.y - 13.0).abs() < 1e-6, "{b:?}");
 }
+
+/// A parameter without a value fails the feature that uses it with why it has none now, not with why
+/// it had none the last time it failed.
+#[test]
+fn a_feature_says_why_its_parameter_has_no_value_now() {
+    let mut s = Session::default();
+    run(&mut s, "parameters.add", json!({"name": "n", "expression": "2", "unit": ""}));
+    run(&mut s, "parameters.add", json!({"name": "q", "expression": "4", "unit": ""}));
+    run(&mut s, "parameters.add", json!({"name": "k", "expression": "10 mm / n + sqrt(q) * 1 mm"}));
+    run(&mut s, "solid.box", json!({"length": "k", "width": 5, "height": 5, "name": "Block"}));
+    let error = |s: &Session| s.model.results.iter().find_map(|r| r.error.clone()).unwrap_or_default();
+    for (name, bad, good, why) in
+        [("n", "0", "2", "division by zero"), ("q", "-1", "4", "sqrt of a negative number"), ("n", "0", "2", "division by zero")]
+    {
+        run(&mut s, "parameters.change", json!({"name": name, "expression": bad}));
+        assert_eq!(error(&s), format!("parameter `k`: {why}"));
+        run(&mut s, "parameters.change", json!({"name": name, "expression": good}));
+        assert_eq!(error(&s), "");
+    }
+    // 10 / 2 + 2 = 7 mm.
+    assert!(rel(volume(&mut s), 7.0 * 25.0) < 1e-9);
+}
