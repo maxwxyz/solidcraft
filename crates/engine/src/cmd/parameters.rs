@@ -453,6 +453,9 @@ fn change_param(s: &mut Session, p: &Value) -> Result<Value> {
     }
     let has_expr = p.get("expression").is_some() || p.get("value").is_some();
     if (has_expr || str_(p, "unit").is_some()) && s.doc.is_driven_param(&name) {
+        if s.doc.measurements.iter().any(|m| m.param.as_deref() == Some(name.as_str())) {
+            return Err(bad(cmd, format!("`{name}` is a read-only measurement and cannot be edited: it follows the model")));
+        }
         return Err(bad(cmd, format!("`{name}` is a read-only driven dimension parameter and cannot be edited")));
     }
     let mut e = if has_expr {

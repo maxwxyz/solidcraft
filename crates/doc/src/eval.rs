@@ -14950,6 +14950,11 @@ impl Model {
                 } else {
                     f.kind.input_sketches().into_iter().find_map(|id| failed.get(&id)).map(|(name, e)| format!("sketch `{name}` failed: {e}"))
                 };
+                // So does one that uses a kept measurement without a value (#14145): the key holds the
+                // values a feature reads, not why there is none.
+                let lost = driven_meta.iter().any(|d| d.measured.is_some() && (d.problem.is_some() || d.feature_index >= i));
+                let reads_lost = || param_names(f).into_iter().find_map(|n| perr.get(&n).map(|e| format!("parameter `{n}`: {e}")));
+                let failed_input = failed_sketch.or_else(|| lost.then(reads_lost).flatten());
                 // A feature that names its pieces as later features pick them (saved before format 14)
                 // has a result only while those picks are what they were. One whose sketch failed
                 // stands while it would fail with the same words: evaluated again, it would have
@@ -14961,7 +14966,7 @@ impl Model {
                         .results
                         .get(i)
                         .filter(current)
-                        .filter(|old| failed_sketch.is_none() || old.skipped || old.error == failed_sketch)
+                        .filter(|old| failed_input.is_none() || old.skipped || old.error == failed_input)
                         .filter(|old| moved.is_empty() || old.skipped || reads_none_of(f, &state, &moved, feature_component))
                         .filter(|old| old.skipped || legacy_current(eval_doc, f, &state, &old.state))
                         .filter(|old| old.skipped || stamps.hold(&old.state, feature_component))
@@ -14970,7 +14975,7 @@ impl Model {
                         // a cached, rolled back or primed result does.
                         .filter(|old| {
                             old.error.is_none()
-                                || failed_sketch.is_some()
+                                || failed_input.is_some()
                                 || self.component_keys.get(&f.id) == Some(&component_digests.reachable_digest(eval_doc, f, &state))
                         })
                 {
@@ -15032,7 +15037,7 @@ impl Model {
                 if state.reserved_body_names != reserved {
                     Arc::make_mut(&mut state).reserved_body_names.clone_from(&reserved);
                 }
-                if let Some(e) = failed_sketch {
+                if let Some(e) = failed_input {
                     recomputed += 1;
                     reuse &= unkept_error;
                     out.push(FeatureResult {

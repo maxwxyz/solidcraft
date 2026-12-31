@@ -46,3 +46,14 @@ Beide Dateien gehören nicht in den PR.
 ## Bauen
 
 `solidcore-kernel` braucht im Profil `ci` rund 6,7 GB, `cadmpeg_ir` rund 6,5 GB, `cargo check` der Engine rund 7 GB. Zwei davon zugleich beendet der Kernel hier wegen Speichermangel, also nacheinander bauen.
+
+Das Testprogramm der Engine (`cargo test -p solidcraft-engine --lib`) passt auf einer Maschine mit 16 GB gar nicht in den Speicher (Abbruch bei 13,7 GB). Die normale Bibliothek baut mit
+
+    --config 'profile.ci.package.solidcraft-engine.debug=false' --config 'profile.ci.package.solidcraft-engine.incremental=false' --config 'profile.ci.package.solidcraft-engine.codegen-units=256'
+
+in unter 10 GB. `markups_tests.rs` läuft dann als eigenes Testprogramm in `crates/engine/tests/`, das die Datei mit `#[path]` einbindet. Nur lokal, nicht einchecken: `crate::tests` kommt aus `src/test_helpers.rs`, `TIMES_MEASURED` braucht vorübergehend eine öffentliche Funktion, `Session { path, ..Default::default() }` geht von außen nicht.
+
+## Bekannte Fehler im Patch (nach den ersten Testläufen zu 14145)
+
+- Den Befehl `parameters.set` gibt es nicht. In den Tests: `parameters.add` für neue, `parameters.change` für bestehende Parameter.
+- Ein verlorener Messwert behielt eine alte Begründung, weil der Modellspeicher nur Werte vergleicht. Korrektur in `crates/doc/src/eval.rs` (`failed_input`) kommt mit dem nächsten Commit zu 14145.
