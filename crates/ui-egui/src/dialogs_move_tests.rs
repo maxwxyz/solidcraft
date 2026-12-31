@@ -6472,6 +6472,8 @@ fn stop_at_contact(h: &mut crate::scenario::Harness, clearance: &str) {
 /// a longest travel of 20 mm is free. The search ends at most its 0.001 mm tolerance short.
 #[test]
 fn translate_stops_a_component_at_first_contact_or_at_the_clearance() {
+    // The texts below are read before the first window is made, which loads them otherwise.
+    crate::i18n::install();
     let text = |id: &str, travel: &str| {
         let args = [
             ("travel", travel),
