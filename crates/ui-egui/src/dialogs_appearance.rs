@@ -924,6 +924,9 @@ mod tests {
     fn apply_params(targets: &[Sel], color: [u8; 3], opacity: f64, look: Option<&str>, pbr: Option<PbrParameters>) -> Option<Value> {
         super::apply_params(&Document::default(), targets, color, opacity, look, pbr)
     }
+    fn drop_target(app: &SolveApp, faces: bool) -> Vec<Sel> {
+        super::drop_target(app, if faces { ApplyTo::Faces } else { ApplyTo::Bodies })
+    }
 
     #[test]
     fn clicked_pbr_editor_commits_once_and_reopens_without_changing_mass() {
