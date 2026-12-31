@@ -4326,7 +4326,7 @@ fn a_packed_step_file_brings_its_pmi() {
 }
 
 /// A packed file that is not one whole STEP file is refused with the reason, opened or inserted,
-/// and the open design stays as it is. So is a kind of STEP package SolidCraft does not read.
+/// and the open design stays as it is. So is a package that names a main file it does not hold.
 #[test]
 fn a_packed_file_without_one_whole_step_file_is_refused() {
     let dir = temp_dir("packed-refused");
@@ -4338,14 +4338,14 @@ fn a_packed_file_without_one_whole_step_file_is_refused() {
     }
     let short = gzipped(&text);
     for (name, bytes, reason) in [
-        ("two.stpZ", zipped(&[("left.stp", &text), ("right.step", &text)]), "2 STEP files (left.stp, right.step)"),
+        ("two.stpZ", zipped(&[("left.stp", &text), ("right.step", &text)]), "2 files that could be the main one (left.stp, right.step)"),
         ("empty.stpZ", zipped(&[]), "the archive is empty"),
-        ("other.stpZ", zipped(&[("part.stpx", b"<xml/>")]), "no STEP file (.step or .stp), only part.stpx"),
+        ("other.stpZ", zipped(&[("part.txt", b"a note")]), "no STEP file (.step or .stp), only part.txt"),
         ("up.stpZ", zipped(&[("../part.stp", &text)]), "unsafe entry `../part.stp`"),
         ("locked.stpZ", locked, "encrypted (`part.stp` needs a password)"),
         ("short.step.gz", short[..short.len() / 2].to_vec(), "damaged or cut short"),
-        ("package.stpA", zipped(&[("part.stp", &text)]), ".stpA archive holds several STEP files"),
-        ("part.stpxZ", zipped(&[("part.stpx", b"<xml/>")]), "holds STEP data as XML"),
+        ("package.stpA", zipped(&[("part.stp", &text), ("stpa.ini", b"[root files]\nNames = \"gone.stp\"")]), "stpa.ini names gone.stp"),
+        ("part.stpxZ", zipped(&[("part.stpx", b"<note/>")]), "its root element is `note`"),
     ] {
         let path = dir.join(name).to_string_lossy().to_string();
         std::fs::write(&path, bytes).unwrap();
