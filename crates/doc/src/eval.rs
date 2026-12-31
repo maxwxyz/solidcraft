@@ -5857,6 +5857,14 @@ fn param_names(f: &Feature) -> Vec<String> {
     names
 }
 
+/// Why `f` fails before it is built: a parameter it uses has no value, with that parameter's error.
+fn failed_param(f: &Feature, errors: &BTreeMap<String, String>) -> Option<String> {
+    if errors.is_empty() {
+        return None;
+    }
+    param_names(f).into_iter().find_map(|n| errors.get(&n).map(|e| format!("parameter `{n}`: {e}")))
+}
+
 /// Hash a feature definition, its referenced values and the timeline prefix it evaluates against.
 /// Whether a Mirror or Pattern of features comes after the feature at `at` in `doc`'s timeline:
 /// such a copier reads the in-place Moves before it (#32379).
@@ -14085,7 +14093,7 @@ impl Model {
             Some(i) if !driven.is_empty() => evaluation_values_for_state(doc, i, &st, &doc.param_defs(), &driven),
             _ => evaluation_values(doc),
         };
-        if let Some(e) = param_names(f).into_iter().find_map(|n| perr.get(&n).map(|e| format!("parameter `{n}`: {e}"))) {
+        if let Some(e) = failed_param(f, &perr) {
             return Some(Err(DocError::Invalid(e)));
         }
         Some(combine_tool_placement(doc, &vals, &st, &body_world(doc, target_body), size, placement))
@@ -14944,12 +14952,15 @@ impl Model {
                 // A sketch the feature is built from failed earlier in this pass: the feature fails naming
                 // that sketch, with its error, as one using a failed parameter does (#9075), not as a
                 // sketch that must come earlier in the timeline. Never cached: the cache key holds
-                // neither the sketch's name nor its error (a rename, another failing value).
-                let failed_sketch = if failed.is_empty() {
+                // neither the sketch's name nor its error (a rename, another failing value). A parameter
+                // without a value fails it the same way, and why it has none is not in the key either
+                // (a kept measurement whose face is suppressed, then deleted).
+                let failed_input = if failed.is_empty() {
                     None
                 } else {
                     f.kind.input_sketches().into_iter().find_map(|id| failed.get(&id)).map(|(name, e)| format!("sketch `{name}` failed: {e}"))
-                };
+                }
+                .or_else(|| failed_param(f, perr));
                 // A feature that names its pieces as later features pick them (saved before format 14)
                 // has a result only while those picks are what they were. One whose sketch failed
                 // stands while it would fail with the same words: evaluated again, it would have
@@ -14961,7 +14972,7 @@ impl Model {
                         .results
                         .get(i)
                         .filter(current)
-                        .filter(|old| failed_sketch.is_none() || old.skipped || old.error == failed_sketch)
+                        .filter(|old| failed_input.is_none() || old.skipped || old.error == failed_input)
                         .filter(|old| moved.is_empty() || old.skipped || reads_none_of(f, &state, &moved, feature_component))
                         .filter(|old| old.skipped || legacy_current(eval_doc, f, &state, &old.state))
                         .filter(|old| old.skipped || stamps.hold(&old.state, feature_component))
@@ -14970,7 +14981,7 @@ impl Model {
                         // a cached, rolled back or primed result does.
                         .filter(|old| {
                             old.error.is_none()
-                                || failed_sketch.is_some()
+                                || failed_input.is_some()
                                 || self.component_keys.get(&f.id) == Some(&component_digests.reachable_digest(eval_doc, f, &state))
                         })
                 {
@@ -15032,7 +15043,7 @@ impl Model {
                 if state.reserved_body_names != reserved {
                     Arc::make_mut(&mut state).reserved_body_names.clone_from(&reserved);
                 }
-                if let Some(e) = failed_sketch {
+                if let Some(e) = failed_input {
                     recomputed += 1;
                     reuse &= unkept_error;
                     out.push(FeatureResult {
@@ -15220,7 +15231,6 @@ impl Model {
                     || checks.refused_at(i).is_some()
                     || !checks.detaches()
                     || !takes_unchecked_build(f)
-                    || param_names(f).iter().any(|n| perr.contains_key(n))
                 {
                     None
                 } else {
@@ -15343,10 +15353,7 @@ impl Model {
                 // Or what it changed when what it reads was as it is now, made again on the rest of the
                 // model as it is now. Never in place of a result a check refused.
                 let change_of = |key: &EvalKey, checked: bool| {
-                    let reads = key
-                        .reads
-                        .as_ref()
-                        .filter(|_| !self.no_cache && checks.refused_at(i).is_none() && param_names(f).iter().all(|n| !perr.contains_key(n)));
+                    let reads = key.reads.as_ref().filter(|_| !self.no_cache && checks.refused_at(i).is_none());
                     let relative = reads.and(key.relative);
                     let change_at = |k: u64| self.cache.lock().ok().and_then(|mut m| m.change(k)).filter(|c| !checked || c.error.is_none());
                     let by_relative = relative.and_then(change_at).and_then(|c| state.with_relative(&c.state, f.id).map(|next| (next, c)));
@@ -15421,10 +15428,7 @@ impl Model {
                         (hit_relative, reused) = find_change(&key, fp, &self.import_digests);
                     }
                 }
-                let reads = key
-                    .reads
-                    .as_ref()
-                    .filter(|_| !self.no_cache && checks.refused_at(i).is_none() && param_names(f).iter().all(|n| !perr.contains_key(n)));
+                let reads = key.reads.as_ref().filter(|_| !self.no_cache && checks.refused_at(i).is_none());
                 let relative = reads.and(key.relative);
                 let prefetched_use = if reused.is_none() {
                     relative.and_then(|k| prefetched.get(f.id, k)).and_then(|p| state.with_relative(&p.cached.state, f.id).map(|next| (next, p)))
@@ -15494,8 +15498,6 @@ impl Model {
                         f
                     }
                 };
-                // A parameter with an error fails the features using it, with that error.
-                let bad_param = param_names(f).into_iter().find_map(|n| perr.get(&n).map(|e| format!("parameter `{n}`: {e}")));
                 // The bodies whose check runs beside the features after this one.
                 let mut apart: Option<(Vec<(String, kernel::KeptCheck)>, Vec<(ModelBody, bool)>)> = None;
                 let refused = checks.refused(i);
@@ -15522,7 +15524,7 @@ impl Model {
                 // Missed-face notes describe a split that survives validation on every target.
                 let split_input_warning =
                     matches!(&f.kind, FeatureKind::SplitFace { face_bodies, .. } if !face_bodies.is_empty()).then(|| warning.clone());
-                let mut r = match frame_error.or(bad_param) {
+                let mut r = match frame_error {
                     _ if cached.is_some() => Ok(()),
                     Some(e) => Err(kernel::KernelError::Failed(e)),
                     None if was_refused && !retry_refused => {
