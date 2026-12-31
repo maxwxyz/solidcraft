@@ -217,12 +217,12 @@ fn every_annotation_is_written_as_data_and_as_a_drawing_that_says_the_same() {
     // The links of the two bores' drawings exchanged: both still say something of the file, but not
     // of the record they lead to.
     let link = |diameter: &str| {
-        let line = text.lines().filter(|l| l.contains("'PMI representation to presentation link'"));
+        let mut line = text.lines().filter(|l| l.contains("'PMI representation to presentation link'"));
         let of = |l: &&str| {
             let id = l.split('#').nth(2).unwrap().split(',').next().unwrap().parse().unwrap();
             data_says(&ex, id).is_some_and(|says| says[0] == diameter)
         };
-        line.filter(of).next_back().unwrap().to_owned()
+        line.rfind(of).unwrap().to_owned()
     };
     let (a, b) = (link("12"), link("8"));
     let callout = |l: &str| l.rsplit('#').next().unwrap().to_owned();
@@ -392,8 +392,8 @@ fn a_datum_whose_leader_is_only_its_triangle_is_drawn() {
         assert!(pmi["not_written"].is_null(), "{reply}");
         let marks = drawn_at(&text, "datum D");
         assert_eq!(marks.len(), 2, "the box, and the triangle off its plane");
-        let triangle = marks.iter().find(|set| set.len() == 3).unwrap();
-        assert!(triangle.iter().any(|p| (p.y - 1.0).abs() < 1.0 && p.z < 0.0), "{triangle:?}");
+        let triangle = marks.iter().min_by_key(|set| set.len()).unwrap();
+        assert!(triangle.iter().all(|p| p.dist(Vec3::new(60.0, 1.0, 0.0)) < 1.5), "{triangle:?}");
     }
 }
 
