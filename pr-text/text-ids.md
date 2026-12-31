@@ -25,3 +25,17 @@ Je ein Commit direkt auf dem PR-Kopf, `main` nicht gemergt, nichts auf die PR-Zw
 - IDs: `ui.hole_far_none` (neu, mit den heutigen Übersetzungen von „None“, weil keine vorhandene ID in allen Sprachen denselben Text hat), `ui.counterbore` und `ui.countersink` (vorhanden).
 - Die Liste wird nur über die Position gelesen, kein Test und kein Szenario nannte die alten Wörter.
 - Lief: ui_kit_guard_tests, „hole“ und „i18n“: 602 bestanden, 0 fehlgeschlagen, 2 im Bestand als ignoriert markiert. `lists` und `fmt --check` sauber. `i18n --check` lief hier nicht.
+
+## 44442
+
+- PR-Kopf `ec04166b575fed07ce131143f8bc9129617c03f6`
+- Commit: `adb9e30d77e421d307418efdef8f8301fb699135`
+- ID: `ui.radius` (vorhanden, in allen Sprachen derselbe Text wie „Radius“ heute).
+- Die Auswahl wird nur über die Position gelesen, kein Test und kein Szenario nannte das alte Wort.
+- Lief: ui_kit_guard_tests, Rib- und Web-Tests und „i18n“: 396 bestanden, 0 fehlgeschlagen. `lists` und `fmt --check` sauber. `i18n --check` lief hier nicht, der Commit ändert keine Übersetzungsdatei.
+
+## Für alle vier
+
+- Verglichen über alle 43 Sprachen: Keine Beschriftung ändert sich.
+- Gespeichert wird die Position, nicht das Wort. Der Text steht nur in den Namen der Bedienelemente (`dialog:<Feld>:<Auswahl>`), nach denen Tests, Szenarien und der Steuerkanal klicken.
+- Clippy lief nicht.
