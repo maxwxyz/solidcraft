@@ -1042,6 +1042,11 @@ fn add_step_bytes(
     if let Some(sketches) = sketches {
         add_freecad_sketches(s, sketches.read, &mut reply);
     }
+    if let Some(copied) = resolved.copied
+        && let Some(warnings) = reply["warnings"].as_array_mut()
+    {
+        warnings.push(json!(copied));
+    }
     Ok(reply)
 }
 

@@ -76,7 +76,7 @@ fn pair(left: &str, right: &str, swapped: bool) -> Vec<u8> {
     };
     format!(
         "ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('two parts'),'4;1');\nFILE_NAME('main.stp','',(''),(''),'','','');\n\
-         FILE_SCHEMA(('AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF'));\nENDSEC;\nREFERENCE;\n{references}ENDSEC;\nDATA;\n\
+         FILE_SCHEMA(('AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF {{ 1 0 10303 442 1 1 4 }}'));\nENDSEC;\nREFERENCE;\n{references}ENDSEC;\nDATA;\n\
          #1=APPLICATION_CONTEXT('managed model based 3d engineering');\n\
          #2=PRODUCT_CONTEXT('',#1,'mechanical');\n\
          #3=PRODUCT('Pair','Pair','',(#2));\n\
@@ -144,7 +144,9 @@ fn an_assembly_takes_its_parts_from_the_files_it_names() {
     let first = folder("pair", &cubes(3.0, false));
     let (s, reply) = inserted(&first.path(MAIN));
     assert_eq!(shown(&s), [(0.0, 8.0), (10.0, 27.0)], "{reply}");
-    assert!(!warnings(&reply).contains("not followed"), "{reply}");
+    // The reply says that the design holds a copy. Nothing is wrong, so the feature has no warning.
+    assert!(warnings(&reply).contains("holds a copy") && reply["warnings"].as_array().unwrap().len() == 1, "{reply}");
+    assert!(s.model.results.iter().all(|r| r.warning.is_none()), "{:?}", s.model.results.iter().map(|r| &r.warning).collect::<Vec<_>>());
     // A part file that changed, in a folder of another name, with the references the other way round.
     let second = folder("pair-moved", &cubes(4.0, true));
     let (again, reply) = inserted(&second.path(MAIN));

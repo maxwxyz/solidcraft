@@ -4017,7 +4017,7 @@ mod tests {
             h.frames(2);
         };
         let volumes = |h: &crate::scenario::Harness| -> Vec<f64> {
-            h.app.session.world_state().unwrap().bodies.iter().map(|b| b.body.volume().unwrap().round()).collect()
+            h.app.session.world_state().unwrap().bodies.iter().map(|b| solidcraft_engine::kernel::measure(&b.body).unwrap().volume.round()).collect()
         };
 
         queue(&mut h.app, Request::new(&path, Kind::Insert)).unwrap();
