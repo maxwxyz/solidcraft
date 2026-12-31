@@ -3461,7 +3461,7 @@ fn a_saved_round_with_a_gap_at_its_edge_can_be_kept() {
         let frozen = super::remove_history::freeze_as_saved(&s, &saved).unwrap();
         let super::remove_history::FrozenPayload::Records(records) = &frozen.payload else { panic!("{file}: kept as text") };
         let read = solidcraft_kernel::records_import(records).unwrap();
-        let Some(body) = read.bodies.only() else { panic!("{file}: {} bodies", read.bodies.len()) };
+        let [body] = read.bodies.as_slice() else { panic!("{file}: {} bodies", read.bodies.len()) };
         let now = solidcraft_kernel::measure(&body.body).unwrap().volume;
         assert!(body.body.face_count() == 4 && (now - volume).abs() < 1e-6 * volume, "{file}: {now}, want {volume}");
     }

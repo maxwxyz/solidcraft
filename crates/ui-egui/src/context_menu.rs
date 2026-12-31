@@ -7646,7 +7646,7 @@ mod workspace_menu_tests {
         h.app.run("timeline.edit", json!({"feature": "Cover", "set": {"length": 25}})).unwrap();
         h.app.run("select.set", json!({"items": [Sel::Body { name: h.app.session.model.state().bodies[0].name.clone() }]})).unwrap();
         h.settle();
-        let (camera, selection, document) = (h.app.cam.clone(), h.app.session.selection.clone(), h.app.session.doc.clone());
+        let (camera, selection, document) = (h.app.cam, h.app.session.selection.clone(), h.app.session.doc.clone());
         pick(&mut h, 0, "document.release_geometry");
         assert_eq!(loaded(&mut h), json!(0));
         assert_eq!((h.app.cam.target, h.app.cam.distance), (camera.target, camera.distance));
