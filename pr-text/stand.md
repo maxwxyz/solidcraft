@@ -17,6 +17,7 @@
 - **44886 (vier Bot-Hinweise zu 44849):** behoben in `c21095d7bcf9b90302691593169d57c944a3da0b` auf `ff449be4a2e730ca96883bb589cc612db95c1272`, `pr-text/44886-bericht.md`. Offen: Tests und Clippy mit echtem Kernel, Zeitmessung.
 - **44506 (neun Bot-Hinweise):** behoben in `3de7128ca0807cd95f265f081efb224384055227` auf `021b5bbf12952df47962392eb1abfe11358a5529`, `pr-text/44506-bericht.md`. **Die Fenstertests sind nicht gelaufen, vorher nicht pushen.**
 - **44292:** Dazu lief hier nichts mehr, der Stand ist der aus `pr-text/44292-bericht.md`.
+- **45010 (Stechplatte in der Nut einer Welle):** in Arbeit, Zwischenstand, noch nicht übernehmen.
 - **PMI-Entwürfe:** nicht angefangen.
 
 ## Offen bei 41263

@@ -146,6 +146,11 @@ pub(crate) mod free_occurrences {
 mod gears_tests;
 mod generator_tests;
 #[path = "."]
+pub(crate) mod groove_insert {
+    #[path = "groove_insert_tests.rs"]
+    mod tests;
+}
+#[path = "."]
 pub(crate) mod hole_callout {
     #[path = "hole_callout_tests.rs"]
     mod tests;
@@ -304,6 +309,11 @@ pub(crate) mod sketch_project {
     mod side_tests;
 }
 #[path = "."]
+pub(crate) mod sketch_rebuild {
+    #[path = "sketch_rebuild_tests.rs"]
+    mod tests;
+}
+#[path = "."]
 pub(crate) mod surface_offset_curve {
     #[path = "surface_offset_curve_tests.rs"]
     mod tests;
@@ -324,8 +334,18 @@ pub(crate) mod thread_engagement {
     mod tests;
 }
 #[path = "."]
+pub(crate) mod tolerance_simulation {
+    #[path = "tolerance_simulation_tests.rs"]
+    mod tests;
+}
+#[path = "."]
 pub(crate) mod tolerance_stack {
     #[path = "tolerance_stack_tests.rs"]
+    mod tests;
+}
+#[path = "."]
+pub(crate) mod tolerance_study {
+    #[path = "tolerance_study_tests.rs"]
     mod tests;
 }
 #[path = "."]

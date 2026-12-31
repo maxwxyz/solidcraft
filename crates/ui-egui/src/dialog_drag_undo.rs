@@ -29,8 +29,6 @@ pub(crate) struct Values {
     active: usize,
     picked_edges: Vec<Sel>,
     chain_applied: bool,
-    /// The parameters whose value a pull has changed ([`crate::pulled_params`]).
-    pulled: std::collections::BTreeSet<String>,
     /// Profiles picked by hand: an edited Extrude on all of a sketch's profiles keeps "all" until
     /// they are, so taking that pick back takes this back too.
     profile_selection_changed: bool,
@@ -41,6 +39,8 @@ pub(crate) struct Values {
     auto: Option<crate::dialogs::Auto>,
     /// Align's Cumulative snap: the matches kept so far, and the pending pair's flip and axis.
     align_matches: Option<Box<crate::dialogs_align::cumulative::Draft>>,
+    /// The parameter a pattern's handle pulled (#41262).
+    pulled_parameter: Option<String>,
 }
 
 impl Values {
@@ -52,11 +52,11 @@ impl Values {
             active: d.active,
             picked_edges: d.picked_edges.clone(),
             chain_applied: d.chain_applied,
-            pulled: d.pulled.clone(),
             profile_selection_changed: d.profile_selection_changed,
             profiles_picked_in: d.profiles_picked_in.clone(),
             auto: d.auto.clone(),
             align_matches: d.align_matches.clone(),
+            pulled_parameter: d.pulled_parameter.clone(),
         }
     }
 
@@ -69,23 +69,24 @@ impl Values {
             active: std::mem::replace(&mut d.active, self.active),
             picked_edges: std::mem::replace(&mut d.picked_edges, self.picked_edges),
             chain_applied: std::mem::replace(&mut d.chain_applied, self.chain_applied),
-            pulled: std::mem::replace(&mut d.pulled, self.pulled),
             profile_selection_changed: std::mem::replace(&mut d.profile_selection_changed, self.profile_selection_changed),
             profiles_picked_in: std::mem::replace(&mut d.profiles_picked_in, self.profiles_picked_in),
             auto: std::mem::replace(&mut d.auto, self.auto),
             align_matches: std::mem::replace(&mut d.align_matches, self.align_matches),
+            pulled_parameter: std::mem::replace(&mut d.pulled_parameter, self.pulled_parameter),
         }
     }
 }
 
-/// The pull of a surface tool's handle under the press that lasts (#41263): Esc takes it back and
-/// the window stays open, where Esc during another handle's drag closes the window.
+/// The pull of a base shape's size arrow (#41195) or a pattern's handle (#41262) under the press
+/// that lasts: Esc takes it back and the window stays open, where Esc during another handle's drag
+/// closes the window.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum Pull {
     #[default]
     None,
     Held,
-    /// Esc took it back: the handle rests until the button comes up.
+    /// Esc took it back: the arrow rests until the button comes up.
     TakenBack,
 }
 
@@ -100,7 +101,7 @@ pub(crate) struct DragUndo {
     pressed: Option<Values>,
     /// A handle was dragged since that press.
     dragged: bool,
-    /// Whether a handle Esc takes back was pulled since that press.
+    /// A size arrow pulled since that press.
     pull: Pull,
     /// The values before a press that ended without a handle drag, until it is known whether the
     /// click picked something (the pick lands later in the frame the button comes up in).
@@ -150,19 +151,19 @@ impl DragUndo {
         self.picked = false;
     }
 
-    /// A handle is being pulled: Esc takes the pull back ([`cancel_pull`]).
+    /// A size arrow is being pulled: Esc takes the pull back ([`cancel_pull`]).
     pub(crate) fn pulls(&mut self) {
         if self.pressed.is_some() {
             self.pull = Pull::Held;
         }
     }
 
-    /// A handle is held after a pull, or rests after Esc took that back.
+    /// A size arrow is held after a pull, or rests after Esc took that back.
     pub(crate) fn pulled(&self) -> bool {
         self.pull != Pull::None
     }
 
-    /// Esc took back the pull under the press that still lasts: no handle moves until it ends.
+    /// Esc took back the pull under the press that still lasts: no arrow moves until it ends.
     pub(crate) fn rests(&self) -> bool {
         self.pull == Pull::TakenBack
     }
@@ -235,7 +236,8 @@ pub(crate) fn track(app: &mut SolveApp, ctx: &egui::Context, pressed: bool, down
         let track = &mut d.drag_undo;
         let (pressed, pull) = (track.pressed.take(), track.pull);
         track.forget();
-        // A pull still held goes back to where it was pressed, whatever is typed meanwhile.
+        // A size arrow still held goes back to where it was pressed, whatever is typed meanwhile
+        // (#41195).
         if pull != Pull::None {
             (track.pressed, track.pull) = (pressed, pull);
         }
@@ -292,10 +294,10 @@ fn keep_now(d: &mut Dialog, before: Values) {
     track.keep(before);
 }
 
-/// Esc while a handle is pulled: the dialog's values from before the press come back, with no step
-/// for Undo, and the handle rests until the button comes up. False when none is pulled. While it
-/// rests Esc does nothing more: egui may lay out the frame of the press twice, and the second time
-/// must not close the window.
+/// Esc while a size arrow is pulled: the dialog's values from before the press come back, with no
+/// step for Undo, and the arrow rests until the button comes up. False when none is pulled. While
+/// it rests Esc does nothing more: egui may lay out the frame of the press twice, and the second
+/// time must not close the window.
 pub(crate) fn cancel_pull(d: &mut Dialog) -> bool {
     let track = &mut d.drag_undo;
     match track.pull {
