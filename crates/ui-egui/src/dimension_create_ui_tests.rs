@@ -6718,3 +6718,90 @@ fn another_tab_gives_up_a_held_feature_value_drag() {
     h.settle();
     assert_eq!((plate_height(&h), h.app.session.undo.len()), (5.0, undo), "nothing was applied");
 }
+
+/// Two lines from X = 10 to 70 mm that meet at a point at X = 40, and the dimension that sets the
+/// height of one's end (9 mm: Y = -1), in a view about 120 mm wide.
+fn meeting_lines() -> (Harness, String) {
+    let mut h = line([-20., -20.]);
+    for (id, points) in [("level", [[10, 0], [70, 0]]), ("slope", [[10, 1], [70, -1]])] {
+        h.app.run("sketch.line", json!({"points": points, "ids": [id], "infer": false, "connect": false})).unwrap();
+    }
+    for (id, at) in [("meet", [40, 0]), ("base", [70, -10])] {
+        h.app.run("sketch.point", json!({"point": at, "id": id, "infer": false, "connect": false})).unwrap();
+    }
+    for held in ["l1", "level", "slope.start", "base"] {
+        h.app.run("sketch.constraint.fix", json!({"entity": held, "fixed": true})).unwrap();
+    }
+    for l in ["level", "slope"] {
+        h.app.run("sketch.constraint.coincident", json!({"a": "meet", "b": l})).unwrap();
+    }
+    h.app.run("sketch.dimension", json!({"entities": ["base", "slope.end"], "type": "distance_x", "value": 0})).unwrap();
+    let height = h
+        .app
+        .run("sketch.dimension", json!({"entities": ["base", "slope.end"], "type": "distance_y", "value": 9, "text_at": [60, -5]}))
+        .unwrap()["param"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    h.app.cam.target = cad_values::Vec3::new(40.0, 0.0, 0.0);
+    h.app.cam.distance = 200.0;
+    h.settle();
+    (h, height)
+}
+
+/// Where the label of the point past its line is, when it shows.
+fn past_line(h: &mut Harness) -> Option<egui::Rect> {
+    h.frames(2);
+    crate::scenario::rect_of("sketch:point_past_line")
+}
+
+/// #44756: a small change of a dimension takes the point where two almost parallel lines meet out
+/// of the view, 940 mm past their ends. The view stays, a label says where it went, a click shows
+/// it at the same zoom, and another leads back.
+#[test]
+fn a_point_moved_far_past_its_lines_is_shown_at_the_edge_of_the_view() {
+    let (mut h, height) = meeting_lines();
+    let edit = |h: &mut Harness, value: &str| {
+        h.frames(40);
+        h.step(&json!({"click": {"dimension": height}, "double": true})).unwrap();
+        assert!(crate::dim_view::editing());
+        type_value(h, value);
+        h.step(&json!({"key": "Enter"})).unwrap();
+        h.settle();
+    };
+    let camera = (h.app.cam.target, h.app.cam.distance);
+    edit(&mut h, "9.1");
+    assert!(past_line(&mut h).is_none(), "it stays in the view");
+
+    edit(&mut h, "10.94");
+    let label = past_line(&mut h).expect("a label");
+    assert_eq!((h.app.cam.target, h.app.cam.distance), camera, "the view stays");
+    let view = h.app.viewport.rect.unwrap();
+    assert!(view.contains_rect(label) && label.center().x > view.center().x, "at the right: {label:?} in {view:?}");
+    // From X = 70 to 1010 mm.
+    let says = format!("{:.*} mm past the line's end", usize::from(h.app.preferences.length_decimals), 940.0);
+    assert!(h.widget(&says).is_some(), "the label says how far");
+
+    // X = 10 + 60 / 0.06 = 1010 mm.
+    h.step(&json!({"click": [label.center().x, label.center().y]})).unwrap();
+    h.settle();
+    assert!((h.app.cam.target.x - camera.0.x - 970.0).abs() < 60.0, "{:?}", h.app.cam.target);
+    assert_eq!(h.app.cam.distance, camera.1, "at the same zoom");
+    let back = past_line(&mut h).expect("the way back");
+    assert!(h.widget("Back").is_some());
+    h.step(&json!({"click": [back.center().x, back.center().y]})).unwrap();
+    h.settle();
+    assert!((h.app.cam.target.x - camera.0.x).abs() < 60.0, "{:?}", h.app.cam.target);
+    assert!(past_line(&mut h).is_some(), "the point is out of the view again");
+
+    // The change undone, the point is back and nothing is left to say.
+    h.app.run("edit.undo", json!({})).unwrap();
+    h.settle();
+    assert!(past_line(&mut h).is_none());
+
+    edit(&mut h, "10.94");
+    assert!(past_line(&mut h).is_some());
+    h.step(&json!({"key": "Escape"})).unwrap();
+    assert!(past_line(&mut h).is_none(), "Esc puts it away");
+    assert_eq!(h.app.session.doc.param(&height).unwrap().expr.trim_end_matches(" mm"), "10.94", "and nothing else");
+}
