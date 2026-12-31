@@ -141,7 +141,7 @@ index ac8e0903cc..fc39ad7c7e 100644
      fn reads_are_told_from_changes() {
          for (m, p) in [
 diff --git a/crates/engine/tests/unit/cmd/timeline_rebuild_tests.rs b/crates/engine/tests/unit/cmd/timeline_rebuild_tests.rs
-index f66fa40bf5..54c03cf690 100644
+index f66fa40bf5..e9628576cf 100644
 --- a/crates/engine/tests/unit/cmd/timeline_rebuild_tests.rs
 +++ b/crates/engine/tests/unit/cmd/timeline_rebuild_tests.rs
 @@ -607,6 +607,47 @@ fn rebuilt_beside_the_reference_and_undone_at_once() {
@@ -169,24 +169,24 @@ index f66fa40bf5..54c03cf690 100644
 +    assert!(failed.is_err() && s.active_component == own);
 +}
 +
-+/// The segment of a round over (0, 0) to (10, 0), 4 high: r = (5² + 4²) / 8 with its centre below
-+/// the chord, so the width of 10 is that of the chord. At a height of 6, r = (5² + 6²) / 12 = 61/12
-+/// with its centre above it: the round bulges past both ends, and the part is 2r wide.
++/// Walls 10 apart and 4 high under a round 4 higher: r = (5² + 4²) / 8 with its centre below their
++/// ends, so the width is that of the walls. At a height of 10, r = (5² + 6²) / 12 = 61/12 with its
++/// centre above them: the round bulges past both walls, and the part is 2r wide.
 +#[test]
 +fn an_edit_the_whole_width_does_not_survive_is_refused() {
 +    let dir = tempfile::tempdir().unwrap();
 +    let mut made = Session::default();
 +    run(&mut made, "sketch.create", json!({"name": "S", "plane": "xy"}));
-+    run(&mut made, "sketch.line", json!({"points": [[0, 0], [10, 0]], "ids": ["a"]}));
-+    run(&mut made, "sketch.arc.center_point", json!({"center": [5, -1.125], "start": "a.end", "end": "a.start"}));
++    run(&mut made, "sketch.line", json!({"points": [[0, 4], [0, 0], [10, 0], [10, 4]], "ids": ["a", "b", "c"]}));
++    run(&mut made, "sketch.arc.center_point", json!({"center": [5, 2.875], "start": "c.end", "end": "a.start"}));
 +    run(&mut made, "sketch.finish", json!({}));
 +    run(&mut made, "solid.extrude", json!({"sketch": "S", "distance": 6, "operation": "new"}));
 +    let mut s = as_step(&mut made, dir.path());
-+    // Half as large again is the same shape: r = 1.5 · 5.125, and the chord stays the widest.
-+    let check = run(&mut s, "inspect.check_timeline", json!({"trials": [{"set": {"height": 6}}, {"set": {"width": 15, "height": 6}}]}));
++    // 15 wide, a round 6 higher than the walls is 1.5 times the one there was.
++    let check = run(&mut s, "inspect.check_timeline", json!({"trials": [{"set": {"height": 10}}, {"set": {"width": 15, "height": 10}}]}));
 +    let why = check["trials"][0]["why"].as_str().unwrap_or_default();
 +    assert!(why.contains("`width` at 10 mm") && why.contains("10.166667 mm"), "{check}");
-+    assert!(check["trials"][1]["why"].is_null(), "the same shape, larger: {check}");
++    assert!(check["trials"][1]["why"].is_null(), "the same round, larger: {check}");
 +}
 +
  /// Other profiles: a slot, a bracket with a notch and two holes, and a wedge no wall of which but
