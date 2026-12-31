@@ -1,0 +1,26 @@
+{
+  "en": {
+    "measure.about_axis": "About the axis through {at} along {along}",
+    "measure.about_center_of_mass": "About the center of mass",
+    "measure.about_edge": "About an edge of {body}",
+    "measure.about_face": "About the axis of a face of {body}",
+    "measure.about_named": "About {name}",
+    "measure.about_point": "About the point {at}",
+    "ui.properties.center_of_volume": "Center of volume",
+    "ui.properties.radii_of_gyration": "Radii of gyration ({unit})"
+  },
+  "de": {
+    "measure.about_axis": "Um die Achse durch {at} entlang {along}",
+    "measure.about_center_of_mass": "Um den Massenschwerpunkt",
+    "measure.about_edge": "Um eine Kante von {body}",
+    "measure.about_face": "Um die Achse einer Fläche von {body}",
+    "measure.about_named": "Um {name}",
+    "measure.about_point": "Um den Punkt {at}",
+    "ui.properties.center_of_volume": "Volumenschwerpunkt",
+    "ui.properties.radii_of_gyration": "Trägheitsradien ({unit})"
+  },
+  "en-GB": {
+    "measure.about_center_of_mass": "About the centre of mass",
+    "ui.properties.center_of_volume": "Centre of volume"
+  }
+}
