@@ -9090,6 +9090,37 @@ fn an_open_window_follows_its_named_selection() {
     assert_eq!((link_of(&h), first_row(&h)), (None, vec![TOP_FRONT]));
 }
 
+/// A window opens at its first row, however far the one before it was scrolled: a refused pick brings
+/// the last row into view, and the edges and Unlink of the chamfer opened next were out of sight.
+#[test]
+fn a_window_opens_at_its_first_row_after_one_that_was_scrolled() {
+    let mut h = window_with_selection(on_block("edge", &[TOP_FRONT]), "solid.chamfer");
+    h.step(&json!({"call": "ui.resize", "params": {"width": 1280, "height": 720}})).unwrap();
+    h.app.dialog.as_mut().unwrap().link_picks(&h.app.session, "Set");
+    h.frames(4);
+    let first_row = || crate::scenario::rect_of("dialog:row:Edges").unwrap().top();
+    let top = first_row();
+    let at = crate::scenario::rect_of("dialog:row:Distance").unwrap().center();
+    h.step(&json!({"move": [at.x, at.y]})).unwrap();
+    h.app.synthetic.push(egui::Event::MouseWheel {
+        source: egui::MouseWheelSource::Unknown,
+        unit: egui::MouseWheelUnit::Point,
+        delta: egui::vec2(0.0, -400.0),
+        phase: egui::TouchPhase::Move,
+        modifiers: egui::Modifiers::NONE,
+    });
+    h.frames(30);
+    assert!(first_row() < top - 20.0, "scrolled: {} from {top}", first_row());
+    h.app.dialog = None;
+    h.frames(3);
+
+    h.app.run("solid.chamfer", json!({"edges": {"selection": "Set"}, "distance": 2})).unwrap();
+    h.step(&json!({"call": "ui.editFeature", "params": {"feature": "Chamfer1"}})).unwrap();
+    h.frames(3);
+    assert_eq!(first_row(), top);
+    assert!(crate::scenario::handle_at("dialog:unlink_picks").is_some(), "Unlink is in sight");
+}
+
 /// A window whose named selection has no face in the model says that, not to select faces, which
 /// its row refuses.
 #[test]
