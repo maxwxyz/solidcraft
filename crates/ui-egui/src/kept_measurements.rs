@@ -170,16 +170,13 @@ pub(crate) fn keep(app: &mut SolveApp, d: &mut Dialog, params: Value) {
 }
 
 /// Run a `measurement.*` command. It changes the list and nothing any measurement measures, so the
-/// numbers in hand stay good and only its own row is new. Not so where one the design uses in
-/// expressions is picked again: what uses it is built anew.
+/// numbers in hand stay good and only its own row is new.
 fn change(app: &mut SolveApp, command: &str, params: Value) -> Result<Value, String> {
-    let rebuilds = !params["items"].is_null() && command == "measurement.edit" && !app.session.doc.measured_in_use().is_empty();
     let before = Design::shown(&app.session);
     let reply = app.run(command, params).map_err(|e| crate::friendly_error(command, &e))?;
     let now = Design::shown(&app.session);
     if let Some(Measured { design, rows: Ok(rows) }) = &mut app.kept_measurements.measured
         && *design == before
-        && !rebuilds
     {
         if let Some(id) = id_of(&reply) {
             rows.insert(id, reply.clone());
@@ -253,7 +250,7 @@ fn by_id(list: Value) -> HashMap<ObjectId, Value> {
 
 /// Measure on a copy of the session, off the window's thread (the web has no threads: here).
 fn start(app: &mut SolveApp, design: Design) {
-    let mut copy = crate::control_job::copy_session_for_read(&app.session, "measurement.list");
+    let mut copy = crate::control_job::copy_session_for_read(&app.session, "measurement.list", &Value::Null);
     let progress = Arc::new(Progress::default());
     let watched = progress.clone();
     let (tx, reply) = std::sync::mpsc::channel();
@@ -300,30 +297,6 @@ fn value_text(app: &SolveApp, row: &Value) -> String {
     }
 }
 
-/// What a measured row is in expressions: always for the one picked, and for any other one only
-/// where that differs from the value beside its name, or something is wrong with it.
-fn parameter_note(app: &SolveApp, row: &Value, chosen: bool) -> Option<String> {
-    let parameter = &row["parameter"];
-    let Some(name) = parameter["name"].as_str() else {
-        let why = parameter["why"].as_str().filter(|_| chosen)?;
-        return Some(tr!("measure.kept_no_parameter", why = &crate::i18n::tr_diagnostic(why)));
-    };
-    if let Some(why) = parameter["why"].as_str() {
-        return Some(tr!("measure.kept_parameter_lost", name = name, why = &crate::i18n::tr_diagnostic(why)));
-    }
-    let (after, value) = (parameter["after"].as_str()?, parameter["value"].as_f64()?);
-    let shown = ["mm", "deg", "mm2", "mm3"].into_iter().find_map(|unit| Some((unit, row[unit].as_f64()?)));
-    let there = match shown {
-        Some((unit, _)) => value_text(app, &json!({"state": "ok", unit: value})),
-        // Nothing beside the name says what kind of number it is.
-        None => return Some(tr!("measure.kept_parameter", name = name, step = after)),
-    };
-    if shown.is_some_and(|(_, now)| (now - value).abs() > 1e-9 * now.abs().max(1.0)) {
-        return Some(tr!("measure.kept_parameter_then", name = name, step = after, value = &there));
-    }
-    chosen.then(|| tr!("measure.kept_parameter", name = name, step = after))
-}
-
 /// One line of the list. `row`: the measurement measured in the design as it is now, once it is.
 fn readout(app: &SolveApp, kept: &KeptMeasurement, row: Option<&Value>, chosen: bool) -> Readout {
     let state = row.and_then(|row| row["state"].as_str());
@@ -340,16 +313,7 @@ fn readout(app: &SolveApp, kept: &KeptMeasurement, row: Option<&Value>, chosen: 
             help: tr!("measure.kept_delete", name = &kept.name),
             enabled: true,
         }),
-        note: row.and_then(|row| {
-            let why = row["why"].as_str().map(crate::i18n::tr_diagnostic);
-            // One that is not there now can still have been there at its step, and expressions read
-            // it: said beside why it is lost.
-            let read = parameter_note(app, row, chosen).filter(|_| why.is_none() || row["parameter"]["value"].is_number());
-            match (why, read) {
-                (Some(why), Some(read)) => Some(format!("{why}\n{read}")),
-                (why, read) => why.or(read),
-            }
-        }),
+        note: row.and_then(|row| row["why"].as_str()).map(crate::i18n::tr_diagnostic),
         ..Default::default()
     }
 }

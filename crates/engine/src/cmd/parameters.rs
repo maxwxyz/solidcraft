@@ -296,7 +296,7 @@ fn check_pending_move_delete(s: &Session, name: &str, cmd: &str) -> Result<()> {
 
 // These edits participate in Session::execute's snapshot alongside the document.
 // Returning an error here restores all pending steps, joint bases and the name tree.
-fn rename_pending<'a>(s: &mut Session, lookup: &dyn Fn(&str) -> Option<&'a str>) -> Result<usize> {
+pub(super) fn rename_pending<'a>(s: &mut Session, lookup: &dyn Fn(&str) -> Option<&'a str>) -> Result<usize> {
     let mut n = 0;
     let mut rewrite = |input: &str| -> Result<Option<String>> {
         let updated = expr::rename_references(input, lookup);
@@ -453,8 +453,7 @@ fn change_param(s: &mut Session, p: &Value) -> Result<Value> {
     }
     let has_expr = p.get("expression").is_some() || p.get("value").is_some();
     if (has_expr || str_(p, "unit").is_some()) && s.doc.is_driven_param(&name) {
-        let what = if s.doc.measured_param(&name).is_some() { "measurement" } else { "driven dimension parameter" };
-        return Err(bad(cmd, format!("`{name}` is a read-only {what} and cannot be edited")));
+        return Err(bad(cmd, format!("`{name}` is a read-only driven dimension parameter and cannot be edited")));
     }
     let mut e = if has_expr {
         Some(expr_arg(p, "expression").or_else(|| expr_arg(p, "value")).ok_or_else(|| bad(cmd, "`expression` must be a number or text"))?)
@@ -726,6 +725,11 @@ fn keep_dimension_start(s: &mut Session, name: &str) {
         if s.doc.apply_dimension_values(&vals, &mut trial).is_err() {
             continue;
         }
+        // The solve holds every curve a released offset follows; the one this dimension names is
+        // not enough (#10658).
+        if trial.moves_released_offsets_only(&stored.driving_values()) {
+            continue;
+        }
         let reference: Vec<_> = stored.points.iter().map(|p| p.pos).collect();
         let offsets = !(trial.offsets.is_empty() && trial.freeform_offsets.is_empty() && trial.freeform_chain_offsets.is_empty());
         let hold = Hold { points, radii: Vec::new() };
@@ -988,24 +992,16 @@ fn list(s: &mut Session, p: &Value) -> Result<Value> {
         (_, Some(f)) => f.to_ascii_lowercase(),
         _ => "all".to_string(),
     };
-    let unused = super::measurements::unused_values(s);
-    let mut live_driven = s.model.state().driven_params();
-    live_driven.extend(unused.iter().filter_map(|(name, v)| Some((name.clone(), *v.as_ref().ok()?))));
+    let live_driven = s.model.state().driven_params();
     let mut rows: Vec<solidcraft_doc::ParamRow> = s
         .doc
         .param_rows_with(Some(&live_driven))
         .into_iter()
         .filter(|r| match filter.as_str() {
             "favorites" | "favourites" | "favorite" => r.favorite,
-            "user" | "sketch" | "driven" | "measured" | "feature" => r.source == filter,
+            "user" | "sketch" | "driven" | "feature" => r.source == filter,
             "model" => r.source != "user",
             _ => true,
-        })
-        .map(|mut r| {
-            if let (None, Some(Err(why))) = (&r.error, unused.get(&r.name)) {
-                r.error = Some(why.clone());
-            }
-            r
         })
         .collect();
     // Favourites first; otherwise the table order (user, sketch, feature).
@@ -1262,7 +1258,7 @@ fn export(s: &mut Session, p: &Value) -> Result<Value> {
         let listed = s.doc.param_rows();
         (
             Some(listed.iter().filter(|r| r.source == "user").count()),
-            listed.iter().filter(|r| matches!(r.source, "feature" | "sketch" | "driven" | "measured")).count(),
+            listed.iter().filter(|r| matches!(r.source, "feature" | "sketch" | "driven")).count(),
         )
     };
     // In both formats `value` is in the parameter's own unit, rounded for reading (#10747).
@@ -1336,10 +1332,31 @@ fn import(s: &mut Session, p: &Value) -> Result<Value> {
     };
     let solved = s.solved_sketches();
     let issues_before = s.joint_issues_before_a_change();
+    let live_before = s.model.state().driven_params();
+    let before = s.doc.param_values_with(Some(&live_before)).0;
     let names = s.doc_mut().import_params(&text)?;
+    move_sketches_as_a_change(s, &names, &before);
     s.settle_value_edit(&solved)?;
     let mate_warnings = broken_mates(s, &issues_before);
     reply(cmd, ParamImportResult { imported: names, errors: failing(s), param_warnings: Vec::new(), mate_warnings })
+}
+
+/// Two sketch steps `parameters.change` takes before the rebuild, for the imported parameters
+/// whose value differs from `before`: a negative distance flips its side, and rounded corners
+/// keep their sides. A new parameter drives nothing yet.
+fn move_sketches_as_a_change(s: &mut Session, names: &[String], before: &std::collections::BTreeMap<String, expr::Value>) {
+    let after = s.doc.param_values().0;
+    let changed: std::collections::BTreeSet<&str> =
+        names.iter().map(String::as_str).filter(|n| before.get(*n).is_some_and(|old| after.get(*n) != Some(old))).collect();
+    if changed.is_empty() {
+        return;
+    }
+    for name in changed {
+        if let Some(expr) = s.doc.param(name).map(|p| p.expr.clone()) {
+            normalize_negative_dimension(s, name, &expr);
+        }
+    }
+    keep_lines_at_rounds(s);
 }
 
 fn evaluate(s: &mut Session, p: &Value) -> Result<Value> {

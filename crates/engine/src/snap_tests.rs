@@ -431,18 +431,17 @@ fn rounded_plate() -> Session {
 /// complex fillets (#30787).
 #[test]
 fn hovering_a_round_reads_no_other_faces_surface() {
-    use crate::cmd::measure_sel::measured_shape;
-    use solidcraft_doc::measure_sel::counted::surfaces;
+    use crate::cmd::measure_sel::{measured_shape, surfaces_read};
     let s = rounded_plate();
     let faces = s.model.state().bodies[0].body.face_count();
     let round = face(&s, |p| p.x <= 4.0 + 1e-9 && p.y <= 4.0 + 1e-9);
-    let before = surfaces();
+    let before = surfaces_read();
     let points = snap_points(&s, &round);
-    assert_eq!(surfaces() - before, 2, "the round's own, for its shape and its ends' centres");
+    assert_eq!(surfaces_read() - before, 2, "the round's own, for its shape and its ends' centres");
     assert_eq!(points.len(), 2, "the centres of its two ends: {points:?}");
-    let before = surfaces();
+    let before = surfaces_read();
     assert!(measured_shape(&s, &round).is_some());
-    assert!(surfaces() - before > faces, "a measurement looks for the slot");
+    assert!(surfaces_read() - before > faces, "a measurement looks for the slot");
 }
 
 /// The shape a hover asks for is the one a measurement finds, on every face and edge.
@@ -465,6 +464,24 @@ fn a_hovered_shape_is_the_measured_one() {
     }
 }
 
+/// The bore is cut through ten millimetres of material, not the full 12 mm of the cutter.
+#[test]
+fn placement_snaps_use_the_trimmed_cylinders_axial_middle() {
+    let s = plate();
+    let wall = face(&s, |p| ((p - Vec3::new(15.0, 20.0, p.z)).len() - 3.0).abs() < 1e-3);
+    let found = crate::snap::placement_points_from(&s, &wall);
+    assert_eq!(found.len(), 3, "{found:?}");
+    let (mid, source) = found.iter().find(|(p, _)| p.kind == SnapKind::AxisMiddle).unwrap();
+    assert!(mid.at.dist(Vec3::new(15., 20., 5.)) < 1e-9);
+    assert!(source.normal.unwrap().z.abs() > 1.0 - 1e-9);
+    assert!(source.face.is_some() && source.edge.is_none());
+    assert_eq!(mid.body, "Body1");
+    let end_centres: Vec<_> = found.iter().filter(|(p, _)| p.kind == SnapKind::Centre).map(|(p, _)| p.at).collect();
+    assert!(same(&end_centres, &[Vec3::new(15., 20., 0.), Vec3::new(15., 20., 10.)], 1e-9));
+    let flat = face(&s, |p| (p.z - 10.0).abs() < 1e-9);
+    assert_eq!(crate::snap::placement_points_from(&s, &flat), snap_points_from(&s, &flat));
+}
+
 /// The points of a face need no edge's exact length: only a measurement shows a perimeter. The rims
 /// where two round bores cross are splines, whose length is worked out step by step along them, and a
 /// drag in Assemble mode reads up to 1,800 faces when it begins: seconds on a few threaded screws
@@ -472,7 +489,7 @@ fn a_hovered_shape_is_the_measured_one() {
 #[test]
 fn the_points_of_a_face_work_out_no_edge_length() {
     use crate::cmd::measure_sel::measured_shape;
-    use solidcraft_doc::measure_sel::counted::take_edge_lengths as take;
+    use crate::tests::exact_edge_lengths::take;
     let mut s = Session::default();
     run(&mut s, "solid.box", json!({"length": 60, "width": 40, "height": 40}));
     run(&mut s, "solid.cylinder", json!({"radius": 9, "height": 50, "base": [30, 20, -5], "axis": "Z", "operation": "cut"}));

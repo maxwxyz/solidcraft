@@ -378,6 +378,36 @@ fn a_surface_offset_keeps_its_extended_corners_through_a_script() {
 }
 
 #[test]
+fn placement_order_survives_rebuild_and_is_reported_once_when_exporting_a_script() {
+    use solidcraft_doc::placement_order::Order;
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length":10,"width":10,"height":10,"body_name":"Block"}));
+    for name in ["Washer", "Bolt"] {
+        run(&mut s, "component.create", json!({"name":name,"activate":false}));
+    }
+    let baseline = run(&mut s, "timeline.export_script", json!({}));
+    let report = |r: &Value| r["omitted"].as_array().unwrap().iter().filter(|v| v.as_str() == Some("Browser folders and order")).count();
+    assert_eq!(report(&baseline), 0);
+    run(&mut s, "browser.name_order", json!({"path":[],"direction":"ascending"}));
+    run(&mut s, "timeline.compute_all", json!({}));
+    assert_eq!(s.visibility.placement_orders.get(&[]), Order::Ascending);
+    let exported = run(&mut s, "timeline.export_script", json!({}));
+    assert_eq!(report(&exported), 1);
+    assert_eq!(exported["script"]["commands"], baseline["script"]["commands"]);
+    assert_eq!(s.visibility.placement_orders.get(&[]), Order::Ascending);
+    let saved = crate::as_saved(&s.doc, &s.visibility, &s.dimension_values).into_owned();
+    let (_, omitted) = super::script::script_steps(&saved, &Default::default(), &|_| true, None).unwrap();
+    assert_eq!(omitted.iter().filter(|v| v.as_str() == "Browser folders and order").count(), 1);
+    let opened = Session::new(saved);
+    assert_eq!(opened.visibility.placement_orders.get(&[]), Order::Ascending);
+    let mut rebuilt = replay(&exported["script"]);
+    assert!(rebuilt.visibility.placement_orders.is_empty());
+    same(&mut s, &mut rebuilt);
+    run(&mut s, "browser.name_order", json!({"path":[],"direction":"manual"}));
+    assert_eq!(report(&run(&mut s, "timeline.export_script", json!({}))), 0);
+}
+
+#[test]
 fn export_reports_kept_measurements_alongside_mass_and_contact_properties() {
     let mut s = Session::default();
     run(&mut s, "solid.box", json!({"length": 20, "width": 10, "height": 5, "body_name": "Block"}));
@@ -391,24 +421,6 @@ fn export_reports_kept_measurements_alongside_mass_and_contact_properties() {
     }
     assert_eq!(s.doc, before);
     assert!(replay(&export["script"]).doc.measurements.is_empty());
-}
-
-/// The comment and the favourite of a kept measurement's parameter stay out of the script with it:
-/// their steps would name a parameter the replayed design doesn't have (#14145).
-#[test]
-fn export_leaves_out_the_comment_and_favourite_of_a_measured_parameter() {
-    let mut s = Session::default();
-    run(&mut s, "solid.box", json!({"length": 20, "width": 10, "height": 5, "body_name": "Block"}));
-    run(&mut s, "measurement.add", json!({"name": "Size", "value": "volume", "items": [{"type": "body", "body": "Block"}]}));
-    let input = s.doc.features[0].param_names[0].clone();
-    for name in ["Size", &input] {
-        run(&mut s, "parameters.comment", json!({"name": name, "comment": format!("about {name}")}));
-        run(&mut s, "parameters.favorite", json!({"name": name, "favorite": true}));
-    }
-    let export = run(&mut s, "timeline.export_script", json!({}));
-    let t = replay(&export["script"]);
-    assert_eq!(t.doc.param_comments.keys().collect::<Vec<_>>(), [&input]);
-    assert_eq!(t.doc.favorites.iter().collect::<Vec<_>>(), [&input]);
 }
 
 #[test]
