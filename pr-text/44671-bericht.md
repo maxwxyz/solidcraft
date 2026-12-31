@@ -1,70 +1,59 @@
-# Bericht 44671 (#36919), zweite Runde
+# Bericht 44671 (#36919), dritte Runde
 
-Code-Stand: `87455a84264a49e1bf03d047f5068c441c71ac8c`, zwei Commits auf `123947dc26`. main ist nicht gemergt, der PR-Zweig nicht angefasst, auf GitHub nichts geschrieben.
+Neuer Kopf: `877d23a96ff951f1ac09e0c9528d4cd52ee4863e`, ein Commit auf `3ca19bf4d5cc0297ec15bd204bb2a3304b614fea`. main ist nicht gemergt, der PR-Zweig nicht angefasst, auf GitHub nichts geschrieben.
 
-- `3ae89dcee7`: Ein Strahl lädt nur die gespeicherten Körper, die er treffen kann.
-- `87455a8426`: Auswahl durch einen Schnitt, verglichen mit dem voll geöffneten Entwurf.
+Gegen die Basis `a5a2ebbfa8` bleiben 53 Dateien, +551/-220, davon neu nur `crates/doc/src/body_list.rs`. Vom Ansehen ist nichts mehr dabei: keine Befehle, Menüs, Texte, Schemas, Dokumentation oder Listeneinträge.
 
-## Empfehlung
+## Abweichung vom Auftrag: der Commit enthält mehr als 0c8dcd7b51 und 2c9102e919
 
-**Nur die geteilten Körper der Historie als PR bringen, das Ansehen zurückstellen.**
+`0c8dcd7b51` teilte die Körper nicht so, wie sein Text es sagte. Mein neuer Test war damit rot:
 
-- Das Ansehen spart beim Öffnen in keinem der fünf gemessenen Entwürfe Zeit oder Speicher. Beim dichten Einzelkörper ist es 13 Prozent langsamer und braucht 51 MB mehr.
-- Die geteilten Körper sparen bei jedem Öffnen, ohne neue Befehle und Menüs: 26 Prozent beim Teil mit 600 Körpern (2.399 auf 1.771 MB), 46 Prozent bei `bench-agent`. Entwürfe ohne nennenswerte Historie gewinnen nichts.
-- Umfang: Die geteilten Körper sind Commit `0c8dcd7b51` (46 Dateien, +389/-153) und die Testanpassung `2c9102e919`. Der ganze Zweig hat 79 Dateien, +2190/-264.
-- Der Commit lässt sich nicht ohne Weiteres herauslösen: Auf der Basis gibt es einen Konflikt in `apps/solidcraft-cli/src/lib.rs`. Allein gebaut und getestet habe ich ihn nicht.
+- **Beim Auswerten** schrieb jeder Schritt Bauteil, Namen und Merker neu in jeden Körper, meist denselben Wert. Dadurch wurde jeder Körper wieder kopiert.
+- **Beim Öffnen eines gespeicherten Modells** passierte das bei Körpern aus Box und Extrusion.
 
-Damit sich das Ansehen lohnt, müssten zwei Dinge dazukommen: die Darstellung mit in der Datei speichern und eine Form erst bei der ersten Benutzung prüfen statt beim Öffnen. Heute wird jede Form beim Öffnen einmal dekodiert und danach neu vernetzt. Das ist eine Änderung am Dateiformat und keine Vereinfachung des jetzigen Stands.
+Jetzt wird nur noch geschrieben, was sich ändert (`eval.rs`, `eval_parallel.rs`, `eval_more.rs`, `model_cache.rs`, dazu `find_mut`, `filter_mut` und `from_mut` in `BodyList`). Die Zahlen der zweiten Runde (minus 26 und minus 46 Prozent) sind damit überholt.
 
-Soll 44671 trotzdem als Ganzes auf Ready gehen, ist der PR-Text dafür fertig und nennt das Ergebnis offen.
+## Speicher und Zeit
 
-## 1. Prüfung 2 des Issues
+Warm, Median aus 7 Läufen, jede Datei mit der Version gespeichert, die sie öffnet:
 
-Zwei neue Tests, beide bestanden:
+| Entwurf | Basis | neu | Speicher |
+|---|---|---|---|
+| `bench-agent`, 1.280 Körper (zwei Reihen) | 2.569 und 2.535 ms, 1.147 MB | 2.500 und 2.502 ms, 388 MB | minus 66 Prozent |
+| ein Teil mit 600 Körpern, 1.800 Schritten | 9.700 ms, 2.400 MB | 9.474 ms, 1.591 MB | minus 34 Prozent |
 
-- **Engine**, `picks_through_a_section_and_their_references_are_those_of_the_design_opened_in_full`: Ein gespeicherter Entwurf wird wirklich zum Ansehen und voll geöffnet. Bohrung, Rand und eine Taschenecke werden per Strahl durch einen Schnitt gewählt. Durchmesser, Lage und gespeicherte Referenz sind gleich. Nach der Änderung auf 12 mm wird die Bohrung wiedergefunden. Nach dem Unterdrücken der Bohrung werden Fläche, Rand und der Konstruktionspunkt am Rand als verloren gemeldet, obwohl 12 mm daneben eine gleiche Bohrung steht.
-- **Fenster, kopflos**, `clicks_through_a_section_select_the_same_in_a_design_open_for_viewing`: dieselbe Auswahl mit Mausklicks. Fenstertests können ein gespeichertes Modell nicht übernehmen, deshalb geht der Test über „Back to Viewing“ in die Ansicht.
+Die Zeiten sind im Rahmen der Streuung gleich. Mit 60 Körpern und 180 Schritten ändert sich nichts (219 und 217 MB).
 
-Die Erwartungswerte sind aus den Maßen abgeleitet.
+## Geprüft an 877d23a96f
 
-**Dabei gefunden und behoben:** `view.pick` lud die exakte Geometrie aller Körper statt nur der möglichen Treffer. Klicks im Fenster waren nicht betroffen.
+- Neuer Test `the_steps_of_a_timeline_share_the_bodies_they_leave_alone`: grün, auf der Basis rot („body 0 after step 3“).
+- `doc`, alle Tests: 3.505 bestanden, 42 ausgelassen.
+- `engine`, alle Unit-Tests: 16.630 bestanden, 56 ausgelassen, 4 rot. `integration`: 3.794 bestanden, 10 ausgelassen, 9 rot.
+- `cli`, Unit-Tests und `integration`: 305 bestanden, 1 ausgelassen, 1 rot. `io`, alle Tests: 1.808 bestanden, 8 ausgelassen.
+- `kernel-solidcore`, alle Unit-Tests: 3.210 bestanden, 21 ausgelassen, 3 rot.
+- Clippy `--all-targets -D warnings` für `doc`, `engine`, `ui-egui` und CLI: sauber. `cargo fmt --check`: sauber.
+- `xtask` `lists`, `layers`, `app-geometry`, `mesh-decisions`, `ui-containers`, `i18n --check`, `wasm` (61 Crates): bestanden.
 
-**Nicht behoben, schon auf der Basis vorhanden:**
+Die roten Tests:
 
-- Ein Konstruktionspunkt an einer Körperecke springt still auf eine andere Ecke, wenn die Ecke wegfällt. Das betrifft die Ecke, nicht Fläche oder Rand. Der Test prüft die Ecke deshalb nur auf gleiche Lage und Referenz, nicht auf die Meldung nach dem Löschen. Vermutlich gehört es zu #40473. Text: `pr-text/issue-construction-point-corner.md`.
-- Ein Konstruktionspunkt, der im Gesamtentwurf an einem platzierten Teil gesetzt wird, speichert nur den Ort und keinen Namen. Er geht schon verloren, wenn die Bohrung größer wird, und wird dann gemeldet.
+- 13 stehen in `tests/KNOWN_FAILING_TESTS` (`fillet_fit_taper`, neunmal `sheet_3d_first`, drei Ecken-Tests).
+- 2 scheitern nur, weil hier als root getestet wird. Als normaler Benutzer sind beide grün.
+- `a_zh_cn_drawings_section_label_and_title_block_print_in_chinese` ist in dieser Umgebung auch auf der Basis rot.
+- **Nicht ganz geklärt:** `checks_on_random_drives_match_fresh_measurements` war im Gesamtlauf einmal rot (gezählter Aufwand 2.970 statt 2.973). Einzeln war er 400 von 400 Mal grün, auf der Basis ebenso. Der Test zählt Rechenaufwand, und den beeinflussen Zwischenergebnisse, die sich Tests in einem Prozess teilen. Das ist die wahrscheinliche Ursache, auf der Basis nachgewiesen ist sie nicht.
 
-## 2. Messung
+Nicht gelaufen: die Tests von `ui-egui` (andere Sitzung), `action_matrix` und `naming_corpus` der CLI, die ganze lokale CI, Windows, macOS, die Web-App.
 
-Median, warm (7 Läufe). Kalt (3 Läufe) und die übrigen Werte stehen im PR-Text.
+## 3ae89dcee7
 
-| Modell | Öffnen | bis zur Darstellung (ms) | Speicher (MB) | erste genaue Auswahl (ms) | Speicher danach (MB) |
-|---|---|---|---|---|---|
-| Einzelkörper, 576 Freiformbohrungen mit Verrundung | Basis, voll | 4.054 | 281 | 1.097 | 403 |
-| | jetzt, voll | 4.187 | 284 | 1.076 | 403 |
-| | jetzt, Ansehen | 4.725 | 335 | 1.504 | 455 |
-| ein Teil, 600 verschiedene Körper, 1.800 Schritte | Basis, voll | 13.887 | 2.399 | 134 | 2.427 |
-| | jetzt, voll | 12.758 | 1.771 | 144 | 1.811 |
-| | jetzt, Ansehen | 13.474 | 1.797 | 229 | 1.807 |
-| STEP-Baugruppe, 512 Teile, sechs Ebenen | Basis, voll | 1.938 | 201 | 143 | 334 |
-| | jetzt, voll | 2.077 | 204 | 145 | 335 |
-| | jetzt, Ansehen | 2.099 | 211 | 322 | 250 |
+Ohne das Ansehen hat der Commit keinen Nutzen: Er liest nur bei gespeicherten Körpern weniger, und die gibt es ohne das Ansehen nicht. Er bleibt draußen.
 
-- Die Streuung innerhalb einer Zeile beträgt bis zu 12 Prozent. Kleinere Zeitunterschiede sagen nichts aus.
-- Einziger Vorteil des Ansehens: In der Baugruppe sind nach der ersten Auswahl 250 statt 335 MB belegt. Die Auswahl dauert dafür 322 statt 145 ms.
-- Beim Teil mit 600 Körpern enthält die Datei nur einen Teil der Zwischenstände. Deshalb werden in beiden Fällen 867 Schritte neu gerechnet, und auch beim Ansehen sind 399 von 600 Körpern im Speicher.
-- Die STEP-Datei selbst öffnet immer voll: 9.255 ms kalt, 1.996 ms mit behaltenem Import.
-- Bildzeiten sind nicht gemessen (keine Grafikkarte), die erste Bearbeitung ebenfalls nicht. Beides steht im PR-Text.
+## Texte
 
-## 3. Geprüft
+- `pr-text/44671.md` ersetzt `pr-text/36919.md`.
+- `pr-text/36919-kommentar.md`: Kommentar für das Issue.
+- `issue-kernel-corner-tests.md` ist gelöscht: Die drei Tests stehen auf main `c859e9db22` schon in `tests/KNOWN_FAILING_TESTS`.
+- `issue-construction-point-corner.md` bleibt vorerst. Auf main `c859e9db22` ist der betreffende Zweig für `GeoRef::Vertex` in `crates/doc/src/construct.rs` unverändert. Gelesen, dort nicht ausgeführt.
 
-- `solidcraft-kernel-solidcore`, alle Unit-Tests: 3.213 bestanden, 21 ausgelassen, **3 fehlgeschlagen**. Dieselben drei scheitern auf der Basis `a5a2ebbfa8`. Text: `pr-text/issue-kernel-corner-tests.md`.
-- `solidcraft-engine`, `part_geometry` und `view_pick`: 23 bestanden.
-- `solidcraft-ui-egui`, `view_pick`: 40 bestanden.
-- Clippy `--all-targets -D warnings` für `kernel-api`, `kernel`, `kernel-solidcore`, `engine` und `ui-egui`: sauber. `doc`, `io` und CLI waren es bei `123947dc26` und sind seither unverändert. Formatierung sauber.
-- `xtask` `lists`, `layers`, `app-geometry`, `mesh-decisions`: bestanden.
-- Nicht gelaufen: die ganze lokale CI, `wasm` und die übrigen `xtask`-Prüfungen auf dem neuen Stand (zuletzt bei `123947dc26`), Windows, macOS, die Web-App.
+## Offen für Max
 
-## 4. PR-Text
-
-`pr-text/36919.md` ist angepasst: „Test change:“ ergänzt, „Part of #36919“ unverändert, automatische Namen nur noch als Verweis auf #45338, Sitzungsadresse gestrichen, Messung und Prüfungen neu.
+Der Zweig `claude/open-for-viewing-parked` ist nicht angelegt. Diese Sitzung darf nur auf `claude/bold-bohr-uqo4rm` pushen, einen weiteren Zweig kann nur Max freigeben. Verloren ist nichts: `87455a84264a49e1bf03d047f5068c441c71ac8c` ist in der Geschichte dieses Zweigs enthalten.
