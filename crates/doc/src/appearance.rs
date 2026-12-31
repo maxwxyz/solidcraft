@@ -685,6 +685,27 @@ impl Document {
         faces
     }
 
+    /// The faces of `b` that show the look of a feature `of` takes, each with a point on it, where
+    /// `b` is: what a face needs as a look of its own to look the same without that feature.
+    pub fn feature_looks_on_faces(&self, b: &crate::ModelBody, of: impl Fn(u64) -> bool) -> Vec<(usize, Vec3, Look)> {
+        let looks = &self.appearances.features;
+        if looks.is_empty() {
+            return Vec::new();
+        }
+        let mut faces = crate::feature_faces::feature_faces(b, |id| looks.get(&id).map(|look| (look, of(id)))).faces;
+        faces.retain(|(_, (_, taken))| *taken);
+        if faces.is_empty() {
+            return Vec::new();
+        }
+        let by_hand: std::collections::HashSet<usize> = self.hand_face_colors(b).into_iter().map(|(face, _)| face).collect();
+        let spots = crate::naming::face_spots(b);
+        faces
+            .into_iter()
+            .filter(|(face, _)| !by_hand.contains(face))
+            .filter_map(|(face, (look, _))| Some((face, spots.get(face).copied().flatten()?.point, look.clone())))
+            .collect()
+    }
+
     /// Group design-authored face overrides by definition body name once, for `O(B + F)` lookups.
     pub(crate) fn face_overrides_by_body(&self) -> std::collections::HashMap<&str, Vec<&FaceLook>> {
         let mut by_body: std::collections::HashMap<&str, Vec<&FaceLook>> = std::collections::HashMap::new();
@@ -708,9 +729,9 @@ impl Document {
 
     /// For each of the design's face appearances, in their order, the faces of `b` that show it, by
     /// index in ascending order: every piece of a face cut since it was painted. A face shows the
-    /// last appearance given to it, one given by hand over one carried to it, so each is named once. Each comes with a point on it,
-    /// where `b` is: the appearance's own while that lies on it
-    /// ([`crate::naming::FaceHit::exact_pick`]). A strict appearance names one certified face, and
+    /// last appearance given to it, one given by hand over one carried to it, so each is named
+    /// once. Each comes with a point on it, where `b` is: the appearance's own while that lies on
+    /// it ([`crate::naming::FaceHit::exact_pick`]). A strict appearance names one certified face, and
     /// one of another body none of these: both have no faces here.
     pub fn face_look_pieces(&self, b: &crate::ModelBody) -> Vec<Vec<(usize, Vec3)>> {
         let mut shown = BTreeSet::new();
@@ -852,11 +873,7 @@ impl Document {
     /// rollback marker, so none of its faces can be on a body now.
     fn face_maker_out_of_effect(&self, face_name: &str) -> bool {
         let Some(id) = crate::persistent_name::made_by(face_name) else { return false };
-        let limit = self.marker.unwrap_or(self.features.len()).min(self.features.len());
-        match self.features.iter().position(|f| f.id == id) {
-            None => true,
-            Some(index) => index >= limit || self.features.get(index).is_some_and(|f| f.suppressed),
-        }
+        !self.feature_in_effect(id)
     }
 }
 
