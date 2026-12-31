@@ -1728,8 +1728,7 @@ use crate::schema::appearance::{
     AppearanceAssignParams, AppearanceAssignResult, AppearanceChainParams, AppearanceChainResult, AppearanceCopyParams, AppearanceCopyResult,
     AppearanceFavoriteParams, AppearanceFavoriteResult, AppearanceLibraryParams, AppearanceLibraryResult, AppearanceListParams, AppearanceListResult,
     AppearancePasteParams, AppearanceReplaceParams, AppearanceReplaceResult, BodyLooks, ComponentLookReply, FaceIndexLook, FaceLookReply, FaceSpot,
-    FeatureLookReply,
-    ImportedFace, LibraryAppearance, LookInDesign, LookReply, LookSourceReply, PbrReply, PlainAppearance, StarterAppearance,
+    FeatureLookReply, ImportedFace, LibraryAppearance, LookInDesign, LookReply, LookSourceReply, PbrReply, PlainAppearance, StarterAppearance,
 };
 
 const ASSIGN_CONTRACT: TypedContract<AppearanceAssignParams> = TypedContract::new();
