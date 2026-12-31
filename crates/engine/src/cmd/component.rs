@@ -2912,7 +2912,7 @@ fn cycle_color(s: &mut Session, p: &Value) -> Result<Value> {
     let next = solidcraft_doc::component_color::next_color(s.doc.component_identification_color(id));
     let c = s.doc_mut().components.iter_mut().find(|c| c.id == id).ok_or_else(|| bad(cmd, "choose a component below the design root"))?;
     c.identification_color = Some(next);
-    s.colored_components = Some(());
+    s.show_component_colors(true);
     reply(CycleColorResult { component: id, color: next, param_warnings: Vec::new() })
 }
 

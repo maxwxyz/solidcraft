@@ -550,6 +550,8 @@ fn the_types_read_each_key_as_the_handler_does() {
         assert_eq!(issues("inspect.colored_components", json!({"enabled": bad.clone()})), ["enabled must be a boolean"], "{bad}");
     }
     assert_eq!(issues("inspect.colored_components", json!({"on": true})), ["unknown key `on`"]);
+    assert_eq!(issues("inspect.colored_components", json!({"keep_original": false})), none);
+    assert_eq!(issues("inspect.colored_components", json!({"clear": true})), none);
     // Neither list command takes a key.
     assert_eq!(issues("engine.commands", json!({"x": 1})), ["unknown key `x`"]);
     assert_eq!(issues("material.list", json!({"x": 1})), ["unknown key `x`"]);
