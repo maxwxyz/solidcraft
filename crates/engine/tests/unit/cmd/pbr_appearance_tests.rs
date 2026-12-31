@@ -1211,7 +1211,7 @@ fn colors_on<const N: usize>(s: &Session, body: &str, points: [[f64; 3]; N]) -> 
     let looks = s.doc.face_colors(body);
     let whole = s.doc.model_body_look(body).map(|look| look.color);
     points.map(|[x, y, z]| {
-        let face = solidcraft_doc::appearance::face_index_at(body, solidcraft_geom::prelude::vec3(x, y, z))?;
+        let face = solidcraft_doc::appearance::face_index_at(body, cad_values::Vec3::new(x, y, z))?;
         looks.iter().find(|(index, _)| *index == face).map(|(_, look)| look.color).or(whole)
     })
 }
@@ -1370,7 +1370,7 @@ fn a_features_finish_is_listed_read_pasted_and_replaced() {
     ] {
         let face = {
             let state = s.model.state();
-            solidcraft_doc::appearance::face_index_at(state.body("Plate").unwrap(), solidcraft_geom::prelude::vec3(at[0], at[1], at[2])).unwrap()
+            solidcraft_doc::appearance::face_index_at(state.body("Plate").unwrap(), cad_values::Vec3::new(at[0], at[1], at[2])).unwrap()
         };
         let chain = chain_read(&mut s, json!({"body": "Plate", "face": face}));
         assert_eq!(chain["active"], active, "{chain}");
@@ -1383,7 +1383,7 @@ fn a_features_finish_is_listed_read_pasted_and_replaced() {
     let wall = {
         let state = s.model.state();
         let [x, y, z] = WALL_PIECES[0];
-        solidcraft_doc::appearance::face_index_at(state.body("Plate").unwrap(), solidcraft_geom::prelude::vec3(x, y, z)).unwrap()
+        solidcraft_doc::appearance::face_index_at(state.body("Plate").unwrap(), cad_values::Vec3::new(x, y, z)).unwrap()
     };
     did(&mut s, "appearance.copy", json!({"target": {"body": "Plate", "face": wall}}));
     did(&mut s, "appearance.paste", json!({"features": ["Slot"]}));
@@ -1397,9 +1397,9 @@ fn a_features_finish_is_listed_read_pasted_and_replaced() {
         json!({"name": look["name"], "color": look["color"], "opacity": look["opacity"]})
     };
     let blue = from(&mut s);
-    assert_eq!(did(&mut s, "appearance.replace", json!({"from": blue, "to": to, "scope": {"features": ["Slot"]}}))["changed"], json!(1));
+    assert_eq!(did(&mut s, "appearance.replace", json!({"from": blue, "to": to, "scope": {"features": ["Slot"]}}))["count"], json!(1));
     assert_eq!(colors_on(&s, "Plate", [SLOT_WALL, FLOOR]), [Some(GREEN), Some(BLUE)]);
-    assert_eq!(did(&mut s, "appearance.replace", json!({"from": blue, "to": to}))["changed"], json!(1));
+    assert_eq!(did(&mut s, "appearance.replace", json!({"from": blue, "to": to}))["count"], json!(1));
     assert_eq!(colors_on(&s, "Plate", [SLOT_WALL, FLOOR]), [Some(GREEN); 2]);
     for scope in [json!({"features": ["Nothing"]}), json!({"features": [true]}), json!({"features": [9999]})] {
         assert!(s.execute("appearance.replace", &json!({"from": blue, "to": to, "scope": scope})).is_err());
@@ -1562,4 +1562,72 @@ fn a_features_finish_is_over_a_carried_one_and_is_not_carried_on() {
     did(&mut s, "solid.fillet", json!({"name": "Later", "edges": [[30, 10, 4]], "radius": 1, "transfer_appearance": true}));
     let later = 1.0 - std::f64::consts::FRAC_1_SQRT_2;
     assert_eq!(colors_on(&s, "Plate", [[30.0, 10.0 + later, 4.0 + later]]), [Some(GRAY)], "the round is not the pocket's");
+}
+
+/// What shows a finish on a face shows the feature's the same way: the file picture, the Render
+/// scene and every export that knows face colours match a plate whose faces were each given it.
+/// An identification colour on the same faces is in none of them.
+#[test]
+fn exports_and_pictures_show_the_features_finish_like_one_given_to_each_face() {
+    let dir = std::env::temp_dir().join(format!("solidcraft-feature-finish-exports-{}", std::process::id()));
+    let mut by_feature = blue_pocket();
+    let pocket = by_feature.doc.features.iter().find(|f| f.name == "Pocket").unwrap().id;
+    let finishes = by_feature.doc.appearances.clone();
+    did(&mut by_feature, "appearance.identification_color", json!({"feature": pocket, "color": [250, 120, 10]}));
+    assert_eq!(by_feature.doc.appearances, finishes, "the mark gives no finish");
+    pocket_shows(&by_feature, "Plate", [0.0; 3], BLUE, RED);
+    let mut by_face = machined_plate();
+    // In the order of the body's faces and the painted one last, as a feature's faces are saved.
+    let state = by_face.model.state();
+    let index =
+        |[x, y, z]: &[f64; 3]| solidcraft_doc::appearance::face_index_at(state.body("Plate").unwrap(), cad_values::Vec3::new(*x, *y, *z)).unwrap();
+    let mut faces: Vec<[f64; 3]> = WALL_PIECES.into_iter().chain(WALLS).chain([FLOOR]).collect();
+    faces.sort_by_key(index);
+    did(&mut by_face, "appearance.assign", json!({"faces": [PAINTED_WALL], "color": null}));
+    did(&mut by_face, "appearance.assign", json!({"faces": faces, "color": "#2040c0"}));
+    did(&mut by_face, "appearance.assign", json!({"faces": [PAINTED_WALL], "color": "#c02020"}));
+    pocket_shows(&by_face, "Plate", [0.0; 3], BLUE, RED);
+    let mut plain = machined_plate();
+
+    let picture = |s: &Session| crate::thumbnail::png(s).expect("a picture of the plate");
+    assert!(picture(&by_feature) == picture(&by_face), "the file picture");
+    assert!(picture(&by_feature) != picture(&plain), "the file picture shows it");
+    let looks = |s: &Session| {
+        let mut faces = product_scene::extract(s).unwrap().meshes.remove(0).faces.iter().map(|f| (f.face, f.color)).collect::<Vec<_>>();
+        faces.sort_unstable();
+        faces
+    };
+    assert_eq!(looks(&by_feature), looks(&by_face), "the Render scene");
+    assert_eq!(looks(&by_feature).len(), 6, "five faces and the painted one");
+
+    for format in ["step", "igs", "3mf", "glb", "usda", "osd"] {
+        let written = |s: &mut Session, folder: &str| {
+            let dir = dir.join(folder).join(format);
+            std::fs::create_dir_all(&dir).unwrap();
+            did(s, "file.export", json!({"path": dir.join(format!("plate.{format}"))}));
+            let mut files: Vec<_> = std::fs::read_dir(&dir)
+                .unwrap()
+                .map(|f| f.unwrap().path())
+                .map(|f| (f.file_name().unwrap().to_string_lossy().into_owned(), std::fs::read(f).unwrap()))
+                .collect();
+            files.sort();
+            files
+        };
+        let (feature, face, plain) = (written(&mut by_feature, "feature"), written(&mut by_face, "face"), written(&mut plain, "plain"));
+        assert!(!feature.is_empty(), "{format}");
+        assert!(feature == face, "{format}: the faces of the feature are written as if each were given the finish");
+        assert!(feature != plain, "{format}: the finish is written");
+    }
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+/// A script holds no finishes, a feature's either: the export says so.
+#[test]
+fn a_script_export_says_that_a_features_finish_is_left_out() {
+    let mut s = Session::default();
+    did(&mut s, "solid.box", json!({"name": "Block", "length": 60, "width": 40, "height": 10}));
+    let script = |s: &mut Session| did(s, "timeline.export_script", json!({})).to_string();
+    assert!(!script(&mut s).contains("appearances (colours"));
+    did(&mut s, "appearance.assign", json!({"features": ["Block"], "color": "#2040c0"}));
+    assert!(script(&mut s).contains("appearances (colours of bodies, features and faces)"));
 }

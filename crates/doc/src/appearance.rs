@@ -1546,7 +1546,17 @@ mod tests {
         assert_eq!(faces.faces.iter().map(|(face, _)| *face).collect::<Vec<_>>(), [1, 2, 4], "a merge of the pocket's own faces is the pocket's");
         assert_eq!(faces.unsure.iter().map(|(face, _)| *face).collect::<Vec<_>>(), [0, 6]);
         // What a command or the window tells of a feature: the faces that show its look, those that
-        // keep one given to them by hand, and those that are left out.
+        // keep one given to them by hand, and those that are left out. A look given to a piece of a
+        // wall is on every piece of it.
+        let mut state = crate::ModelState::default();
+        state.bodies.push(body.clone());
+        let on = |faces: &[(String, usize)]| faces.iter().map(|(_, face)| *face).collect::<Vec<_>>();
+        let told = |doc: &Document, id: u64| {
+            let made = &doc.faces_made_by(&state, &[id])[&id];
+            [on(&made.faces), on(&made.covered), on(&made.unsure)]
+        };
+        assert_eq!(told(&doc, 2), [vec![1, 2], vec![], vec![0, 6]]);
+        assert_eq!(told(&doc, 4), [vec![4], vec![], vec![]]);
         doc.appearances.faces = vec![FaceLook {
             body: "B".into(),
             point: crate::naming::face_spots(&body)[1].unwrap().point,
@@ -1556,12 +1566,8 @@ mod tests {
             name_only: false,
             certificate: None,
         }];
-        let mut state = crate::ModelState::default();
-        state.bodies.push(body.clone());
-        let made = doc.faces_made_by(&state, &[2, 3]);
-        let on = |faces: &[(String, usize)]| faces.iter().map(|(_, face)| *face).collect::<Vec<_>>();
-        assert_eq!([on(&made[&2].faces), on(&made[&2].covered), on(&made[&2].unsure)], [vec![2], vec![1], vec![0, 6]]);
-        assert_eq!([on(&made[&3].faces), on(&made[&3].covered), on(&made[&3].unsure)], [vec![3], vec![], vec![]]);
+        assert_eq!(told(&doc, 2), [vec![], vec![1, 2], vec![0, 6]]);
+        assert_eq!(told(&doc, 3), [vec![3], vec![], vec![]]);
         assert_eq!([1, 3, 6].map(|face| crate::feature_faces::feature_of_face(&body, face)), [Some(2), Some(3), None]);
         doc.identification.features = BTreeMap::from([(2, [1, 2, 3])]);
         assert_eq!(doc.identification_faces(&body).into_iter().map(|(face, _)| face).collect::<Vec<_>>(), [1, 2, 4], "the same faces");
