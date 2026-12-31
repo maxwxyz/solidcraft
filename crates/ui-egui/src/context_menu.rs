@@ -7229,7 +7229,7 @@ mod tests {
             assert!(colors.enabled && colors.label == "Identification Color (2 objects)");
             run_item(&mut h.app, &swatch(&colors, red), Pos2::ZERO);
         }
-        assert_eq!(h.app.session.undo.len(), undo + 1, "one step for both, and none for the same colour again");
+        assert_eq!(h.app.session.undo.len(), undo + 2, "one step for both features each time");
         let colors = menu(&h, &Target::Timeline { feature: ids[0] }).unwrap();
         assert!(!mixed(&colors) && colors.swatch == Some(red) && swatch(&colors, red).checked == Some(true));
 

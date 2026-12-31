@@ -724,7 +724,7 @@ fn one_identification_color_reaches_mixed_targets_in_one_undo_step() {
     s.execute("appearance.identification_color", &json!({"feature":pockets[1],"color":"#0000ff"})).unwrap();
     let (before, undo) = (s.doc.to_json(), s.undo.len());
     let targets = json!({"features":pockets,"bodies":["Stock","Guard"],"components":[part,0]});
-    let with = |mut p: Value, key: &str, value: Value| {
+    let with = |mut p: serde_json::Value, key: &str, value: serde_json::Value| {
         p[key] = value;
         p
     };
@@ -758,7 +758,7 @@ fn one_identification_color_reaches_mixed_targets_in_one_undo_step() {
     assert_eq!(marks(&s), [tint; 6]);
 
     let (before, undo) = (s.doc.to_json(), s.undo.len());
-    let blue = |p: Value| with(p, "color", json!("#0000ff"));
+    let blue = |p: serde_json::Value| with(p, "color", json!("#0000ff"));
     for invalid in [
         blue(json!({"features":[pockets[0],99999]})),
         blue(json!({"features":pockets,"bodies":["Stock","Missing"]})),

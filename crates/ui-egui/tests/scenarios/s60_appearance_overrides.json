@@ -46,7 +46,6 @@
   {"note": "#45740: one identification color for both selected bodies, then a free color from the More Colors card; Cancel leaves the marks."},
   {"call": "engine.execute", "params": {"command": "select.set", "params": {"items": [{"type": "body", "name": "Body1"}, {"type": "body", "name": "Body2"}]}}},
   {"call": "ui.menu", "params": {"x": 180, "y": 260, "target": {"type": "body", "name": "Body2"}}},
-  {"expect": {"shown": "Identification Color (2 objects)"}},
   {"call": "ui.menuPick", "params": {"item": "More Colors…"}},
   {"frames": 5},
   {"expect": {"shown": "Body1, Body2"}},

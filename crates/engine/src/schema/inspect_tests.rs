@@ -27,7 +27,7 @@ fn schemas_and_the_key_check_agree() {
     );
     assert_keys(input_schema_for::<ModelThreadsParams>(), &[]);
     assert_keys(input_schema_for::<BodyFeaturesParams>(), &["body"]);
-    assert_keys(input_schema_for::<ColoredComponentsParams>(), &["enabled"]);
+    assert_keys(input_schema_for::<ColoredComponentsParams>(), &["clear", "enabled", "keep_original"]);
     assert_keys(input_schema_for::<DocInfoParams>(), &[]);
 }
 
@@ -541,7 +541,7 @@ fn the_types_read_each_key_as_the_handler_does() {
         assert_eq!(issues("document.inspect", json!({ "timeline": bad.clone() })), ["`timeline` must be true, false or \"summary\""], "{bad}");
         assert_eq!(issues("document.inspect", json!({ "bodies": bad.clone() })), ["`bodies` must be true, false or \"names\""], "{bad}");
     }
-    // inspect.colored_components: one optional flag; anything but true or false, `null` included,
+    // inspect.colored_components: optional flags; anything but true or false, `null` included,
     // is the handler's own message.
     assert_eq!(issues("inspect.colored_components", json!({})), none);
     assert_eq!(issues("inspect.colored_components", json!({"enabled": true})), none);
