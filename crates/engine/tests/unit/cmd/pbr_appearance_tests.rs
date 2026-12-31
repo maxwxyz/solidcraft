@@ -1397,9 +1397,9 @@ fn a_features_finish_is_listed_read_pasted_and_replaced() {
         json!({"name": look["name"], "color": look["color"], "opacity": look["opacity"]})
     };
     let blue = from(&mut s);
-    assert_eq!(did(&mut s, "appearance.replace", json!({"from": blue, "to": to, "scope": {"features": ["Slot"]}}))["changed"], json!(1));
+    assert_eq!(did(&mut s, "appearance.replace", json!({"from": blue, "to": to, "scope": {"features": ["Slot"]}}))["count"], json!(1));
     assert_eq!(colors_on(&s, "Plate", [SLOT_WALL, FLOOR]), [Some(GREEN), Some(BLUE)]);
-    assert_eq!(did(&mut s, "appearance.replace", json!({"from": blue, "to": to}))["changed"], json!(1));
+    assert_eq!(did(&mut s, "appearance.replace", json!({"from": blue, "to": to}))["count"], json!(1));
     assert_eq!(colors_on(&s, "Plate", [SLOT_WALL, FLOOR]), [Some(GREEN); 2]);
     for scope in [json!({"features": ["Nothing"]}), json!({"features": [true]}), json!({"features": [9999]})] {
         assert!(s.execute("appearance.replace", &json!({"from": blue, "to": to, "scope": scope})).is_err());
@@ -1577,8 +1577,15 @@ fn exports_and_pictures_show_the_features_finish_like_one_given_to_each_face() {
     assert_eq!(by_feature.doc.appearances, finishes, "the mark gives no finish");
     pocket_shows(&by_feature, "Plate", [0.0; 3], BLUE, RED);
     let mut by_face = machined_plate();
-    let faces: Vec<[f64; 3]> = WALL_PIECES.into_iter().chain(WALLS).chain([FLOOR]).collect();
+    // In the order of the body's faces and the painted one last, as a feature's faces are saved.
+    let state = by_face.model.state();
+    let index =
+        |[x, y, z]: &[f64; 3]| solidcraft_doc::appearance::face_index_at(state.body("Plate").unwrap(), cad_values::Vec3::new(*x, *y, *z)).unwrap();
+    let mut faces: Vec<[f64; 3]> = WALL_PIECES.into_iter().chain(WALLS).chain([FLOOR]).collect();
+    faces.sort_by_key(index);
+    did(&mut by_face, "appearance.assign", json!({"faces": [PAINTED_WALL], "color": null}));
     did(&mut by_face, "appearance.assign", json!({"faces": faces, "color": "#2040c0"}));
+    did(&mut by_face, "appearance.assign", json!({"faces": [PAINTED_WALL], "color": "#c02020"}));
     pocket_shows(&by_face, "Plate", [0.0; 3], BLUE, RED);
     let mut plain = machined_plate();
 
