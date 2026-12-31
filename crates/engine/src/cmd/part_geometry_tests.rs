@@ -143,6 +143,122 @@ fn faces_edges_and_measurements_are_those_of_the_design_opened_in_full() {
     }
 }
 
+/// A 40 x 30 x 20 block with two 10 mm bores 12 mm deep and a 6 x 12 pocket 10 mm deep, placed a
+/// second time a quarter turn about Z and 100 mm along X, beside a lid.
+fn bored_blocks() -> Session {
+    let mut s = Session::default();
+    run(&mut s, "component.create", json!({"name": "Block", "grounded": false}));
+    run(&mut s, "solid.box", json!({"length": 40, "width": 30, "height": 20, "name": "Stock", "body_name": "Block body"}));
+    for (name, x) in [("Bore", 20), ("Second bore", 32)] {
+        run(&mut s, "solid.cylinder", json!({"radius": 5, "height": 12, "base": [x, 15, 8], "operation": "cut", "name": name}));
+    }
+    run(&mut s, "solid.box", json!({"length": 6, "width": 12, "height": 10, "corner": [5, 9, 10], "operation": "cut", "name": "Pocket"}));
+    run(&mut s, "component.activate", json!({"component": 0}));
+    run(&mut s, "component.create", json!({"name": "Lid", "grounded": false}));
+    run(&mut s, "solid.box", json!({"length": 10, "width": 10, "height": 5, "corner": [0, 200, 0], "name": "Lid", "body_name": "Lid body"}));
+    run(&mut s, "component.activate", json!({"component": 0}));
+    let copy = run(&mut s, "occurrence.copy", json!({"component": "Block"}))["occurrence"].clone();
+    run(&mut s, "occurrence.move", json!({"occurrence": copy, "translate": [100, 0, 0], "angle": "90 deg", "axis": [0, 0, 1], "capture": true}));
+    s
+}
+
+/// The bore, its rim and a corner of the pocket of the second block, picked through a section and
+/// kept as references. The turn takes (x, y) to (100 - y, x): the bore's axis (20, 15) to
+/// (85, 20), and the pocket's corner (5, 9, 10) to (91, 5, 10). The section keeps x >= 85.
+fn picks_kept(s: &mut Session) -> Value {
+    run(s, "inspect.section", json!({"plane": {"origin": [85, 0, 0], "normal": [-1, 0, 0]}}));
+    let picks = run(
+        s,
+        "view.pick",
+        json!({"rays": [
+            // Along X at mid-depth: without the section it meets the block's side at x = 70.
+            {"origin": [60, 20, 12], "dir": [1, 0, 0]},
+            // Down onto the rim's farthest point, (90, 20, 20).
+            {"origin": [60, 20, 50], "dir": [1, 0, -1]},
+            // From the open side of the pocket into its corner.
+            {"origin": [80, 9, 20], "dir": [11, -4, -10]},
+        ]}),
+    )["hits"]
+        .take();
+    let near = |hit: &Value, at: [f64; 3]| {
+        let point: [f64; 3] = serde_json::from_value(hit["point"].clone()).unwrap();
+        assert!(point.iter().zip(at).all(|(p, q)| (p - q).abs() < 1e-6), "{hit} is not at {at:?}");
+    };
+    near(&picks[0], [90.0, 20.0, 12.0]);
+    near(&picks[1], [90.0, 20.0, 20.0]);
+    near(&picks[2], [91.0, 5.0, 10.0]);
+    assert!(!picks[2]["vertex"].is_null(), "{}", picks[2]);
+
+    let of = |hit: &Value, kind: &str, index: &Value| json!({"type": kind, "body": hit["body"], "index": index, "point": hit["point"]});
+    let items = json!([of(&picks[0], "face", &picks[0]["face"]), of(&picks[1], "edge", &picks[1]["edge"]["index"])]);
+    run(s, "named_selection.save", json!({"name": "Bore and rim", "items": items}));
+    picks
+}
+
+/// The selection the kept references give: how many are gone, and what the rest are.
+fn applied(s: &mut Session) -> (Value, Value) {
+    let skipped = run(s, "named_selection.apply", json!({"selection": "Bore and rim"}))["skipped"].take();
+    (skipped, run(s, "selection.get", json!({}))["items"].take())
+}
+
+/// Each item is `diameter` across and centred on the bore's axis.
+fn assert_round(items: &Value, diameter: f64) {
+    assert_eq!(items.as_array().unwrap().len(), 2, "{items}");
+    for item in items.as_array().unwrap() {
+        assert!((item["diameter"].as_f64().unwrap() - diameter).abs() < 1e-9, "{item}");
+        let centre: Vec<f64> = serde_json::from_value(item["center"].clone()).unwrap();
+        assert!((centre[0] - 85.0).abs() < 1e-9 && (centre[1] - 20.0).abs() < 1e-9, "{item}");
+    }
+}
+
+/// The issue's second check: a bore, its rim and a corner picked through a section have the same
+/// size, place and kept reference as in the design opened in full. A changed bore is followed; a
+/// deleted one is reported, though an equal bore is left beside it.
+#[test]
+fn picks_through_a_section_and_their_references_are_those_of_the_design_opened_in_full() {
+    let (_dir, path) = saved(&mut bored_blocks(), json!({}));
+    let (mut viewed, _) = opened(&path, true);
+    let (mut full, _) = opened(&path, false);
+    let counts = run(&mut viewed, "document.geometry", json!({}));
+    assert_eq!((&counts["viewing"], &counts["shapes_loaded"]), (&json!(true), &json!(0)));
+
+    let picks = picks_kept(&mut viewed);
+    assert_eq!(picks, picks_kept(&mut full));
+    assert_eq!(loaded(&mut viewed), ["Block"], "picking on a part loads that part");
+    // In the part itself, where a construction point keeps the names of what it was picked on.
+    let in_part = |hit: &Value| {
+        let [x, y, z]: [f64; 3] = serde_json::from_value(hit["point"].clone()).unwrap();
+        json!([y, 100.0 - x, z])
+    };
+    for s in [&mut viewed, &mut full] {
+        run(s, "component.activate", json!({"component": "Block"}));
+        run(s, "construct.point.center", json!({"of": {"edge": in_part(&picks[1])}, "name": "Rim centre"}));
+        run(s, "construct.point.vertex", json!({"point": {"vertex": in_part(&picks[2])}, "name": "Corner"}));
+        run(s, "component.activate", json!({"component": 0}));
+    }
+    assert_eq!(viewed.doc.named_selections, full.doc.named_selections);
+    let definitions = |s: &Session| s.doc.features.iter().map(|f| serde_json::to_value(f).unwrap()).collect::<Vec<_>>();
+    assert_eq!(definitions(&viewed), definitions(&full));
+    let (skipped, items) = applied(&mut viewed);
+    assert_eq!(skipped, json!(0));
+    assert_round(&items, 10.0);
+    assert_eq!((skipped, items), applied(&mut full));
+
+    for s in [&mut viewed, &mut full] {
+        run(s, "timeline.edit", json!({"feature": "Bore", "set": {"radius": 6}}));
+        let (skipped, items) = applied(s);
+        assert_eq!(skipped, json!(0));
+        assert_round(&items, 12.0);
+
+        let gone = run(s, "timeline.suppress", json!({"feature": "Bore"}));
+        let failing = gone["failing"].as_array().unwrap();
+        assert_eq!(failing.len(), 1, "{gone}");
+        assert_eq!(failing[0]["feature"], json!("Rim centre"));
+        assert!(failing[0]["error"].as_str().unwrap().contains("no longer exists"), "{gone}");
+        assert_eq!(applied(s), (json!(2), json!([])), "neither reference moves to the second bore");
+    }
+}
+
 #[test]
 fn going_back_to_viewing_keeps_unsaved_changes_and_undo() {
     let (_dir, path) = saved(&mut assembly(), json!({}));

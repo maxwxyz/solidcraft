@@ -796,6 +796,64 @@ fn a_section_pick_skips_edges_and_vertices_in_the_removed_half() {
     assert!(r["hits"][0]["edge"].get("index").is_some(), "the kept half's edge must still pick: {}", r["hits"][0]);
 }
 
+/// Clicks through a section on a part open for viewing select what they select with all exact
+/// geometry loaded: a bore, its rim and a corner of the kept half, by their exact size and place.
+/// Only the part clicked on is loaded (#36919).
+#[test]
+fn clicks_through_a_section_select_the_same_in_a_design_open_for_viewing() {
+    let clicked = |command: &str, params: serde_json::Value| {
+        let mut h = Harness::new();
+        let parts = [
+            ("Block", json!({"length": 40, "width": 30, "height": 20, "name": "Block", "body_name": "Block body"})),
+            ("Lid", json!({"length": 10, "width": 10, "height": 5, "corner": [0, 200, 0], "name": "Lid", "body_name": "Lid body"})),
+        ];
+        for (name, size) in parts {
+            h.app.run("component.create", json!({"name": name, "grounded": false})).unwrap();
+            h.app.run("solid.box", size).unwrap();
+            if name == "Block" {
+                h.app.run("solid.cylinder", json!({"radius": 5, "height": 12, "base": [20, 15, 8], "operation": "cut", "name": "Bore"})).unwrap();
+            }
+            h.app.run("component.activate", json!({"component": 0})).unwrap();
+        }
+        h.app.run(command, params).unwrap();
+        // Keeps y >= 15, through the bore's axis, and looks at the cut from the removed side.
+        h.app.run("inspect.section", json!({"plane": {"origin": [0, 15, 0], "normal": [0, -1, 0]}})).unwrap();
+        h.app.cam = Camera {
+            target: Vec3::new(20.0, 22.0, 14.0),
+            yaw: 0.0,
+            pitch: 0.6,
+            roll: 0.0,
+            distance: 150.0,
+            fov: 0.0,
+            up: Default::default(),
+            frame: None,
+        };
+        h.settle();
+        let shapes_before = h.app.session.execute("document.geometry", &json!({})).unwrap()["shapes_loaded"].clone();
+        for (at, add) in [([20, 20, 12], false), ([20, 20, 20], true), ([40, 30, 20], true)] {
+            h.step(&json!({"click": {"world": at}, "shift": add})).unwrap();
+        }
+        let items = h.app.session.execute("selection.get", &json!({})).unwrap()["items"].clone();
+        let shapes = h.app.session.execute("document.geometry", &json!({})).unwrap()["shapes_loaded"].clone();
+        (items, shapes_before, shapes)
+    };
+    let (full, _, shapes) = clicked("document.load_geometry", json!({"all": true}));
+    assert_eq!(shapes, json!(2));
+    let (viewed, before, shapes) = clicked("document.release_geometry", json!({}));
+    assert_eq!((before, shapes), (json!(0), json!(1)), "drawing loads nothing, clicking loads the block");
+    assert_eq!(viewed, full);
+
+    let kinds: Vec<_> = viewed.as_array().unwrap().iter().map(|i| i["type"].as_str().unwrap()).collect();
+    assert_eq!(kinds, ["face", "edge", "vertex"], "{viewed}");
+    for (item, z) in [(&viewed[0], 14.0), (&viewed[1], 20.0)] {
+        assert!((item["diameter"].as_f64().unwrap() - 10.0).abs() < 1e-9, "{item}");
+        let centre: [f64; 3] = serde_json::from_value(item["center"].clone()).unwrap();
+        assert!(centre.iter().zip([20.0, 15.0, z]).all(|(c, want)| (c - want).abs() < 1e-9), "{item}");
+    }
+    let corner: [f64; 3] = serde_json::from_value(viewed[2]["position"].clone()).unwrap();
+    assert!(corner.iter().zip([40.0, 30.0, 20.0]).all(|(c, want)| (c - want).abs() < 1e-9), "{viewed}");
+}
+
 /// `view.pick` (pixels and rays) and interactive viewport picking find visible point-cloud points,
 /// return exact world positions, respect filters, sections and solid occlusion, and feed
 /// construction-point and Measure tools (#8933).
