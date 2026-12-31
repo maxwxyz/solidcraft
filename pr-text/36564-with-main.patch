@@ -1,0 +1,94 @@
+diff --git a/crates/engine/src/cmd/step_written_records.txt b/crates/engine/src/cmd/step_written_records.txt
+index 5560d43829f..687ffca2528 100644
+--- a/crates/engine/src/cmd/step_written_records.txt
++++ b/crates/engine/src/cmd/step_written_records.txt
+@@ -14,6 +14,7 @@ advanced_brep_shape_representation 3 0
+ advanced_face 4 0
+ angular_location 5 1
+ angularity_tolerance 5 0
++annotation_plane 4 1
+ application_context 1 1
+ application_protocol_definition 4 4
+ axis1_placement 3 1
+@@ -27,17 +28,21 @@ bounded_surface 1 0
+ brep_with_voids 3 1
+ cartesian_point 2 1
+ centre_of_symmetry 4 0
++characterized_item_within_representation 4 2
+ circle 3 1
+ circular_runout_tolerance 5 0
+ closed_shell 2 0
+ coaxiality_tolerance 5 0
+ colour_rgb 4 3
++complex_triangulated_surface_set 7 3
+ composite_group_shape_aspect 4 0
+ conical_surface 4 2
+ constructive_geometry_representation 3 0
+ constructive_geometry_representation_relationship 4 0
+ context_dependent_shape_representation 2 2
++coordinates_list 3 2
+ curve 1 0
++curve_style 4 4
+ cylindrical_surface 3 1
+ cylindricity_tolerance 4 0
+ datum 5 1
+@@ -53,6 +58,11 @@ dimensional_location 4 0
+ dimensional_size 2 2
+ dimensional_size_with_datum_feature 6 0
+ direction 2 1
++draughting_callout 2 1
++draughting_model 3 0
++draughting_model_item_association 5 0
++draughting_pre_defined_colour 1 0
++draughting_pre_defined_curve_font 1 0
+ edge_curve 5 2
+ edge_loop 2 0
+ ellipse 4 2
+@@ -108,6 +118,7 @@ property_definition 3 3
+ property_definition_representation 2 2
+ rational_b_spline_curve 7 1
+ rational_b_spline_surface 9 1
++repositioned_tessellated_item 2 1
+ representation 3 3
+ representation_context 2 2
+ representation_item 1 1
+@@ -137,6 +148,11 @@ surface_style_rendering_with_properties 3 1
+ surface_style_transparent 1 1
+ surface_style_usage 2 2
+ symmetry_tolerance 5 0
++tessellated_annotation_occurrence 3 0
++tessellated_curve_set 3 2
++tessellated_geometric_set 2 1
++tessellated_item 1 0
++tessellated_shape_representation 3 0
+ tolerance_value 2 2
+ tolerance_zone 6 2
+ tolerance_zone_form 1 1
+diff --git a/crates/io/src/step_xml_pmi.rs b/crates/io/src/step_xml_pmi.rs
+index cea634ae7c5..dc53d2cdda2 100644
+--- a/crates/io/src/step_xml_pmi.rs
++++ b/crates/io/src/step_xml_pmi.rs
+@@ -386,6 +386,7 @@ mod tests {
+                 items: items(wall),
+                 datums: labels.into_iter().map(|label| PmiDatumRef { label: label.into(), material: None }).collect(),
+             }],
++            callouts: Vec::new(),
+         };
+         for (plane, value) in [(planes[1], 20.0), (planes[2], 15.0)] {
+             pmi.dimensions.push(PmiDimension {
+diff --git a/xtask/src/step_records.rs b/xtask/src/step_records.rs
+index 93f98d89111..dd63ba8be7c 100644
+--- a/xtask/src/step_records.rs
++++ b/xtask/src/step_records.rs
+@@ -53,6 +53,11 @@ const MENTIONS: &[(&str, &[&str], &str)] = &[
+         ],
+         "styles of something other than the surface, passed over",
+     ),
++    (
++        "crates/kernel-solidcore/src/step_in/mod.rs:Reader::index",
++        &["characterized_item_within_representation"],
++        "a property of a drawn annotation is no product's, passed over",
++    ),
+     ("crates/kernel-solidcore/src/step_in/mod.rs:step_validate", &[], "checks the files SolidCraft writes"),
+     (
+         "crates/kernel-solidcore/src/step_in/pmi.rs:read_ids",
