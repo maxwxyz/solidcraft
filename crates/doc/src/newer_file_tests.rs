@@ -227,6 +227,36 @@ fn older_edits_keep_identification_on_the_same_output_without_a_finish() {
     }
 }
 
+/// The last release knows `appearances`, not the features' looks in it (#45714).
+#[test]
+fn older_edits_keep_the_looks_of_features() {
+    use crate::appearance::Look;
+    let mut d = design();
+    let pad = d.features[1].id;
+    d.appearances.bodies.insert("Stock".into(), Look::custom([30, 40, 50], 1.));
+    let file = saved(&d);
+    assert!(file["appearances"].get("features").is_none(), "a design that gives no feature a look saves nothing new");
+    d.appearances.features.insert(pad, Look::custom([200, 30, 30], 1.));
+    let file = saved(&d);
+    let mut known = file.clone();
+    known["appearances"].as_object_mut().unwrap().remove("features").unwrap();
+    let mut foreign = super::NewerFile::default();
+    foreign.compare(&file, &known, "newer_file_feature", &[]);
+    for clear in [false, true] {
+        let mut old = Document::from_json(&known.to_string()).unwrap();
+        if clear {
+            old.appearances.bodies.clear();
+        } else {
+            old.appearances.bodies.insert("Stock".into(), Look::custom([1, 2, 3], 1.));
+        }
+        let mut edited = saved(&old);
+        assert!(foreign.restore_into(&mut edited).is_empty());
+        let reopened = Document::from_json(&edited.to_string()).unwrap();
+        assert_eq!(reopened.appearances.features[&pad].color, [200, 30, 30]);
+        assert_eq!(reopened.appearances.bodies.len(), usize::from(!clear));
+    }
+}
+
 #[test]
 fn a_section_that_doesnt_read_is_left_out_named_and_kept() {
     let mut file = saved(&design());
