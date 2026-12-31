@@ -122,7 +122,7 @@ index 33838493fd..d9dad8dad9 100644
          // So are a joint plate's faces, one per joint: the copy sits on the pasted members.
          if let FeatureKind::FrameJointPlate { joints, .. } = &mut kind {
 diff --git a/crates/engine/src/cmd/features.rs b/crates/engine/src/cmd/features.rs
-index d4b3b0281b..9439aa86c2 100644
+index d4b3b0281b..5cf8e128bf 100644
 --- a/crates/engine/src/cmd/features.rs
 +++ b/crates/engine/src/cmd/features.rs
 @@ -10711,23 +10711,41 @@ pub(super) fn draft_plane(
@@ -174,7 +174,7 @@ index d4b3b0281b..9439aa86c2 100644
  /// The plane of the flat face `value` picks as it is now, in the active component's frame.
  pub(crate) fn picked_face_plane(s: &Session, value: &Value, cmd: &str) -> Result<cad_values::Plane> {
      let mut fixed = value.clone();
-@@ -10778,10 +10796,12 @@ fn draft(s: &mut Session, p: &Value) -> Result<Value> {
+@@ -10778,10 +10796,13 @@ fn draft(s: &mut Session, p: &Value) -> Result<Value> {
          v => v.and_then(direction3),
      };
      let square = pl.normal();
@@ -182,7 +182,8 @@ index d4b3b0281b..9439aa86c2 100644
 +    let own = on_drafted_body(s, &s.model.state(), &neutral, pl, picked.body.as_deref());
      if tangent {
 -        cad_geom::tangent_draft::direction(&pl, pull, radians).map_err(|why| bad(cmd, format!("invalid tangent draft `angle` or `pull`: {why}")))?;
-+        cad_geom::tangent_draft::direction(&own, given.unwrap_or_else(|| own.normal()), radians).map_err(|why| bad(cmd, format!("invalid tangent draft `angle` or `pull`: {why}")))?;
++        cad_geom::tangent_draft::direction(&own, given.unwrap_or_else(|| own.normal()), radians)
++            .map_err(|why| bad(cmd, format!("invalid tangent draft `angle` or `pull`: {why}")))?;
      }
 +    // One along the face is saved along the face's plane as saved, which it turns with.
 +    let pull = given.map_or(square, |given| if own == pl { given } else { solidcraft_doc::draft_plane::turned(own.normal(), &pl, given) });
@@ -268,10 +269,10 @@ index 21def35d2e..0d749de53d 100644
      /// Why the running command's coordinates cannot be mapped (the command is then refused).
      static REFUSAL: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
 diff --git a/crates/engine/tests/unit/cmd/model_axis_tests.rs b/crates/engine/tests/unit/cmd/model_axis_tests.rs
-index 84b6341c70..c7eb4b9853 100644
+index 84b6341c70..c0971159a9 100644
 --- a/crates/engine/tests/unit/cmd/model_axis_tests.rs
 +++ b/crates/engine/tests/unit/cmd/model_axis_tests.rs
-@@ -1274,3 +1274,140 @@ fn picks_in_a_turned_component_are_followed_where_the_part_is() {
+@@ -1274,3 +1274,141 @@ fn picks_in_a_turned_component_are_followed_where_the_part_is() {
          assert!(rel(got, want) < 1e-6, "{degrees}: {got} against {want}");
      }
  }
@@ -297,12 +298,9 @@ index 84b6341c70..c7eb4b9853 100644
 +fn bar_drafts() -> [(&'static str, &'static str, Value, fn(f64) -> f64); 2] {
 +    [
 +        ("solid.draft", "neutral", json!({"faces": [[20, 50, 10]], "body": "Bar", "angle": "5 deg", "name": "Lean"}), drafted_bar),
-+        (
-+            "solid.parting_draft",
-+            "plane",
-+            json!({"angle": "3 deg", "angle2": "5 deg", "method": "shrink", "body": "Bar", "name": "Lean"}),
-+            |at| parted_bar(at, [3.0, 5.0]),
-+        ),
++        ("solid.parting_draft", "plane", json!({"angle": "3 deg", "angle2": "5 deg", "method": "shrink", "body": "Bar", "name": "Lean"}), |at| {
++            parted_bar(at, [3.0, 5.0])
++        }),
 +    ]
 +}
 +
@@ -375,16 +373,20 @@ index 84b6341c70..c7eb4b9853 100644
 +            run(&mut s, "timeline.paste", json!({}));
 +            for x in [40.0, 60.0] {
 +                run(&mut s, "parameters.change", json!({"name": "len", "expression": format!("{x} mm")}));
-+                assert!(s.model.results.iter().all(|r| r.error.is_none()), "{command}, from part {from_part}, turned {turned}: {:?}", s.model.results);
++                assert!(
++                    s.model.results.iter().all(|r| r.error.is_none()),
++                    "{command}, from part {from_part}, turned {turned}: {:?}",
++                    s.model.results
++                );
 +                let st = s.world_state().unwrap();
-+                let bars: Vec<f64> = st
-+                    .bodies
-+                    .iter()
-+                    .filter(|b| b.name.starts_with("Bar"))
-+                    .map(|b| solidcraft_kernel::measure(&b.body).unwrap().volume)
-+                    .collect();
++                let bars: Vec<f64> =
++                    st.bodies.iter().filter(|b| b.name.starts_with("Bar")).map(|b| solidcraft_kernel::measure(&b.body).unwrap().volume).collect();
 +                assert_eq!(bars.len(), 2, "{command}");
-+                assert!(bars.iter().all(|v| rel(*v, want(x)) < 1e-6), "{command}, from part {from_part}, turned {turned}: {bars:?} against {}", want(x));
++                assert!(
++                    bars.iter().all(|v| rel(*v, want(x)) < 1e-6),
++                    "{command}, from part {from_part}, turned {turned}: {bars:?} against {}",
++                    want(x)
++                );
 +            }
 +        }
 +    }
@@ -413,7 +415,7 @@ index 84b6341c70..c7eb4b9853 100644
 +    assert_eq!(original, [0, 1], "the original turns with its axis");
 +}
 diff --git a/crates/ui-egui/src/dialogs.rs b/crates/ui-egui/src/dialogs.rs
-index d40a15a7ad..95f11082cc 100644
+index d40a15a7ad..ceb160ece9 100644
 --- a/crates/ui-egui/src/dialogs.rs
 +++ b/crates/ui-egui/src/dialogs.rs
 @@ -13000,11 +13000,17 @@ fn feature_commands(app: &SolveApp, d: &Dialog, preview: bool) -> Result<Vec<(St
@@ -474,7 +476,7 @@ index d40a15a7ad..95f11082cc 100644
      let drawn = picked_axis(app, sel)?.1;
      let line = direction_ref(app, sel);
 -    let was = saved.and_then(|kept| kept.get("dir")).and_then(vec3_of).filter(|_| line.is_some());
-+    let same = |kept: &Value| Sel::deserialize(kept).is_ok_and(|kept| crate::selection::same_pick(false, &kept, sel));
++    let same = |kept: &Value| <Sel as serde::Deserialize>::deserialize(kept).is_ok_and(|kept| crate::selection::same_pick(false, &kept, sel));
 +    let was = saved.filter(|kept| kept.get("pick").is_some_and(same)).and_then(|kept| kept.get("dir")).and_then(vec3_of);
      let against = was.is_some_and(|was| cad_geom::vector::parallel_sense(was.into(), drawn.into(), 1e-4, f64::MIN_POSITIVE) == (true, Some(true)));
      Some((if against { -drawn } else { drawn }, line.filter(|_| follow)))
@@ -521,7 +523,7 @@ index d40a15a7ad..95f11082cc 100644
 -                if let Some(input) = d.inputs.iter_mut().find(|i| i.label == TO_OBJECT) {
 +                // The flat face it follows shows as that face (#39321).
 +                let face = match to_ref.as_ref().map(|r| &r.0) {
-+                    Some(GeoRef::Plane { plane: plane @ PlaneRef::Face { anchor: Some(_), .. } }) => Some(plane),
++                    Some(solidcraft_engine::doc::construct::GeoRef::Plane { plane: plane @ PlaneRef::Face { anchor: Some(_), .. } }) => Some(plane),
 +                    _ => None,
 +                };
 +                if let (Some(plane), Some(at)) = (face, d.inputs.iter().position(|i| i.label == TO_OBJECT)) {
@@ -552,7 +554,7 @@ index d40a15a7ad..95f11082cc 100644
              // back from the world into the feature's component. One square to a face the draft
              // follows is where that face has turned it to.
 diff --git a/crates/ui-egui/src/round_pick_tests.rs b/crates/ui-egui/src/round_pick_tests.rs
-index 1e98529c1c..6acb536768 100644
+index 1e98529c1c..8038a4f263 100644
 --- a/crates/ui-egui/src/round_pick_tests.rs
 +++ b/crates/ui-egui/src/round_pick_tests.rs
 @@ -800,3 +800,133 @@ fn follow_the_model_is_one_option_shown_with_a_pick_it_applies_to() {
@@ -578,7 +580,7 @@ index 1e98529c1c..6acb536768 100644
 +    solidcraft_engine::kernel::measure(&st.body(body).unwrap().body).unwrap().volume
 +}
 +
-+/// The place in `h`'s open dialog of the pick each of [`bar_features`] follows.
++/// Which input of `h`'s open dialog holds the pick followed by a feature made with `command`.
 +fn followed_input(h: &Harness, command: &str) -> usize {
 +    let inputs = &h.app.dialog.as_ref().unwrap().inputs;
 +    match command {
@@ -690,7 +692,7 @@ index 1e98529c1c..6acb536768 100644
 +    }
 +}
 diff --git a/crates/ui-egui/src/sketch_attachment_ui.rs b/crates/ui-egui/src/sketch_attachment_ui.rs
-index 2525859be6..a0afb44bbb 100644
+index 2525859be6..9187d85b1c 100644
 --- a/crates/ui-egui/src/sketch_attachment_ui.rs
 +++ b/crates/ui-egui/src/sketch_attachment_ui.rs
 @@ -192,7 +192,7 @@ fn current_plane(app: &SolveApp, sketch: u64) -> Vec<Sel> {
@@ -708,7 +710,7 @@ index 2525859be6..a0afb44bbb 100644
  /// plane: no face holds it then, and nothing is lit rather than a guess.
 -fn anchored_faces(app: &SolveApp, anchor: &solidcraft_engine::doc::FaceAnchor) -> Vec<Sel> {
 -    let doc = app.session.placed_document();
-+pub(crate) fn anchored_faces(s: &Session, anchor: &solidcraft_engine::doc::FaceAnchor) -> Vec<Sel> {
++pub(crate) fn anchored_faces(s: &solidcraft_engine::Session, anchor: &solidcraft_engine::doc::FaceAnchor) -> Vec<Sel> {
 +    let doc = s.placed_document();
      let placement: std::collections::HashSet<String> = doc
 -        .body_frames_with_source(&app.session.model.state())

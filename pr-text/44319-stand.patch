@@ -1,0 +1,835 @@
+diff --git a/crates/doc/src/construct.rs b/crates/doc/src/construct.rs
+index 4b33358c1c..476a1a23f3 100644
+--- a/crates/doc/src/construct.rs
++++ b/crates/doc/src/construct.rs
+@@ -2567,7 +2567,7 @@ fn meets(ctx: &Ctx, def: &PointDef) -> Result<Meets> {
+                 // the axis reversed is the same axis: it runs the way it did
+                 let along = crossing.map_or(along, |c| cad_geom::curve_meet::towards(along, c.along));
+                 let across = p.normal();
+-                let points = vec![Meet { at, along, across, touch: cad_geom::curve_meet::touches(along, across, true) }];
++                let points = vec![Meet { at, along, across, touch: cad_geom::curve_meet::touches(along, across, true), own: [0.0; 2] }];
+                 return Ok(Meets { points, on_surface: true, facing: [side, across], once: true, ..Meets::default() });
+             }
+             let found = kernel::curves::curve_meets_plane(&a, &p).map_err(failed)?;
+diff --git a/crates/doc/src/format/pending/point-crossing-choice.rs b/crates/doc/src/format/pending/point-crossing-choice.rs
+index d156797428..03f0b7d825 100644
+--- a/crates/doc/src/format/pending/point-crossing-choice.rs
++++ b/crates/doc/src/format/pending/point-crossing-choice.rs
+@@ -1,7 +1,10 @@
+ //! A construction point through two edges, or at an edge and a plane, saves the crossing chosen among
+ //! several as `crossing` (#36620): where it was (`at`), the directions of the two there (`along`,
+ //! `across`), the sides the two lie to (`facing`: the normals of their planes, zero where there is
+-//! none), and its place among the `of` crossings that go the same way (`place`). The plane of a
++//! none), its place among the `of` crossings that go the same way (`place`), and how far along the
++//! first curve and the second it was (`own`, each from 0 to 1). A design saved without `own` reads,
++//! and where closed curves cross the same way more than once it takes the crossing nearest `at`, as
++//! before. The plane of a
+ //! point at an edge and a plane can now be a curved face. An older design has no `crossing` and
+ //! builds the same points. The last release opens a design that has one with a newer-format warning
+ //! and reads the picks without the choice: it does not build a point on a curved face or where two
+diff --git a/crates/doc/src/format/pending/point-on-face.rs b/crates/doc/src/format/pending/point-on-face.rs
+index deb9ad03e7..f8f2bbd813 100644
+--- a/crates/doc/src/format/pending/point-on-face.rs
++++ b/crates/doc/src/format/pending/point-on-face.rs
+@@ -2,7 +2,8 @@
+ //! `on_face` (#36619): the `point` that is projected, the `face` (named as other face picks are),
+ //! `along_normal` where it goes along the normal of the point's sketch and not to the nearest place,
+ //! and the place chosen among several as `crossing`, in the form of the other points' crossings; a
+-//! place at the nearest of the face has a zero `along`. A construction axis square to a face can now
++//! place at the nearest of the face has a zero `along`, and its `own` says where it is across the
++//! face's surface. A construction axis square to a face can now
+ //! have a freeform face, which is saved as before. An older design has none of these and builds the
+ //! same. The last release opens a design that has such a point with a newer-format warning, keeps
+ //! the point on the timeline as a feature it cannot read, and saves it back as it came; what is
+diff --git a/crates/engine/src/schema/types.rs b/crates/engine/src/schema/types.rs
+index 6a4a8e387c..c53e0c4fbe 100644
+--- a/crates/engine/src/schema/types.rs
++++ b/crates/engine/src/schema/types.rs
+@@ -2139,6 +2139,7 @@ pub(crate) fn saved_crossing(v: &Value) -> Result<cad_values::curve_query::KeptM
+     let held = [kept.at, kept.along, kept.across, first, second]
+         .iter()
+         .flat_map(|p| [p.x, p.y, p.z])
++        .chain(kept.own.into_iter().flatten())
+         .all(|x| x.is_finite() && x.abs() <= solidcraft_doc::format::MAX_REAL);
+     held.then_some(kept).ok_or_else(|| "a saved crossing's numbers must be between -1e9 and 1e9".into())
+ }
+@@ -2169,7 +2170,7 @@ impl JsonSchema for CrossingParam {
+         let c = json!({"type": "number", "minimum": -1e9, "maximum": 1e9});
+         let vector = json!({"type": "array", "items": c, "minItems": 3, "maxItems": 3});
+         json_schema!({
+-            "description": "Which crossing: its number, from 1, or the crossing as saved ({\"at\", \"along\", \"across\", \"place\", \"of\", \"facing\"}, as timeline.inspect gives it back).",
++            "description": "Which crossing: its number, from 1, or the crossing as saved ({\"at\", \"along\", \"across\", \"place\", \"of\", \"facing\", \"own\"}, as timeline.inspect gives it back).",
+             "anyOf": [
+                 {"type": "integer", "minimum": 1},
+                 {
+@@ -2177,7 +2178,8 @@ impl JsonSchema for CrossingParam {
+                     "properties": {
+                         "at": vector, "along": vector, "across": vector,
+                         "place": {"type": "integer", "minimum": 0}, "of": {"type": "integer", "minimum": 0},
+-                        "facing": {"type": "array", "items": vector, "minItems": 2, "maxItems": 2}
++                        "facing": {"type": "array", "items": vector, "minItems": 2, "maxItems": 2},
++                        "own": {"type": "array", "items": c, "minItems": 2, "maxItems": 2}
+                     },
+                     "required": ["at", "along", "across", "place", "of", "facing"]
+                 }
+diff --git a/crates/engine/tests/unit/construct_tests.rs b/crates/engine/tests/unit/construct_tests.rs
+index 74772af900..2b01758637 100644
+--- a/crates/engine/tests/unit/construct_tests.rs
++++ b/crates/engine/tests/unit/construct_tests.rs
+@@ -4059,8 +4059,8 @@ fn a_saved_crossing_out_of_range_is_refused() {
+     run(&mut s, "construct.point.edge_plane", picks(json!(2)));
+     let kept = serde_json::to_value(&s.doc.find_feature("P").unwrap().kind).unwrap()["def"]["crossing"].clone();
+     let features = s.doc.features.len();
+-    for key in ["at", "along", "across"] {
+-        for axis in 0..3 {
++    for (key, axes) in [("at", 3), ("along", 3), ("across", 3), ("own", 2)] {
++        for axis in 0..axes {
+             let mut far = kept.clone();
+             far[key][axis] = json!(1.5e9);
+             let e = s.execute("construct.point.edge_plane", &picks(far)).unwrap_err().to_string();
+@@ -4068,7 +4068,13 @@ fn a_saved_crossing_out_of_range_is_refused() {
+         }
+     }
+     assert_eq!(s.doc.features.len(), features);
+-    run(&mut s, "construct.point.edge_plane", picks(kept));
++    // Saved before it held its place on the curve, it still says which one.
++    let mut older = kept.clone();
++    older.as_object_mut().unwrap().remove("own").unwrap();
++    for (crossing, name) in [(older, "Older"), (kept, "Same")] {
++        run(&mut s, "construct.point.edge_plane", json!({"edge": line, "plane": side, "crossing": crossing, "name": name}));
++        assert_eq!(point(&s, name), point(&s, "P"));
++    }
+     crate::io::write_design_container(&s.doc).unwrap();
+ }
+ 
+@@ -4292,6 +4298,67 @@ fn a_point_equally_near_to_two_places_keeps_the_one_chosen() {
+     run(&mut s, "construct.axis.normal_to_face", through);
+ }
+ 
++/// The elliptic wall x²/400 + y²/100 = 1 turns about its axis under the point. The two places nearest
++/// the axis, 10 along the short one, turn with it: by 89°, by more than a right angle, and half round.
++#[test]
++fn a_place_chosen_on_a_wall_turns_with_it() {
++    let mut s = crate::session();
++    run(&mut s, "parameters.add", json!({"name": "turn", "expression": "0 deg"}));
++    run(&mut s, "sketch.create", json!({"plane": "XY", "name": "Oval"}));
++    run(&mut s, "sketch.ellipse", json!({"center": [0, 0], "major": [20, 0], "minor_radius": 10}));
++    run(&mut s, "sketch.finish", json!({}));
++    run(&mut s, "solid.extrude", json!({"sketch": "Oval", "distance": 10, "body_name": "Post"}));
++    run(&mut s, "solid.move", json!({"bodies": ["Post"], "axis": [0, 0, 1], "origin": [0, 0, 0], "angle": "turn"}));
++    let ways = [("One", 1), ("Two", 2)];
++    for (name, crossing) in ways {
++        let params = json!({"point": {"point": [0, 0, 5]}, "face": {"face": [12, 8, 5]}, "crossing": crossing, "name": name});
++        run(&mut s, "construct.point.on_face", params);
++    }
++    let side = ways.map(|(name, _)| point(&s, name).y.signum());
++    assert_eq!(side[0], -side[1]);
++    for turned in [45.0f64, 89.0, 91.0, 180.0, 270.0, 0.0] {
++        run(&mut s, "parameters.change", json!({"name": "turn", "expression": format!("{turned} deg")}));
++        let (sin, cos) = turned.to_radians().sin_cos();
++        for (s, when) in [(&s, "changed"), (&reopened(&s), "opened")] {
++            for ((name, _), side) in ways.iter().zip(side) {
++                let (at, want) = (point(s, name), Vec3::new(-10.0 * side * sin, 10.0 * side * cos, 5.0));
++                assert!(at.dist(want) < 1e-3, "{name} by {turned}, {when}: {at:?}, not {want:?}");
++            }
++        }
++    }
++}
++
++/// x²/400 + y²/100 = 1 and x²/100 + y²/400 = 1 cross at (±r, ±r), r = √80 = 8.94. Both are moved
++/// together, by less than r and by more, where the opposite crossing comes to lie nearer to the old place.
++#[test]
++fn a_crossing_chosen_of_two_closed_curves_moves_with_them() {
++    let mut s = crate::session();
++    run(&mut s, "sketch.create", json!({"plane": "XY", "name": "Ovals"}));
++    let curves: Vec<Value> = [([20, 0], 10), ([0, 20], 10)]
++        .map(|(major, minor)| run(&mut s, "sketch.ellipse", json!({"center": [0, 0], "major": major, "minor_radius": minor}))["curves"][0].clone())
++        .to_vec();
++    run(&mut s, "sketch.finish", json!({}));
++    let curve = |i: usize| json!({"sketch": "Ovals", "curve": curves[i]});
++    let names = ["A", "B", "C", "D"];
++    for (i, name) in names.iter().enumerate() {
++        run(&mut s, "construct.point.two_edges", json!({"a": curve(0), "b": curve(1), "crossing": i + 1, "name": name}));
++    }
++    let first = names.map(|name| point(&s, name));
++    let r = 80f64.sqrt();
++    assert!(first.iter().all(|p| (p.x.abs() - r).abs() < 1e-6 && (p.y.abs() - r).abs() < 1e-6), "{first:?}");
++    let mut moved = 0.0;
++    for by in [5.0, 4.0, 40.0, -80.0] {
++        run(&mut s, "sketch.edit", json!({"sketch": "Ovals"}));
++        run(&mut s, "sketch.move", json!({"entities": curves, "translate": [by, by]}));
++        run(&mut s, "sketch.finish", json!({}));
++        moved += by;
++        for (name, first) in names.iter().zip(first) {
++            let (at, want) = (point(&s, name), first + Vec3::new(moved, moved, 0.0));
++            assert!(at.dist(want) < 1e-6, "{name} moved by {moved}: {at:?}, not {want:?}");
++        }
++    }
++}
++
+ /// What can't be projected is refused with the reason, and leaves the design as it was.
+ #[test]
+ fn point_on_a_face_says_why_it_cannot_be() {
+diff --git a/crates/kernel-solidcore/src/body.rs b/crates/kernel-solidcore/src/body.rs
+index 3de6dd5e07..b9c3153347 100644
+--- a/crates/kernel-solidcore/src/body.rs
++++ b/crates/kernel-solidcore/src/body.rs
+@@ -5632,7 +5632,7 @@ impl Body {
+         let Some(form) = self.ops_body() else { return Err(KernelError::Invalid("the body has no exact faces".into())) };
+         let (body, order) = &*form;
+         crate::guard("curve through a face", || {
+-            body.curve_meets_face(order, face_index, pieces).map_err(|e| match e {
++            crate::watch::under_stop(|| body.curve_meets_face(order, face_index, pieces)).map_err(|e| match e {
+                 solidcore_ops::Error::Argument => KernelError::Invalid("the curve or the face cannot be read".into()),
+                 e => KernelError::Failed(format!("curve through a face: {e}")),
+             })
+diff --git a/crates/kernel-solidcore/src/tests.rs b/crates/kernel-solidcore/src/tests.rs
+index f243506bf0..50fe04cde1 100644
+--- a/crates/kernel-solidcore/src/tests.rs
++++ b/crates/kernel-solidcore/src/tests.rs
+@@ -5657,6 +5657,26 @@ fn points_measured_in_one_call_stop_with_the_job() {
+     assert!(!spent && found.unwrap().iter().all(Option::is_some));
+ }
+ 
++/// A curve met with a face stops with the job over it, at any check, as an error and never as an
++/// answer with crossings left out. With no stop the line x = y = 5 meets the top of the box once.
++#[test]
++fn a_curve_met_with_a_face_stops_with_the_job() {
++    let body = crate::build::box_solid(Vec3::ZERO, Vec3::new(10.0, 10.0, 10.0)).unwrap();
++    let line = solidcore_record::brep::Curve::Line { start: [5.0, 5.0, 0.0], end: [5.0, 5.0, 1.0] };
++    let meet = |face: usize| body.curve_meets_face(face, &[(&line, [f64::NEG_INFINITY, f64::INFINITY])]);
++    let crossed = |face: &usize| !meet(*face).unwrap().points.is_empty();
++    let faces: Vec<usize> = (0..body.face_count()).filter(crossed).collect();
++    assert_eq!(faces.len(), 2, "the top and the bottom");
++    let (found, spent) = crate::within_polls(1, || meet(faces[0]));
++    let stopped = found.expect_err("a stopped call has no answer");
++    assert!(spent && stopped.to_string().contains("ancel"), "{stopped}");
++    let stop = crate::Stop::new();
++    stop.stop();
++    assert!(stop.within(|| meet(faces[0])).is_err());
++    let (found, spent) = crate::within_polls(u64::MAX, || meet(faces[0]));
++    assert!(!spent && found.unwrap().points.len() == 1);
++}
++
+ /// A boss R 5 standing 10 out of a 40 x 40 x 10 block (sunk 5 into it), its axis turned 0 to 3
+ /// degrees off square to the block's top, its root rounded 1. Turned, the supports are a plane
+ /// and a cylinder not square to it: a canal round, its spine an ellipse, whose net the
+diff --git a/crates/ui-egui/src/dialogs.rs b/crates/ui-egui/src/dialogs.rs
+index 531e36fb1c..7289621a43 100644
+--- a/crates/ui-egui/src/dialogs.rs
++++ b/crates/ui-egui/src/dialogs.rs
+@@ -1293,7 +1293,11 @@ pub(crate) fn crossing_choices(app: &SolveApp, d: &mut Dialog) -> Option<solidcr
+         }
+         return None;
+     };
+-    let mut chosen = picks.as_object_mut().and_then(|p| p.remove(CROSSING));
++    let mut chosen = picks.as_object_mut().and_then(|p| {
++        // The point's name is no pick: naming it leaves the choice as it is.
++        p.remove("feature_edit_name");
++        p.remove(CROSSING)
++    });
+     let s = &app.session;
+     let own = d.editing.and_then(|(id, _)| s.doc.feature(id)).map_or(s.active_component, |f| f.component);
+     let (revision, component) = (s.revision, (own, feature_frame(s, own)));
+diff --git a/crates/ui-egui/src/preselect_tests.rs b/crates/ui-egui/src/preselect_tests.rs
+index 128f2fd4de..d2d5e27770 100644
+--- a/crates/ui-egui/src/preselect_tests.rs
++++ b/crates/ui-egui/src/preselect_tests.rs
+@@ -8653,6 +8653,16 @@ fn point_at_edge_and_face_offers_every_crossing() {
+     h.step(&json!({"key": "Enter"})).unwrap();
+     assert!(h.app.dialog.is_none(), "{:?}", h.app.dialog);
+     assert_eq!(h.app.session.doc.to_json(), before, "OK unchanged keeps it");
++    // The name is no pick: a new one leaves the choice.
++    h.app.edit_feature(id);
++    h.frames(3);
++    h.app.dialog.as_mut().unwrap().extra.insert("feature_edit_name".into(), json!("Way out"));
++    wait_feature_preview(&mut h);
++    assert!(h.app.dialog.as_ref().unwrap().extra.contains_key("crossing"), "the choice stays");
++    h.step(&json!({"key": "Enter"})).unwrap();
++    assert!(h.app.dialog.is_none(), "{:?}", h.app.dialog);
++    assert_eq!(h.app.session.doc.feature(id).unwrap().name, "Way out");
++    assert!(at(&h).dist(Vec3::new(10.0, 0.0, 4.0)) < 1e-5, "{:?}", at(&h));
+     h.app.edit_feature(id);
+     h.frames(3);
+     h.app.dialog.as_mut().unwrap().extra.insert("crossing".into(), json!(1));
+diff --git a/solidcore/crates/cad-geom/src/curve_meet.rs b/solidcore/crates/cad-geom/src/curve_meet.rs
+index 019c6ef4e9..8733cb4998 100644
+--- a/solidcore/crates/cad-geom/src/curve_meet.rs
++++ b/solidcore/crates/cad-geom/src/curve_meet.rs
+@@ -9,6 +9,11 @@
+ //! the same crossing the other way round. So the side is saved with the crossing
+ //! ([`KeptMeet::facing`]), and where only one of the two has been turned over, which leaves open
+ //! what is the same way, the crossing counts as gone rather than being taken for another one.
++//!
++//! Closed curves can cross the same way at several places, and a point can be straight over a face
++//! at several. Which one was chosen is told by where it is on the curves or the face themselves
++//! ([`Meet::own`]): that stays as it is wherever they are moved or turned to. Only where it says
++//! nothing, as after an edit that has a closed curve start elsewhere, does the place in space count.
+ 
+ use cad_values::Vec3;
+ use cad_values::curve_query::{KeptMeet, Meet, Meets};
+@@ -144,6 +149,7 @@ pub fn keep(meets: &Meets, index: usize) -> Option<KeptMeet> {
+         place: 0,
+         of: 0,
+         facing: meets.facing.map(|n| n + Vec3::ZERO),
++        own: Some(m.own.map(|x| x + 0.0)),
+     };
+     let alike = alike(meets, &kept);
+     kept.place = alike.iter().position(|&i| i == index)?;
+@@ -152,8 +158,9 @@ pub fn keep(meets: &Meets, index: usize) -> Option<KeptMeet> {
+ }
+ 
+ /// The place of `meets` that `kept` is now: the one crossed the same way, and of several the one
+-/// at its place among them. Along a closed curve, whose start says nothing, and where there are
+-/// more of them than there were, it is the one nearest where `kept` was. `None` when none is
++/// at its place among them. Along a closed curve, whose order can start elsewhere, and where there
++/// are more of them than there were, it is the one at the same place of the curves ([`on_the_same`]),
++/// and where that says nothing the one nearest where `kept` was. `None` when none is
+ /// crossed that way, or fewer than there were: the chosen one may be the one that is gone. Two that
+ /// can meet at one place only meet at the one there is.
+ #[must_use]
+@@ -171,6 +178,9 @@ pub fn follow(meets: &Meets, kept: &KeptMeet) -> Option<usize> {
+     if alike.len() == kept.of && !meets.closed {
+         return alike.get(kept.place).copied();
+     }
++    if let Some(same) = on_the_same(meets, &alike, kept) {
++        return Some(same);
++    }
+     let far = |i: usize| {
+         meets
+             .points
+@@ -180,14 +190,61 @@ pub fn follow(meets: &Meets, kept: &KeptMeet) -> Option<usize> {
+     alike.into_iter().min_by(|&a, &b| far(a).total_cmp(&far(b)))
+ }
+ 
+-/// [`follow`] for a place a point projects to, which nothing goes through: the one where the face
+-/// lies most as it did there, by its normal. That says it wherever the point and the face are moved
+-/// to together, and as the point moves past the middle between two places. Of two that lie the same
+-/// way it is the one nearer to where `kept` was.
++/// How much nearer than the next one a place has to be to the kept one, on the curves or the face
++/// themselves, to be the same: a quarter as far.
++const NEARER: f64 = 0.25;
++
++/// The part of a curve or a face below which two places on it are as near as each other: well above
++/// what the model's tolerance leaves open.
++const OWN: f64 = 1e-4;
++
++/// The one of the places `among` that is where `kept` was on the picks themselves ([`Meet::own`]).
++/// Two curves each say it by themselves: one of them may have been drawn anew or turned about its own
++/// centre. `None` where neither does, where they do not agree, and where `kept` has no such place.
++fn on_the_same(meets: &Meets, among: &[usize], kept: &KeptMeet) -> Option<usize> {
++    let own = kept.own?;
++    let apart = |m: &Meet| {
++        let mut out = [0.0; 2];
++        for (((out, now), before), round) in
++            out.iter_mut().zip(m.own).zip(own).zip(meets.round)
++        {
++            let far = (now - before).abs();
++            *out = if round { far.min(1.0 - far) } else { far };
++        }
++        out
++    };
++    let nearest = |by: fn([f64; 2]) -> f64| {
++        let far = |&i: &usize| Some((i, by(apart(meets.points.get(i)?)) + OWN));
++        let mut all: Vec<(usize, f64)> = among.iter().filter_map(far).collect();
++        all.sort_by(|a, b| a.1.total_cmp(&b.1));
++        match all.as_slice() {
++            [(only, _)] => Some(*only),
++            [(first, near), (_, next), ..] if *near <= NEARER * next => Some(*first),
++            _ => None,
++        }
++    };
++    if meets.on_surface {
++        return nearest(|[a, b]| a.hypot(b));
++    }
++    match (nearest(|[a, _]| a), nearest(|[_, b]| b)) {
++        (Some(a), Some(b)) if a != b => None,
++        (a, b) => a.or(b),
++    }
++}
++
++/// [`follow`] for a place a point projects to, which nothing goes through: the one at the same
++/// place of the face ([`on_the_same`]), wherever the face is moved or turned to. Where that says
++/// nothing it is the one where the face lies most as it did there, by its normal. That says it
++/// wherever the point and the face are moved to together, and as the point moves past the middle
++/// between two places. Of two that lie the same way it is the one nearer to where `kept` was.
+ fn follow_foot(meets: &Meets, kept: &KeptMeet) -> Option<usize> {
+     if meets.points.len() < kept.of {
+         return None;
+     }
++    let all: Vec<usize> = (0..meets.points.len()).collect();
++    if let Some(same) = on_the_same(meets, &all, kept) {
++        return Some(same);
++    }
+     let mut best: Option<(usize, f64, f64)> = None;
+     for (i, m) in meets.points.iter().enumerate() {
+         let (lies, far) = (m.across.dot(kept.across), m.at.dist(kept.at));
+@@ -239,6 +296,7 @@ mod tests {
+                     along: Vec3::X,
+                     across,
+                     touch: touches(Vec3::X, across, true),
++                    own: [0.0; 2],
+                 }
+             })
+             .collect();
+@@ -301,6 +359,7 @@ mod tests {
+             along: Vec3::X,
+             across: up.cross(Vec3::new(x / 10.0, y / 10.0, 0.0)),
+             touch: x == 0.0,
++            own: [0.0; 2],
+         }
+     }
+ 
+@@ -359,6 +418,7 @@ mod tests {
+                     along: up.cross(Vec3::new(x / 10.0, 0.0, 0.0)),
+                     across: normal,
+                     touch: false,
++                    own: [0.0; 2],
+                 })
+                 .to_vec(),
+             on_surface: true,
+@@ -385,6 +445,7 @@ mod tests {
+                 along,
+                 across,
+                 touch: false,
++                own: [0.0; 2],
+             }],
+             once: true,
+             ..Meets::default()
+@@ -414,6 +475,7 @@ mod tests {
+                 along: Vec3::ZERO,
+                 across: Vec3::new(-x / 20.0 / long, 0.0, 1.0 / long),
+                 touch: true,
++                own: [0.0; 2],
+             }
+         };
+         let meets = |points: Vec<Meet>| Meets {
+@@ -469,4 +531,88 @@ mod tests {
+         let whole = [f64::NEG_INFINITY, f64::INFINITY];
+         assert_eq!(run_along(ends, whole, -Vec3::X).1, whole);
+     }
++
++    /// The elliptic wall of radii 20 and 10 about z, turned by `deg`, seen from its axis: the ends of
++    /// the short axis, a quarter and three quarters along the ellipse from the long axis, half way up.
++    #[test]
++    fn a_place_stays_on_a_wall_that_turns() {
++        let feet = |deg: f64| {
++            let (s, c) = deg.to_radians().sin_cos();
++            let foot = |n: Vec3, on: f64| Meet {
++                at: n * 10.0,
++                along: Vec3::ZERO,
++                across: n,
++                touch: true,
++                own: [on, 0.5],
++            };
++            let n = Vec3::new(-s, c, 0.0);
++            Meets {
++                points: vec![foot(n, 0.25), foot(-n, 0.75)],
++                on_surface: true,
++                round: [true, false],
++                ..Meets::default()
++            }
++        };
++        for index in [0, 1] {
++            let kept = keep(&feet(0.0), index).unwrap();
++            for deg in [45.0, 89.0, 91.0, 180.0, 270.0] {
++                assert_eq!(follow(&feet(deg), &kept), Some(index), "{index} by {deg}");
++            }
++            // saved without the place on the face, it is told by the way the face lies
++            let older = KeptMeet {
++                own: None,
++                ..kept
++            };
++            assert_eq!(follow(&feet(89.0), &older), Some(index));
++        }
++    }
++
++    /// x²/4 + y² = 1 and x² + y²/4 = 1, anticlockwise from their ends on +x, cross at (±r, ±r) with
++    /// r = √0.8: at the angle atan2(r, r / 2) = 63.43° of the first and atan2(r / 2, r) = 26.57° of
++    /// the second, and so on round. Moved by (d, d) with d > r the opposite crossing is the nearer one.
++    fn two_ellipses(d: f64, start: f64) -> Meets {
++        let r = 0.8f64.sqrt();
++        let at = [(r, r), (-r, r), (-r, -r), (r, -r)];
++        let part = |y: f64, x: f64| (y.atan2(x) / std::f64::consts::TAU).rem_euclid(1.0);
++        let points = at.map(|(x, y)| Meet {
++            at: Vec3::new(x + d, y + d, 0.0),
++            along: Vec3::new(-4.0 * y, x, 0.0) / (4.0 * y).hypot(x),
++            across: Vec3::new(-y, 4.0 * x, 0.0) / y.hypot(4.0 * x),
++            touch: false,
++            own: [(part(y, x / 2.0) + start).rem_euclid(1.0), part(y / 2.0, x)],
++        });
++        Meets {
++            points: points.to_vec(),
++            closed: true,
++            round: [true; 2],
++            facing: [Vec3::Z; 2],
++            ..Meets::default()
++        }
++    }
++
++    #[test]
++    fn closed_curves_moved_together_keep_the_crossing() {
++        for index in 0..4 {
++            let kept = keep(&two_ellipses(0.0, 0.0), index).unwrap();
++            assert_eq!(kept.of, 2);
++            for d in [0.5, 0.89, 0.9, 4.0, -4.0] {
++                let now = two_ellipses(d, 0.0);
++                assert_eq!(follow(&now, &kept), Some(index), "{index} by {d}");
++            }
++            // the first ellipse starts elsewhere: the second one still says it, but where the two say
++            // different things the place in space does
++            for start in [0.2, 0.5] {
++                let now = two_ellipses(0.1, start);
++                assert_eq!(follow(&now, &kept), Some(index), "{index} from {start}");
++            }
++            assert_eq!(follow(&two_ellipses(4.0, 0.3), &kept), Some(index));
++            // chosen right at the start of the first one, which can come out as its end
++            let first = two_ellipses(0.0, 0.0).points[index].own[0];
++            let kept = keep(&two_ellipses(0.0, -first), index).unwrap();
++            for start in [-first, -first - 1e-12] {
++                let now = two_ellipses(4.0, start);
++                assert_eq!(follow(&now, &kept), Some(index), "{index} at {start}");
++            }
++        }
++    }
+ }
+diff --git a/solidcore/crates/cad-values/src/curve_query.rs b/solidcore/crates/cad-values/src/curve_query.rs
+index f4da8c9793..5ff3c9952f 100644
+--- a/solidcore/crates/cad-values/src/curve_query.rs
++++ b/solidcore/crates/cad-values/src/curve_query.rs
+@@ -61,6 +61,11 @@ pub struct Meet {
+     /// Whether they touch there without crossing, to within the angle the model's tolerance
+     /// leaves open at a touch.
+     pub touch: bool,
++    /// Where it is on the picks themselves, whatever they are moved by: how far along the first
++    /// curve and along the second one, or across the face in its two directions, each from 0 to 1
++    /// by the kernel's own parameter, which is not the length.
++    /// Zero for what has no such place (a line without ends, a plane).
++    pub own: [f64; 2],
+ }
+ 
+ /// Where a curve meets another curve, a plane or a face.
+@@ -74,6 +79,8 @@ pub struct Meets {
+     pub on_surface: bool,
+     /// Whether the first curve closes on itself, so its order starts anywhere along it.
+     pub closed: bool,
++    /// Which of the two numbers of [`Meet::own`] go round: 1 is the same place as 0.
++    pub round: [bool; 2],
+     /// The sides the first curve and what it meets lie to, by which a turned curve is told from
+     /// one that was not: the unit normal of the plane a curve lies in, or of the plane that is
+     /// met. Zero where there is none. An intersection leaves both zero: who picked the curves
+@@ -115,6 +122,9 @@ pub struct KeptMeet {
+     pub of: usize,
+     /// [`Meets::facing`] when it was chosen.
+     pub facing: [Vec3; 2],
++    /// [`Meet::own`] when it was chosen; `None` in a design saved without it.
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    pub own: Option<[f64; 2]>,
+ }
+ 
+ /// Where a curve meets a plane.
+diff --git a/solidcore/crates/solidcore-kernel/src/query/curve_meets.rs b/solidcore/crates/solidcore-kernel/src/query/curve_meets.rs
+index 44e7d868a7..2489b7938c 100644
+--- a/solidcore/crates/solidcore-kernel/src/query/curve_meets.rs
++++ b/solidcore/crates/solidcore-kernel/src/query/curve_meets.rs
+@@ -55,6 +55,9 @@ pub struct Meet {
+     /// The second curve's unit tangent, or the unit normal of the plane or of the face, out of
+     /// its body; zero where the face has none.
+     pub across: Vec3,
++    /// How far along the first curve it is and how far along the second one, from 0 to 1; zero for
++    /// a line without ends and for what is no curve.
++    pub own: [f64; 2],
+ }
+ 
+ /// Where a curve meets something.
+@@ -66,6 +69,8 @@ pub struct Meets {
+     pub shared: Vec<[Point3; 2]>,
+     /// Whether the first curve closes on itself.
+     pub closed: bool,
++    /// Whether the second one does.
++    pub second_closed: bool,
+ }
+ 
+ impl Meets {
+@@ -115,20 +120,28 @@ impl Meets {
+ /// or two of them; those of the curve intersection and the evaluations.
+ pub fn curves_meet(k: &Kernel, first: &[Piece], second: &[Piece]) -> Result<Meets> {
+     let tolerance = zone_tol3d(k, USE_DEFAULT);
++    let ends = [first, second].map(|pieces| !pieces.iter().any(Piece::unbounded));
+     let (first, second) = (
+         bounded(k, first, |k| curve_box(k, second))?,
+         bounded(k, second, |k| curve_box(k, first))?,
+     );
+     let mut meets = Meets {
+         closed: closes(k, &first, tolerance)?,
++        second_closed: closes(k, &second, tolerance)?,
+         ..Meets::default()
+     };
+-    for a in &first {
++    let [first_ends, second_ends] = ends;
++    for (i, a) in first.iter().enumerate() {
+         let mut found = Vec::new();
+-        for b in &second {
++        for (j, b) in second.iter().enumerate() {
+             let c = curve_contacts(k, &a.curve, &a.interval, &b.curve, &b.interval, tolerance)?;
+             for (ta, tb) in c.points {
+-                found.push((ta, tangent(k, b, tb)?));
++                let on_b = if second_ends {
++                    part(&second, j, tb)
++                } else {
++                    0.0
++                };
++                found.push((ta, tangent(k, b, tb)?, on_b));
+             }
+             for [(from, _), (to, _)] in c.stretches {
+                 let (from, to) = (
+@@ -139,11 +152,13 @@ pub fn curves_meet(k: &Kernel, first: &[Piece], second: &[Piece]) -> Result<Meet
+             }
+         }
+         found.sort_by(|x, y| x.0.total_cmp(&y.0));
+-        for (t, across) in found {
++        for (t, across, on_b) in found {
++            let on_a = if first_ends { part(&first, i, t) } else { 0.0 };
+             let meet = Meet {
+                 at: a.curve.evaluate_point(k, t)?,
+                 along: tangent(k, a, t)?,
+                 across,
++                own: [on_a, on_b],
+             };
+             meets.add(meet, tolerance);
+         }
+@@ -171,7 +186,7 @@ pub fn curve_meets_plane(
+         closed: closes(k, &pieces, tolerance)?,
+         ..Meets::default()
+     };
+-    for piece in &pieces {
++    for (i, piece) in pieces.iter().enumerate() {
+         let found = curve_plane_contacts(k, &piece.curve, &piece.interval, point, normal)?;
+         let mut ts = found.points;
+         for [from, to] in found.stretches {
+@@ -190,8 +205,13 @@ pub fn curve_meets_plane(
+         ts.sort_by(f64::total_cmp);
+         for t in ts {
+             let at = piece.curve.evaluate_point(k, t)?;
+-            let along = tangent(k, piece, t)?;
+-            meets.add(Meet { at, along, across }, tolerance);
++            let meet = Meet {
++                at,
++                along: tangent(k, piece, t)?,
++                across,
++                own: [part(&pieces, i, t), 0.0],
++            };
++            meets.add(meet, tolerance);
+         }
+     }
+     Ok(meets.done(tolerance))
+@@ -206,12 +226,13 @@ pub fn curve_meets_plane(
+ /// the curve and face intersection, the face's box and the evaluations.
+ pub fn curve_meets_face(k: &Kernel, pieces: &[Piece], b: &mut Brep, f: FaceId) -> Result<Meets> {
+     let tolerance = zone_tol3d(k, USE_DEFAULT);
++    let ends = !pieces.iter().any(Piece::unbounded);
+     let pieces = bounded(k, pieces, |k| calculate_bounding_box(k, &mut *b, f, false))?;
+     let mut meets = Meets {
+         closed: closes(k, &pieces, tolerance)?,
+         ..Meets::default()
+     };
+-    for piece in &pieces {
++    for (i, piece) in pieces.iter().enumerate() {
+         // the face solve takes the whole curve: give it the part alone
+         let mut curve = piece.curve.copy(k)?;
+         let mut interval = piece.interval;
+@@ -229,8 +250,14 @@ pub fn curve_meets_face(k: &Kernel, pieces: &[Piece], b: &mut Brep, f: FaceId) -
+                 None => None,
+             };
+             let across = normal.unwrap_or(Vec3::ZERO);
+-            let along = tangent(k, piece, from)?;
+-            meets.add(Meet { at, along, across }, tolerance);
++            let on = if ends { part(&pieces, i, from) } else { 0.0 };
++            let meet = Meet {
++                at,
++                along: tangent(k, piece, from)?,
++                across,
++                own: [on, 0.0],
++            };
++            meets.add(meet, tolerance);
+         }
+     }
+     Ok(meets.done(tolerance))
+@@ -288,6 +315,22 @@ fn bounded(
+     }])
+ }
+ 
++/// How far along the curve of `pieces` parameter `t` of piece `index` is, from 0 to 1, each piece
++/// being as long as the others.
++fn part(pieces: &[Piece], index: usize, t: f64) -> f64 {
++    let Some(piece) = pieces.get(index) else {
++        return 0.0;
++    };
++    let (min, max) = (piece.interval.min(), piece.interval.max());
++    let on = ((t - min) / (max - min)).clamp(0.0, 1.0);
++    let part = (index as f64 + on) / pieces.len() as f64;
++    if part.is_finite() {
++        part
++    } else {
++        0.0
++    }
++}
++
+ /// The box of the pieces' curve.
+ fn curve_box(k: &Kernel, pieces: &[Piece]) -> Result<Extent3d> {
+     let request = BoundingBoxRequest {
+diff --git a/solidcore/crates/solidcore-kernel/src/query/face_feet.rs b/solidcore/crates/solidcore-kernel/src/query/face_feet.rs
+index b2ca307fba..36a8fda9c4 100644
+--- a/solidcore/crates/solidcore-kernel/src/query/face_feet.rs
++++ b/solidcore/crates/solidcore-kernel/src/query/face_feet.rs
+@@ -35,6 +35,9 @@ pub struct Foot {
+     pub normal: Vec3,
+     /// How far the point is from it.
+     pub distance: f64,
++    /// Where it is across the face's whole surface in its two directions, each from 0 to 1; zero
++    /// along one without ends.
++    pub own: [f64; 2],
+ }
+ 
+ /// Where a point is straight over a face.
+@@ -50,6 +53,8 @@ pub struct Feet {
+     /// Whether the face bends round the point at the nearest place, as a cylinder does round its
+     /// axis: no place is nearest by itself.
+     pub around: bool,
++    /// Which directions of the face's surface close on themselves.
++    pub round: [bool; 2],
+ }
+ 
+ /// The sides of the grid cells over one span of the surface, and the most a side of the grid has.
+@@ -109,6 +114,26 @@ pub fn face_feet(k: &mut Kernel, b: &mut Brep, f: FaceId, p: Point3) -> Result<F
+                 .then(az.total_cmp(&bz))
+         });
+     }
++    if let Ok(whole) = surface_of(b, f)?.natural_uv_domain_with_nurb(k) {
++        let s = surface_of(b, f)?;
++        for (round, param) in feet
++            .round
++            .iter_mut()
++            .zip([SurfParamType::U, SurfParamType::V])
++        {
++            *round = s
++                .is_closed(k, &whole, param, None, false)
++                .is_ok_and(|c| c.0);
++        }
++        for place in &mut places {
++            let [u, v] = place.own;
++            place.own = [(u, whole.u_interval()), (v, whole.v_interval())]
++                .map(|(t, side)| (t - side.min()) / (side.max() - side.min()))
++                .map(|part| if part.is_finite() { part } else { 0.0 });
++        }
++    } else {
++        places.iter_mut().for_each(|place| place.own = [0.0; 2]);
++    }
+     feet.places = places;
+     Ok(feet)
+ }
+@@ -155,10 +180,12 @@ fn foot(
+     if !square && aside > LEVEL * distance {
+         return Ok(None);
+     }
++    // the surface's own parameters as they are: [`face_feet`] makes parts of them
+     let foot = Foot {
+         at,
+         normal,
+         distance,
++        own: [uv.x, uv.y],
+     };
+     let outer = outer_faceuse(b, f)?
+         .ok_or_else(|| SolidError::invalid_input(OP, "a face without a face use"))?;
+@@ -462,7 +489,11 @@ mod tests {
+             assert!((foot.distance - 10.0 * 5.0_f64.sqrt()).abs() < 1e-6);
+             let square = foot.normal.cross(at(-x / 20.0, 0.0, 1.0)).length();
+             assert!(square < 1e-6, "{foot:?}");
++            // x runs from -20 to 20 across the face and y from 0 to 30, both evenly
++            let [u, v] = foot.own;
++            assert!((u - (x + 20.0) / 40.0).abs() < 1e-6 && (v - 0.4).abs() < 1e-6);
+         }
++        assert_eq!(feet.round, [false; 2]);
+         // 800 a = 171 has x³ - 100 x - 171 = (x + 9)(x² - 9 x - 19): x = -9 stays a place, and
+         // x = (9 + √157) / 2 is now the nearer one
+         let feet = face_feet(&mut k, &mut b, f, at(0.21375, 12.0, 22.5)).unwrap();
+diff --git a/solidcore/crates/solidcore-ops/src/curve_meet.rs b/solidcore/crates/solidcore-ops/src/curve_meet.rs
+index d3b825fd5d..f7e4717e1e 100644
+--- a/solidcore/crates/solidcore-ops/src/curve_meet.rs
++++ b/solidcore/crates/solidcore-ops/src/curve_meet.rs
+@@ -75,6 +75,7 @@ fn answer(
+             along,
+             across,
+             touch: cad_geom::curve_meet::touches(along, across, on_surface),
++            own: m.own,
+         }
+     });
+     Ok(Ok(Meets {
+@@ -82,6 +83,7 @@ fn answer(
+         shared: found.shared.into_iter().map(|s| s.map(vec)).collect(),
+         on_surface,
+         closed: found.closed,
++        round: [found.closed, found.second_closed],
+         ..Meets::default()
+     }))
+ }
+@@ -158,11 +160,13 @@ impl Body {
+                 along: Vec3::ZERO,
+                 across: vec(foot.normal),
+                 touch: true,
++                own: foot.own,
+             });
+             Ok(Ok(Feet {
+                 meets: Meets {
+                     points: points.collect(),
+                     on_surface: true,
++                    round: feet.round,
+                     ..Meets::default()
+                 },
+                 tied: feet.tied,
+@@ -230,4 +234,45 @@ mod tests {
+         xs.sort_by(f64::total_cmp);
+         assert!(xs.len() == 2 && (xs[0] + 4.0).abs() < 1e-6 && (xs[1] - 4.0).abs() < 1e-6);
+     }
++
++    /// Circles of radius 10 about (0, 0) and (12, 0) cross at (6, ±8). A quarter of a circle is the
++    /// curve ((1 - t)² + √2 t (1 - t), t² + √2 t (1 - t)) over its weight, which has the slope 8 / 6 at
++    /// t = 2 - √2: (6, 8) is (2 - √2) / 4 along the first circle and, mirrored, that much before the
++    /// half of the second. Moved, the crossings stay there.
++    #[test]
++    fn a_crossing_says_where_it_is_on_each_curve() {
++        let circle = |x: f64| Curve::Circle {
++            frame: solidcore_record::brep::Frame {
++                origin: [x, 0.0, 0.0],
++                x_axis: [1.0, 0.0, 0.0],
++                y_axis: [0.0, 1.0, 0.0],
++            },
++            radius: 10.0,
++        };
++        let round = [0.0, std::f64::consts::TAU];
++        let q = (2.0 - 2.0_f64.sqrt()) / 4.0;
++        for by in [0.0, 50.0] {
++            let (a, b) = (circle(by), circle(12.0 + by));
++            let m = curves_meet(&[(&a, round)], &[(&b, round)]).unwrap();
++            assert!(m.round == [true; 2] && m.points.len() == 2, "{m:?}");
++            for p in &m.points {
++                let want = if p.at.y > 0.0 {
++                    [q, 0.5 - q]
++                } else {
++                    [1.0 - q, 0.5 + q]
++                };
++                let off = |i: usize| (p.own[i] - want[i]).abs();
++                assert!(off(0) < 1e-6 && off(1) < 1e-6, "{p:?}, not {want:?}");
++            }
++        }
++        // a line without ends has no such place, a segment has
++        let l = line([-20.0, 6.0, 0.0], [20.0, 6.0, 0.0]);
++        let c = circle(0.0);
++        let whole = [f64::NEG_INFINITY, f64::INFINITY];
++        for (interval, want) in [(whole, [0.0, 0.0]), ([0.0, 1.0], [0.3, 0.7])] {
++            let m = curves_meet(&[(&l, interval)], &[(&c, round)]).unwrap();
++            let own: Vec<f64> = m.points.iter().map(|p| p.own[0]).collect();
++            assert!(own.len() == 2 && own.iter().zip(want).all(|(o, w)| (o - w).abs() < 1e-6));
++        }
++    }
+ }
