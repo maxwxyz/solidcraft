@@ -1910,7 +1910,7 @@ fn a_broken_kept_parameter_opens_and_says_why_it_has_no_value() {
         v["measurements"].as_array_mut().unwrap().push(twin);
         let mut s = Session::new(serde_json::from_value(v).unwrap());
         let e = errors(&s).join("\n");
-        assert_eq!(e.contains("Row: "), true, "{param} {after}: {e}");
+        assert!(e.contains("Row: "), "{param} {after}: {e}");
         kept(&mut s);
         run(&mut s, "parameters.list", json!({}));
         let _ = s.execute("timeline.edit", &json!({"feature": "Bar", "set": {"length": "End_span"}}));
