@@ -249,3 +249,19 @@ fn a_section_frozen_in_0_73_0_follows_exactly_once_resumed() {
     run(&mut s, "sketch.resume_link", json!({"sketch": "Sec", "entities": ["c1"]}));
     plate_is(&mut s, 4000.0 * std::f64::consts::PI / cos, 1e-2, "resumed");
 }
+
+/// Listing the design's standards and previewing another writes nothing into a design whose sections
+/// are still open; switching it is an edit like any other, and settles them first (#40777).
+#[test]
+fn listing_the_standards_leaves_open_sections_open() {
+    use solidcraft_sketch::SectionReading;
+    let mut s = opened("section-upright-0.73.0.sc");
+    let saved = s.doc.to_json();
+    for params in [json!({}), json!({"standard": "asme", "dry_run": true})] {
+        run(&mut s, "document.standards", params);
+        assert_eq!(s.doc.to_json(), saved);
+    }
+    assert_eq!(reading(&s), SectionReading::Unsettled);
+    run(&mut s, "document.standards", json!({"standard": "asme"}));
+    assert_ne!(reading(&s), SectionReading::Unsettled);
+}

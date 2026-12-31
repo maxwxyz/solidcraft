@@ -259,3 +259,20 @@ fn a_new_rule_with_its_material_cleared_saves_none_rather_than_the_active_rules(
     let commands = ok_commands(&h);
     assert_eq!(commands[0].1["material"], "", "{}", commands[0].1);
 }
+
+/// The library opens on the series of the design's standard, else on gauges in inches or feet, also
+/// where an older design wrote its inches out.
+#[test]
+fn the_library_opens_on_the_series_of_the_design() {
+    use solidcraft_engine::doc::design_standard::DesignStandard;
+    let mut doc = solidcraft_engine::doc::Document::default();
+    for (units, gauges) in [("mm", false), ("cm", false), ("in", true), ("inch", true), ("ft", true)] {
+        doc.units = units.into();
+        doc.design_standard = None;
+        assert_eq!(super::gauges_first(&doc), gauges, "{units}");
+        for (standard, gauges) in [("iso", false), ("asme", true)] {
+            doc.design_standard = DesignStandard::built_in(standard);
+            assert_eq!(super::gauges_first(&doc), gauges, "{units}, {standard}");
+        }
+    }
+}

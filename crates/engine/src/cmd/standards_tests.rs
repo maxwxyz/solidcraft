@@ -171,6 +171,27 @@ fn a_component_the_views_leave_out_is_not_compared() {
     assert_eq!(kinds(&read_all(&mut s)), [StandardFindingKind::DrawingDiffersFromModel], "this view draws what the browser hides");
 }
 
+/// A view of an exploded view that was deleted is a placeholder, which draws no part to compare.
+#[test]
+fn a_view_of_a_deleted_exploded_view_is_not_compared() {
+    let (mut s, plate, occurrence) = box_and_an_asme_plate();
+    run(&mut s, "component.create", json!({"name": "Other"}));
+    run(&mut s, "solid.box", json!({"length": 5, "width": 5, "height": 5, "corner": [100, 0, 0], "body_name": "Small"}));
+    run(&mut s, "component.activate", json!({"component": 0}));
+    let apart =
+        run(&mut s, "explode.create", json!({"name": "Apart", "moves": [{"occurrence": occurrence, "translate": [30, 0, 0]}]}))["view"].clone();
+    run(&mut s, "drawing.create", json!({}));
+    let sheet = ids::encode(s.drawing("test").unwrap().sheets[0].id);
+    run(&mut s, "drawing.view.base", json!({"sheet": sheet, "scale": "1:1", "position_mm": [150, 150], "exploded": "Apart"}));
+    run(&mut s, "drawing.close", json!({}));
+    let compared = |s: &mut Session| read_all(s).findings.iter().map(|f| f.components.clone()).collect::<Vec<_>>();
+    assert_eq!(compared(&mut s), [vec![plate]]);
+    run(&mut s, "explode.delete", json!({"view": apart}));
+    assert!(compared(&mut s).is_empty(), "the sheet draws the view's placeholder");
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(compared(&mut s), [vec![plate]]);
+}
+
 /// A view that keeps a row of the configuration table is compared with the parts that row builds,
 /// whichever row the design is in: not with a component the row suppresses, by its occurrence or by
 /// the feature that makes its only body, and with one that only the design's own row suppresses.
@@ -643,6 +664,13 @@ fn new_welds_take_the_designs_standard() {
     }
     run(&mut s, "weld.create", weld);
     assert_eq!(s.doc.welds[0].settings.symbol_standard, "aws_a2_4_2020");
+    // Back to Automatic, the next weld takes the symbols of the one that stays.
+    let undo = s.undo.len();
+    switch(&mut s, json!({"standard": "automatic"}));
+    assert!(s.doc.design_standard.is_none());
+    assert_eq!((s.doc.weld_standard_in_use(), s.doc.welds[0].settings.symbol_standard.as_str()), (Some("aws_a2_4_2020"), "aws_a2_4_2020"));
+    assert_eq!(s.undo.len(), undo + 1);
+    run(&mut s, "edit.undo", json!({}));
     run(&mut s, "weld.standard", json!({"standard": "iso2553_2019_a"}));
     assert_eq!((s.doc.weld_standard_in_use(), s.doc.welds[0].settings.symbol_standard.as_str()), (Some("iso2553_2019_a"), "iso2553_2019_a"));
     assert_eq!(rows(&read_all(&mut s), StandardArea::WeldSymbols)[0].2, StandardSource::Chosen);

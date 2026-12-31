@@ -84,6 +84,8 @@ pub(crate) struct Placed {
     on_face: bool,
     /// Its reference is lost (or its plane is).
     pub(crate) lost: bool,
+    /// The standard it reads by has no form for it: it is drawn as another one has it.
+    pub(crate) refused: bool,
     /// The component its plane belongs to: the component's Annotations folder eye hides it.
     component: u64,
     /// Drawn: its plane is shown and has a place (now, or when it was last found).
@@ -157,7 +159,7 @@ fn worked(app: &SolveApp) -> Arc<Worked> {
         let standard = doc.annotation_standard(plane.component);
         let plane_component = plane.component;
         let to_world = |p: Vec2| frame.map_or(Vec3::new(p.x, p.y, 0.0), |f| f.to_world(p));
-        let mut add = |id: u64, kind: Kind, layout: gdt::Result<gdt::Layout>, at: [f64; 2], controls: &ModelControls| {
+        let mut add = |id: u64, kind: Kind, layout: gdt::Result<gdt::Layout>, refused: bool, at: [f64; 2], controls: &ModelControls| {
             let Ok(layout) = layout else { return };
             let (status, end) = doc.resolve_model_controls(&app.session.model, plane, controls);
             let dimension_lost = matches!(controls, ModelControls::Dimension { constraint } if now.as_ref().is_some_and(|n| n.is_lost(constraint)));
@@ -178,14 +180,19 @@ fn worked(app: &SolveApp) -> Arc<Worked> {
             let at = to_world(Vec2::new(at[0], at[1]));
             let plane = frame.unwrap_or(cad_values::Plane::XY);
             let on_face = matches!(controls, ModelControls::Face { .. });
-            all.push(Placed { id, kind, layout, at, end, on_face, lost, component: plane_component, shown, plane });
+            all.push(Placed { id, kind, layout, at, end, on_face, lost, refused, component: plane_component, shown, plane });
         };
         for datum in &plane.datums {
             let identifier = gdt::DatumIdentifier { standard, letters: datum.letters.clone() };
-            add(datum.id, Kind::Datum, identifier.layout(Style { text_height_mm: drawing_scene::gdt::TEXT_HEIGHT_MM }), datum.at, &datum.controls);
+            let layout = identifier.layout(Style { text_height_mm: drawing_scene::gdt::TEXT_HEIGHT_MM });
+            add(datum.id, Kind::Datum, layout, false, datum.at, &datum.controls);
         }
         for f in &plane.frames {
-            add(f.id, Kind::Frame, drawing_scene::gdt::frame_items(&f.frame(standard)), f.at, &f.controls);
+            // A frame that the design's standard refuses since it was switched stays on the model.
+            let layout = drawing_scene::gdt::frame_items(&f.frame(standard));
+            let refused = layout.is_err();
+            let layout = layout.or_else(|_| drawing_scene::gdt::frame_items(&f.frame(other_standard(standard))));
+            add(f.id, Kind::Frame, layout, refused, f.at, &f.controls);
         }
         planes.push(PlaneView { id: plane.id, plane: frame, lost: plane_lost, now });
     }
@@ -193,6 +200,13 @@ fn worked(app: &SolveApp) -> Arc<Worked> {
     let worked = Arc::new(Worked { all: Arc::new(all), shown, planes: Arc::new(planes) });
     WORKED.with(|c| *c.borrow_mut() = Some((key.0, key.1, worked.clone())));
     worked
+}
+
+fn other_standard(standard: gdt::Standard) -> gdt::Standard {
+    match standard {
+        gdt::Standard::Iso1101_2017Iso5459_2024 => gdt::Standard::AsmeY14_5_2018,
+        gdt::Standard::AsmeY14_5_2018 => gdt::Standard::Iso1101_2017Iso5459_2024,
+    }
 }
 
 /// Plane `f` of an annotation plane of `component` on a construction plane or a view, which is in
@@ -247,7 +261,7 @@ pub(crate) fn draw(app: &SolveApp, painter: &egui::Painter, proj: &Proj) {
             continue;
         }
         let Some(rect) = screen_rect(app, p, proj) else { continue };
-        let ink = if p.lost { t.warning } else { t.text }.gamma_multiply(fade);
+        let ink = if p.lost || p.refused { t.warning } else { t.text }.gamma_multiply(fade);
         DRAWN.with(|d| d.borrow_mut().push((tile, p.id, rect.expand(pad(scale)).intersect(tile))));
         crate::scenario::publish_target(&format!("annotation:{}", p.id), rect);
         paint_box(painter, rect, p.end.and_then(|e| proj.to_screen(e)), p.on_face, p.kind, &p.layout, ink, fade, scale);

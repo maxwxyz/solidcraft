@@ -41,6 +41,12 @@ pub static COMMANDS: &[CommandSpec] = &[CommandSpec::new(STANDARDS, "Standards",
     .output(output_schema_for::<StandardsResult>)
     .params("standard?: automatic|iso|asme, keep?: [model_tolerances|drawings|weld_symbols|first_choice], dry_run? → {design_standard: {id, known, unreadable?}, changes?: [{area, outcome, before, after, tolerances?, drawings?, welds?, needs_attention?, refused?}], dry_run?, standards: [{area, value, edition, source, component?, drawing?, welds?, rule?}], findings: [{kind, drawing, value, against, components?, weld_symbols?, why, fix}]}: which standard each part of the design reads by. area is one of model_tolerances, weld_symbols, weld_limits, then for each drawing drawing_tolerances, drawing_numbers, drawing_projection and, when it has any, drawing_weld_symbols, then what is offered first for new parts: new_fasteners (metric or inch), new_threads (the series a thread or a tapped hole starts on) and new_sheet_thickness (from the sheet metal rule named in rule). source says where the value comes from: chosen (saved with the design, the weld or the drawing), design (the standard chosen for the whole design), units (the design's units), paper (the size of the drawing's first sheet), tolerances (the drawing's tolerances), numbers (the drawing's numbers), symbols (the welds' symbols), preference (the design has none, value is null: a new weld takes the person's preference), built_in (the design has no sheet metal rule yet, so SolidCraft's own applies) or fixed (SolidCraft has one only). A model_tolerances row with no component applies to every component that has no row of its own. findings lists what doesn't match: drawing_differs_from_model (the model has tolerances or dimensions that read by another standard than the drawing that draws them; a component that the drawing's views leave out isn't compared, a view of another configuration is compared with that configuration's parts, its overlays with the parts of theirs, and a drawing with no view yet is compared with every component), numbers_differ_from_tolerances (a drawing writes its numbers by one standard and its tolerances by another) and weld_symbols_differ_from_model (a drawing draws weld symbols, listed in weld_symbols, to another standard than the design's welds). To change one: annotation.standard, weld.standard, drawing.gdt.standard, drawing.set, document.units, sheet.manage_rules. With standard, it sets the one standard the whole design follows, in one undo step, and lists in changes what that does to each area (standards and findings are then empty); with dry_run too it lists the same and changes nothing. A component or a drawing with a standard of its own keeps it, and no tolerance value is converted; a frame the new standard refuses stays and is listed in needs_attention. Units, language, paper and projection never change. The welds follow as weld.standard has them: when one can't, all of them stay, refused names it, and the other areas switch. keep names areas that stay as they are. automatic goes back to the design's units and each drawing's first sheet.")];
 
+/// Whether `document.standards` with these parameters switches the design: not when it only lists or
+/// previews.
+pub(crate) fn switches(p: &Value) -> bool {
+    p.get("standard").is_some_and(|s| !s.is_null()) && p.get("dry_run").and_then(Value::as_bool) != Some(true)
+}
+
 fn standards(s: &mut Session, p: &Value) -> Result<Value> {
     let StandardsParams { standard, keep, dry_run } = crate::schema::read(STANDARDS, p)?;
     let reply = match standard {
@@ -296,7 +302,12 @@ fn drawn_components(parts: &mut Parts, d: &Drawing, components: BTreeSet<u64>) -
         return components;
     }
     let (s, own) = (parts.design, d.own_source());
-    let views = d.views.iter().filter_map(|view| d.resolve_view(view.id).ok()).filter(|view| Some(view.source) == own);
+    // A view of an exploded view that was deleted is a placeholder too.
+    let exploded = |view: &ResolvedView| match view.exploded.value {
+        solidcraft_doc::drawing_view::Exploded::View(id) => s.doc.assembly.exploded.iter().any(|v| v.id == id),
+        _ => true,
+    };
+    let views = d.views.iter().filter_map(|view| d.resolve_view(view.id).ok()).filter(|view| Some(view.source) == own && exploded(view));
     let (flat, views): (Vec<ResolvedView>, Vec<ResolvedView>) = views.partition(|view| view.flat.is_some());
     // A flat pattern view draws one body's flat, whatever its settings leave out.
     let state = s.model.state();

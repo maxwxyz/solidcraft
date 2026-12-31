@@ -50,6 +50,12 @@ fn gauge_label(r: &PackRule) -> String {
 
 const SERIES_KEYS: [&str; 2] = ["sheet.library.series_gauge", "sheet.library.series_metric"];
 
+/// Whether the library opens on gauges: by the design's standard, else in a design in inches or feet.
+fn gauges_first(doc: &solidcraft_engine::doc::Document) -> bool {
+    use solidcraft_engine::doc::design_standard::FirstChoice;
+    doc.chosen_first().map_or_else(|| matches!(doc.units.trim(), "in" | "inch" | "ft"), |first| first == FirstChoice::Inch)
+}
+
 /// A row of the metric series (`1.5 mm`), not of a gauge chart.
 fn is_metric(r: &PackRule) -> bool {
     r.gauge.ends_with(" mm")
@@ -201,8 +207,7 @@ pub(crate) fn rows(host: &mut impl crate::dialogs::tool_body::ToolBody, d: &mut 
         }
         if !state.material.is_empty() {
             // Gauges or metric thicknesses: an inch design, or one set to ASME, lists gauges first.
-            let inches = doc.first_choice() == solidcraft_engine::doc::design_standard::FirstChoice::Inch;
-            let series = state.series.unwrap_or(if inches { 0 } else { 1 });
+            let series = state.series.unwrap_or(if gauges_first(doc) { 0 } else { 1 });
             let names = SERIES_KEYS.map(tr_by_id);
             let chosen_series = crate::tool_form::presets::pick(
                 host,

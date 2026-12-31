@@ -246,6 +246,7 @@ fn create(s: &mut Session, p: &Value) -> Result<Value> {
     if let Some(font) = font(cmd, request.font.as_deref())? {
         d.font = font.to_string();
     }
+    s.doc.share_design_standard_with(&mut d);
     d.validate().map_err(fail)?;
     if request.standard_views {
         d = super::drawing_view::first_standard_views(s, &d)?;

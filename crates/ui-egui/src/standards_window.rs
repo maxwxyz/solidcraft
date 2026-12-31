@@ -81,11 +81,12 @@ impl Proposal {
     }
 
     /// Whether Change has anything to do in a design that follows the standard `id`: something
-    /// changes, or the standard is saved for when the units or the paper do.
+    /// changes, or the standard is saved for when the units or the paper do. With no area left to
+    /// follow it there is nothing to save it for.
     fn changes(&self, id: &str) -> bool {
         self.preview.as_ref().is_ok_and(|r| {
             let any = |outcome| r.changes.iter().any(|c| c.outcome == outcome);
-            any(AreaOutcome::Changed) || (r.design_standard.id != id && !any(AreaOutcome::Kept))
+            any(AreaOutcome::Changed) || (r.design_standard.id != id && any(AreaOutcome::Unchanged))
         })
     }
 
@@ -645,10 +646,8 @@ fn show_item(app: &mut SolveApp, item: &StandardAttention) {
             Err(why) => app.set_status(why, true),
         };
     }
-    if let (Some(drawing), Some(frame)) = (id(&item.drawing), id(&item.drawing_frame))
-        && crate::drawing_workspace::show_drawing(app, drawing)
-    {
-        crate::drawing_workspace::edit_object(app, "feature_frame", frame);
+    if let (Some(drawing), Some(frame)) = (id(&item.drawing), id(&item.drawing_frame)) {
+        crate::drawing_workspace::edit_frame(app, drawing, frame);
     }
 }
 
@@ -723,7 +722,7 @@ mod tests {
 
     use serde_json::json;
     use solidcraft_engine::doc::ids;
-    use solidcraft_engine::schema::standards::{StandardArea, StandardFindingKind, StandardsResult};
+    use solidcraft_engine::schema::standards::{DesignArea, StandardArea, StandardFindingKind, StandardsResult};
 
     use super::Place;
     use crate::dialogs_sheet::Sm;
@@ -1020,6 +1019,26 @@ mod tests {
         }
     }
 
+    /// The gallery keeps the system a person picked until the design's own changes: with new units in
+    /// Automatic, also from one metric unit to another, and not while a standard decides it.
+    #[test]
+    fn the_gallery_starts_again_when_the_design_does() {
+        let mut h = Harness::new();
+        h.app.home.open = false;
+        let reopened = |h: &mut Harness, command: &str, params: serde_json::Value| {
+            h.app.run(command, params).unwrap();
+            crate::parts_gallery::open(&mut h.app);
+            h.app.parts_gallery.system
+        };
+        assert_eq!(reopened(&mut h, "document.units", json!({"units": "mm"})), 1);
+        h.app.parts_gallery.system = 2;
+        assert_eq!(reopened(&mut h, "document.units", json!({"units": "mm"})), 2, "the pick stays");
+        assert_eq!(reopened(&mut h, "document.units", json!({"units": "cm"})), 1);
+        assert_eq!(reopened(&mut h, "document.standards", json!({"standard": "asme"})), 2);
+        h.app.parts_gallery.system = 0;
+        assert_eq!(reopened(&mut h, "document.units", json!({"units": "mm"})), 0, "ASME decides, not the units");
+    }
+
     /// A value links to the place it is set at: the design's rows from Design, a drawing's in
     /// Drawing. Opening a place changes nothing in the design.
     #[test]
@@ -1070,29 +1089,31 @@ mod tests {
     }
 
     /// The paper size that a drawing's tolerances follow is the first sheet's, so its link opens that
-    /// sheet's settings also while another sheet is shown, in sheet tabs and without them.
+    /// sheet's settings also while another sheet is shown: in sheet tabs, without them, and in a view of
+    /// that sheet left open from when there were tabs.
     #[test]
     fn the_paper_size_opens_on_the_first_sheet() {
-        for tabs in [true, false] {
+        for (tabs, view) in [(true, true), (false, false), (false, true)] {
             let mut h = design();
-            h.app.preferences.design_sub_tab_sheets = tabs;
+            h.app.preferences.design_sub_tab_sheets = view;
             let drawing = h.app.session.doc.drawings[0].id;
             h.app.run("drawing.open", json!({"drawing": ids::encode(drawing)})).unwrap();
             crate::drawing_workspace::enter(&mut h.app, true).unwrap();
             h.app.run("drawing.sheet.add", json!({})).unwrap();
             h.settle();
             let [first, second] = [0, 1].map(|at| h.app.session.doc.drawings[0].sheets[at].id);
-            if tabs {
+            if view {
                 crate::sheet_views::open_in(&mut h.app, drawing, second, false).unwrap();
             } else {
                 crate::drawing_sheet_page::select_sheet(&mut h.app, second);
             }
+            h.app.preferences.design_sub_tab_sheets = tabs;
             h.frames(3);
             assert_eq!(crate::drawing_sheet_page::active_sheet(&h.app), Some(second));
             opened(&mut h);
             click(&mut h, "ISO 1101:2017, ISO 5459:2024");
             h.frames(3);
-            assert_eq!(crate::drawing_sheet_page::active_sheet(&h.app), Some(first), "sheet tabs: {tabs}");
+            assert_eq!(crate::drawing_sheet_page::active_sheet(&h.app), Some(first), "sheet tabs: {tabs}, its own view: {view}");
             assert!(h.app.drawing_workspace.settings_open);
         }
     }
@@ -1339,6 +1360,85 @@ mod tests {
         press(&mut h, "dialog:cell:Show");
         assert_eq!(crate::model_gdt::editing(&h.app), Some(frame));
         assert_eq!(follows(&h), "automatic", "Show changes nothing");
+    }
+
+    /// Show opens a drawing's frame on the sheet it is on, also while another sheet is shown.
+    #[test]
+    fn show_opens_a_frame_on_its_own_sheet() {
+        for tabs in [true, false] {
+            let mut h = design();
+            h.app.preferences.design_sub_tab_sheets = tabs;
+            h.app.run("document.units", json!({"units": "mm"})).unwrap();
+            let id = h.app.session.doc.drawings[0].id;
+            h.app.run("drawing.open", json!({"drawing": ids::encode(id)})).unwrap();
+            let second = h.app.run("drawing.sheet.add", json!({})).unwrap()["sheet"].clone();
+            let base = json!({"sheet": second, "scale": "1:20", "position_mm": [200, 150]});
+            let view = h.app.run("drawing.view.base", base).unwrap()["view"].clone();
+            let state = h.app.session.model.state();
+            let mesh = state.body("Box").unwrap().mesh();
+            // The box is 30 in high.
+            let top = mesh.edges.iter().position(|line| line.iter().all(|p| p.y.abs() < 1e-6 && (p.z - 762.0).abs() < 1e-6)).unwrap();
+            let edge = json!({"edge": {"body": "Box", "index": top}});
+            h.app.run("drawing.gdt.datum.add", json!({"view": view, "controls": edge, "at": [0, 30]})).unwrap();
+            let length = json!({"length": {"edge": {"body": "Box", "index": top}, "direction": "horizontal"}});
+            let length = json!({"view": view, "kind": length, "line_through_mm": [0, 30]});
+            let dimension = h.app.run("drawing.dimension.add", length).unwrap()["dimension"].clone();
+            let symmetry = json!({"view": view, "controls": {"dimension": dimension}, "at": [20, 20], "characteristic": "symmetry",
+                "tolerance_mm": 0.1, "datums": [{"letters": "A"}]});
+            h.app.run("drawing.gdt.frame.add", symmetry).unwrap();
+            crate::drawing_workspace::enter(&mut h.app, true).unwrap();
+            let [first, second] = [0, 1].map(|at| h.app.session.doc.drawings[0].sheets[at].id);
+            if tabs {
+                crate::sheet_views::open_in(&mut h.app, id, first, false).unwrap();
+            } else {
+                crate::drawing_sheet_page::select_sheet(&mut h.app, first);
+            }
+            h.frames(3);
+            assert_eq!(crate::drawing_sheet_page::active_sheet(&h.app), Some(first));
+            super::open(&mut h.app);
+            settle(&mut h);
+            choose(&mut h, "ASME");
+            press(&mut h, "dialog:cell:Show");
+            assert_eq!(crate::drawing_sheet_page::active_sheet(&h.app), Some(second), "sheet tabs: {tabs}");
+            assert!(crate::drawing_workspace::gdt_open(&h.app), "sheet tabs: {tabs}");
+        }
+    }
+
+    /// A frame the new standard has no form for stays on the model, as it was, in the warning colour.
+    #[test]
+    fn a_refused_frame_stays_on_the_model() {
+        let mut h = iso_design();
+        let frame = h.app.session.doc.annotations.planes[0].frames[0].id;
+        let refused = |h: &Harness| crate::model_annotations::placed(&h.app).iter().find(|p| p.id == frame).map(|p| p.refused);
+        assert_eq!(refused(&h), Some(false));
+        h.app.run("document.standards", json!({"standard": "asme"})).unwrap();
+        assert_eq!(refused(&h), Some(true));
+    }
+
+    /// The standard in use can be saved with an area left out, whose own standard differs from it. With
+    /// every area left out there is nothing to save.
+    #[test]
+    fn the_standard_in_use_can_be_saved_without_the_drawings() {
+        let mut h = design();
+        h.app.run("document.units", json!({"units": "mm"})).unwrap();
+        let sheet = ids::encode(h.app.session.doc.drawings[0].sheets[0].id);
+        h.app.run("drawing.open", json!({"drawing": ids::encode(h.app.session.doc.drawings[0].id)})).unwrap();
+        h.app.run("drawing.sheet.set", json!({"sheet": sheet, "size": {"standard": "ansi_b"}})).unwrap();
+        h.app.run("drawing.close", json!({})).unwrap();
+        h.app.run("weld.standard", json!({"standard": "iso2553_2019_a"})).unwrap();
+        opened(&mut h);
+        settle(&mut h);
+        choose(&mut h, "ISO");
+        press(&mut h, "dialog:Drawings");
+        let w = h.app.standards_window.as_ref().unwrap();
+        assert!(w.proposal.as_ref().unwrap().changes("automatic"));
+        let mut all = super::Proposal::new(super::DesignStandardName::Iso);
+        all.keep = vec![DesignArea::ModelTolerances, DesignArea::Drawings, DesignArea::WeldSymbols, DesignArea::FirstChoice];
+        all.follow(&mut h.app);
+        assert!(!all.changes("automatic"));
+        press(&mut h, "dialog:ok");
+        assert_eq!(follows(&h), "iso");
+        assert_eq!(h.app.session.doc.drawings[0].gdt_standard_in_use(), solidcraft_engine::geom::gdt::Standard::AsmeY14_5_2018);
     }
 
     /// The choice is the design's own: opened by a person with other preferences, the design reads the

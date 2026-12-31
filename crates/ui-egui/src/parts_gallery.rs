@@ -52,9 +52,9 @@ pub struct Gallery {
     pub search: String,
     /// Which families the grid lists: 0 all of them, 1 the metric ones, 2 the inch ones.
     pub system: usize,
-    /// The design's first choice that the filter was last set from, so it opens on the design's own
-    /// system until the design changes or the user picks another.
-    first: Option<FirstChoice>,
+    /// The design's first choice that the filter was last set from, with the units when they decide
+    /// it, so it opens on the design's own system until the design changes or the user picks another.
+    first: Option<(FirstChoice, Option<String>)>,
     /// The library, read once.
     lib: Option<Vec<Family>>,
     /// Each family's picture, once drawn (a family with no picture is not queued again), shared
@@ -78,10 +78,11 @@ pub fn open(app: &mut SolveApp) {
     if app.parts_gallery.lib.as_ref().is_none_or(Vec::is_empty) {
         app.parts_gallery.lib = Some(dialogs_parts::library_read(app));
     }
-    let first = app.session.doc.first_choice();
-    if app.parts_gallery.first != Some(first) {
+    let doc = &app.session.doc;
+    let first = (doc.first_choice(), doc.chosen_first().is_none().then(|| doc.units.clone()));
+    if app.parts_gallery.first.as_ref() != Some(&first) {
+        app.parts_gallery.system = if first.0 == FirstChoice::Inch { 2 } else { 1 };
         app.parts_gallery.first = Some(first);
-        app.parts_gallery.system = if first == FirstChoice::Inch { 2 } else { 1 };
     }
     app.parts_gallery.queue();
     app.parts_gallery.open = true;

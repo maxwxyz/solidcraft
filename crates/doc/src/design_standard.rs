@@ -218,11 +218,15 @@ impl Document {
         self.annotations.standard_in_use(component, self.model_standard())
     }
 
+    /// The system chosen for the design that standard parts and sheet thicknesses are offered in first.
+    pub fn chosen_first(&self) -> Option<FirstChoice> {
+        self.standard_areas().and_then(|areas| areas.first_choice.as_ref()?.known()).copied()
+    }
+
     /// The system that standard parts and sheet thicknesses are offered in first: the design's, else
     /// the one of its units.
     pub fn first_choice(&self) -> FirstChoice {
-        let chosen = self.standard_areas().and_then(|areas| areas.first_choice.as_ref()?.known());
-        chosen.copied().unwrap_or_else(|| {
+        self.chosen_first().unwrap_or_else(|| {
             if matches!(crate::display_units::unit_scale(&self.units).1, "in" | "ft") { FirstChoice::Inch } else { FirstChoice::Metric }
         })
     }
@@ -240,6 +244,12 @@ impl Document {
         let tolerances = areas.drawing_tolerances.as_ref().and_then(Saved::known).copied();
         let numbers = areas.drawing_numbers.as_ref().and_then(Saved::known).cloned();
         (tolerances.is_some() || numbers.is_some()).then(|| Arc::new(ForDrawings { tolerances, numbers }))
+    }
+
+    /// Give `drawing`, not in the design yet, what the design's choice says of it: it is laid out as
+    /// it will be read ([`Document::put_drawing`]).
+    pub fn share_design_standard_with(&self, drawing: &mut crate::drawing::Drawing) {
+        drawing.design_standard = self.for_drawings();
     }
 
     /// Whether every drawing has what the design's choice says of it.

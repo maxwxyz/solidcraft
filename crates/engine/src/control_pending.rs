@@ -92,10 +92,7 @@ pub fn command_effect(id: &str, params: &Value) -> Effect {
         return Effect::Changes;
     }
     // Asked for a standard it sets the design's, but for a preview.
-    if id == "document.standards"
-        && params.get("standard").is_some_and(|s| !s.is_null())
-        && params.get("dry_run").and_then(Value::as_bool) != Some(true)
-    {
+    if id == "document.standards" && crate::cmd::standards::switches(params) {
         return Effect::Changes;
     }
     let exports = id.split('.').skip(1).any(|part| part.starts_with("export"));

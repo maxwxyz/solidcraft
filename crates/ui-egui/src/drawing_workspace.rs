@@ -274,14 +274,32 @@ pub(crate) fn open_first_sheet_settings(app: &mut SolveApp, id: u64) {
         return;
     }
     let Some(sheet) = app.session.doc.drawing(id).and_then(|d| d.sheets.first()).map(|sheet| sheet.id) else { return };
-    // The view of another sheet would take its own sheet back.
-    if app.preferences.design_sub_tab_sheets
-        && let Err(error) = crate::sheet_views::open_in(app, id, sheet, false)
-    {
-        return app.set_status(error, true);
+    if show_sheet(app, id, sheet) {
+        start(app, "drawing.sheet.set");
+    }
+}
+
+/// Shows sheet `sheet` of the open drawing `id`, and whether it does.
+fn show_sheet(app: &mut SolveApp, id: u64, sheet: u64) -> bool {
+    // A view of another sheet, which can be shown without sheet tabs too, would take its own back.
+    let own_view = app.preferences.design_sub_tab_sheets || app.docs.views.active().kind == solidcraft_views::ViewKind::Sheet;
+    if own_view && let Err(error) = crate::sheet_views::open_in(app, id, sheet, false) {
+        app.set_status(error, true);
+        return false;
     }
     select_sheet(app, sheet);
-    start(app, "drawing.sheet.set");
+    true
+}
+
+/// Opens feature control frame `frame` of drawing `id` in its editor, on the sheet it is on.
+pub(crate) fn edit_frame(app: &mut SolveApp, id: u64, frame: u64) {
+    if !show_drawing(app, id) {
+        return;
+    }
+    let sheet = app.session.doc.drawing(id).and_then(|d| d.view(d.feature_frame(frame)?.view)).map(|view| view.sheet);
+    if sheet.is_some_and(|sheet| show_sheet(app, id, sheet)) {
+        edit_object(app, "feature_frame", frame);
+    }
 }
 
 /// New drawing…: closes the open drawing, which stays in the design, so the setup page shows to

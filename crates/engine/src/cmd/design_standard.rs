@@ -81,7 +81,12 @@ pub(super) fn switched(s: &Session, standard: DesignStandardName, keep: &[Design
         chosen.areas.weld_symbols = before.weld_symbols.clone();
     } else {
         match weld_symbols(s, standard) {
-            Ok(Welds::Stay) => {}
+            // Welds made while the design had these symbols keep them, and the next one takes them too.
+            Ok(Welds::Stay) => {
+                if let Some(word) = before.weld_symbols.as_ref().and_then(Saved::known).filter(|_| !doc.welds.is_empty()) {
+                    doc.weld_standard = Some(word.0.into());
+                }
+            }
             Ok(Welds::New(word)) => chosen.areas.weld_symbols = Some(Saved::Known(WeldSymbols(word))),
             Ok(Welds::Converted(word, welds)) => {
                 doc.welds = welds;

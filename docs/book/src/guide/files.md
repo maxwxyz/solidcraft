@@ -921,7 +921,8 @@ design by its units and paper size: a design in mm that follows ASME shows ISO t
 a newer version saved is listed by its name and stays in the file until you choose another.
 
 **First choice for new parts** lists what the tools for new parts start on: the unit system of the
-standard parts Insert Part shows first, which follows the design's units, the series of a new thread
+standard parts Insert Part shows first, which follows the standard chosen for the design or, with
+**Automatic**, the design's units, the series of a new thread
 or tapped hole, which is ISO metric coarse in every design, and the thickness of new sheet metal,
 from the design's sheet metal rule or, in a design without one, from the built-in rule. With
 **Remember the last hole's settings** on, a new hole starts with the thread series of the last one

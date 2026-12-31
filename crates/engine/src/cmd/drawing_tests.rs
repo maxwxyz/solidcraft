@@ -161,6 +161,31 @@ fn drawing_short_reply_counts_views_on_each_sheet() {
     );
 }
 
+/// Standard views made with their drawing are laid out in the border that the design's standard gives
+/// it, as those placed in it afterwards are: ASME's is wider than the one of a design without a choice.
+#[test]
+fn a_new_drawings_standard_views_fit_its_designs_border() {
+    for length in (40..=400).step_by(40) {
+        let mut s = Session::default();
+        run(&mut s, "solid.box", json!({"length": length, "width": length / 2, "height": length / 2, "body_name": "Bar"}));
+        run(&mut s, "document.standards", json!({"standard": "asme"}));
+        let mut laid_out = |params: Value, then: bool| {
+            run(&mut s, "drawing.create", params);
+            if then {
+                run(&mut s, "drawing.view.standard", json!({"sheet": "Sheet 1"}));
+            }
+            let mut views: Vec<_> = s.drawing("test").unwrap().views.iter().map(|v| format!("{:?} {:?}", v.place, v.settings.scale)).collect();
+            // The views are kept by their ids, which differ.
+            views.sort();
+            run(&mut s, "drawing.close", json!({}));
+            assert_eq!(views.len(), 4);
+            views
+        };
+        let after = laid_out(json!({"name": "After"}), true);
+        assert_eq!(laid_out(json!({"name": "With", "standard_views": true}), false), after, "a bar {length} long");
+    }
+}
+
 #[test]
 fn drawing_short_reply_keeps_full_replies_by_default() {
     let mut s = design();

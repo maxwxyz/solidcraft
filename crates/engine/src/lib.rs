@@ -7103,7 +7103,8 @@ impl Session {
             }
         }
         // Before the first edit, while the model still is the one the design was saved with.
-        if spec.undoable {
+        // The design's standards are only read by most calls of the command that also switches them.
+        if spec.undoable && (spec.id != "document.standards" || cmd::standards::switches(params)) {
             cmd::old_sections::settle(self);
         }
         // Bodies are made with their names trimmed, so a command given one with its spaces finds it.
