@@ -979,7 +979,7 @@ pub struct HoleOpts {
 }
 
 /// The Hole window's choices for the seat on the far side (#17908) and the recess there (#37693).
-pub(crate) const FAR_SEAT_LABELS: [&str; 4] = ["None", "Counterbore", "Countersink", "ui.hole_far_recess"];
+pub(crate) const FAR_SEAT_LABELS: [&str; 4] = ["ui.hole_far_none", "ui.counterbore", "ui.countersink", "ui.hole_far_recess"];
 
 impl Default for HoleOpts {
     fn default() -> Self {

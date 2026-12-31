@@ -1,42 +1,149 @@
 {
-  "en": {
-    "ui.hole_far_recess": "Recess",
-    "ui.hole_recess_diameter": "Recess ⌀",
-    "ui.hole_recess_wall": "Material left"
-  },
   "ar": {
+    "ui.hole_far_none": "لا شيء",
     "ui.hole_far_recess": "تجويف",
     "ui.hole_recess_diameter": "قطر التجويف ⌀",
     "ui.hole_recess_wall": "المادة المتبقية"
   },
+  "bg": {
+    "ui.hole_far_none": "Няма"
+  },
+  "bs": {
+    "ui.hole_far_none": "Ništa"
+  },
+  "ca": {
+    "ui.hole_far_none": "Cap"
+  },
+  "cs": {
+    "ui.hole_far_none": "Žádné"
+  },
+  "da": {
+    "ui.hole_far_none": "Ingen"
+  },
   "de": {
+    "ui.hole_far_none": "Keine",
     "ui.hole_far_recess": "Vertiefung",
     "ui.hole_recess_diameter": "Vertiefung ⌀",
     "ui.hole_recess_wall": "Verbleibendes Material"
   },
+  "el": {
+    "ui.hole_far_none": "Κανένα"
+  },
+  "en": {
+    "ui.hole_far_none": "None",
+    "ui.hole_far_recess": "Recess",
+    "ui.hole_recess_diameter": "Recess ⌀",
+    "ui.hole_recess_wall": "Material left"
+  },
+  "es": {
+    "ui.hole_far_none": "Ninguno"
+  },
+  "eu": {
+    "ui.hole_far_none": "Bat ere ez"
+  },
+  "fa": {
+    "ui.hole_far_none": "هیچ‌کدام"
+  },
+  "fi": {
+    "ui.hole_far_none": "Ei mitään"
+  },
+  "fr": {
+    "ui.hole_far_none": "Aucun"
+  },
+  "gl": {
+    "ui.hole_far_none": "Ningún"
+  },
   "he": {
+    "ui.hole_far_none": "ללא",
     "ui.hole_far_recess": "שקע",
     "ui.hole_recess_diameter": "⌀ שקע",
     "ui.hole_recess_wall": "חומר שנותר"
   },
+  "hr": {
+    "ui.hole_far_none": "Ništa"
+  },
+  "hu": {
+    "ui.hole_far_none": "Nincs"
+  },
+  "id": {
+    "ui.hole_far_none": "Tidak ada"
+  },
+  "it": {
+    "ui.hole_far_none": "Nessuno"
+  },
   "ja": {
+    "ui.hole_far_none": "なし",
     "ui.hole_far_recess": "くぼみ",
     "ui.hole_recess_diameter": "くぼみ ⌀",
     "ui.hole_recess_wall": "残す肉厚"
   },
+  "ka": {
+    "ui.hole_far_none": "არცერთი"
+  },
   "ko": {
+    "ui.hole_far_none": "없음",
     "ui.hole_far_recess": "오목부",
     "ui.hole_recess_diameter": "오목부 ⌀",
     "ui.hole_recess_wall": "남는 두께"
   },
+  "lo": {
+    "ui.hole_far_none": "ບໍ່ມີ"
+  },
+  "lv": {
+    "ui.hole_far_none": "Nav"
+  },
+  "ms": {
+    "ui.hole_far_none": "Tiada"
+  },
+  "nb": {
+    "ui.hole_far_none": "Ingen"
+  },
+  "nl": {
+    "ui.hole_far_none": "Geen"
+  },
+  "pl": {
+    "ui.hole_far_none": "Brak"
+  },
+  "pt-BR": {
+    "ui.hole_far_none": "Nenhum"
+  },
+  "pt-PT": {
+    "ui.hole_far_none": "Nenhum"
+  },
+  "ro": {
+    "ui.hole_far_none": "Niciunul"
+  },
+  "ru": {
+    "ui.hole_far_none": "Нет"
+  },
+  "sk": {
+    "ui.hole_far_none": "Žiadne"
+  },
+  "sr": {
+    "ui.hole_far_none": "Ништа"
+  },
+  "sv": {
+    "ui.hole_far_none": "Ingen"
+  },
+  "tr": {
+    "ui.hole_far_none": "Hiçbiri"
+  },
+  "uk": {
+    "ui.hole_far_none": "Немає"
+  },
   "vi": {
+    "ui.hole_far_none": "Không có",
     "ui.hole_far_recess": "Hốc lõm",
     "ui.hole_recess_diameter": "⌀ hốc lõm",
     "ui.hole_recess_wall": "Vật liệu còn lại"
   },
   "zh": {
+    "ui.hole_far_none": "无",
     "ui.hole_far_recess": "凹槽",
     "ui.hole_recess_diameter": "凹槽 ⌀",
     "ui.hole_recess_wall": "保留厚度"
+  },
+  "zh-TW": {
+    "ui.hole_far_none": "無"
   }
 }
