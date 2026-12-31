@@ -1094,13 +1094,10 @@ pub fn group_items(app: &SolveApp, id: ObjectId, scope: &str) -> Vec<Item> {
         Item::action("ui.ungroup", "Ungroup", "folder").with(json!({ "group": id })),
     ]);
     let placements = if g.folder == "components" { crate::browser_search::component_group_paths(&app.session, id, &path) } else { Vec::new() };
-    match g.folder.as_str() {
-        "bodies" => v.push(Taken::named(&g.name, bodies.iter().cloned()).flyout(app)),
-        "components" => {
-            let inside = placements.iter().flat_map(|p| app.session.occurrence_bodies(p, true).unwrap_or_default());
-            v.push(Taken::named(&g.name, inside).flyout(app));
-        }
-        _ => {}
+    let inside = placements.iter().flat_map(|p| app.session.occurrence_bodies(p, true).unwrap_or_default());
+    let exported = Taken::named(&g.name, bodies.iter().cloned().chain(inside));
+    if g.folder == "bodies" || g.folder == "components" {
+        v.push(exported.flyout(app));
     }
     // a weld group shows and hides by its row's eye, which is its welds' own (W41)
     if g.folder == "welds" || g.folder == "weld_symbols" {
@@ -1119,17 +1116,12 @@ pub fn group_items(app: &SolveApp, id: ObjectId, scope: &str) -> Vec<Item> {
     v.push(contents);
     if g.folder == "bodies" {
         v.push(isolate_bodies_item(app, &bodies));
-    } else if g.folder == "components" {
-        if let Some(first) = placements.first() {
-            let has_bodies = placements.iter().any(|p| !app.session.occurrence_bodies(p, true).unwrap_or_default().is_empty());
-            if has_bodies {
-                let mut iso = crate::context_menu::isolate_occurrence_item(app, first);
-                if placements.len() > 1 {
-                    iso.params = Some(json!({ "paths": placements }));
-                }
-                v.push(iso);
-            }
+    } else if let Some(first) = placements.first().filter(|_| !exported.is_empty()) {
+        let mut iso = crate::context_menu::isolate_occurrence_item(app, first);
+        if placements.len() > 1 {
+            iso.params = Some(json!({ "paths": placements }));
         }
+        v.push(iso);
     }
     let fold_params = if path.is_empty() { json!({ "group": id }) } else { json!({ "path": path, "group": id }) };
     v.push(Item::sep());
