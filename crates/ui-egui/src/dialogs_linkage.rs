@@ -18,9 +18,10 @@ use solidcraft_theme::Tokens;
 use solidcraft_ui_intent::form::CardDelete;
 
 use super::trace::{self, POLL, TraceForm, Tracing};
-use super::{Hover, SNAPS, SnapKind, SnapPt, glyph, placed_snap, sel_items, snap_in};
+use super::{Asm, Hover, SNAPS, SnapKind, SnapPt, glyph, placed_snap, sel_items, snap_in};
 use crate::SolveApp;
 use crate::dialogs::tool_body::ToolBody;
+use crate::dialogs::{Dialog, Kind, shown_error};
 use crate::selection::{POINTS, SKETCH_LINES, SelInput};
 use crate::tool_form::{Field, Numeric};
 use crate::viewport::Proj;
@@ -343,9 +344,33 @@ fn keys(app: &SolveApp, f: &FitForm, inputs: &[SelInput]) -> Result<Value, Strin
     Ok(p)
 }
 
-/// `linkage.fit_part`'s parameters.
+/// What a fit report was read for: the design and the parameters.
+fn report_key(app: &SolveApp, p: &Result<Value, String>) -> String {
+    format!("{:?}:{}:{p:?}", app.session.design_token(), app.session.model_revision())
+}
+
+/// `linkage.fit_part`'s parameters, or what is left to pick or decide: a part that lies the other
+/// way round or has its pins another distance apart waits for the user's answer.
 pub fn fit_params(app: &SolveApp, f: &FitForm, inputs: &[SelInput]) -> Result<Value, String> {
-    keys(app, f, inputs)
+    let p = keys(app, f, inputs);
+    let read = f.report.as_ref().filter(|(k, _)| *k == report_key(app, &p));
+    let p = p?;
+    let fits = match read {
+        Some((_, r)) => r.as_ref().map(|r| r.fits).map_err(String::clone),
+        None => fit_report(&app.session, &p).map(|r| r.fits).map_err(|e| e.to_string()),
+    }?;
+    if fits || f.accept_length { Ok(p) } else { Err(tr!("linkage.other_length").to_string()) }
+}
+
+/// Whether a refusal says what is left to pick or decide in one of these windows: it comes from
+/// the window itself, not from a failure of the design.
+pub fn undecided(app: &SolveApp, d: &Dialog, error: &str) -> bool {
+    let said = match &d.kind {
+        Kind::Assembly(Asm::LinkageLayout(f)) => layout_params(&app.session, f, &d.inputs),
+        Kind::Assembly(Asm::FitPart(f)) => fit_params(app, f, &d.inputs),
+        _ => return false,
+    };
+    said.is_err_and(|e| e == error)
 }
 
 /// `linkage.compare`'s, or `None` with nothing to compare.
@@ -408,10 +433,14 @@ pub fn fit_rows(app: &mut SolveApp, host: &mut impl ToolBody, f: &mut FitForm, i
     // How the picks fit, read again when they or the design change.
     let design = format!("{:?}:{}:", app.session.design_token(), app.session.model_revision());
     let p = keys(app, f, inputs);
-    let key = format!("{design}{p:?}");
+    let picked = p.is_ok();
+    let key = report_key(app, &p);
     if f.report.as_ref().is_none_or(|(k, _)| *k != key) {
         let r = p.and_then(|p| fit_report(&app.session, &p).map_err(|e| e.to_string()));
         f.report = Some((key, r));
+    }
+    if let Some((_, Err(e))) = f.report.as_ref().filter(|_| picked) {
+        host.show([Field::warning("linkage_refused", &shown_error(e))]);
     }
     if let Some((_, Ok(r))) = &f.report {
         let mm = |v: f64| crate::length_input::shown(&app.session.doc, v);
@@ -461,7 +490,7 @@ fn compare_rows(app: &mut SolveApp, host: &mut impl ToolBody, f: &mut FitForm, i
     let r = match &f.shown {
         Some((_, Ok(r))) => r,
         Some((_, Err(e))) => {
-            host.show([Field::error_status("linkage_compare_error", solidcraft_ui_text::tr_label(e))]);
+            host.show([Field::error_status("linkage_compare_error", &shown_error(e))]);
             return enter;
         }
         None => return enter,
@@ -474,7 +503,9 @@ fn compare_rows(app: &mut SolveApp, host: &mut impl ToolBody, f: &mut FitForm, i
     };
     if let (Some(off), Some(k)) = (r["max_displacement_mm"].as_f64(), r["max_at"].as_u64()) {
         let at = r["input"]["values"].get(k as usize).map(|v| shown(v, degrees)).unwrap_or_default();
-        let text = tr!("linkage.max_at", off = &crate::prefs::show_mm(app, off, 1), joint = joint, value = &at);
+        let off_mm = crate::prefs::show_mm(app, off, 1);
+        // Paths that agree have no place where they differ most.
+        let text = if off < 1e-6 { off_mm } else { tr!("linkage.max_at", off = &off_mm, joint = joint, value = &at) };
         host.show([Field::value("linkage_max", tr!("linkage.max"), &text)]);
     }
     for (which, who) in [("before", tr!("linkage.with_link")), ("after", tr!("linkage.with_part"))] {

@@ -8540,7 +8540,7 @@ mod linkages {
     }
 
     /// The rod of 59 mm is not fitted before the difference is accepted: the window names it, and
-    /// OK runs the refused command until then.
+    /// OK changes nothing until then.
     #[test]
     fn a_rod_of_another_length_waits_for_an_answer() {
         let mut h = laid_out();
@@ -8548,9 +8548,13 @@ mod linkages {
         let before = h.app.session.doc.clone();
         fit_rod(&mut h, 59.0, [4.0, 4.0]);
         assert!(says(&h, "60 mm on the link, 59 mm on the part"), "{:?}", harness_text(&h));
-        assert!(h.app.preview.error.as_deref().is_some_and(|e| e.contains("1.0000 mm too short")), "{:?}", h.app.preview.error);
-        let d = h.app.dialog.clone().unwrap();
-        assert!(crate::dialogs::run_dialog(&mut h.app, &d).is_err() && h.app.session.doc == before);
+        assert!(says(&h, "off the link's by up to 1 mm"), "{:?}", harness_text(&h));
+        // It is a question, not a failure of the design: nothing red, and nothing to report.
+        assert_eq!(h.app.preview.error, None);
+        h.step(&json!({"key": "Enter"})).unwrap();
+        h.frames(2);
+        assert!(h.app.session.doc == before && command(&h).is_err_and(|e| e.contains("Fit It Anyway")), "{:?}", command(&h));
+        assert!(!says(&h, "Create Issue"), "{:?}", harness_text(&h));
 
         click(&mut h, "Fit It Anyway");
         settle(&mut h);
@@ -8616,12 +8620,21 @@ mod linkages {
         let mut h = laid_out();
         rod(&mut h, 60.0);
         fit_rod(&mut h, 60.0, [4.0, 0.0]);
-        let e = h.app.preview.error.clone().unwrap_or_default();
-        assert!(e.contains("frame 2") && e.contains("the other way"), "{e}");
-        assert!(says(&h, "Turn the axis over at J2"), "{:?}", harness_text(&h));
-        click(&mut h, "Swap Ends");
+        assert!(command(&h).is_err_and(|e| e.contains("frame 2") && e.contains("the other way")), "{:?}", command(&h));
+        assert!(says(&h, "the other way") && !says(&h, "Create Issue"), "{:?}", harness_text(&h));
+        click(&mut h, "Turn the axis over at J2");
         settle(&mut h);
-        assert_eq!(command(&h).unwrap()["swap"], json!(true));
+        // The rod is 4 mm thick: its other side is that far from the link's plane.
+        assert!(says(&h, "4.0000 mm along the axis") && !says(&h, "invalid parameters"), "{:?}", harness_text(&h));
+        click(&mut h, "Turn the axis over at J2");
+        let (_, top) = rim(&h.app.session, "Rod body", Vec3::new(60.0, -50.0, 4.0));
+        let app = &mut h.app;
+        let d = app.dialog.as_mut().unwrap();
+        d.inputs[0].items.pop();
+        d.active = 0;
+        d.pick(&app.session, top);
+        settle(&mut h);
+        assert!(command(&h).is_ok() && h.app.preview.error.is_none(), "{:?}", command(&h));
     }
 
     /// The link picked in the Browser or by its sketch is the one to replace; else the one a kept

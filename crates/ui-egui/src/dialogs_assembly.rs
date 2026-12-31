@@ -37,7 +37,7 @@ use crate::viewport::Proj;
 pub(crate) const ALIGNMENTS: crate::selection::Accept = FACES | EDGES | AXES | PLANES;
 
 #[path = "dialogs_linkage.rs"]
-mod linkage;
+pub(crate) mod linkage;
 mod markers;
 #[path = "dialogs_trace.rs"]
 mod trace;
