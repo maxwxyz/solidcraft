@@ -30,13 +30,13 @@ use super::CommandSpec;
 use super::{export_curves, print_face};
 use crate::params::{bad, bool_, num, str_, string_list};
 use crate::schema::apps::{AppInfo, AppsParams, AppsResult, SendToAppParams, SendToAppResult};
+#[cfg(not(target_arch = "wasm32"))]
+use crate::schema::file::GpgKeyInfo;
 use crate::schema::file::{
     ExportResult, GpgKeysParams, GpgKeysResult, NewerFileReport, OpenElsewhere, OpenReply, OpenResult, OpenedDesign, OpenedDrawing, OpenedFile,
     OpenedPointCloud, RecoverParams, RecoverResult, RecoveredDesign, RecoveryDiscardParams, RecoveryDiscardResult, RecoveryListParams,
-    RecoveryListResult, SignatureRecord, SignatureReport, VerifyParams, VerifyResult,
+    RecoveryListResult, SignatureRecord, SignatureReport, StepPmiForm, VerifyParams, VerifyResult,
 };
-#[cfg(not(target_arch = "wasm32"))]
-use crate::schema::file::{GpgKeyInfo, StepPmiForm};
 use crate::schema::insert_mesh::{InsertMeshParams, MeshInserted};
 use crate::schema::insert_step::{InsertStepParams, StepImportHeader, StepInserted, StepTask, SurfaceBody};
 use crate::schema::new_design::{NewDesignParams, NewDesignResult};

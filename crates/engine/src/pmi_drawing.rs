@@ -9,7 +9,8 @@
 
 use std::collections::BTreeMap;
 
-use solidcraft_doc::annotations::{Annotations, ModelControls, ModelFace, PlaneSource, annotated_face_match};
+use solidcraft_doc::annotations::{Annotations, ModelControls, PlaneSource, annotated_face_match};
+use solidcraft_doc::model_ref::ModelFace;
 use solidcraft_doc::sketch_pmi::SketchPmi;
 use solidcraft_doc::{Mat, ModelState, map_plane};
 use solidcraft_feature_drawing::gdt_leader::{datum_box_point, datum_triangle};

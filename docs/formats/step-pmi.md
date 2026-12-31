@@ -47,7 +47,7 @@ A `linear distance` in the file has two ends and no direction. A horizontal or v
 
 ## The drawings
 
-Each annotation is drawn as the view shows it, on its annotation plane, with the frame, the datum box or the dimension's lines, its leader and what ends it. A drawing is lines and filled triangles, not text in a font. The layout follows section 8 of the CAx-IF recommended practice for PMI 4.1.
+Each annotation is drawn as the view shows it, on its annotation plane, with the frame, the datum box or the dimension's lines, its leader and what ends it. A leader to a face ends where the face was picked, or on the nearest point of the face when the face has moved since. A drawing is lines and filled triangles, not text in a font. The layout follows section 8 of the CAx-IF recommended practice for PMI 4.1.
 
 | Drawn | STEP records |
 |---|---|

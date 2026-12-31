@@ -222,7 +222,7 @@ fn every_annotation_is_written_as_data_and_as_a_drawing_that_says_the_same() {
             let id = l.split('#').nth(2).unwrap().split(',').next().unwrap().parse().unwrap();
             data_says(&ex, id).is_some_and(|says| says[0] == diameter)
         };
-        line.filter(of).last().unwrap().to_owned()
+        line.filter(of).next_back().unwrap().to_owned()
     };
     let (a, b) = (link("12"), link("8"));
     let callout = |l: &str| l.rsplit('#').next().unwrap().to_owned();
