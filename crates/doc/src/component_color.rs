@@ -14,13 +14,6 @@ pub struct Tint {
     pub uniform: bool,
 }
 
-/// Only what has an identification colour of its own, without the automatic palette.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct IdentificationMarks {
-    pub body: Option<Tint>,
-    pub faces: Vec<(usize, [u8; 3])>,
-}
-
 /// Which name on a feature owns the body. An older editor updates these names on rename
 /// even though it cannot update the identification section.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -51,6 +44,21 @@ pub struct IdentificationColors {
     /// The design root has no component record.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub root: Option<Tint>,
+}
+
+/// The identification colours someone set that show on a body. Never an automatic palette colour.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct IdentificationMarks {
+    /// The mark of the whole body: its own, its component's or the design root's.
+    pub body: Option<Tint>,
+    /// Faces of the body's B-rep with a mark of their own, which goes before `body`, by index.
+    pub faces: Vec<(usize, [u8; 3])>,
+}
+
+impl IdentificationMarks {
+    pub fn is_empty(&self) -> bool {
+        self.body.is_none() && self.faces.is_empty()
+    }
 }
 
 impl IdentificationColors {
@@ -164,10 +172,25 @@ impl Document {
     /// The nearest explicit colour wins unless an ancestor requests a uniform colour.
     /// A component definition shares the choice across all its placements.
     pub fn identification_tint(&self, body: &ModelBody) -> Tint {
+        self.identification_mark(body).unwrap_or_else(|| Tint { color: self.component_identification_color(body.component), uniform: false })
+    }
+
+    /// The colours someone set that show on `body`, for whatever keeps the usual finish of the
+    /// rest: [`Self::identification_tint`] and [`Self::identification_faces`] without the
+    /// automatic component colours.
+    pub fn identification_marks(&self, body: &ModelBody) -> IdentificationMarks {
+        IdentificationMarks { body: self.identification_mark(body), faces: self.identification_faces(body) }
+    }
+
+    /// [`Self::identification_tint`], or nothing where only an automatic colour is left.
+    fn identification_mark(&self, body: &ModelBody) -> Option<Tint> {
         let colors = &self.identification;
         let mut tint = self.identification_body(body.definition_name());
         if colors.assemblies.is_empty() && colors.root.is_none() {
-            return tint.unwrap_or_else(|| Tint { color: self.component_identification_color(body.component), uniform: false });
+            return tint.or_else(|| {
+                let own = self.components.iter().find(|c| c.id == body.component)?;
+                Some(Tint { color: own.identification_color?, uniform: false })
+            });
         }
         let mut id = body.component;
         // Bound the walk even for a damaged component tree.
@@ -191,9 +214,9 @@ impl Document {
         if let Some(root) = colors.root
             && (root.uniform || tint.is_none())
         {
-            return root;
+            return Some(root);
         }
-        tint.unwrap_or_else(|| Tint { color: self.component_identification_color(body.component), uniform: false })
+        tint
     }
 
     /// Follow the exact maker of each B-rep face through trims and splits. A pattern or
@@ -237,26 +260,6 @@ impl Document {
                 Some((index, tint))
             })
             .collect()
-    }
-
-    /// The colours set on purpose, for the body as a whole and for single faces.
-    pub fn identification_marks(&self, body: &ModelBody) -> IdentificationMarks {
-        let colors = &self.identification;
-        let mut mark = self.identification_body(body.definition_name());
-        let mut id = body.component;
-        // Bound the walk even for a damaged component tree.
-        for _ in 0..self.components.len().min(1000) {
-            let Some(component) = self.components.iter().find(|c| c.id == id && id != 0) else { break };
-            let own = self.identification_component(id).filter(|_| id == body.component || colors.assemblies.contains_key(&id));
-            if own.is_some_and(|own| own.uniform || mark.is_none()) {
-                mark = own;
-            }
-            id = component.parent;
-        }
-        if colors.root.is_some_and(|root| root.uniform || mark.is_none()) {
-            mark = colors.root;
-        }
-        IdentificationMarks { body: mark, faces: self.identification_faces(body) }
     }
 
     /// Fill older records in stored order and repair stale counters without changing saved indices.
@@ -303,6 +306,52 @@ mod tests {
         assert_eq!(doc.identification_faces(&body), [(0, source)]);
         doc.identification.features.remove(&1);
         assert!(doc.identification_faces(&body).is_empty());
+    }
+
+    #[test]
+    fn marks_are_the_colours_someone_set_and_never_the_palette() {
+        use cad_values::Vec3;
+
+        let plain = |color| Some(Tint { color, uniform: false });
+        let mut doc = Document::default();
+        let assembly = doc.add_component(Some("Assembly"), 0).unwrap();
+        let part = doc.add_component(Some("Part"), assembly).unwrap();
+        let mut body = ModelBody::new("Body".into(), solidcraft_kernel::box_solid(Vec3::ZERO, Vec3::new(1., 1., 1.)).unwrap(), 1);
+        body.component = part;
+        body.names = crate::naming::NameCell::known((0..body.body.face_count()).map(|i| format!("F1:face:{i}")).collect::<Vec<_>>().into());
+        let automatic = Tint { color: doc.component_identification_color(part), uniform: false };
+        assert!(doc.identification_marks(&body).is_empty());
+        assert_eq!(doc.identification_tint(&body), automatic);
+
+        // A component's colour covers its own bodies only, unless it was set for an assembly.
+        let (red, green, blue, grey) = ([224, 32, 64], [0, 200, 0], [0, 0, 200], [90, 90, 90]);
+        let component = |doc: &mut Document, id, color| doc.components.iter_mut().find(|c| c.id == id).unwrap().identification_color = color;
+        component(&mut doc, assembly, Some(green));
+        assert_eq!(doc.identification_marks(&body).body, None);
+        doc.identification.assemblies.insert(assembly, false);
+        assert_eq!(doc.identification_marks(&body).body, plain(green));
+        component(&mut doc, part, Some(blue));
+        assert_eq!(doc.identification_marks(&body).body, plain(blue));
+        doc.identification.bodies.insert("Body".into(), Tint { color: red, uniform: false });
+        assert_eq!(doc.identification_marks(&body), IdentificationMarks { body: plain(red), faces: Vec::new() });
+
+        // The root's comes last, and a uniform one covers all of them, the faces of a feature too.
+        doc.identification.features.insert(1, grey);
+        doc.identification.root = plain(grey);
+        let marks = doc.identification_marks(&body);
+        assert_eq!((marks.body, marks.faces.len()), (plain(red), 6));
+        doc.identification.root = Some(Tint { color: grey, uniform: true });
+        assert_eq!(doc.identification_marks(&body), IdentificationMarks { body: doc.identification.root, faces: Vec::new() });
+        assert_eq!(doc.identification_tint(&body), doc.identification.root.unwrap());
+
+        // Cleared one by one, nothing is left and the body has its automatic colour again.
+        doc.identification = IdentificationColors { root: plain(grey), ..Default::default() };
+        component(&mut doc, assembly, None);
+        component(&mut doc, part, None);
+        assert_eq!(doc.identification_marks(&body).body, plain(grey));
+        doc.identification.root = None;
+        assert!(doc.identification_marks(&body).is_empty());
+        assert_eq!(doc.identification_tint(&body), automatic);
     }
 
     #[test]

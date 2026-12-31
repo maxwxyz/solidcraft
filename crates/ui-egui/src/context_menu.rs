@@ -7254,7 +7254,7 @@ mod tests {
         h.app.preferences.feature_menus_act_on_selection = true;
 
         // Picked faces stand for their bodies, and the row says so.
-        let face = |name: &str| Sel::Face { body: name.into(), index: 0, point: solidcraft_engine::geom::Vec3::ZERO };
+        let face = |name: &str| Sel::Face { body: name.into(), index: 0, point: cad_values::Vec3::new(0.0, 0.0, 0.0) };
         h.app.session.selection = vec![face("BoxA")];
         assert_eq!(menu(&h, &Target::Viewport).unwrap().label, "Body Identification Color");
         h.app.session.selection = vec![face("BoxA"), face("BoxB"), face("BoxA")];
@@ -7277,7 +7277,7 @@ mod tests {
             id
         });
         let menu = |h: &Harness, target: &Target| entries(&h.app, target).into_iter().find(|i| i.id == "appearance.identification_color").unwrap();
-        let path = |h: &Harness, id: u64| h.app.session.doc.first_path(id).unwrap();
+        let path = |h: &Harness, id: u64| h.app.session.doc.first_path(id);
         let (one, two) = (path(&h, parts[0]), path(&h, parts[1]));
         h.app.session.selection = vec![Sel::Occurrence { path: one.clone() }, Sel::Occurrence { path: two }];
         for target in [Target::Occurrence { path: one }, Target::Viewport] {

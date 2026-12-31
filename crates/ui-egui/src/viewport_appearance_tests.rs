@@ -566,7 +566,7 @@ fn unmarked_bodies_keep_their_look_beside_identification_colors() {
     assert_eq!(cached(&app), None);
     let automatic = app.session.doc.component_identification_color(0);
     app.run("appearance.identification_color", json!({"body":"Guard","color":automatic})).unwrap();
-    assert_eq!(cached(&app), Some(Color32::from_rgb(automatic[0], automatic[1], automatic[2])));
+    assert_eq!(cached(&app), Some(egui::Color32::from_rgb(automatic[0], automatic[1], automatic[2])));
     app.run("edit.undo", json!({})).unwrap();
     assert_eq!(cached(&app), None);
     let key = super::scene_key(&app);
