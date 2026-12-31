@@ -56,7 +56,7 @@
   {"call": "ui.menuPick", "params": {"item": "#E65C5C"}},
   {"call": "engine.execute", "params": {"command": "select.clear", "params": {}}},
   {"frames": 20},
-  {"expect": {"errors": 0, "shown": "Marked geometry only"}},
+  {"expect": {"errors": 0, "shown": "Marked only"}},
   {"shot": "identification_color_pill"},
   {"call": "engine.execute", "params": {"command": "inspect.colored_components", "params": {"clear": true}}},
   {"expect": {"errors": 0, "query": {"command": "appearance.list", "path": ["bodies", "Body1", "color"], "value": "#c42824"}}}
