@@ -110,11 +110,11 @@ fn a_feature_added_to_a_part_leaves_unrelated_parts_stored() {
     let (_dir, path) = saved(&mut assembly(), json!({}));
     let mut also = Vec::new();
     for (command, p) in [
-        ("solid.fillet", json!({"edges": [[0, 0, 2.5]], "radius": 1})),
-        ("solid.chamfer", json!({"edges": [[0, 0, 2.5]], "distance": 1})),
-        ("solid.shell", json!({"faces": [[10, 5, 5]], "thickness": 1})),
-        ("solid.box", json!({"length": 5, "width": 5, "height": 20, "corner": [2, 2, 0], "operation": "join"})),
-        ("solid.cylinder", json!({"radius": 2, "height": 20, "base": [10, 5, -5], "operation": "cut"})),
+        ("solid.fillet", json!({"body": "Bracket body", "edges": [[0, 0, 2.5]], "radius": 1})),
+        ("solid.chamfer", json!({"body": "Bracket body", "edges": [[0, 0, 2.5]], "distance": 1})),
+        ("solid.shell", json!({"body": "Bracket body", "faces": [[10, 5, 5]], "thickness": 1})),
+        ("solid.box", json!({"length": 5, "width": 5, "height": 20, "corner": [2, 2, 0], "operation": "join", "targets": ["Bracket body"]})),
+        ("solid.cylinder", json!({"radius": 2, "height": 20, "base": [10, 5, -5], "operation": "cut", "targets": ["Bracket body"]})),
         ("solid.cylinder", json!({"radius": 2, "height": 20, "base": [60, 5, 0], "operation": "new"})),
         ("solid.move", json!({"bodies": ["Bracket body"], "translate": [0, 0, 3]})),
         ("solid.mirror", json!({"bodies": ["Bracket body"], "plane": "YZ"})),
