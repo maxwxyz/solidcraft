@@ -36,12 +36,19 @@ Die Namen runder Ecken gibt es erst seit 44054. Namen, deren Kurven in anderer R
 - Engine-Integrationstests `thin_extrude`: 40 bestanden (38 vorher und 2 neue).
 - `xtask layers`, `app-geometry`, `lists`: bestanden. `rustfmt` und `cargo fmt` für cad-geom: sauber.
 - Gegenprobe mit der alten CLI für die Hinweise 1 und 3, Ergebnis in der Tabelle.
-- Clippy mit `-D warnings`: cad-geom (alle Ziele) sowie `solidcraft-sketch`, `solidcraft-doc`, `solidcraft-engine` und `solidcraft-ui-egui` (Bibliotheken) sauber.
+- Voller Testbau auf `1fb2dd92cf`, ohne abgeschaltete Testmodule: `cargo clippy --all-targets -- -D warnings` für `solidcraft-sketch`, `solidcraft-doc`, `solidcraft-engine` und `solidcraft-ui-egui` sauber, cad-geom (alle Ziele) ebenso. Der erste Anlauf brach wegen Speichermangel ab (über 13 GB), mit einer Auslagerungsdatei im Container lief er durch.
+- `solidcraft-doc` und `solidcraft-engine`, alle Tests mit `thin`, `revolve` oder `sweep` im Namen, ebenfalls auf `1fb2dd92cf` und mit allen Modulen: **1226 bestanden, 0 gescheitert, 6 ignoriert**.
+
+| Teil | Bestanden | Ignoriert |
+|---|---|---|
+| `solidcraft-doc`, Bibliothek | 112 | 1 |
+| `solidcraft-engine`, Bibliothek | 817 | 5 |
+| `solidcraft-engine`, `integration` | 295 | 0 |
+| `solidcraft-engine`, `step_export_regressions` | 2 | 0 |
 
 ## Nicht gelaufen
 
-- Fenstertests außerhalb der genannten Auswahl, Bibliothekstests von `solidcraft-doc`, die übrige Engine-Suite, wasm, `cargo xtask ci`.
-- Clippy für den Testcode von Engine und Fenster.
+- Fenstertests außerhalb der genannten Auswahl, Tests von `doc` und `engine` ohne `thin`, `revolve` oder `sweep` im Namen, wasm, `cargo xtask ci`.
 
 ## PR-Beschreibung: was sich ändert
 
