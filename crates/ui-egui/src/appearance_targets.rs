@@ -77,6 +77,16 @@ pub(crate) fn component_at(doc: &Document, path: &[u64]) -> Option<u64> {
     doc.occurrences.iter().find(|o| o.id == *placed).map(|o| o.component)
 }
 
+/// How assignment is told a component: by its name, as a script would read best, or by its id where
+/// the name could mean another component or a placement.
+pub(crate) fn component_target(doc: &Document, id: u64) -> String {
+    let name = doc.components.iter().find(|c| c.id == id).map(|c| c.name.as_str());
+    let shared = |name: &&str| {
+        name.parse::<u64>().is_ok() || doc.components.iter().any(|c| c.id != id && c.name == *name) || doc.occurrences.iter().any(|o| o.name == *name)
+    };
+    name.filter(|name| !shared(name)).map_or_else(|| id.to_string(), str::to_owned)
+}
+
 /// The feature whose look a face shows; `None` where the history does not tell for certain.
 pub(crate) fn feature_on(s: &Session, body: &str, face: usize) -> Option<u64> {
     let world = crate::open_meshing::session_world(s);
