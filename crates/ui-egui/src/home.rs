@@ -1317,10 +1317,16 @@ pub fn open_recent(app: &mut SolveApp, path: &str) {
     }
 }
 
-/// [`open_recent`] with each part's exact geometry left stored until something needs it.
+/// [`open_recent`] with each part's exact geometry left stored until something needs it. A design
+/// already open is shown and goes back to viewing, unsaved changes included.
 fn open_recent_for_viewing(app: &mut SolveApp, path: &str) {
-    if recent_is_here(app, path) {
-        app.open_path_async_with_options(path, serde_json::json!({"for_viewing": true}));
+    if !recent_is_here(app, path) {
+        return;
+    }
+    let open = crate::documents::session_at(app, path).is_some();
+    app.open_path_async_with_options(path, serde_json::json!({"for_viewing": true}));
+    if open && !app.home.open {
+        let _ = app.run_heavy("document.release_geometry", serde_json::json!({}));
     }
 }
 
@@ -3995,6 +4001,40 @@ mod tests {
         click_file(&mut h, "home:new_inches");
         assert_eq!(h.app.docs.count(), 2);
         assert_eq!(h.app.session.doc.units, "in");
+    }
+
+    /// A recent design's menu opens it for viewing (#36919): its geometry stays stored, where a
+    /// click on the row opens it in full. One that is open in full goes back to viewing and keeps
+    /// its unsaved change. A file that is no design offers no such entry.
+    #[test]
+    fn a_recent_designs_menu_opens_it_for_viewing() {
+        let mut h = crate::scenario::Harness::new();
+        h.app.run("solid.box", serde_json::json!({"length":10,"width":12,"height":14,"name":"Block"})).unwrap();
+        let path = h.dir.join("recent.sc").to_string_lossy().into_owned();
+        h.app.run("file.save_as", serde_json::json!({"path": path})).unwrap();
+        h.app.run("timeline.edit", serde_json::json!({"feature": "Block", "set": {"length": 20}})).unwrap();
+        for (open_already, viewing) in [(true, true), (false, false), (false, true)] {
+            if !open_already {
+                h.app.run("file.new", serde_json::json!({"discard_changes": true})).unwrap();
+            }
+            h.app.home.recent = vec![path.clone()];
+            h.app.home.show(0);
+            h.frames(3);
+            if viewing {
+                h.step(&serde_json::json!({"click": {"handle": "home:recent:0"}, "button": "right"})).unwrap();
+                h.frames(2);
+                click_file(&mut h, "menu:view");
+            } else {
+                click_file(&mut h, "home:recent:0");
+            }
+            h.settle();
+            assert!(!h.app.home.open);
+            assert_eq!(h.app.session.is_dirty(), open_already);
+            let geometry = h.app.session.execute("document.geometry", &serde_json::json!({})).unwrap();
+            assert_eq!((&geometry["viewing"], &geometry["shapes"]), (&serde_json::json!(viewing), &serde_json::json!(1)), "{open_already}");
+        }
+        let step = recent_entry(&h.app, 0, "plate.step");
+        assert!(!step.menu.iter().any(|(item, _)| item.id == "view"));
     }
 
     /// A recent design that is gone says so with its file name as it is in German: a name that

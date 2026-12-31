@@ -104,6 +104,34 @@ fn editing_a_repeated_part_leaves_unrelated_parts_stored_and_changes_every_place
     }
 }
 
+/// So does a feature added to a part, whichever way it changes the part's body.
+#[test]
+fn a_feature_added_to_a_part_leaves_unrelated_parts_stored() {
+    let (_dir, path) = saved(&mut assembly(), json!({}));
+    let mut also = Vec::new();
+    for (command, p) in [
+        ("solid.fillet", json!({"edges": [[0, 0, 2.5]], "radius": 1})),
+        ("solid.chamfer", json!({"edges": [[0, 0, 2.5]], "distance": 1})),
+        ("solid.shell", json!({"faces": [[10, 5, 5]], "thickness": 1})),
+        ("solid.box", json!({"length": 5, "width": 5, "height": 20, "corner": [2, 2, 0], "operation": "join"})),
+        ("solid.cylinder", json!({"radius": 2, "height": 20, "base": [10, 5, -5], "operation": "cut"})),
+        ("solid.cylinder", json!({"radius": 2, "height": 20, "base": [60, 5, 0], "operation": "new"})),
+        ("solid.move", json!({"bodies": ["Bracket body"], "translate": [0, 0, 3]})),
+        ("solid.mirror", json!({"bodies": ["Bracket body"], "plane": "YZ"})),
+        ("solid.pattern.rectangular", json!({"bodies": ["Bracket body"], "dir1": [0, 0, 1], "count1": 3, "spacing1": 10})),
+    ] {
+        let (mut s, _) = opened(&path, true);
+        run(&mut s, "component.activate", json!({"component": "Bracket"}));
+        run(&mut s, command, p);
+        run(&mut s, "model.faces", json!({"body": "Bracket body"}));
+        let others: Vec<String> = loaded(&mut s).into_iter().filter(|name| name != "Bracket").collect();
+        if !others.is_empty() {
+            also.push((command, others));
+        }
+    }
+    assert_eq!(also, []);
+}
+
 #[test]
 fn faces_edges_and_measurements_are_those_of_the_design_opened_in_full() {
     let (_dir, path) = saved(&mut assembly(), json!({}));

@@ -44,6 +44,8 @@ pub(crate) struct Counts {
     pub(crate) edges: usize,
     pub(crate) vertices: usize,
     pub(crate) shells: usize,
+    /// [`Body::material_region_count`].
+    pub(crate) regions: usize,
     pub(crate) tolerance: f64,
     /// [`Body::is_surface`] and [`Body::has_open_edge`].
     pub(crate) surface: bool,
@@ -157,6 +159,7 @@ pub fn open_stored_body(all: &Arc<Vec<u8>>, range: std::ops::Range<usize>, resto
         edges: record.edges.len(),
         vertices: record.vertices.len(),
         shells: body.shell_count(),
+        regions: body.material_region_count(),
         tolerance: record.tolerance,
         surface: body.is_surface(),
         open_edge: body.has_open_edge(),

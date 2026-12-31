@@ -2231,7 +2231,7 @@ impl Body {
     /// topology.
     #[track_caller]
     pub fn material_region_count(&self) -> usize {
-        self.topology().material_region_count()
+        self.stored_counts().map_or_else(|| self.topology().material_region_count(), |counts| counts.regions)
     }
 
     /// The body's topology, no geometry: faces, edges, vertices and how they bound each other,
