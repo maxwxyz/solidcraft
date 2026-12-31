@@ -1366,6 +1366,7 @@ mod tests {
             "pointcloud",
             "render",
             "route",
+            "scan",
             "selection",
             "sheet",
             "sketch",
