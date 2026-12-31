@@ -86,34 +86,6 @@ Step by step
 
 **From code** — C's product is kept and imported as a separate root, with no placement from any linked file.
 
-## 5107668620 crates/io/src/step_files.rs:75
-
-** Minor** · **Security & Privacy** · ** Detected with Advanced Tier** · **Poor tradeoff**
-
-**Path Traversal**
-
-**Reachability:** External  
-**Exploitability:** Difficult  
-**CWE:** [CWE-367](https://cwe.mitre.org/data/definitions/367.html) — Time-of-check Time-of-use (TOCTOU) Race Condition
-
-[View Security blast radius](https://app.coderabbit.ai/change-stack/tangency-labs/solidcraft/pull/44957/commits/f57a45b77eed9e9553669097be8112b9628730b3/runs/e5ff1a88-6045-48ed-aa18-599cab083456/blast-radius?scope=ghh_OusAJGA4HG8ljoOV0wJvVx8NmnZIjc2DdjmxOu0xZWA&securityFinding=ecac9f4a1cf129abfebf3d4b)
-
-**Bind companion-file reads to the checked filesystem object.**
-
-The companion-file read checks containment on a canonical pathname, then opens that pathname later. A process with write access to the import folder can replace a checked component with a symlink in the gap. Canonicalization returns a string, not the checked object, so the read can reach a file outside the folder. This breaks the invariant stated at crates/io/src/step_files.rs:59-60: "a link changed after this check changes nothing."
-
-The path is attacker-influenced. The `below` name comes from the STEP file, and the module header says names in a file are untrusted.
-
-The sequence is:
-- crates/io/src/step_files.rs:63-69 canonicalizes the folder and the target, then requires `found.starts_with(folder)`.
-- crates/io/src/step_files.rs:75 passes the resulting string to `limits::read`.
-- `limits::read` calls `vfs::len` (crates/io/src/limits.rs:363-367), then `vfs::read` (crates/io/src/vfs.rs:36-53).
-- `vfs::read` calls `std::fs::metadata` and `std::fs::File::open` on that string. Both follow symlinks. The handle check at crates/io/src/vfs.rs:49 only confirms that the opened object is a regular file. It does not check folder containment.
-
-The XML companion check in crates/io/src/step_links.rs:711-712 uses the same canonicalize-then-check pattern. Its read path is not traced here.
-
-Open the file relative to a trusted directory handle. Enforce containment during resolution of each path component, including symlinks. Run the file-type and size checks on that handle, and read from that handle. Canonicalizing the path first does not fix this.
-
 ## 5107668634 crates/io/src/step_package.rs:235
 
 ** Minor** · **Functional Correctness** · **Quick win**
