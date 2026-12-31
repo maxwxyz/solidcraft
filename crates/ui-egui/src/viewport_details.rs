@@ -79,6 +79,7 @@ pub(crate) fn primary(effect: &StatusItem) -> &'static str {
         StatusSetting::Section { .. } => "offset",
         StatusSetting::Continuity { .. } => "record",
         StatusSetting::Isolate { .. } => "show",
+        StatusSetting::ComponentColors { .. } => "keep_original",
         StatusSetting::Environment | StatusSetting::ControlNet { .. } => "",
     }
 }
