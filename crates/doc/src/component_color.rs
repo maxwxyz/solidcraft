@@ -14,6 +14,13 @@ pub struct Tint {
     pub uniform: bool,
 }
 
+/// Only what has an identification colour of its own, without the automatic palette.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct IdentificationMarks {
+    pub body: Option<Tint>,
+    pub faces: Vec<(usize, [u8; 3])>,
+}
+
 /// Which name on a feature owns the body. An older editor updates these names on rename
 /// even though it cannot update the identification section.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -230,6 +237,26 @@ impl Document {
                 Some((index, tint))
             })
             .collect()
+    }
+
+    /// The colours set on purpose, for the body as a whole and for single faces.
+    pub fn identification_marks(&self, body: &ModelBody) -> IdentificationMarks {
+        let colors = &self.identification;
+        let mut mark = self.identification_body(body.definition_name());
+        let mut id = body.component;
+        // Bound the walk even for a damaged component tree.
+        for _ in 0..self.components.len().min(1000) {
+            let Some(component) = self.components.iter().find(|c| c.id == id && id != 0) else { break };
+            let own = self.identification_component(id).filter(|_| id == body.component || colors.assemblies.contains_key(&id));
+            if own.is_some_and(|own| own.uniform || mark.is_none()) {
+                mark = own;
+            }
+            id = component.parent;
+        }
+        if colors.root.is_some_and(|root| root.uniform || mark.is_none()) {
+            mark = colors.root;
+        }
+        IdentificationMarks { body: mark, faces: self.identification_faces(body) }
     }
 
     /// Fill older records in stored order and repair stale counters without changing saved indices.
