@@ -76,7 +76,7 @@ fn pair(left: &str, right: &str, swapped: bool) -> Vec<u8> {
     };
     format!(
         "ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('two parts'),'4;1');\nFILE_NAME('main.stp','',(''),(''),'','','');\n\
-         FILE_SCHEMA(('AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF'));\nENDSEC;\nREFERENCE;\n{references}ENDSEC;\nDATA;\n\
+         FILE_SCHEMA(('AP242_MANAGED_MODEL_BASED_3D_ENGINEERING_MIM_LF {{ 1 0 10303 442 1 1 4 }}'));\nENDSEC;\nREFERENCE;\n{references}ENDSEC;\nDATA;\n\
          #1=APPLICATION_CONTEXT('managed model based 3d engineering');\n\
          #2=PRODUCT_CONTEXT('',#1,'mechanical');\n\
          #3=PRODUCT('Pair','Pair','',(#2));\n\
