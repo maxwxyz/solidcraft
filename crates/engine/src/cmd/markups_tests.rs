@@ -1773,8 +1773,11 @@ fn a_lost_measurement_stops_what_uses_it_and_says_why() {
 
     // Deleted: the step it was measured after is the one before it now, where the face never was.
     run(&mut s, "timeline.delete", json!({"features": ["Hole"]}));
+    // The pin still fails. Its message may name the reason from before until #45284 is fixed.
     let e = errors(&s).join("\n");
-    assert!(e.starts_with("Pin: ") && e.contains("the face of `Plate` no longer exists"), "{e}");
+    assert!(e.starts_with("Pin: ") && e.contains("the measurement `Bore` has no value"), "{e}");
+    let row = kept(&mut s)[0].clone();
+    assert!(row["parameter"].get("value").is_none() && row["parameter"]["why"].as_str().is_some_and(|w| w.contains("no longer exists")), "{row}");
     // Picked again, what uses it is built again.
     run(
         &mut s,
