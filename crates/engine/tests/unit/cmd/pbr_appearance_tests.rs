@@ -1211,7 +1211,7 @@ fn colors_on<const N: usize>(s: &Session, body: &str, points: [[f64; 3]; N]) -> 
     let looks = s.doc.face_colors(body);
     let whole = s.doc.model_body_look(body).map(|look| look.color);
     points.map(|[x, y, z]| {
-        let face = solidcraft_doc::appearance::face_index_at(body, solidcraft_geom::prelude::vec3(x, y, z))?;
+        let face = solidcraft_doc::appearance::face_index_at(body, cad_values::Vec3::new(x, y, z))?;
         looks.iter().find(|(index, _)| *index == face).map(|(_, look)| look.color).or(whole)
     })
 }
@@ -1370,7 +1370,7 @@ fn a_features_finish_is_listed_read_pasted_and_replaced() {
     ] {
         let face = {
             let state = s.model.state();
-            solidcraft_doc::appearance::face_index_at(state.body("Plate").unwrap(), solidcraft_geom::prelude::vec3(at[0], at[1], at[2])).unwrap()
+            solidcraft_doc::appearance::face_index_at(state.body("Plate").unwrap(), cad_values::Vec3::new(at[0], at[1], at[2])).unwrap()
         };
         let chain = chain_read(&mut s, json!({"body": "Plate", "face": face}));
         assert_eq!(chain["active"], active, "{chain}");
@@ -1383,7 +1383,7 @@ fn a_features_finish_is_listed_read_pasted_and_replaced() {
     let wall = {
         let state = s.model.state();
         let [x, y, z] = WALL_PIECES[0];
-        solidcraft_doc::appearance::face_index_at(state.body("Plate").unwrap(), solidcraft_geom::prelude::vec3(x, y, z)).unwrap()
+        solidcraft_doc::appearance::face_index_at(state.body("Plate").unwrap(), cad_values::Vec3::new(x, y, z)).unwrap()
     };
     did(&mut s, "appearance.copy", json!({"target": {"body": "Plate", "face": wall}}));
     did(&mut s, "appearance.paste", json!({"features": ["Slot"]}));
