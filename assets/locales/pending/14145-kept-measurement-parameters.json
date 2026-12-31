@@ -10,5 +10,41 @@
     "measure.kept_parameter": "{name} in Ausdrücken, gemessen nach {step}",
     "measure.kept_parameter_lost": "{name} hat in Ausdrücken keinen Wert: {why}",
     "measure.kept_parameter_then": "{name} in Ausdrücken: {value}, gemessen nach {step}"
+  },
+  "ar": {
+    "measure.kept_no_parameter": "غير متاح في التعبيرات: {why}",
+    "measure.kept_parameter": "{name} في التعبيرات، تم قياسه بعد {step}",
+    "measure.kept_parameter_lost": "ليس لـ {name} قيمة في التعبيرات: {why}",
+    "measure.kept_parameter_then": "{name} في التعبيرات: {value}، تم قياسه بعد {step}"
+  },
+  "he": {
+    "measure.kept_no_parameter": "לא זמין בביטויים: {why}",
+    "measure.kept_parameter": "{name} בביטויים, נמדד אחרי {step}",
+    "measure.kept_parameter_lost": "ל-{name} אין ערך בביטויים: {why}",
+    "measure.kept_parameter_then": "{name} בביטויים: {value}, נמדד אחרי {step}"
+  },
+  "ja": {
+    "measure.kept_no_parameter": "式では利用不可: {why}",
+    "measure.kept_parameter": "式では {name}、{step} の後で測定",
+    "measure.kept_parameter_lost": "{name} は式で値がありません: {why}",
+    "measure.kept_parameter_then": "式では {name}: {value}、{step} の後で測定"
+  },
+  "vi": {
+    "measure.kept_no_parameter": "Không dùng được trong biểu thức: {why}",
+    "measure.kept_parameter": "{name} trong biểu thức, đo sau {step}",
+    "measure.kept_parameter_lost": "{name} không có giá trị trong biểu thức: {why}",
+    "measure.kept_parameter_then": "{name} trong biểu thức: {value}, đo sau {step}"
+  },
+  "zh": {
+    "measure.kept_no_parameter": "在表达式中不可用：{why}",
+    "measure.kept_parameter": "在表达式中为 {name}，在 {step} 之后测量",
+    "measure.kept_parameter_lost": "{name} 在表达式中没有值：{why}",
+    "measure.kept_parameter_then": "在表达式中为 {name}：{value}，在 {step} 之后测量"
+  },
+  "ko": {
+    "measure.kept_no_parameter": "수식에서 사용 불가: {why}",
+    "measure.kept_parameter": "수식에서 {name}, {step} 후에 측정",
+    "measure.kept_parameter_lost": "{name}은(는) 수식에서 값이 없습니다: {why}",
+    "measure.kept_parameter_then": "수식에서 {name}: {value}, {step} 후에 측정"
   }
 }
