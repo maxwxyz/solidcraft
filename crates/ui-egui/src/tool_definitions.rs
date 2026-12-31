@@ -108,7 +108,7 @@ pub(super) fn fields(d: &mut Dialog) -> Option<Vec<Field<'_>>> {
                     .enabled(joined),
             ]);
             let by_radius = *top == 1;
-            fields.push(Field::choice("top", "ui.rib_top", top, &["ui.rib_top_sharp", "Radius", "ui.fillet_full_round"]));
+            fields.push(Field::choice("top", "ui.rib_top", top, &["ui.rib_top_sharp", "ui.radius", "ui.fillet_full_round"]));
             if by_radius {
                 fields.push(Field::expr("top_radius", "ui.rib_top_radius", top_radius, "").with_quantity(Quantity::Length));
             }
