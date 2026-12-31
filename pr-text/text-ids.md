@@ -10,6 +10,7 @@ Je ein Commit direkt auf dem PR-Kopf, `main` nicht gemergt, nichts auf die PR-Zw
 - IDs: `ui.pattern_type_rectangular`, `ui.pattern_type_circular` (neu), `ui.path` (vorhanden).
 - Die Bedienelemente heißen nach der Liste: `dialog:Type:Rectangular` ist jetzt `dialog:Type:ui.pattern_type_rectangular`, ebenso Circular und Path. Vier Teststellen und zwei Szenarien sind angepasst.
 - Lief auf `3a2535c7fd`: ui_kit_guard_tests, alle Tests mit „pattern“ oder „i18n“, darunter der Test für den französischen Namen: 375 bestanden, 0 fehlgeschlagen. Szenarien `tool_mode_keeps_*`: 7 bestanden. `lists`, `fmt --check` und `i18n --check` sauber.
+- Clippy `--all-targets -D warnings` auf `3a2535c7fd` für solidcraft-doc, solidcraft-engine und solidcraft-ui-egui: sauber.
 
 ## 44338
 
@@ -38,4 +39,4 @@ Je ein Commit direkt auf dem PR-Kopf, `main` nicht gemergt, nichts auf die PR-Zw
 
 - Verglichen über alle 43 Sprachen: Keine Beschriftung ändert sich.
 - Gespeichert wird die Position, nicht das Wort. Der Text steht nur in den Namen der Bedienelemente (`dialog:<Feld>:<Auswahl>`), nach denen Tests, Szenarien und der Steuerkanal klicken.
-- Clippy lief nicht.
+- Clippy: je PR die Pakete, die der ganze PR ändert, mit `--all-targets` und `-D warnings`. Ergebnis steht beim PR.
