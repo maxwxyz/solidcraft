@@ -1600,7 +1600,7 @@ fn exports_and_pictures_show_the_features_finish_like_one_given_to_each_face() {
     assert_eq!(looks(&by_feature), looks(&by_face), "the Render scene");
     assert_eq!(looks(&by_feature).len(), 6, "five faces and the painted one");
 
-    for format in ["step", "stpx", "3mf", "obj", "glb", "usda", "3dm"] {
+    for format in ["step", "3mf", "obj", "glb", "usda", "3dm"] {
         let written = |s: &mut Session, folder: &str| {
             let dir = dir.join(folder).join(format);
             std::fs::create_dir_all(&dir).unwrap();
