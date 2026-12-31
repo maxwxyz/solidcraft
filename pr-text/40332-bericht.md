@@ -17,7 +17,7 @@ Die Tabelle mit Commit und Ergebnis steht in `40332.md`. Kein Testmodul wurde au
 
 - Auf c7a5c1086a: Szenarien 222 bestanden. Unit-Tests von `ui-egui` 12808 bestanden, 3 gescheitert mit der Meldung „0 MiB available“, weil Compiler parallel liefen. Ein durchgehend grüner Volllauf auf diesem Commit liegt also nicht vor; die drei bestanden danach in drei Wiederholungen.
 - Auf 79c4aae43f: alle übrigen Prüfungen grün, von den Unit-Tests scheiterte nur der neue Meldungstest.
-- Clippy für `ui-egui` läuft auf c7a5c1086a noch einmal. Der erste Versuch dort wurde wegen Speichermangels beendet; auf 79c4aae43f war es sauber.
+- Clippy für `ui-egui` mit allen Zielen: sauber auf c7a5c1086a.
 
 ## Grenzen und offene Punkte
 
