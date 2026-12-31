@@ -2969,7 +2969,7 @@ fn history_brought_in(
     // The link's own feature goes, so its look stays on the faces that show it.
     for (old, _) in firsts.values() {
         let shown = s.doc.feature_looks_on_faces(old, |id| next.doc.feature(id).is_none());
-        let names = if shown.is_empty() { Vec::new() } else { solidcraft_doc::naming::face_names(old) };
+        let names = if shown.is_empty() { Default::default() } else { solidcraft_doc::naming::face_names(old) };
         faces.extend(shown.into_iter().map(|(face, point, look)| solidcraft_doc::appearance::FaceLook {
             body: old.name.clone(),
             point,
