@@ -1,7 +1,11 @@
 # PR 45832: zwei Bot-Hinweise
 
-Patch: `pr-text/45832-hinweise.patch`, ein Commit auf `fd0f933c42d0c487ef211a53fa4ebfcea819aadf`.
-SHA in der Sitzung: `65392c994c5bbc49ac788b305919e813fa852fe6` (nicht gepusht, mit `git am` entsteht ein anderer SHA).
+Commit: `eb986e055986a6300d7c4b2c9670cee100af0013`, direkt auf `fd0f933c42d0c487ef211a53fa4ebfcea819aadf`.
+
+Er liegt als Git-Bundle in `pr-text/45832-hinweise.bundle` (Zweig `align-45832-hinweise`). Ein `git fetch` aus dieser Datei
+in einem Klon, der `fd0f933c42` hat, holt den Commit mit genau diesem SHA. `pr-text/45832-hinweise.patch` ist derselbe
+Commit als Patch. Direkt über den Sitzungszweig erreichbar ist er nicht: Dafür müsste ein neuerer `main` in dessen
+Historie, und das ist für diesen Zweig ausgeschlossen.
 
 ## Antworten für die Threads
 
@@ -18,11 +22,24 @@ SHA in der Sitzung: `65392c994c5bbc49ac788b305919e813fa852fe6` (nicht gepusht, m
 2. Betroffen war das eine Bild, in dem das neue Ergebnis ankommt. Nicht nur Frames ohne Körper: Auch ein neu gewählter
    From-Körper bekam kurz die Bewegung des alten.
 
-## Was lief
+## Zusammenführen mit main
 
-- Ohne die Korrektur (Quellen von fd0f933c42, neue Tests): genau die zwei neuen Tests scheitern, 40 andere in `dialogs_align` bestehen.
-- Mit der Korrektur: Tests zu Align, Vorschau, Hervorhebung, Move, Joint Origin und Viewport: 1637 bestanden, 0 gescheitert.
-- UI-Szenarien: 232 bestanden. Danach wurde nur noch eine Zeile in einem neuen Test für Clippy umgeschrieben.
+`git merge-tree` mit `main` `00b39ba447` aus tangency-labs/solidcraft: kein Konflikt. In `apply` bleiben der Block
+`if job.is_ok()` und die Zeilen darunter wie auf `fd0f933c42`. Die bisher gezeigten Picks werden am Anfang gemerkt und
+im Zweig mit `AlignEase` zurückgestellt.
+
+Probeweise gebaut wurde der Mischstand mit `main` `3e9874e23f` (nicht im Commit). Tests zu Align, Vorschau, Hervorhebung,
+Move, Joint, Frame-Picks und Viewport: 1986 bestanden, 1 gescheitert. Gescheitert ist
+`synchronous_placement_preview_requests_first_animation_repaint`, ein neuer Test aus `main` (`220c497da8`). Er verwirft in
+seiner ersten Zeile die Ausgabe von `run_ui`, und das meldet `vendor/egui` nur mit eingeschalteten `debug-assertions`, also
+beim Bau mit dem Profil `dev`. Das Profil `ci` schaltet sie aus. Mit dem Profil `ci` und auf reinem `main` habe ich ihn nicht
+laufen lassen.
+
+## Was lief, auf dem Commit selbst
+
+- Tests zu Align, Vorschau, Hervorhebung, Move, Joint Origin und Viewport: 1637 bestanden, 0 gescheitert, beide neuen Tests dabei.
 - Clippy `-p solidcraft-ui-egui --all-targets -D warnings`, `app-geometry`, `layers`, `lists` und rustfmt für die drei geänderten Dateien: sauber.
+- Ohne die Korrektur (Quellen von fd0f933c42, neue Tests): genau die zwei neuen Tests scheitern, 40 andere in `dialogs_align` bestehen.
+- UI-Szenarien: 232 bestanden, aber auf der vorigen Fassung. Nach dem Umstellen von `apply` nicht wiederholt.
 - Nicht gelaufen: volles `cargo xtask ci`, Windows, macOS.
 - Keine neuen Bilder: In den gezeigten Lagen liegt kein Buchstabe auf einem anderen. Die App wurde dafür nicht neu gestartet.

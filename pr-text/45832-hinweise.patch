@@ -1,4 +1,4 @@
-From 65392c994c5bbc49ac788b305919e813fa852fe6 Mon Sep 17 00:00:00 2001
+From eb986e055986a6300d7c4b2c9670cee100af0013 Mon Sep 17 00:00:00 2001
 From: Max Wilfinger <6246609+maxwxyz@users.noreply.github.com>
 Date: Thu, 31 Dec 2026 23:53:09 +0000
 Subject: [PATCH] Align: keep the letters of three arrows apart, and the arrows
@@ -14,8 +14,8 @@ Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 ---
  crates/ui-egui/src/dialogs_align/frames.rs | 18 ++++--
  crates/ui-egui/src/dialogs_align_tests.rs  | 66 ++++++++++++++++++++++
- crates/ui-egui/src/preview.rs              | 15 +++--
- 3 files changed, 89 insertions(+), 10 deletions(-)
+ crates/ui-egui/src/preview.rs              |  9 ++-
+ 3 files changed, 87 insertions(+), 6 deletions(-)
 
 diff --git a/crates/ui-egui/src/dialogs_align/frames.rs b/crates/ui-egui/src/dialogs_align/frames.rs
 index 869b20d0a8..4226d969b1 100644
@@ -131,7 +131,7 @@ index 38d89a6f9f..594b560355 100644
  /// its points after, for a lone body, a component used twice whose copies go different ways, and
  /// a component moved whole.
 diff --git a/crates/ui-egui/src/preview.rs b/crates/ui-egui/src/preview.rs
-index 48c4437195..ca9c076b8a 100644
+index 48c4437195..94da8032a2 100644
 --- a/crates/ui-egui/src/preview.rs
 +++ b/crates/ui-egui/src/preview.rs
 @@ -388,6 +388,8 @@ struct AlignEase {
@@ -143,35 +143,27 @@ index 48c4437195..ca9c076b8a 100644
      built: Built,
  }
  
-@@ -890,10 +892,9 @@ impl PreviewState {
+@@ -887,6 +889,8 @@ impl PreviewState {
+     }
+ 
+     fn apply(&mut self, key: u64, job: Job) {
++        // The picks of the result on screen.
++        let before = self.shown_frame_picks.clone();
          self.note_fit(self.stream_now, &job);
          // An Align result is accepted only for its own command key. Its
          // animation can still paint after the user picks a different frame.
--        // Those later paints must not associate the old pose with the new picks.
--        if job.is_ok() {
--            self.shown_frame_picks = self.frame_picks.clone();
--        }
-+        // Those later paints must not associate the old pose with the new picks,
-+        // and this one still shows the result before it: its picks go with the ease.
-+        let picks = self.frame_picks.clone();
-         // An Align's result is eased to from where its bodies are shown (`step_align`).
-         if let Ok(b) = &job
-             && b.error.is_none()
-@@ -904,9 +905,12 @@ impl PreviewState {
+@@ -904,7 +908,9 @@ impl PreviewState {
              let same = self.align_ease.as_ref().map_or(&self.replaced, |e| &e.built.replaced) == &built.replaced;
              let from = self.align_pose.filter(|_| same).unwrap_or(solidcraft_engine::doc::IDENTITY);
              self.shown_key = Some(key);
 -            self.align_ease = Some(AlignEase { key, start: crate::now_ms(), from, to, built });
++            // This frame still shows the result before it: the new picks go with the ease.
++            let picks = std::mem::replace(&mut self.shown_frame_picks, before);
 +            self.align_ease = Some(AlignEase { key, start: crate::now_ms(), from, to, picks, built });
              return;
          }
-+        if job.is_ok() {
-+            self.shown_frame_picks = picks;
-+        }
          // Anything else ends an eased move, and the part is shown where it stands again, unless
-         // it stays up where it is for a refused change.
-         self.align_ease = None;
-@@ -1617,6 +1621,7 @@ fn step_align(app: &mut SolveApp, ctx: &egui::Context) {
+@@ -1617,6 +1623,7 @@ fn step_align(app: &mut SolveApp, ctx: &egui::Context) {
          return;
      }
      let Some(ease) = app.preview.align_ease.take() else { return };
