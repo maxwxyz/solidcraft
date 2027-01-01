@@ -94,4 +94,4 @@ There are no new interface texts. The changed texts are the guide and the parame
 ## Notes
 
 - `groups.area` is no longer an input of `mesh.convert` and `mesh.groups`. `groups.mesh` is now an object with `digest` and `shape`, to be passed back as `mesh.groups` returned it. Neither command form has been released.
-- A design saved with an earlier build of this branch, with groups changed by hand, holds the old field and has to be converted again.
+- A design saved with an earlier build of this branch, with groups changed by hand, holds the old field, which this version does not know. Opening such a file was not tested; convert the mesh again.
