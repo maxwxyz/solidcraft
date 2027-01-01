@@ -1,6 +1,6 @@
 # Bericht zu 46165 und 46169
 
-Code: Commit FINALCOMMIT auf Claim 7d01dd35b44928a8b48aea8855a872d08927d1f6 (main f449fcde2c4ec4530a1701a06ad0ee1f0ab98b9c). Der Commit ist über den Sitzungszweig `claude/determined-cerf-oue589` erreichbar, auf den PR-Zweig wurde nichts gepusht.
+Code: Commit 2d5cf4838665e0f9ae1a69bd4289dc0feabd7860 auf Claim 7d01dd35b44928a8b48aea8855a872d08927d1f6 (main f449fcde2c4ec4530a1701a06ad0ee1f0ab98b9c). Der Commit ist über den Sitzungszweig `claude/determined-cerf-oue589` erreichbar, auf den PR-Zweig wurde nichts gepusht.
 
 ## Ursache (auf dem Claim nachgestellt)
 
@@ -64,7 +64,25 @@ Neue Datei `crates/kernel/src/result_versions/pending/exchange-vertex-beside-a-p
 
 ## Was lief
 
-LIEF
+| Was | Stand | Ergebnis |
+|---|---|---|
+| Alle Tests `solidcore-step` | dd235ac0 | 606 + 1 + 4 + 18 bestanden |
+| Alle Tests `solidcore-cadir` | dd235ac0 | 74 bestanden |
+| Alle Tests `solidcraft-io` | dd235ac0 | 1.854 bestanden |
+| Alle Tests `solidcraft-cadmpeg` | dd235ac0 | 107 bestanden |
+| Alle Tests `solidcraft-kernel-solidcore` | 32654286 | 3.466 bestanden, 3 fehlgeschlagen, übrige Testdateien bestanden |
+| Engine, Filter step, import, freecad, fcstd, exchange | 2d5cf483 | 1.038 bestanden |
+| Clippy, alle Ziele, Warnungen als Fehler: `cadmpeg`, `kernel-solidcore`, `io` | 44caab26 | sauber |
+| Clippy ebenso: `solidcore-step`, `solidcore-cadir` | dd235ac0 | sauber |
+| `xtask lists`, `layers`, `app-geometry`, `mesh-decisions`, `licences --check`, fmt | 2d5cf483 | sauber |
+| `solidcraft-cadmpeg` ohne Standardfunktionen | 2d5cf483 | baut |
+| CLI über alle Beispieldateien, Bilder | 44caab26 | siehe oben |
+
+Nach 32654286 kamen nur die Reihenfolge einer `use`-Zeile, eine zusammengezogene Bedingung und ein Satz in der Dokumentation dazu.
+
+Die drei Fehlschläge in `kernel-solidcore` betreffen Verrundungen und schlagen auf dem Claim ohne meine Änderung auch fehl: `a_round_ending_in_an_earlier_round_matches_both_together`, `the_box_corner_g2_patch_is_a_closed_solid_curvature_continuous_to_its_neighbours`, `a_long_setback_keeps_the_g2_patch_inside_the_box`. Ob sie auch in der CI rot sind oder nur in dieser Umgebung, habe ich nicht geprüft. Deshalb gibt es dazu keinen Issue-Text.
+
+Gegenprobe: Ohne den neuen Schritt schlagen 4 der 5 neuen Tests in `solidcore-step` fehl. Der fünfte prüft die Grenze und besteht in beiden Fällen.
 
 ## Was nicht lief
 
