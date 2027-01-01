@@ -2,9 +2,10 @@
 
 Commit `318c5adf12b0f0595c72eae71c84b73d1e91b30d`, directly on `c7a5c1086afc3de9589864ae102ee53295e94afa`. `main` is not merged.
 
+Follow-up commit `60f180999d11c91dda6bc06cff9bcb5244e38520`, directly on `318c5adf12`: the rest of 5110997465 and 5110997432.
+
 The hint texts could not be read from this session, because its GitHub access covers the fork only. The answers
-follow the short descriptions in the order. For 5110997471, 5110997465 and 5110997432 the descriptions named only
-"a real minus in output for programs or logs", so please match these three to the right comment before posting.
+follow the descriptions in the orders; the follow-up commit was made after a comparison with the wording.
 
 ## Saved and copied texts
 
@@ -13,9 +14,9 @@ follow the short descriptions in the order. For 5110997471, 5110997465 and 51109
 
 ## Output for programs and logs
 
-- **5110997471**: Correct, fixed: the log on disk and the command log write `-` on numbers, and a name or a path in them is the one the engine wrote.
-- **5110997465**: Correct, fixed: replies of the control channel (`ui.start`, `ui.operations`, `ui.describe`) carry `-` on numbers.
-- **5110997432**: Correct, fixed: the messages in a problem report and a copied second moment of area have `-`.
+- **5110997471**: Correct, fixed in `318c5adf12`: `ui.describe` writes `-` on the numbers of the draft readout and of the status.
+- **5110997465**: Correct, fixed in `60f180999d`: `ui.selectOther` gives the coordinates of a point with `-` in `label`, `short_label`, the group `name` and `picked`, while the list in the window keeps `−` and body names stay as they are.
+- **5110997432**: Correct, fixed in `318c5adf12` and `60f180999d`: the messages in a problem report have `-`, also when the log is empty and its lines come from the messages, and lines that an earlier version wrote to the log with `−` are converted when they are read.
 - **5110997409**: Correct, fixed: full-width punctuation such as `：` counts as a break before a number, so `偏移：−5 mm` is reported as `偏移：-5 mm`.
 
 ## Others
@@ -26,6 +27,10 @@ follow the short descriptions in the order. For 5110997471, 5110997465 and 51109
 
 ## More places of the same kind, found in the diff
 
+- The log on disk, the command log, the replies of `ui.start` and `ui.operations`, and a copied second moment of area have `-`.
+- The other control replies were searched for texts made with `Signed` or `shown`: `ui.inspect`, the other modules of
+  `ui.describe`, `ui.selection`, `ui.browser`, `ui.menu`, `view.pick` and the assistant's replies. They give raw values
+  or already convert their texts, so nothing else was changed.
 - Generator window: only JSON numbers get the sign, a zero has none, and texts stay as they are.
 - Errors of background jobs, saves and operations are kept as the engine wrote them; only the window paints the minus sign.
 - `crates/display-units` is now part of the key of the saved model, because `doc` reads the numbers of expressions with it. An existing test in `crates/io` demands this and failed until the crate was listed. The PR itself added the dependency, so its head `c7a5c1086a` has the same gap.
@@ -35,6 +40,16 @@ follow the short descriptions in the order. For 5110997471, 5110997465 and 51109
 A name in free text without quotes, such as `Rib −5`, cannot be told from a number, so a reply writes it with `-`.
 
 ## Tests
+
+### `60f180999d`
+
+- `solidcraft-ui-egui --lib`, filters `select_other issue_report control module_host`: 631 passed, 0 failed, 2 ignored.
+- With the two corrections switched off, `grouped_section_rows_keep_rim_numbers_and_point_coordinates` and
+  `issue_report_lists_the_last_messages_and_a_failing_feature_that_is_not_the_latest` fail on the `−`.
+- `clippy --all-targets -- -D warnings` for `solidcraft-ui-egui` and `cargo xtask fmt --check` are clean.
+- The full suites were not run again.
+
+### `318c5adf12`
 
 Full test builds of the changed crates with no test module left out, profile `ci`.
 
