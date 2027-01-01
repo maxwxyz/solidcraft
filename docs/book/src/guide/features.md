@@ -139,8 +139,9 @@ on the navigation bar, press **S** and search for **Quick Measurement**, or use
 **Preferences › Graphics › In the view › Quick measurement**. All four controls change the same setting.
 
 Select an edge for its length, a circle for its diameter (⌀) and radius (R), a face for its area and
-perimeter, or a point for its position. Select two items for their distance or angle. Click the
-readout to copy it. For a distance, the click also shows or hides the X, Y and Z offsets.
+perimeter, or a point for its position. Select a whole body, in the Browser or in the view, for its
+volume. Select two items for their distance or angle; either can be a whole body. Click the readout
+to copy it. For a distance, the click also shows or hides the X, Y and Z offsets.
 
 The Measure tool (**I**) does more. With one circle selected, click its ⌀ or R row to show that value
 on the circle in the view, and click the row again to hide it. With its **Spacing of several holes** option ticked, three or more round edges or
@@ -423,7 +424,9 @@ keeps those further on where the path curves back across that plane. For a profi
 to the path, along lines and arcs in the corner's plane: where an arc just past the corner bends
 back toward that plane before the whole profile is past it, the walls beside the corner and those
 further on can't be told apart on that plane, so the surface sweep is refused and says where. A
-wider arc there, or Sweep, makes it.
+wider arc there, or Sweep, makes it. So is a path that ends past a corner before the whole profile
+is past that plane, which would leave part of the walls out from the corner to the end: a longer
+path there, or Sweep, makes it.
 
 Editing an extrusion retains its signed distances, From/To Object inputs, taper expressions
 and explicit body targets. Revolve edits retain world, sketch, explicit-line and model-edge or face axes, both
@@ -1026,6 +1029,12 @@ along `x_axis` and `y_axis`. `x_axis` is the world's X as seen on the plane (its
 to X). `bodies` names the bodies to measure; without it, every visible
 body the plane cuts is measured. Mesh bodies, open bodies and sections that can't be read exactly
 are listed in `unmeasured` with the reason, and are not part of the total.
+
+`inspect.section.curves` gives the outline of the cut instead, as exact curves, without a sketch.
+It takes `bodies` and `planes` (each a `plane`, with `offset` or `at` as above). For each body and
+plane it lists the regions, with the lines, arcs and other curves of their outer loop and holes, in
+the plane's own coordinates. A cut that can't be read exactly is listed in `unmeasured` with the
+reason, and the others are still given.
 
 To keep two cuts together, pick the first plane in **Section Analysis** and press **Apply**.
 Pick the second plane and press **Apply** again. Under **Saved sections**, enter a name and
