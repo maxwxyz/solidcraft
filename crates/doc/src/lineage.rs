@@ -2267,7 +2267,10 @@ impl crate::ModelBody {
     pub(crate) fn traced_before(&self, by: u64) -> Traced {
         let found = || {
             // A placement's marks are its definition's.
-            let body = crate::ModelBody { name: self.definition_name().to_string(), source_name: None, ..self.clone() };
+            let mut body = self.clone();
+            if let Some(name) = body.source_name.take() {
+                body.name = name;
+            }
             let mut lineage = Lineage::of(&self.body, Operand::Body(self.name.clone()));
             lineage.placed = vec![Placed { earlier: Some(Arc::new(Earlier { body, by })), ..Placed::default() }];
             lineage
