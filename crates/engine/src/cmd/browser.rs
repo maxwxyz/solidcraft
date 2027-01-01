@@ -9396,9 +9396,10 @@ mod tests {
             let r = run(&mut s, "view.apply", json!({ "camera": camera }));
             assert_eq!(s.camera.unwrap().shift, [0.25, -0.5], "{camera}");
             assert_eq!(r["camera"]["shift"], json!([0.25, -0.5]));
-            // The reply sets the same view again.
-            let shown = s.camera;
-            run(&mut s, "view.apply", json!({"camera": r["camera"]}));
+            // The reply sets the same view again (the up axis is the design's).
+            let (shown, mut again) = (s.camera, r["camera"].clone());
+            again.as_object_mut().unwrap().remove("up");
+            run(&mut s, "view.apply", json!({ "camera": again }));
             assert_eq!(s.camera, shown);
         }
         let shown = s.camera;

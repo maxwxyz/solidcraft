@@ -2365,15 +2365,6 @@ fn an_animation_is_drawn_from_the_camera_given() {
 }
 
 #[test]
-fn zz_scratch_frame_in_an_animation_camera() {
-    let s = rail();
-    for camera in [solidcraft_viewport::Camera::default().captured()] {
-        let p = json!({"joint": "Rail", "from": 10, "to": 0, "path": out_dir("zz").join("a.gif").to_string_lossy(), "samples": 2, "width": 40, "height": 30, "camera": camera});
-        println!("ZZ {:?}", super::animation::export_with(&s, &p, Some(&cpu)).map_err(|e| e.to_string()));
-    }
-}
-
-#[test]
 fn an_exploded_view_animates_apart_and_back_without_moving_the_design() {
     let mut s = rail();
     run(&mut s, "explode.create", json!({"name": "Apart", "scale": 1}));
