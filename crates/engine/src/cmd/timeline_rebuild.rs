@@ -11,6 +11,7 @@
 //! session of its own, and given out only when it matches: the design the body is in is changed
 //! only with `here`, which then makes the same features in a component of their own.
 
+mod here;
 mod play;
 mod record;
 mod steps;
@@ -64,10 +65,9 @@ macro_rules! source_params {
         "body?: name (default: the selected body, or the design's only one); kinds?: [\"turned\", \"straight\", \"features\"] (default: the first of \
          them that explains the body); faces?: [[x, y, z]…] points on coaxial faces that say which axis is meant, or on a straight part's end faces or holes; axis?: X | Y | Z \
          | a construction axis's name | {origin, dir} | {edge: [x, y, z]} | {face: [x, y, z]}, used instead of the axis or direction suggested; \
-         tolerance?: mm, 0.0001 to 1 (default 0.01, for a mesh 0.05); values?: {dimension id: mm, deg for an angle}; keep?: [dimension ids] to leave exactly as \
+         tolerance?: mm, 0.0001 to 1 (default 0.01, for a mesh 0.05); values?: {dimension id: mm}; keep?: [dimension ids] to leave exactly as \
          measured; drive?: [dimension ids] of a straight part that drive before the others, such as height_straight in place of height; choices?: \
          {stock?: \"outline\" | \"box\", leave?: [faces], ends?: [{face, end: \"through_all\" | \"distance\"}], directions?: [{face, out: [x, y, z]}], \
-         neutral?: [{face, at: the face where a draft keeps the sizes}], \
          first?: [faces], repeats?: \"separate\" | \"pattern\"} where features can be read more than one way, each step by the number of one of its \
          faces; partial?: bool, true: what cannot be read stays as a base feature; onto?: name of a body with features that is an earlier state of \
          this one: they are kept, and only the rest is made"
@@ -88,7 +88,7 @@ pub static COMMANDS: &[CommandSpec] = &[
         .read_only()
         .contract(&CHECK_CONTRACT)
         .output(output_schema_for::<CheckedTimeline>)
-        .params(concat!(source_params!(), "; plan?: the `plan` of a proposal, as it is or changed, to play instead; digest?: of the body the proposal was made from (`record.digest`): refused where it has changed since; trials?: [{set: {dimension id: mm, deg for an angle}, keep?: [dimension ids]}] edits to try on the result")),
+        .params(concat!(source_params!(), "; plan?: the `plan` of a proposal, as it is or changed, to play instead; digest?: of the body the proposal was made from (`record.digest`): refused where it has changed since; trials?: [{set: {dimension id: mm}, keep?: [dimension ids]}] edits to try on the result")),
     CommandSpec::new("import.rebuild_timeline", "Rebuild as Timeline", crate::checked!("import.rebuild_timeline", rebuild))
         .icon("revolve")
         .contract(&REBUILD_CONTRACT)
@@ -146,6 +146,8 @@ pub struct Made {
     faces: std::sync::Arc<Vec<String>>,
     /// How far apart the two may be.
     near: f64,
+    /// What its parameters are called.
+    names: Names,
 }
 
 /// The names the features and parameters get.
@@ -203,7 +205,7 @@ fn rebuild(s: &mut Session, p: &Value) -> Result<Value> {
         if path.is_some() {
             return Err(bad(REBUILD, "`path` is for a new design: leave it out with `here`"));
         }
-        let reply = rebuilt_here(s, p)?;
+        let reply = here::rebuilt(s, p)?;
         return serde_json::to_value(reply).map_err(|e| bad(REBUILD, e.to_string()));
     }
     let Some(path) = path else {
@@ -237,7 +239,7 @@ fn save(made: &mut Session, path: &str, overwrite: bool) -> Result<()> {
 /// A body or parameter the command refuses, and a result that does not match the body.
 pub fn rebuilt(s: &mut Session, p: &Value) -> Result<(Session, RebuiltTimeline)> {
     let (made, check) = matching(s, p)?;
-    let parameters = driving(&check.proposal).map(|d| d.id.clone()).collect();
+    let parameters = driving(&check.proposal).map(|d| made.names.of(&d.id)).collect();
     Ok((made.session, RebuiltTimeline { path: None, body: made.body, component: None, parameters, check }))
 }
 
@@ -252,43 +254,6 @@ fn matching(s: &Session, p: &Value) -> Result<(Made, CheckedTimeline)> {
         return Err(bad(REBUILD, format!("`{}` was not rebuilt: {why}", check.proposal.body)));
     };
     Ok((made, check))
-}
-
-/// The features in a new component of the design, once they have matched the body in one of their
-/// own. The command's one undo step takes them all away again.
-fn rebuilt_here(s: &mut Session, p: &Value) -> Result<RebuiltTimeline> {
-    if s.active_sketch.is_some() {
-        return Err(bad(REBUILD, "finish the sketch first"));
-    }
-    let (made, mut check) = matching(s, p)?;
-    cancelled(REBUILD)?;
-    let title = format!("{} rebuilt", check.proposal.body);
-    let (component, (names, body)) = in_new_component(s, &title, |s| {
-        let names = names_in(s, &check.proposal);
-        let body = build(s, &made.source, &made.from, &check.proposal, &names, &mut None)?;
-        Ok((names, body))
-    })?;
-    let state = s.world_state()?;
-    let new = state.body(&body).ok_or_else(|| bad(REBUILD, "the rebuilt component has no body"))?;
-    let faces = faces_of(&new.body, REBUILD).map_err(|why| bad(REBUILD, why))?;
-    let same = made.source.again(&new.body, &faces).is_some_and(|again| made.source.unlike(&again, &check.proposal, made.near).is_empty());
-    if !same {
-        return Err(bad(REBUILD, format!("`{}` was not rebuilt: it came out otherwise in this design", check.proposal.body)));
-    }
-    check.trials.clear();
-    let parameters = driving(&check.proposal).map(|d| names.of(&d.id)).collect();
-    Ok(RebuiltTimeline { path: None, body, component, parameters, check })
-}
-
-/// `make` in a new grounded component called `title`, with the component that was active active
-/// again after it, whether or not it could be made; the new component's id with what was made.
-fn in_new_component<T>(s: &mut Session, title: &str, make: impl FnOnce(&mut Session) -> Result<T>) -> Result<(Option<u64>, T)> {
-    let active = (s.active_component, s.active_occurrence_path.clone());
-    let made = s
-        .execute("component.create", &json!({"name": title, "parent": 0, "activate": true, "grounded": true}))
-        .and_then(|component| Ok((component["component"].as_u64(), make(s)?)));
-    (s.active_component, s.active_occurrence_path) = active;
-    made
 }
 
 /// What comes of `import.rebuild_timeline` with `p`: the comparison, and, where it matches, what was
@@ -495,9 +460,9 @@ fn plan(s: &Session, request: Request, cmd: &str) -> Result<Plan> {
     let choices = p.choices.unwrap_or_default();
     let partial = p.partial.unwrap_or(false);
     let record = record::record(s, &source.body, &source.shell, source.mesh.as_ref(), source.tol.length);
-    if let Some(known) = digest.as_ref().or(given.as_ref().map(|g| &g.source.digest))
-        && *known != record.digest
-    {
+    // That of the plan counts whatever else is given.
+    let known = [digest.as_ref(), given.as_ref().map(|g| &g.source.digest)];
+    if known.into_iter().flatten().any(|known| *known != record.digest) {
         return Err(bad(cmd, format!("`{}` has changed since the proposal was made: make it again (inspect.propose_timeline)", source.body.name)));
     }
     let blank = |kind| ProposedTimeline {
@@ -742,14 +707,8 @@ fn driven<'a>(dimensions: &'a mut [ProposedDimension], id: &str, cmd: &str) -> R
     if d.drives { Ok(d) } else { Err(bad(cmd, format!("`{id}` follows from the other dimensions: name it in `drive` to set it"))) }
 }
 
-/// The unit of the values of this kind, and what they must be less than.
-fn unit(kind: DimensionKind) -> (&'static str, f64) {
-    if kind.is_angle() { ("deg", 60.0) } else { ("mm", 1e6) }
-}
-
-fn within(id: &str, kind: DimensionKind, value: f64, cmd: &str) -> Result<f64> {
-    let (unit, most) = unit(kind);
-    if value > 0.0 && value < most { Ok(value) } else { Err(bad(cmd, format!("`{id}` must be more than 0 and less than {most} {unit}"))) }
+fn mm(id: &str, value: f64, cmd: &str) -> Result<f64> {
+    if value > 0.0 && value < 1e6 { Ok(value) } else { Err(bad(cmd, format!("`{id}` must be more than 0 and less than 1000000 mm"))) }
 }
 
 fn set_values(dimensions: &mut [ProposedDimension], values: BTreeMap<String, f64>, keep: &[String], cmd: &str) -> Result<()> {
@@ -763,7 +722,7 @@ fn set_values(dimensions: &mut [ProposedDimension], values: BTreeMap<String, f64
         if d.kept {
             return Err(bad(cmd, format!("`{id}` is in both `keep` and `values`")));
         }
-        d.value = Some(within(&id, d.kind, value, cmd)?);
+        d.value = Some(mm(&id, value, cmd)?);
     }
     Ok(())
 }
@@ -895,13 +854,17 @@ impl Made {
         let mut own = self.dimensions.clone();
         let mut changes = serde_json::Map::new();
         for (id, value) in &trial.set {
-            let kind = driven(&mut own, id, CHECK)?.kind;
-            changes.insert(id.clone(), json!(format!("{} {}", within(id, kind, *value, CHECK)?, unit(kind).0)));
+            driven(&mut own, id, CHECK)?;
+            changes.insert(self.names.of(id), json!(format!("{} mm", mm(id, *value, CHECK)?)));
         }
         let keep = trial.keep.as_deref().unwrap_or_default();
         let whole = matches!(self.source, Shaped::Steps(_));
-        if let Some(id) = keep.iter().find(|id| !own.iter().any(|d| d.id == **id) && !(whole && *id == play::ENVELOPE)) {
-            return Err(unknown(id, CHECK));
+        for id in keep.iter().filter(|id| !(whole && *id == play::ENVELOPE)) {
+            let d = own.iter().find(|d| d.id == **id).ok_or_else(|| unknown(id, CHECK))?;
+            // No step has it, so nothing says what it comes to.
+            if whole && !d.drives {
+                return Err(bad(CHECK, format!("`{id}` follows from the other dimensions and is not measured here: name it in `drive` to keep it")));
+            }
         }
         let mut out = TriedEdit { set: trial.set.clone(), ..TriedEdit::default() };
         let failed = |out: TriedEdit, why: String| Ok(TriedEdit { why: Some(why), ..out });
@@ -1050,7 +1013,7 @@ fn checked(s: &Session, plan: Plan, cmd: &str) -> Result<(Option<Made>, CheckedT
         });
     }
     let faces = solidcraft_doc::naming::face_names(body);
-    let mut made = Made { session, body: name, source: shaped, again, from: source, dimensions: Vec::new(), faces, near };
+    let mut made = Made { session, body: name, source: shaped, again, from: source, dimensions: Vec::new(), faces, near, names };
     // What follows is known now.
     for (id, value) in made.measured_in(&made.again).unwrap_or_default() {
         if let Some(d) = out.proposal.dimensions.iter_mut().find(|d| d.id == id && !d.drives) {
@@ -1089,9 +1052,8 @@ fn build(
 ) -> Result<String> {
     for d in driving(proposal) {
         let kept = if d.kept { ", kept" } else { "" };
-        let (unit, _) = unit(d.kind);
-        let comment = format!("Measured {} {unit} on {}{kept}", d.measured, proposal.body);
-        let value = format!("{} {unit}", d.value.unwrap_or(d.measured));
+        let comment = format!("Measured {} mm on {}{kept}", d.measured, proposal.body);
+        let value = format!("{} mm", d.value.unwrap_or(d.measured));
         made.execute("parameters.add", &json!({"name": names.of(&d.id), "expression": value, "comment": comment}))?;
     }
     if let Shaped::Steps(steps) = shaped {

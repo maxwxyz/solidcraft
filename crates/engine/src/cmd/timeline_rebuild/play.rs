@@ -4,7 +4,6 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use cad_geom::det::DetMath;
 use cad_geom::shell::{Gauge, Place, Region, Shell};
 use cad_geom::turned::{self, Axis, Face, Tolerance, Triangles};
 use cad_values::{Plane, Vec3};
@@ -13,10 +12,10 @@ use solidcraft_doc::{FeatureKind, ModelBody};
 use solidcraft_kernel::Body;
 
 use super::steps::{self, Blank, MAX_STEPS};
-use super::{EXACT, FACET_SAG, Made, Names, Source, cancelled, loops_of, shell_of, within, xyz};
+use super::{EXACT, FACET_SAG, Made, Names, Source, cancelled, loops_of, shell_of, xyz};
 use crate::params::bad;
 use crate::schema::timeline_rebuild::{
-    AxisCandidate, MeshLand, MeshSupport, MovedFaces, PlanDimension, PlanMeasure, PlanOrigin, PlanPlace, PlanSource, PlanStep, PlanUnresolved,
+    AxisCandidate, MeshLand, MeshSupport, MovedFaces, PlanDimension, PlanMeasure, PlanOrigin, PlanPlace, PlanSource, PlanUnresolved,
     ProposedDimension, ProposedTimeline, StepStatus, TimelineChoices, TimelinePlan, TimelineTrial, TriedDimension, TriedEdit, TriedEnvelope,
     UnresolvedFace, UnresolvedWhy, ValueStatus,
 };
@@ -82,7 +81,7 @@ pub(super) fn read(s: &Session, source: &Source, asked: Asked<'_>, reply: &mut P
     }
     reply.dimensions = written.dimensions;
     for d in reply.dimensions.iter_mut().filter(|d| d.value.is_some()) {
-        d.value = Some(steps::rounded(d.kind, d.measured, tol));
+        d.value = Some(turned::nominal(d.measured, steps::rounding(tol)));
     }
     reply.unresolved = peeled.left.iter().flat_map(|u| u.faces.iter()).map(|&f| unread(shell, f)).collect();
     let plan = TimelinePlan {
@@ -123,10 +122,9 @@ pub(super) fn read(s: &Session, source: &Source, asked: Asked<'_>, reply: &mut P
 
 /// The faces that `choices` names steps by.
 fn named(choices: &TimelineChoices) -> impl Iterator<Item = usize> + '_ {
-    let neutral = choices.neutral.iter().flatten().flat_map(|n| [n.face, n.at]);
     let ends = choices.ends.iter().flatten().map(|e| e.face);
     let ways = choices.directions.iter().flatten().map(|d| d.face);
-    choices.leave.iter().chain(&choices.first).flatten().copied().chain(ends).chain(ways).chain(neutral)
+    choices.leave.iter().chain(&choices.first).flatten().copied().chain(ends).chain(ways)
 }
 
 fn unread(shell: &Shell, face: usize) -> UnresolvedFace {
@@ -183,10 +181,10 @@ pub(super) fn given(s: &Session, source: &Source, onto: Option<&str>, plan: Time
     }
     let mut ids = BTreeSet::new();
     for d in &plan.dimensions {
-        if !ids.insert(d.id.as_str()) || !d.measured_mm.is_finite() {
-            return Err(no(format!("the dimension `{}` is there twice, or measures nothing", d.id)));
+        let ok = |v: f64| v > 0.0 && v < 1e6;
+        if !ids.insert(d.id.as_str()) || !ok(d.value_mm) || !d.measured_mm.is_finite() {
+            return Err(no(format!("the dimension `{}` is there twice, or has no length more than 0 and less than 1000000 mm", d.id)));
         }
-        within(&d.id, d.kind, d.value_mm, cmd)?;
     }
     let of = |f: &usize| *f < count;
     reply.dimensions = plan
@@ -270,10 +268,11 @@ impl Names {
     }
 }
 
-/// The names of a plan's sketches, features and body, each with the one that is free.
+/// The names of a plan's sketches, features and bodies, each with the one that is free.
 pub(super) fn names(plan: &TimelinePlan, feature: &dyn Fn(&str) -> String, body: &dyn Fn(&str) -> String) -> BTreeMap<String, String> {
-    let given = plan.steps.iter().flat_map(|s| &s.commands).filter_map(|c| c.params.get("name").and_then(Value::as_str));
-    let mut out: BTreeMap<String, String> = given.map(|n| (n.to_owned(), feature(n))).collect();
+    let given = |key: &'static str| plan.steps.iter().flat_map(|s| &s.commands).filter_map(move |c| c.params.get(key).and_then(Value::as_str));
+    let mut out: BTreeMap<String, String> = given("name").map(|n| (n.to_owned(), feature(n))).collect();
+    out.extend(given("body_name").map(|n| (n.to_owned(), body(n))));
     // One that is kept has its name already.
     if plan.steps.first().is_none_or(|s| s.status != StepStatus::Read) {
         out.insert(plan.result.clone(), body(&plan.result));
@@ -282,12 +281,11 @@ pub(super) fn names(plan: &TimelinePlan, feature: &dyn Fn(&str) -> String, body:
     out
 }
 
-pub(super) fn gauge(m: &PlanMeasure) -> Gauge {
+fn gauge(m: &PlanMeasure) -> Gauge {
     let place = |p: PlanPlace| match p {
         PlanPlace::Face(face) => Place::Face { face, out: 0.0 },
         PlanPlace::Past(face) => Place::Face { face, out: 1.0 },
         PlanPlace::Before(face) => Place::Face { face, out: -1.0 },
-        PlanPlace::Midway(faces) => Place::Midway(faces),
         PlanPlace::At(at) => Place::Fixed(at),
     };
     match *m {
@@ -295,8 +293,6 @@ pub(super) fn gauge(m: &PlanMeasure) -> Gauge {
         PlanMeasure::Radius(f) => Gauge::Radius(f),
         PlanMeasure::Between { from, to, along } => Gauge::Between { from: place(from), to: place(to), along: along.into() },
         PlanMeasure::Setback { bevel, on, other } => Gauge::Setback { bevel, on, other },
-        PlanMeasure::Lean { face, on } => Gauge::Lean { face, on },
-        PlanMeasure::Upright { ref of, ref at } => Gauge::Upright { of: Box::new(gauge(of)), at: at.clone() },
     }
 }
 
@@ -310,7 +306,7 @@ impl Steps {
             own.value_mm = value;
             own.status = match () {
                 () if d.kept || same(d.measured) => ValueStatus::Measured,
-                () if same(steps::rounded(d.kind, d.measured, &self.tol)) => ValueStatus::Nominal,
+                () if same(turned::nominal(d.measured, steps::rounding(&self.tol))) => ValueStatus::Nominal,
                 () => ValueStatus::User,
             };
         }
@@ -358,11 +354,9 @@ impl Steps {
         for (f, r) in regions.iter().enumerate() {
             enough &= r.count() > 0;
             let Some(radius) = self.shell.measure(&Gauge::Radius(f), &self.tol) else { continue };
-            // The angle a facet's side spans, by how far its middle is inside.
-            let gap = 2.0 * (1.0 - (r.sag / radius).min(1.0)).det_acos();
             enough &= r.sag <= FACET_SAG * radius + self.tol.length;
             let dimension = reply.dimensions.iter().find(|d| d.faces.contains(&f)).map(|d| d.id.clone()).unwrap_or_default();
-            lands.push(MeshLand { dimension, directions: r.count(), largest_gap_deg: gap.to_degrees(), rms_mm: r.rms, max_mm: r.most });
+            lands.push(MeshLand { dimension, directions: r.count(), largest_gap_deg: r.widest(radius).to_degrees(), rms_mm: r.rms, max_mm: r.most });
         }
         MeshSupport { triangle_count: mesh.count(), lands, cuts: Vec::new(), enough }
     }
@@ -428,6 +422,12 @@ impl Steps {
             if keep.contains(&d.id) && measure.map_or(gauged, |v| (v - before).abs() > EXACT.length) {
                 out.broken.push(d.id.clone());
             }
+            let says = trial.set.get(&d.id).filter(|says| measure.is_some_and(|v| (v - **says).abs() > EXACT.length));
+            if let (Some(says), Some(now)) = (says, measure) {
+                let id = &d.id;
+                let why = format!("the edit cannot be made: with `{id}` at {says} mm the part would measure {now:.6} mm there");
+                return Ok(TriedEdit { set: out.set, why: Some(why), ..TriedEdit::default() });
+            }
             if let Some(after) = measure {
                 out.dimensions.push(TriedDimension { id: d.id.clone(), before, after });
             }
@@ -486,10 +486,10 @@ impl Steps {
             cancelled(cmd)?;
             let mut one = || -> Result<()> {
                 if step.status == StepStatus::Base {
-                    let others: Vec<&PlanStep> = self.plan.steps.iter().filter(|s| s.id != step.id).collect();
+                    let sets: Vec<Vec<usize>> = self.plan.steps.iter().filter(|s| s.id != step.id).map(|s| s.faces.clone()).collect();
                     let rest = match &self.rest {
                         Some(rest) => rest.clone(),
-                        None => steps::without(&source.surfaces, &self.shell, &others, self.tol, cmd)?,
+                        None => steps::without(&source.surfaces, &self.shell, &sets, &self.tol, cmd)?,
                     };
                     return base_feature(made, &rest, &body, &source.body, cmd);
                 }
@@ -505,6 +505,9 @@ impl Steps {
                 *failed = Some(step.id.clone());
                 return Err(bad(cmd, format!("`{}`: {e}", step.label)));
             }
+        }
+        if made.active_sketch.is_some() {
+            return Err(bad(cmd, "the steps leave a sketch open"));
         }
         let state = made.model.state();
         let own = usize::from(self.onto.is_none());

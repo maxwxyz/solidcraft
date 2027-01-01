@@ -275,7 +275,8 @@ fn a_round_and_a_bore_are_changed_and_left_out_each_on_its_own() {
         check(&mut s, params)["trials"][0].clone()
     };
     assert!((after(&moved) - plate_volume(3.0, 6.0)).abs() < 1e-3 && moved["broken"] == json!([]), "{moved}");
-    assert!(moved["moved"].as_array().unwrap().iter().all(|m| m["step"] == "hole_1"), "{moved}");
+    let faces = moved["moved"].as_array().unwrap();
+    assert!(!faces.is_empty() && faces.iter().all(|m| m["step"] == "hole_1"), "{moved}");
 }
 
 #[test]
@@ -287,6 +288,9 @@ fn a_plan_is_for_the_body_it_was_made_for_and_only_models() {
     let mut other = plan.clone();
     other["source"]["digest"] = json!("0".repeat(32));
     assert!(refuse(&mut s, &other).contains("has changed"));
+    // Nor does a digest that is right make up for a plan's that isn't.
+    let both = json!({"plan": other, "digest": plan["source"]["digest"]});
+    assert!(s.execute("inspect.check_timeline", &both).unwrap_err().to_string().contains("has changed"));
     for (command, params) in [
         ("file.export_step", json!({"path": dir.path().join("out.step").to_str().unwrap()})),
         ("sketch.insert_dxf", json!({"path": dir.path().join("in.dxf").to_str().unwrap()})),
@@ -359,6 +363,92 @@ fn a_step_left_out_stays_in_the_base() {
 }
 
 /// Goes on from a body of the design with its parameter and features: only what is new is made.
+/// The step `id` of `plan`.
+fn step_of<'a>(plan: &'a mut Value, id: &str) -> &'a mut Value {
+    plan["steps"].as_array_mut().unwrap().iter_mut().find(|s| s["id"] == id).unwrap()
+}
+
+/// What a design has: its document, and its bodies with what they are made of.
+fn all_of(s: &mut Session) -> (std::sync::Arc<solidcraft_doc::Document>, Vec<(String, Option<u64>)>) {
+    let bodies = s.world_state().unwrap().bodies.iter().map(|b| (b.name.clone(), b.geometry_key())).collect();
+    (s.doc.clone(), bodies)
+}
+
+/// The rounded plate of a file in a design that has a pin of its own in the bore, called what the
+/// first body of a design is called; the plate's name, and a plan that cuts the bore with a pin it
+/// makes, called `name` or whatever it comes to be called.
+fn beside_a_pin(dir: &Path, name: Option<&str>) -> (Session, String, Value) {
+    let mut s = as_step(&mut rounded(), dir);
+    let part = s.world_state().unwrap().bodies[0].name.clone();
+    let mut pin = json!({"base": [12, 12, 0], "axis": [0, 0, 1], "radius": 3, "height": 10, "operation": "new"});
+    run(&mut s, "solid.cylinder", pin.clone());
+    assert!(s.world_state().unwrap().body("Body1").is_some());
+    run(&mut s, "parameters.add", json!({"name": "pin", "expression": "1 mm"}));
+    let mut plan = check(&mut s, json!({"body": part, "kinds": ["features"]}))["proposal"]["plan"].clone();
+    if let Some(name) = name {
+        pin["body_name"] = json!(name);
+    }
+    step_of(&mut plan, "hole_1")["commands"] = json!([
+        {"command": "solid.cylinder", "params": pin},
+        {"command": "solid.combine", "params": {"target": part, "tools": ["Body1"], "operation": "cut"}},
+    ]);
+    (s, part, plan)
+}
+
+/// `plan` with a command at the end of the step `id`.
+fn and_then(plan: &Value, id: &str, command: &str, params: Value) -> Value {
+    let mut plan = plan.clone();
+    step_of(&mut plan, id)["commands"].as_array_mut().unwrap().push(json!({"command": command, "params": params}));
+    plan
+}
+
+/// A plan taken into the design it was made for adds its own component and leaves the rest alone,
+/// also where a body it makes on the way is called what the design's own is called, and where a
+/// cut that names no target goes through the design's own.
+#[test]
+fn a_plan_taken_into_the_design_leaves_the_rest_as_it_was() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut s, part, plan) = beside_a_pin(dir.path(), Some("Body1"));
+    let along = json!({"base": [12, 12, 0], "axis": [0, 0, 1], "radius": 2, "height": 10, "operation": "cut"});
+    let plan = and_then(&plan, "hole_1", "solid.cylinder", along);
+    let (doc, bodies) = all_of(&mut s);
+    let reply = run(&mut s, "import.rebuild_timeline", json!({"body": part, "plan": plan, "here": true}));
+    let (after, now) = all_of(&mut s);
+    assert_eq!(now.len(), bodies.len() + 1, "{reply}");
+    assert!(bodies.iter().all(|b| now.contains(b)), "{now:?}");
+    assert!(now.iter().any(|(name, _)| reply["body"] == **name));
+    assert_eq!(after.features[..doc.features.len()], doc.features[..]);
+    assert_eq!(after.params[..doc.params.len()], doc.params[..]);
+    assert_eq!(after.occurrences[..doc.occurrences.len()], doc.occurrences[..]);
+    run(&mut s, "edit.undo", json!({}));
+    assert_eq!(all_of(&mut s), (doc, bodies));
+}
+
+/// A design of its own has none but the plan's bodies, so one left to be named is `Body1` there. In
+/// the one the part is in that is another: the plan would use it up, and come to as many bodies. It
+/// is refused, as is one that names what only the design has, and everything is as it was.
+#[test]
+fn a_plan_that_changes_something_else_in_the_design_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let (mut s, part, plan) = beside_a_pin(dir.path(), None);
+    let before = all_of(&mut s);
+    let refuse = |s: &mut Session, plan: &Value| {
+        let asked = json!({"body": part, "plan": plan, "here": true});
+        let why = s.execute("import.rebuild_timeline", &asked).unwrap_err().to_string();
+        assert!(all_of(s) == before, "{why}");
+        why
+    };
+    let alone = json!({"body": part, "plan": plan, "path": dir.path().join("own.solidcraft").to_str().unwrap()});
+    assert_eq!(run(&mut s, "import.rebuild_timeline", alone)["check"]["status"], "matches", "alone it is right");
+    let why = refuse(&mut s, &plan);
+    assert!(why.contains("would change the body `Body1`"), "{why}");
+    let bore = json!({"base": [12, 12, 0], "axis": [0, 0, 1], "radius": 1, "height": 10, "operation": "cut", "targets": ["Body1"]});
+    let why = refuse(&mut s, &and_then(&plan, "fillet_1", "solid.cylinder", bore));
+    assert!(why.contains("must list existing bodies"), "{why}");
+    let why = refuse(&mut s, &and_then(&plan, "fillet_1", "sketch.create", json!({"name": "Left open", "plane": "xy"})));
+    assert!(why.contains("leave a sketch open"), "{why}");
+}
+
 #[test]
 fn features_the_design_has_are_kept_with_their_expressions() {
     let dir = tempfile::tempdir().unwrap();
@@ -375,11 +465,54 @@ fn features_the_design_has_are_kept_with_their_expressions() {
     let found = check(&mut s, asked.clone());
     assert_eq!(steps("onto", &found, 8904.0), ["existing", "pocket_1", "opening_1"]);
     assert_eq!(step(&found, "existing")["status"], "read");
-    let (_, mut opened) = rebuild(&mut s, dir.path(), asked);
+    let (reply, mut opened) = rebuild(&mut s, dir.path(), asked.clone());
+    assert!(reply["parameters"].as_array().unwrap().contains(&json!("pocket_1_depth")), "{reply}");
     assert_eq!(opened.world_state().unwrap().bodies.len(), 1, "one body");
     near(&mut opened, 8904.0);
     change(&mut opened, "wide", "44 mm");
     near(&mut opened, 8904.0 + 4.0 * 240.0);
+    // A parameter of the design's own by a dimension's name: the new one is called otherwise, the
+    // edit tries that one, and the reply names it.
+    run(&mut s, "parameters.add", json!({"name": "pocket_1_depth", "expression": "9 mm"}));
+    let mut with = asked.clone();
+    with["trials"] = json!([{"set": {"pocket_1_depth": 5}, "keep": ["pocket_1_width"]}]);
+    let found = check(&mut s, with);
+    let edit = &found["trials"][0];
+    assert!((after(edit) - 8680.0).abs() < 1e-3 && edit["moved"] != json!([]) && edit["broken"] == json!([]), "{edit}");
+    let mut again = asked;
+    again["overwrite"] = json!(true);
+    let (reply, mut opened) = rebuild(&mut s, dir.path(), again);
+    assert!(reply["parameters"].as_array().unwrap().contains(&json!("pocket_1_depth_2")), "{reply}");
+    change(&mut opened, "pocket_1_depth_2", "5 mm");
+    near(&mut opened, 8680.0);
+}
+
+/// What follows from other dimensions no step has, so its faces are not measured: to keep it, it is
+/// driven. And a plan's command with a length of its own does not follow its dimension: an edit that
+/// does not get there is none.
+#[test]
+fn an_edit_names_what_it_can_and_gets_where_it_was_asked() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut made = Session::default();
+    run(&mut made, "sketch.create", json!({"name": "S", "plane": "xy"}));
+    run(&mut made, "sketch.slot.overall", json!({"p0": [0, 0], "p1": [40, 0], "width": 16}));
+    run(&mut made, "sketch.finish", json!({}));
+    run(&mut made, "solid.extrude", json!({"sketch": "S", "distance": 10, "operation": "new"}));
+    block(&mut made, [15.0, -4.0, 7.0], [14.0, 8.0, 10.0], "cut");
+    let mut s = as_step(&mut made, dir.path());
+    let found = check(&mut s, json!({}));
+    let asked = json!({"trials": [{"set": {"pocket_1_depth": 5}, "keep": ["width_straight"]}]});
+    let why = s.execute("inspect.check_timeline", &asked).unwrap_err().to_string();
+    assert!(why.contains("`width_straight`") && why.contains("`drive`"), "{why}");
+    let mut plan = found["proposal"]["plan"].clone();
+    let cut = step_of(&mut plan, "pocket_1")["commands"].as_array_mut().unwrap().last_mut().unwrap();
+    assert_eq!(cut["params"]["distance"], "pocket_1_depth", "{cut}");
+    cut["params"]["distance"] = json!("3 mm");
+    let found = check(&mut s, json!({"plan": plan, "trials": [{"set": {"pocket_1_depth": 5}}, {"set": {"pocket_1_x": 16}}]}));
+    assert_eq!(found["status"], "matches", "{found}");
+    let why = found["trials"][0]["why"].as_str().unwrap_or_default();
+    assert!(why.contains("`pocket_1_depth` at 5 mm") && why.contains("3.000000 mm"), "{}", found["trials"]);
+    assert!(found["trials"][1]["why"].is_null(), "{}", found["trials"]);
 }
 
 #[test]
@@ -439,6 +572,35 @@ fn holes_slots_and_keyways_have_their_own_steps() {
         let mut want = want.to_vec();
         want.sort_unstable();
         assert_eq!(found, want, "{name}");
+    }
+}
+
+/// A blind bore in a shaft is as deep as from where its axis meets the round, from (10, y, 30) out:
+/// square to the shaft √(20² - y²) - 10, leaning by 30° along it 10 / cos 30°, and by 30° round it
+/// -(10 cos 30° + 2.5) + √((10 cos 30° + 2.5)² + 275). However the bore's own axis is given.
+#[test]
+fn a_blind_bore_in_a_round_is_as_deep_as_from_where_it_enters() {
+    let dir = tempfile::tempdir().unwrap();
+    let c = 0.75_f64.sqrt();
+    let b = 10.0 * c + 2.5;
+    for (y, axis, deep) in [
+        (0.0, [1.0, 0.0, 0.0], 10.0),
+        (5.0, [1.0, 0.0, 0.0], 375.0_f64.sqrt() - 10.0),
+        (0.0, [c, 0.0, 0.5], 10.0 / c),
+        (5.0, [c, 0.5, 0.0], (b * b + 275.0).sqrt() - b),
+    ] {
+        let base = [10.0, y, 30.0];
+        let end = [0, 1, 2].map(|k| base[k] + 40.0 * axis[k]);
+        for (from, way) in [(base, axis), (end, axis.map(|v| -v))] {
+            let mut made = Session::default();
+            run(&mut made, "solid.cylinder", json!({"base": [0, 0, 0], "axis": [0, 0, 1], "radius": 20, "height": 60, "operation": "new"}));
+            bore(&mut made, from, way, 6.0, 40.0);
+            let want = volume(&mut made);
+            let found = check(&mut as_step(&mut made, dir.path()), json!({"kinds": ["features"]}));
+            assert_eq!(steps("bore", &found, want), ["stock", "hole_1"]);
+            let d = found["proposal"]["dimensions"].as_array().unwrap().iter().find(|d| d["id"] == "hole_1_depth").unwrap();
+            assert!((d["measured"].as_f64().unwrap() - deep).abs() < 1e-6, "{d}, not {deep}");
+        }
     }
 }
 
@@ -666,444 +828,4 @@ fn a_trial_names_the_faces_an_edit_would_lose() {
     assert!((after(&deep) - (9600.0 - 1120.0 - 360.0)).abs() < 1e-3, "{deep}");
     let gone = deep["gone"].as_array().unwrap_or_else(|| panic!("{deep}"));
     assert!(gone.len() == 1 && gone[0]["step"] == "pocket_1", "{deep}");
-}
-
-// Housings (#46294).
-
-/// `s` written to a STEP file by another program, as its header says, and read again.
-fn from_elsewhere(s: &mut Session, dir: &Path) -> Session {
-    let path = dir.join("housing.step");
-    let at = path.to_str().unwrap();
-    run(s, "file.export_step", json!({"path": at}));
-    let text = std::fs::read_to_string(&path).unwrap();
-    let (before, name) = text.split_once("FILE_NAME(").unwrap();
-    let (_, after) = name.split_once(");").unwrap();
-    std::fs::write(&path, format!("{before}FILE_NAME('part','',(''),(''),'Other','Other','');{after}")).unwrap();
-    let mut read = Session::default();
-    run(&mut read, "file.insert_step", json!({"path": at}));
-    read
-}
-
-/// A sketch named `name` on the level `z`.
-fn sketch_at(s: &mut Session, name: &str, z: f64) {
-    run(s, "sketch.create", json!({"name": name, "plane": {"origin": [0, 0, z], "x_dir": [1, 0, 0], "y_dir": [0, 1, 0]}}));
-}
-
-/// Walls `thickness` thick down from `z` along `lines`, drawn into what they run to.
-fn walls(s: &mut Session, z: f64, lines: &[[[f64; 2]; 2]], thickness: f64, draft: f64) {
-    sketch_at(s, "Walls", z);
-    for line in lines {
-        run(s, "sketch.line", json!({"points": line}));
-    }
-    run(s, "sketch.finish", json!({}));
-    let curves: Vec<String> = (1..=lines.len()).map(|k| format!("l{k}")).collect();
-    let id = if lines.len() > 1 { "solid.web" } else { "solid.rib" };
-    run(s, id, json!({"sketch": "Walls", "curves": curves, "thickness": thickness, "draft": format!("{draft} deg"), "direction": "normal"}));
-}
-
-/// The block of the housing with its sides leaning, which the plane z = 0 keeps in place.
-fn leaning(size: [f64; 3], angle: f64) -> Session {
-    let mut s = Session::default();
-    block(&mut s, [0.0; 3], size, "new");
-    let [x, y, z] = size.map(|d| d / 2.0);
-    let faces = json!([[0, y, z], [size[0], y, z], [x, 0, z], [x, size[1], z]]);
-    run(&mut s, "solid.draft", json!({"faces": faces, "angle": angle, "neutral": "XY", "pull": [0, 0, 1]}));
-    s
-}
-
-const HOUSING: [f64; 3] = [60.0, 40.0, 20.0];
-
-/// The part of the issue: 60 × 40 × 20 mm, `draft` in degrees, `wall` thick and open at the top, with a
-/// rib of `rib` from wall to wall up to 12 mm.
-fn housing(draft: f64, wall: f64, rib: f64) -> Session {
-    let mut s = leaning(HOUSING, draft);
-    run(&mut s, "solid.shell", json!({"faces": [[30, 20, 20]], "thickness": wall}));
-    walls(&mut s, 12.0, &[[[30.0, 1.0], [30.0, 39.0]]], rib, 0.0);
-    s
-}
-
-/// The volume of `housing`, as it follows from its sizes: of a frustum between two levels, whose
-/// sides come in by `t` = tan(draft) of the height, and for the rib of a slab between two walls.
-fn housing_volume(draft: f64, wall: f64, rib: f64) -> f64 {
-    let (t, c) = (draft.to_radians().det_tan(), draft.to_radians().det_cos());
-    // ∫ (a − 2tz)(b − 2tz) dz.
-    let frustum = |a: f64, b: f64, [from, to]: [f64; 2]| {
-        let upto = |z: f64| a * b * z - (a + b) * t * z * z + 4.0 / 3.0 * t * t * z * z * z;
-        upto(to) - upto(from)
-    };
-    let [a, b, h] = HOUSING;
-    let level = 2.0 * wall / c;
-    let between = |z: f64| (b - level) * z - t * z * z;
-    frustum(a, b, [0.0, h]) - frustum(a - level, b - level, [wall, h]) + rib * (between(12.0) - between(wall))
-}
-
-/// The one of `dimensions` of a check with this id: what it measures, and its value.
-fn size(check: &Value, id: &str) -> [f64; 2] {
-    let all = check["proposal"]["dimensions"].as_array().unwrap();
-    let one = all.iter().find(|d| d["id"] == id).unwrap_or_else(|| panic!("no {id} in {all:?}"));
-    ["measured", "value"].map(|key| one[key].as_f64().unwrap())
-}
-
-/// Every face of the body is in a step; one that leans is in that of its blank too.
-fn all_in_steps(check: &Value, count: u64) {
-    let steps = check["proposal"]["plan"]["steps"].as_array().unwrap();
-    let mut all: Vec<u64> = steps.iter().flat_map(|s| s["faces"].as_array().unwrap()).map(|f| f.as_u64().unwrap()).collect();
-    all.sort_unstable();
-    all.dedup();
-    assert_eq!(all, (0..count).collect::<Vec<u64>>(), "{steps:?}");
-}
-
-#[test]
-fn a_housing_is_a_blank_with_a_draft_a_shell_and_a_rib() {
-    for (sizes, want) in [([3.0, 2.0, 2.0], 12_239.116), ([5.0, 2.0, 2.0], 12_119.359), ([3.0, 3.0, 2.0], 17_104.716), ([3.0, 2.0, 3.0], 12_591.724)]
-    {
-        let [draft, wall, rib] = sizes;
-        assert!((housing_volume(draft, wall, rib) - want).abs() < 1e-3, "{sizes:?}: {}", housing_volume(draft, wall, rib));
-        assert!((volume(&mut housing(draft, wall, rib)) - want).abs() < 1e-3, "{sizes:?}");
-    }
-    let dir = tempfile::tempdir().unwrap();
-    let mut s = from_elsewhere(&mut housing(3.0, 2.0, 2.0), dir.path());
-    let before = (s.revision, s.doc.features.len());
-    let found = check(&mut s, json!({}));
-    assert_eq!(steps("housing", &found, 12_239.116), ["stock", "draft_1", "shell_1", "rib_1"]);
-    all_in_steps(&found, 15);
-    for (id, want) in [
-        ("width", 60.0),
-        ("height", 40.0),
-        ("depth", 20.0),
-        ("draft_1", 3.0),
-        ("shell_1", 2.0),
-        ("rib_1", 2.0),
-        ("rib_1_level", 12.0),
-        ("rib_1_x", 30.0),
-    ] {
-        let [measured, value] = size(&found, id);
-        assert!((measured - want).abs() < 1e-6 && value == want, "{id}: {measured} and {value}, not {want}");
-    }
-    // The plane at the bottom keeps the sizes, the top is the other it could be; the shell is open there.
-    let (bottom, top) = (step(&found, "draft_1")["neutral"].clone(), step(&found, "shell_1")["open"].clone());
-    assert_eq!(step(&found, "draft_1")["neutrals"], json!([bottom, top[0]]), "{found}");
-    assert_eq!(top.as_array().unwrap().len(), 1, "{found}");
-
-    // Each of them alone, tried first and then in the new design.
-    let edits = [("draft_1", 5.0, "5 deg", 12_119.359), ("shell_1", 3.0, "3 mm", 17_104.716), ("rib_1", 3.0, "3 mm", 12_591.724)];
-    for (id, to, _, want) in edits {
-        let edit = tried(&mut s, json!({id: to}), json!([]));
-        assert!((after(&edit) - want).abs() < 1e-3 && edit["broken"] == json!([]), "{id}: {edit}");
-    }
-    assert_eq!((s.revision, s.doc.features.len()), before, "neither changes the design");
-    let (_, mut opened) = rebuild(&mut s, dir.path(), json!({}));
-    for (id, _, to, want) in edits {
-        change(&mut opened, id, to);
-        let is = volume(&mut opened);
-        assert!((is - want).abs() < 1e-3, "{id}: {is}, not {want}");
-        run(&mut opened, "edit.undo", json!({}));
-        let is = volume(&mut opened);
-        assert!((is - 12_239.116).abs() < 1e-3, "{id}: {is} once it is undone");
-    }
-    // An angle is no length.
-    let wrong = s.execute("inspect.check_timeline", &json!({"trials": [{"set": {"draft_1": 90}}]}));
-    assert!(wrong.is_err_and(|e| e.to_string().contains("less than 60 deg")));
-}
-
-/// Where the sizes are meant is a choice: 60 × 40 mm at the bottom or what is left of them at the
-/// top. Both make the same body, and a changed angle turns the walls about the one chosen.
-#[test]
-fn a_draft_is_about_the_end_chosen_or_the_one_with_round_sizes() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut s = from_elsewhere(&mut housing(3.0, 2.0, 2.0), dir.path());
-    let found = check(&mut s, json!({}));
-    let draft = step(&found, "draft_1");
-    let other = json!({"choices": {"neutral": [{"face": draft["faces"][0], "at": draft["neutrals"][1]}]}});
-    let about = check(&mut s, other.clone());
-    assert_eq!(steps("about the top", &about, 12_239.116), ["stock", "draft_1", "shell_1", "rib_1"]);
-    assert_eq!(step(&about, "draft_1")["neutral"], draft["neutrals"][1]);
-    let narrower = 40.0 * 3f64.to_radians().det_tan();
-    for (id, want) in [("width", 60.0 - narrower), ("height", 40.0 - narrower), ("draft_1", 3.0), ("shell_1", 2.0), ("rib_1_level", 12.0)] {
-        assert!((size(&about, id)[0] - want).abs() < 1e-6, "{id}: {about}");
-    }
-    // About the top the walls get further apart at the bottom, so there is more of it.
-    let set = json!({"draft_1": 5});
-    assert!((after(&tried(&mut s, set.clone(), json!([]))) - 12_119.359).abs() < 1e-3);
-    let wider = tried_with(&mut s, other, set);
-    assert!(wider["broken"] == json!([]) && after(&wider) > 12_239.2, "{wider}");
-
-    // 60 × 40 mm at the top: that is where it is meant.
-    let mut made = Session::default();
-    block(&mut made, [0.0; 3], HOUSING, "new");
-    let faces = json!([[0, 20, 10], [60, 20, 10], [30, 0, 10], [30, 40, 10]]);
-    let top = json!({"origin": [0, 0, 20], "x_dir": [1, 0, 0], "y_dir": [0, 1, 0]});
-    run(&mut made, "solid.draft", json!({"faces": faces, "angle": 4, "neutral": top, "pull": [0, 0, 1]}));
-    let whole = volume(&mut made);
-    let mut s = from_elsewhere(&mut made, dir.path());
-    let found = check(&mut s, json!({}));
-    assert_eq!(steps("from the top", &found, whole), ["stock", "draft_1"]);
-    assert!([("width", 60.0), ("height", 40.0), ("draft_1", 4.0)].iter().all(|(id, want)| size(&found, id)[1] == *want), "{found}");
-}
-
-/// The block of the housing with a cavity cut into it whose walls are `thick` at x = 0, x = 60, y = 0
-/// and y = 40, and its floor `floor`.
-fn cavity(thick: [f64; 4], floor: f64) -> Session {
-    let mut s = leaning(HOUSING, 3.0);
-    let (tan, cos) = (3f64.to_radians().det_tan(), 3f64.to_radians().det_cos());
-    let [a, b, c, d] = thick.map(|t| 20.0 * tan + t / cos);
-    sketch_at(&mut s, "Cavity", 20.0);
-    run(&mut s, "sketch.rectangle.two_point", json!({"p0": [a, c], "p1": [60.0 - b, 40.0 - d]}));
-    run(&mut s, "sketch.finish", json!({}));
-    run(&mut s, "solid.extrude", json!({"sketch": "Cavity", "distance": floor - 20.0, "taper": "3 deg", "operation": "cut"}));
-    s
-}
-
-/// One thickness all round is a Shell, whatever made it. With a wall 0.1 mm thicker on one side, or
-/// another floor, it is none: then it is a pocket with a draft, which says what is there.
-#[test]
-fn a_cavity_is_a_shell_only_with_walls_of_one_thickness() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut even = from_elsewhere(&mut cavity([2.0; 4], 2.0), dir.path());
-    let found = check(&mut even, json!({}));
-    assert_eq!(steps("even", &found, volume(&mut even)), ["stock", "draft_1", "shell_1"]);
-    for (name, thick, floor) in [
-        ("one wall 0.1 mm thicker", [2.0, 2.1, 2.0, 2.0], 2.0),
-        ("two walls 3 mm thick", [2.0, 2.0, 3.0, 3.0], 2.0),
-        ("a floor of 4 mm", [2.0; 4], 4.0),
-    ] {
-        let mut s = from_elsewhere(&mut cavity(thick, floor), dir.path());
-        let whole = volume(&mut s);
-        // The steps of the even one do not fit it.
-        let mut plan = found["proposal"]["plan"].clone();
-        plan["source"] = check(&mut s, json!({}))["proposal"]["plan"]["source"].clone();
-        let refused = check(&mut s, json!({"plan": plan}));
-        assert!(refused["status"] == "differs" && !refused["differs"].as_array().unwrap().is_empty(), "{name}: {refused}");
-        let own = check(&mut s, json!({}));
-        assert_eq!(steps(name, &own, whole), ["stock", "draft_1", "pocket_1", "draft_2"], "{name}");
-        all_in_steps(&own, 11);
-    }
-    let thicker = check(&mut even, json!({"values": {"shell_1": 2.1}}));
-    assert_eq!(thicker["status"], "differs", "{thicker}");
-}
-
-/// A cast housing of 80 × 50 × 25 mm, its sides leaning by `draft` degrees.
-#[derive(Clone, Copy)]
-struct Casting {
-    draft: f64,
-    wall: f64,
-    /// The radius of its upright edges at the bottom, and of its bottom edge; none where that is 0.
-    rounds: [f64; 2],
-    /// The thickness of the rib across it, and the level of its top.
-    rib: [f64; 2],
-    /// The diameter of its two bosses and how far they stand on the floor.
-    boss: [f64; 2],
-}
-
-const CASTING: Casting = Casting { draft: 2.0, wall: 2.5, rounds: [6.0, 4.0], rib: [2.0, 15.0], boss: [8.0, 11.5] };
-
-/// Its corners are cones, and inside they are rounded by what the wall leaves of the outer radius.
-fn casting(c: Casting) -> Session {
-    let mut s = Session::default();
-    block(&mut s, [0.0; 3], [80.0, 50.0, 25.0], "new");
-    let [upright, bottom] = c.rounds;
-    fillet(&mut s, json!([[0, 0, 10], [80, 0, 10], [80, 50, 10], [0, 50, 10]]), upright);
-    let k = upright * (1.0 - 0.5_f64.sqrt());
-    let (x, y) = (80.0 - k, 50.0 - k);
-    let walls = json!([[0, 25, 10], [80, 25, 10], [40, 0, 10], [40, 50, 10], [k, k, 10], [x, k, 10], [x, y, 10], [k, y, 10]]);
-    run(&mut s, "solid.draft", json!({"faces": walls, "angle": c.draft, "neutral": "XY", "pull": [0, 0, 1]}));
-    if bottom > 0.0 {
-        run(&mut s, "solid.fillet", json!({"edges": [[40, 0, 0]], "radius": bottom, "tangent_chain": true}));
-    }
-    run(&mut s, "solid.shell", json!({"faces": [[40, 25, 25]], "thickness": c.wall}));
-    let [width, high] = c.boss;
-    for x in [20.0, 60.0] {
-        let params = json!({"base": [x, 25, 1], "axis": [0, 0, 1], "radius": width / 2.0, "height": high + c.wall - 1.0, "operation": "join"});
-        run(&mut s, "solid.cylinder", params);
-        bore(&mut s, [x, 25.0, high + c.wall - 10.0], [0.0, 0.0, 1.0], 3.0, 10.0);
-    }
-    let [thickness, level] = c.rib;
-    self::walls(&mut s, level, &[[[40.0, 1.5], [40.0, 48.5]]], thickness, 0.0);
-    s
-}
-
-#[test]
-fn a_cast_housing_is_read_with_its_conical_corners_bosses_and_rib() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut s = from_elsewhere(&mut casting(CASTING), dir.path());
-    let whole = volume(&mut s);
-    let found = check(&mut s, json!({}));
-    // The round of the bottom edge is one step before the shell, which makes the inner one.
-    let order = steps("casting", &found, whole);
-    assert_eq!(order[..5], ["stock", "fillet_1", "draft_1", "fillet_2", "shell_1"], "{order:?}");
-    let mut rest = order[5..].to_vec();
-    rest.sort_unstable();
-    assert_eq!(rest, ["boss_1", "boss_2", "hole_1", "hole_2", "rib_1"]);
-    all_in_steps(&found, 49);
-    assert_eq!(step(&found, "draft_1")["faces"].as_array().unwrap().len(), 8, "four flat walls and four cones");
-    assert_eq!(step(&found, "shell_1")["faces"].as_array().unwrap().len(), 20, "the inner rounds are its");
-    for (id, want) in [
-        ("width", 80.0),
-        ("height", 50.0),
-        ("depth", 25.0),
-        ("fillet_1", 6.0),
-        ("draft_1", 2.0),
-        ("fillet_2", 4.0),
-        ("shell_1", 2.5),
-        ("boss_1_width", 8.0),
-        ("hole_1", 3.0),
-        ("rib_1", 2.0),
-        ("rib_1_level", 15.0),
-    ] {
-        assert_eq!(size(&found, id)[1], want, "{id}");
-    }
-
-    // Each changed alone is the same housing made with the other size.
-    let (_, mut opened) = rebuild(&mut s, dir.path(), json!({}));
-    for (id, to, other) in [
-        ("draft_1", "3 deg", Casting { draft: 3.0, ..CASTING }),
-        ("shell_1", "3 mm", Casting { wall: 3.0, ..CASTING }),
-        ("fillet_1", "8 mm", Casting { rounds: [8.0, 4.0], ..CASTING }),
-        ("fillet_2", "5 mm", Casting { rounds: [6.0, 5.0], ..CASTING }),
-        ("rib_1", "3 mm", Casting { rib: [3.0, 15.0], ..CASTING }),
-        ("rib_1_level", "18 mm", Casting { rib: [2.0, 18.0], ..CASTING }),
-    ] {
-        change(&mut opened, id, to);
-        let (is, want) = (volume(&mut opened), volume(&mut casting(other)));
-        assert!((is - want).abs() < 1e-6 * want, "{id}: {is}, not {want}");
-        run(&mut opened, "edit.undo", json!({}));
-    }
-    near(&mut opened, whole);
-}
-
-/// The open box of 80 × 50 × 25 mm with walls of 2.5 mm the next parts are made in.
-fn open_box() -> Session {
-    let mut s = Session::default();
-    block(&mut s, [0.0; 3], [80.0, 50.0, 25.0], "new");
-    run(&mut s, "solid.shell", json!({"faces": [[40, 25, 25]], "thickness": 2.5}));
-    s
-}
-
-/// Its volume with walls of `t` and something of `more` in it.
-fn box_volume(t: f64, more: f64) -> f64 {
-    80.0 * 50.0 * 25.0 - (80.0 - 2.0 * t) * (50.0 - 2.0 * t) * (25.0 - t) + more
-}
-
-/// Thin walls that cross, stand side by side, lean, end in the open, lie across or go up to the rim,
-/// each with the volume of what stands in the box, and that with one size changed.
-#[test]
-fn thin_walls_are_a_rib_or_a_web() {
-    let dir = tempfile::tempdir().unwrap();
-    let (long, wide) = ([[1.0, 25.0], [79.0, 25.0]], [[40.0, 1.0], [40.0, 49.0]]);
-    // Of a wall `t` thick at the top, 12.5 mm high on the floor and `l` long between two others.
-    let wall = |t: f64, l: f64| t * 12.5 * l;
-    // Leaning by 1° each side: 2·tan 1°·12.5/2 thicker at half height.
-    let lean = 12.5 * 1f64.to_radians().det_tan();
-    let crossed = |t: f64| wall(t, 75.0) + wall(t, 45.0) - t * t * 12.5;
-    type Case<'a> = (&'a str, f64, &'a [[[f64; 2]; 2]], f64, f64, &'a str, f64, (&'a str, f64, f64));
-    let cases: [Case<'_>; 6] = [
-        ("one", 15.0, &[wide], 2.0, 0.0, "rib_1", wall(2.0, 45.0), ("rib_1", 3.0, wall(3.0, 45.0))),
-        ("leaning", 15.0, &[wide], 1.5, 1.0, "rib_1", wall(1.5 + lean, 45.0), ("rib_1", 2.0, wall(2.0 + lean, 45.0))),
-        ("crossing", 15.0, &[wide, long], 2.0, 0.0, "web_1", crossed(2.0), ("web_1", 2.4, crossed(2.4))),
-        (
-            "side by side",
-            15.0,
-            &[[[30.0, 1.0], [30.0, 49.0]], [[50.0, 1.0], [50.0, 49.0]]],
-            2.0,
-            0.0,
-            "web_1",
-            2.0 * wall(2.0, 45.0),
-            ("web_1_x_2", 60.0, 2.0 * wall(2.0, 45.0)),
-        ),
-        ("up to the rim", 25.0, &[wide], 2.0, 0.0, "rib_1", 2.0 * 22.5 * 45.0, ("rib_1", 1.0, 22.5 * 45.0)),
-        ("ending in the open", 15.0, &[[[1.0, 25.0], [30.0, 25.0]]], 2.0, 0.0, "rib_1", wall(2.0, 27.5), ("rib_1_end", 35.0, wall(2.0, 32.5))),
-    ];
-    for (name, level, lines, thickness, draft, id, more, (size, to, then)) in cases {
-        let mut made = open_box();
-        walls(&mut made, level, lines, thickness, draft);
-        let mut s = from_elsewhere(&mut made, dir.path());
-        let found = check(&mut s, json!({}));
-        assert_eq!(steps(name, &found, box_volume(2.5, more)), ["stock", "shell_1", id], "{name}");
-        assert_eq!(step(&found, id)["kind"], if lines.len() > 1 { "web" } else { "rib" }, "{name}");
-        let edit = tried(&mut s, json!({size: to}), json!([]));
-        assert!((after(&edit) - box_volume(2.5, then)).abs() < 1e-3 && edit["broken"] == json!([]), "{name}: {edit}");
-    }
-
-    // A shelf between two walls, which a rib is that lies.
-    let mut made = open_box();
-    block(&mut made, [1.0, 1.0, 12.0], [39.0, 48.0, 2.0], "join");
-    let mut s = from_elsewhere(&mut made, dir.path());
-    let found = check(&mut s, json!({}));
-    assert_eq!(steps("shelf", &found, box_volume(2.5, 37.5 * 45.0 * 2.0)), ["stock", "shell_1", "rib_1"]);
-    let edit = tried(&mut s, json!({"rib_1_level": 50}), json!([]));
-    assert!((after(&edit) - box_volume(2.5, 47.5 * 45.0 * 2.0)).abs() < 1e-3, "{edit}");
-}
-
-/// A wall with an edge that runs down from the side to the floor: 17.5 mm each way at its foot and
-/// 2 mm thick.
-#[test]
-fn a_gusset_is_a_rib() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut made = open_box();
-    run(&mut made, "sketch.create", json!({"name": "Edge", "plane": {"origin": [0, 25, 0], "x_dir": [1, 0, 0], "y_dir": [0, 0, 1]}}));
-    run(&mut made, "sketch.line", json!({"points": [[1, 21.5], [21.5, 1]]}));
-    run(&mut made, "sketch.finish", json!({}));
-    run(&mut made, "solid.rib", json!({"sketch": "Edge", "curves": ["l1"], "thickness": 2}));
-    let mut s = from_elsewhere(&mut made, dir.path());
-    let found = check(&mut s, json!({}));
-    let corner = 17.5 * 17.5 / 2.0;
-    assert_eq!(steps("gusset", &found, box_volume(2.5, 2.0 * corner)), ["stock", "shell_1", "rib_1"]);
-    let edit = tried(&mut s, json!({"rib_1": 3}), json!([]));
-    assert!((after(&edit) - box_volume(2.5, 3.0 * corner)).abs() < 1e-3 && edit["broken"] == json!([]), "{edit}");
-}
-
-/// A boss on the floor of a cavity that a rib joins to a wall, lower than it or as high, and with a
-/// bore in it.
-#[test]
-fn a_boss_joined_to_a_wall_by_a_rib_is_read_with_it() {
-    let dir = tempfile::tempdir().unwrap();
-    for (level, bored) in [(12.0, false), (14.0, false), (14.0, true)] {
-        let mut made = open_box();
-        run(&mut made, "solid.cylinder", json!({"base": [20, 25, 1], "axis": [0, 0, 1], "radius": 4, "height": 13, "operation": "join"}));
-        walls(&mut made, level, &[[[1.0, 25.0], [18.0, 25.0]]], 2.0, 0.0);
-        let mut want = vec!["stock", "shell_1", "boss_1"];
-        if bored {
-            bore(&mut made, [20.0, 25.0, 4.0], [0.0, 0.0, 1.0], 3.0, 10.0);
-            want.push("hole_1");
-        }
-        want.push("rib_1");
-        let mut s = from_elsewhere(&mut made, dir.path());
-        let whole = volume(&mut s);
-        let found = check(&mut s, json!({}));
-        let name = format!("{level} mm high, bored: {bored}");
-        assert_eq!(steps(&name, &found, whole), want, "{name}");
-        // Between the wall at 2.5 mm and the round of the boss, which comes 4 − √(16 − (t/2)²) nearer
-        // at its sides: 13.5·t + 4·t − the part of the circle as wide as it.
-        let area = |t: f64| {
-            let half = t / 2.0;
-            13.5 * t + 4.0 * t - (half * (16.0 - half * half).sqrt() + 16.0 * (half / 4.0).det_asin())
-        };
-        let more = (area(3.0) - area(2.0)) * (level - 2.5);
-        let edit = tried(&mut s, json!({"rib_1": 3}), json!([]));
-        assert!((after(&edit) - whole - more).abs() < 1e-3 && edit["broken"] == json!([]), "{name}: {edit}");
-    }
-}
-
-/// Of a converted mesh its surfaces are fitted ones: read the same where they fit, also the cones in
-/// the corners.
-#[test]
-fn a_housing_from_a_mesh_has_the_same_steps() {
-    let dir = tempfile::tempdir().unwrap();
-    let mut s = as_mesh(&mut housing(3.0, 2.0, 2.0), dir.path());
-    let found = check(&mut s, json!({}));
-    assert_eq!(steps("housing", &found, 12_239.116), ["stock", "draft_1", "shell_1", "rib_1"]);
-    let edit = tried(&mut s, json!({"shell_1": 3}), json!([]));
-    assert!((after(&edit) - 17_104.716).abs() < 1e-2, "{edit}");
-
-    let plain = Casting { rounds: [6.0, 0.0], ..CASTING };
-    let mut s = as_mesh(&mut casting(plain), dir.path());
-    let found = check(&mut s, json!({}));
-    assert!(found["status"] == "matches", "{found}");
-    for id in ["fillet_1", "draft_1", "shell_1", "boss_1", "boss_2", "hole_1", "hole_2", "rib_1"] {
-        step(&found, id);
-    }
-    assert_eq!(size(&found, "draft_1")[1], 2.0);
-    let edit = tried(&mut s, json!({"draft_1": 3}), json!([]));
-    let want = volume(&mut casting(Casting { draft: 3.0, ..plain }));
-    assert!((after(&edit) - want).abs() < 1e-3 * want, "{edit}, not {want}");
 }
