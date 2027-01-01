@@ -31,7 +31,7 @@ Auf diesem Stand ist dort nichts rot, `every_length_and_point_field_is_listed`, 
 
 ## Fehlschlag, der nicht aus dieser Änderung kommt
 
-`prefs::tests::stand_up_memory_reopens_changed_files_and_can_be_disabled_or_forgotten` schlägt auch auf `858cea9a2a` ohne den Commit fehl. Issue-Text: `pr-text/issue-stand-up-memory-test.md`.
+`prefs::tests::stand_up_memory_reopens_changed_files_and_can_be_disabled_or_forgotten` schlägt auch auf `858cea9a2a` ohne den Commit fehl. Ursache: Der Importspeicher wird nur genutzt, wenn die Tests der Engine im selben Aufruf gebaut werden. Issue-Text, schon vorhanden: `pr-text/issue-stand-up-test-alone.md`.
 
 ## Was nicht lief
 
