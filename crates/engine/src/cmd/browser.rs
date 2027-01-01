@@ -9401,7 +9401,8 @@ mod tests {
             run(&mut s, "view.apply", json!({"camera": r["camera"]}));
             assert_eq!(s.camera, shown);
         }
-        run(&mut s, "view.save", json!({"name": "Photo", "camera": s.camera}));
+        let shown = s.camera;
+        run(&mut s, "view.save", json!({"name": "Photo", "camera": shown}));
         run(&mut s, "view.apply", json!({"view": "Photo"}));
         assert_eq!(s.camera.unwrap().shift, [0.0; 2], "a named view holds no moved picture");
         let before = s.camera;

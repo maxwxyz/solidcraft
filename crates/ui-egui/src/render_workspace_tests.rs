@@ -810,7 +810,8 @@ fn a_shot_focuses_on_a_pick_while_its_camera_section_is_folded() {
     use solidcraft_engine::doc::render_settings::RenderJob;
     let mut h = housing_shots();
     for name in ["Hero", "Second"] {
-        shot::edit_settings(&mut h.app, name, json!({"job":{"method":"cpu_raytrace"}})).unwrap();
+        let job = json!({"method":"cpu_raytrace","options":{"progressive":{"samples_per_pixel":8,"seed":81}}});
+        shot::edit_settings(&mut h.app, name, json!({ "job": job })).unwrap();
     }
     h.step(&json!({"click":{"handle":"dialog:section:Camera"}})).unwrap();
     h.frames(20);
