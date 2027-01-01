@@ -248,7 +248,7 @@ pub(crate) fn leaves_history_out(o: &NamingOrigin, lineage: &Lineage) -> bool {
             let earlier = lineage.placed.get(k).and_then(|placed| placed.earlier.as_deref());
             match o.before.body(name) {
                 Some(body) => {
-                    earlier.is_some_and(|earlier| !Arc::ptr_eq(&earlier.body.mesh, &body.mesh))
+                    earlier.is_some_and(|earlier| earlier.body.mesh_cell_id() != body.mesh_cell_id())
                         || body.names.known_names().is_some_and(|names| names.info.iter().any(|info| info.exact.is_some()))
                 }
                 None => earlier.is_some(),
