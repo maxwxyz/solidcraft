@@ -1994,6 +1994,123 @@ fn a_window_takes_hidden_triangles_only_when_asked() {
     assert!(face_groups(&h).hidden.is_some_and(|(_, hidden)| hidden > 0), "those not in sight are counted");
 }
 
+/// A click grows by the angle in degrees: over the corner of R3, whose facets turn by less than 40° and run on into
+/// the two sides beside it, and not over the edges of 90° round them.
+#[test]
+fn a_selection_grows_over_edges_up_to_the_angle_in_degrees() {
+    let mut h = plate_with_face_groups();
+    let arc = 17.0 + 3.0 * std::f64::consts::FRAC_1_SQRT_2;
+    let click = json!({"click":{"world":[arc, arc - 8.0, 5]}});
+    let corner = (0..8).map(f64::from).find_map(|k| {
+        let yaw = k * std::f64::consts::FRAC_PI_4;
+        h.call("ui.camera", json!({"target":[0, 0, 5],"yaw":yaw,"pitch":0.0,"distance":120}));
+        h.frames(3);
+        groups_mut(&mut h).selected.clear();
+        groups_mut(&mut h).grow = 4;
+        h.step(&click).unwrap();
+        // Level with the plate only the corner shows more than the two triangles of a side.
+        Some(face_groups(&h).selected.clone()).filter(|group| group.len() > 2)
+    });
+    let corner = corner.unwrap();
+    groups_mut(&mut h).selected.clear();
+    groups_mut(&mut h).grow = 2;
+    groups_mut(&mut h).angle = "40".into();
+    h.step(&click).unwrap();
+    let grown = face_groups(&h).selected.clone();
+    assert!(grown.is_superset(&corner), "{grown:?} of {corner:?}");
+    assert_eq!(grown.len(), corner.len() + 4, "the corner and a side of two triangles on either end");
+}
+
+/// OK right after Make Group waits until the group is made and takes it with it; a group no surface holds keeps the
+/// dialog open with the refusal, and nothing is converted.
+#[test]
+fn ok_waits_for_the_face_group_asked_for() {
+    for refused in [false, true] {
+        let mut h = plate_with_face_groups();
+        groups_mut(&mut h).grow = if refused { 1 } else { 4 };
+        h.step(&json!({"click":{"world":[-15,-8,10]}})).unwrap();
+        groups_mut(&mut h).makes = if refused { 1 } else { 6 };
+        let before = h.app.session.doc.to_json();
+        groups_mut(&mut h).make();
+        crate::dialogs::confirm(&mut h.app);
+        h.frames(1);
+        assert!(h.app.applying.is_none() && h.app.dialog.is_some(), "the group is still being fitted");
+        // Closed, the section still fits what was asked for.
+        groups_mut(&mut h).open = refused;
+        for _ in 0..3000 {
+            h.frames(1);
+            if h.app.dialog.as_ref().is_none_or(|d| d.mesh_groups.refused.is_some()) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        h.frames(3);
+        if refused {
+            assert!(face_groups(&h).refused.is_some());
+            assert_eq!(h.app.session.doc.to_json(), before);
+            continue;
+        }
+        assert!(h.app.dialog.is_none());
+        let saved = h.app.session.doc.features.iter().find_map(|f| match &f.kind {
+            solidcraft_engine::doc::FeatureKind::MeshConvert { groups, .. } => Some(groups.clone()),
+            _ => None,
+        });
+        let edits = saved.unwrap().unwrap().edits;
+        assert_eq!(edits.iter().map(|e| e.wanted).collect::<Vec<_>>(), [solidcraft_engine::doc::MeshGroupAs::Facets]);
+    }
+}
+
+/// A stroke belongs to the view it began in: another view beside it, drawn first and looking from elsewhere, does not
+/// take it when the button is let go.
+#[test]
+fn a_window_over_face_groups_is_the_views_it_began_in() {
+    let mut h = plate_with_face_groups();
+    assert_eq!(crate::documents::view_layout(&mut h.app, solidcraft_views::Preset::SideBySide), 2);
+    h.frames(4);
+    let card = h.app.viewport.cards[0].0;
+    let ground = h.app.docs.views.active().id;
+    // The other view sees the plate from below, and the focused one from above.
+    let up = std::f64::consts::FRAC_PI_2;
+    for (view, pitch) in [(card, -up), (ground, up)] {
+        assert!(crate::documents::focus_view(&mut h.app, view));
+        h.call("ui.camera", json!({"target":[0, 0, 5],"yaw":0.0,"pitch":pitch,"distance":120}));
+        h.frames(3);
+    }
+    assert_eq!(h.app.viewport.cards[0].0, card);
+    groups_mut(&mut h).grow = 4;
+    h.step(&json!({"click":{"world":[-15,-8,10]}})).unwrap();
+    let top = std::mem::take(&mut groups_mut(&mut h).selected);
+    assert!(top.len() > 2);
+    (groups_mut(&mut h).by, groups_mut(&mut h).through) = (2, false);
+    h.step(&json!({"drag":[{"world":[-24,-16,10]},{"world":[24,16,10]}],"steps":4})).unwrap();
+    assert!(face_groups(&h).selected.is_superset(&top), "{:?} of {top:?}", face_groups(&h).selected);
+}
+
+/// Groups made by hand are shown as another mesh's once the mesh they were made on has another shape, and OK refuses
+/// them; moved, it is the same mesh.
+#[test]
+fn face_groups_are_not_shown_on_a_mesh_of_another_shape() {
+    let mut h = plate_with_face_groups();
+    groups_mut(&mut h).grow = 4;
+    h.step(&json!({"click":{"world":[-15,-8,10]}})).unwrap();
+    groups_mut(&mut h).makes = 6;
+    h.step(&json!({"click":{"handle":"mesh_groups_apply"}})).unwrap();
+    until_fitted(&mut h);
+    let mesh = h.app.session.model.state().bodies[0].name.clone();
+    h.app.session.execute("solid.move", &json!({"bodies":[mesh],"translate":[5,0,0]})).unwrap();
+    h.frames(2);
+    until_fitted(&mut h);
+    assert!(!face_groups(&h).is_stale());
+    assert_eq!(face_groups(&h).states().matches('#').count(), 1);
+    h.app.session.execute("solid.scale", &json!({"bodies":[mesh],"factor":1.001})).unwrap();
+    h.frames(2);
+    until_fitted(&mut h);
+    assert!(face_groups(&h).is_stale());
+    assert_eq!(face_groups(&h).states(), "FFFFFFFF");
+    let (command, params) = apply_commands(&h.app, h.app.dialog.as_ref().unwrap()).unwrap().remove(0);
+    assert!(h.app.session.execute(&command, &params).unwrap_err().to_string().contains("the mesh changed"));
+}
+
 /// Editing a conversion shows the groups it was saved with, and OK keeps them.
 #[test]
 fn editing_a_conversion_brings_its_face_groups_back() {
