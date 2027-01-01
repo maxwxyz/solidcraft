@@ -100,13 +100,19 @@ pub(crate) fn with_unit(doc: &Document, text: &str) -> String {
 /// `text`, typed in a design whose length unit was `typed_in`, as it reads in this one: a length
 /// with no unit keeps its size (a remembered `3` typed in millimetres is not 3 in).
 pub(crate) fn carried(doc: &Document, typed_in: &str, text: &mut String) {
+    if let Some(mm) = typed_in_another_unit(doc, typed_in, text) {
+        *text = model(doc, mm);
+    }
+}
+
+/// How long `text` is in mm where it was typed in a design whose length unit was `typed_in`, which isn't
+/// this design's: for a number or a sum of numbers alone. Nothing else changes with the unit.
+pub(crate) fn typed_in_another_unit(doc: &Document, typed_in: &str, text: &str) -> Option<f64> {
     if typed_in == unit(doc) || !takes_design_unit(doc, text) {
-        return;
+        return None;
     }
     let scale = unit_info(typed_in).map(|(_, scale)| scale).unwrap_or(1.0);
-    if let Ok(value) = doc.eval(text, Kind::Unitless) {
-        *text = model(doc, value * scale);
-    }
+    doc.eval(text, Kind::Unitless).ok().map(|value| value * scale)
 }
 
 /// For a field whose command takes only a number, which keeps no expression to name: a typed

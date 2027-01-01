@@ -196,7 +196,7 @@ pub(super) fn copy(scratch: &mut Session, maps: &CopyMaps<'_>) -> Result<Vec<Str
     if !source.annotations.planes.iter().any(|p| copied(p.component))
         && !source.annotations.standards.keys().any(|c| copied(*c))
         && !source.notes.iter().any(|n| copied(n.component))
-        && !source.face_roles.iter().any(|r| copied(r.component))
+        && !source.face_roles.iter().any(|r| copied(source.face_role_component(r)))
     {
         return Ok(left);
     }
@@ -326,7 +326,7 @@ fn copy_roles(
     let mut left = Vec::new();
     let mut past = 0;
     for role in &maps.source.face_roles {
-        let Some(component) = maps.new_component(role.component) else { continue };
+        let Some(component) = maps.new_component(maps.source.face_role_component(role)) else { continue };
         let copied_face = |f: &RoleFace| {
             let (face, motion) = maps.face(&scratch.doc, places, &f.face)?;
             Some(RoleFace { face, at: solidcraft_doc::apply_point(&motion, f.at) })

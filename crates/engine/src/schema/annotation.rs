@@ -6,6 +6,7 @@
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use solidcraft_doc::Vec3;
 use solidcraft_doc::annotations::FlatnessFilter;
 use solidcraft_geom::gdt::Standard;
 
@@ -102,6 +103,40 @@ pub struct PlaneListResult {
     pub planes: Vec<PlaneResult>,
 }
 
+/// A face to put an annotation on: a [`FaceParam`], which beside its body and index can have the point
+/// its leader ends at. Two parts that touch have a face each at one point, which then names neither.
+#[derive(Debug)]
+pub struct LedFaceParam {
+    pub face: FaceParam,
+    pub leader: Option<Vec3>,
+}
+
+impl<'de> Deserialize<'de> for LedFaceParam {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        use serde::de::Error;
+        let mut v = Value::deserialize(d)?;
+        let indexed = v.get("body").is_some() && v.get("index").is_some();
+        let point = v.as_object_mut().filter(|_| indexed).and_then(|o| o.remove("point"));
+        let leader = match point {
+            Some(p) => Some(crate::params::vec3(&p).ok_or_else(|| D::Error::custom("a face's `point` is [x, y, z]"))?),
+            None => None,
+        };
+        Ok(LedFaceParam { face: serde_json::from_value(v).map_err(D::Error::custom)?, leader })
+    }
+}
+
+impl JsonSchema for LedFaceParam {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        "AnnotationFace".into()
+    }
+    fn json_schema(_: &mut SchemaGenerator) -> Schema {
+        json_schema!({
+            "description": "A face: a point on it [x, y, z] in the design's frame, or {point} or {body, index, point?} (its index among the body's faces as the model lists them, and where the leader ends: the point of the face nearest `point`, which a curved face needs), with path?: the ids of the occurrences its body is placed through, from the top.",
+            "anyOf": [{"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3}, {"type": "object"}]
+        })
+    }
+}
+
 /// What a frame controls, or what a datum feature is, on the model: `{face}` a face (the leader
 /// ends where it is picked), `{edge, along?}` an edge (the leader ends `along` it, 0 to 1 from its
 /// start; default its middle), or `{dimension}` a size dimension on the same plane (its constraint
@@ -109,7 +144,7 @@ pub struct PlaneListResult {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum ModelControlsParam {
-    Face(FaceParam),
+    Face(LedFaceParam),
     Edge {
         edge: EdgeParam,
         #[serde(default)]

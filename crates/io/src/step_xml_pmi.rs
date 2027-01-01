@@ -450,6 +450,21 @@ mod tests {
         assert_eq!(compare(&read(PLATE), &part), Comparison::Conflict(vec![Difference::DiameterDatum { part21: "D".into() }]));
     }
 
+    /// The XML read here has one datum in a compartment: a common datum in the STEP file is another
+    /// requirement, and so is a modifier on any of its datums.
+    #[cfg(feature = "solidcore")]
+    #[test]
+    fn a_common_datum_is_not_its_first_datum_alone() {
+        let bore = read(PLATE);
+        let plate = plate_with_pmi();
+        let mut part = plate.linked();
+        part.pmi.tolerances[0].datums[0].common = vec![("D".into(), None)];
+        let datums = Difference::Datums { xml: ["A", "B", "C"].map(String::from).to_vec(), part21: ["A-D", "B", "C"].map(String::from).to_vec() };
+        assert_eq!(compare(&bore, &part), Comparison::Conflict(vec![datums.clone()]));
+        part.pmi.tolerances[0].datums[0].common = vec![("D".into(), Some(solidcraft_kernel::PmiMaterial::Maximum))];
+        assert_eq!(compare(&bore, &part), Comparison::Conflict(vec![Difference::Modifiers, datums]));
+    }
+
     #[cfg(feature = "solidcore")]
     #[test]
     fn basic_locations_match_by_datum_feature_and_axis_in_either_order() {

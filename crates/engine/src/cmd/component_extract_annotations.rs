@@ -8,7 +8,7 @@ use std::collections::{BTreeSet, HashMap};
 use cad_values::Vec3;
 use serde_json::{Value, json};
 use solidcraft_doc::annotations::{ModelControls, PlaneSource};
-use solidcraft_doc::face_roles::RoleFace;
+use solidcraft_doc::face_roles::{self, RoleFace};
 use solidcraft_doc::model_ref::Status;
 use solidcraft_doc::{Document, Mat, NamedSelection, PlaneRef, WorldNames, apply_point, map_plane, mat_inverse};
 use solidcraft_geom::gdt::DatumReference;
@@ -137,7 +137,7 @@ impl Along<'_> {
         part.annotations = annotations;
         let mut roles = std::mem::take(&mut part.face_roles);
         roles.retain_mut(|role| {
-            let Some(component) = self.to(role.component) else { return false };
+            let Some(component) = self.to(self.s.doc.face_role_component(role)) else { return false };
             role.component = component;
             let taken = |f: &mut RoleFace| {
                 let inward = self.take(part, &f.face.body, f.face.origin_feature, &mut f.face.path);
@@ -151,6 +151,14 @@ impl Along<'_> {
             role.mates_with = role.mates_with.take().and_then(|mut mate| taken(&mut mate).then_some(mate));
             kept
         });
+        // Two placements of a component show one face: in its own design it has one function.
+        for double in face_roles::take_doubles(&mut roles) {
+            left.push(format!(
+                "the function {} of a face stays in this design: in {} that face has another function already",
+                double.role.word(),
+                self.stem
+            ));
+        }
         part.face_roles = roles;
         part.notes.retain_mut(|note| {
             let Some(component) = self.to(note.component) else { return false };

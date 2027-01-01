@@ -321,6 +321,8 @@ pub(in crate::cmd) fn follow_faces(s: &mut Session, anew: &dyn BuiltAnew) {
         for RoleFace { face, at } in role.faces.iter_mut().chain(role.mates_with.as_mut()) {
             follow(&s.doc, anew, (&mut face.body, &mut face.origin_feature, &mut face.name), &mut face.path, Some(*at));
         }
+        // Its faces can be in a component of their own now. The face it works with has no say.
+        role.component = s.doc.face_role_component(role);
     }
     if selections != s.doc.named_selections || annotations != s.doc.annotations || roles != s.doc.face_roles {
         let d = s.doc_mut();

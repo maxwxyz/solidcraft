@@ -116,6 +116,8 @@ calls for. It never guesses the function from the shape, and it never makes up a
    `mates_with` names the face of the other part it works with. Where two parts touch, a
    point is on both, so give such a face as `{"body", "index"}`. New `faces` for a saved
    function move it there and keep its fit, load and budget.
+   A function belongs to the component its faces are in and goes with the body when it moves to another
+   one. A face on a further placement of a part is given with the `path` to it.
 2. `annotation.suggest` replies with a datum order and a list of suggestions. It changes
    nothing. Give functions you have not saved yet in `draft`.
 3. `annotation.suggest.accept` makes the suggestions you name in `accept`, as one undo step.
@@ -145,6 +147,9 @@ with `remedies`. A position that needs datum C is held back when you leave C out
 take C again (`restore`), name another datum of the model that holds as much (`bind`) or leave
 the position out (`omit`). Its datums are never shortened for you. The same goes for datum
 letters that another feature got in the meantime, and for a size that was added by hand.
+A frame you accept gives back the `datums_from` of its suggestion: the functions its datums came from
+when you chose it. When they are others by then, because a function was cleared or the order is another
+one, `accept` asks first (`datums`).
 With an issue that blocks, `accept` changes nothing and replies `applied: false`.
 
 A design saves the functions, the choices made for them and which annotations came from

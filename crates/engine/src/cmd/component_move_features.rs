@@ -367,6 +367,13 @@ pub(super) fn move_features(s: &mut Session, p: &Value) -> Result<Value> {
             (item.component, item.path) = (dest, path);
         }
     }
+    // What a face is for goes with the face, and so does the placement it was picked in.
+    doc.follow_face_roles(|face| {
+        let from = s.doc.body_component(&face.body, face.origin_feature);
+        let goes = !face.path.is_empty() && moved.iter().any(|f| f.id == face.origin_feature && f.component == from);
+        let path = carried_path(&s.doc, &face.path, from, dest).filter(|_| goes)?;
+        Some(s.doc.short_path(dest, path))
+    });
     let sketches: Vec<_> = doc.features.iter().filter(|f| matches!(f.kind, FeatureKind::Sketch { .. })).map(|f| f.id).collect();
     for sketch in sketches {
         solidcraft_doc::project::capture_missing_sketch_references(doc, sketch, None)?;

@@ -220,11 +220,11 @@ fn facts(s: &Session, request: &SuggestParams, cmd: &str) -> Result<Vec<Fact>> {
         return Err(bad(cmd, format!("no component {component}")));
     }
     let mut out: Vec<Fact> = Vec::new();
-    if let Some(id) = request.clear.iter().find(|id| !s.doc.face_roles.iter().any(|r| r.id == **id && r.component == component)) {
+    if let Some(id) = request.clear.iter().find(|id| !s.doc.face_roles.iter().any(|r| r.id == **id && s.doc.face_role_component(r) == component)) {
         return Err(bad(cmd, format!("component {component} has no function {id}")));
     }
     let cleared = |r: &FaceRole| request.clear.contains(&r.id);
-    let mut wanted: Vec<&FaceRole> = s.doc.face_roles.iter().filter(|r| r.component == component && !cleared(r)).collect();
+    let mut wanted: Vec<&FaceRole> = s.doc.face_roles.iter().filter(|r| s.doc.face_role_component(r) == component && !cleared(r)).collect();
     if let Some(ids) = &request.roles {
         if let Some(id) = ids.iter().find(|id| !wanted.iter().any(|r| r.id == **id)) {
             return Err(bad(cmd, format!("component {component} has no function {id}")));
@@ -629,6 +629,7 @@ impl Builder<'_> {
             letters: None,
             needs: Vec::new(),
             datums: Vec::new(),
+            datums_from: Vec::new(),
             on_model: None,
             plane: None,
             at: None,
@@ -654,7 +655,7 @@ impl Builder<'_> {
         let Some(fact) = self.facts.get(i) else { return };
         let mut shown = self.blank(fact, SuggestionKind::Datum, "datum", reason);
         shown.letters = self.letters.get(&i).cloned();
-        shown.plane = self.plane(fact);
+        shown.plane = self.size_plane(fact).or_else(|| self.plane(fact));
         if let Some(there) = self.model.iter().find(|m| matches!(m.item, Item::Datum { .. }) && m.is_on(self.s, fact)) {
             shown.state = SuggestionState::Present;
             shown.on_model = Some(there.made());
@@ -726,6 +727,11 @@ impl Builder<'_> {
         self.model.iter().find(|m| m.is_round_size() && m.is_on(self.s, fact))
     }
 
+    /// The plane the model has the diameter of `fact` on: what goes on that diameter goes there too.
+    fn size_plane(&self, fact: &Fact) -> Option<SuggestionPlane> {
+        self.size_of(fact)?.made().plane.map(SuggestionPlane::Plane)
+    }
+
     fn frame(&mut self, i: usize, characteristic: Characteristic, on_size: bool, datums: Vec<Vec<usize>>, reason: String) {
         let Some(fact) = self.facts.get(i) else { return };
         let name = word(characteristic);
@@ -734,9 +740,10 @@ impl Builder<'_> {
         shown.state = SuggestionState::NeedsValue;
         shown.open.push("value".into());
         shown.diameter = on_size;
-        shown.plane = self.plane(fact);
+        shown.plane = on_size.then(|| self.size_plane(fact)).flatten().or_else(|| self.plane(fact));
         shown.needs = datums.iter().flatten().filter_map(|j| self.facts.get(*j)).map(|f| f.id("datum")).collect();
         shown.datums = datums.iter().map(|d| d.iter().filter_map(|j| self.letters.get(j).cloned()).collect()).collect();
+        shown.datums_from = datums.iter().map(|d| d.iter().filter_map(|j| self.facts.get(*j)).map(|f| f.key.clone()).collect()).collect();
         if on_size {
             shown.needs.insert(0, fact.id("size"));
         }
@@ -943,6 +950,7 @@ fn work(s: &Session, request: &SuggestParams, cmd: &str) -> Result<Worked> {
             source: Default::default(),
             letters: plan.shown.letters.clone(),
             datums: None,
+            datums_from: None,
             at: None,
         };
         let ready = matches!(plan.shown.state, SuggestionState::Ready | SuggestionState::NeedsValue);
@@ -1003,8 +1011,11 @@ fn place(s: &Session, component: u64, facts: &[Fact], plans: &mut [Plan]) {
     }
 }
 
-fn face_pick(f: &RoleFace) -> Value {
-    json!({"point": <[f64; 3]>::from(f.at), "path": f.face.path})
+/// The first face of `fact` as the annotation commands take it: by its body and index, as two parts that
+/// touch have a face each at one point, with the point where a leader ends.
+fn face_pick(fact: &Fact) -> Option<Value> {
+    let (saved, found) = (fact.face()?, fact.found.as_ref().ok()?.faces.first()?);
+    Some(json!({"body": found.body, "index": found.index, "point": <[f64; 3]>::from(saved.at), "path": saved.face.path}))
 }
 
 impl Worked {
@@ -1056,7 +1067,6 @@ impl Worked {
         size: Option<&str>,
     ) -> Option<Value> {
         let fact = self.facts.get(plan.fact)?;
-        let face = fact.face()?;
         let edge = |f: &Fact, at: Option<Vec3>| Some(json!({"edge": <[f64; 3]>::from(at?), "body": f.face()?.face.body}));
         // `sketch.dimension` reads a tolerance in the design's unit.
         let deviation = chosen.value_mm.map(|mm| mm * unit_scale(&self.units).0).map(|v| json!({"plus": v, "minus": v}));
@@ -1064,7 +1074,7 @@ impl Worked {
             Make::Datum => {
                 let controls = match size {
                     Some(size) => json!({"dimension": size}),
-                    None => json!({"face": face_pick(face)}),
+                    None => json!({"face": face_pick(fact)?}),
                 };
                 json!({"plane": plane, "controls": controls, "at": at, "letters": chosen.letters})
             }
@@ -1085,7 +1095,7 @@ impl Worked {
                 params
             }
             Make::Frame { characteristic, on_size } => {
-                let controls = if *on_size { json!({"dimension": size.unwrap_or("size")}) } else { json!({"face": face_pick(face)}) };
+                let controls = if *on_size { json!({"dimension": size.unwrap_or("size")}) } else { json!({"face": face_pick(fact)?}) };
                 let datums = match &chosen.datums {
                     Some(given) => Value::Array(given.iter().map(DatumRefParam::params).collect()),
                     None => self.datum_params(plan, letters)?,
@@ -1113,7 +1123,7 @@ struct Judge<'a> {
 }
 
 fn omit(id: &str) -> Remedy {
-    Remedy { act: RemedyAct::Omit, suggestion: id.into(), letters: None, datums: None, text: "leave it out".into() }
+    Remedy { act: RemedyAct::Omit, suggestion: id.into(), letters: None, datums: None, datums_from: None, text: "leave it out".into() }
 }
 
 impl Judge<'_> {
@@ -1184,7 +1194,9 @@ impl Judge<'_> {
         if chosen.at.is_some_and(|at| at.iter().any(|c| !c.is_finite())) {
             self.issue(id, IssueCode::BadValue, "its place must be two finite numbers".into(), Vec::new());
         }
-        let value = |text: &str| vec![Remedy { act: RemedyAct::Value, suggestion: id.into(), letters: None, datums: None, text: text.into() }];
+        let value = |text: &str| {
+            vec![Remedy { act: RemedyAct::Value, suggestion: id.into(), letters: None, datums: None, datums_from: None, text: text.into() }]
+        };
         if chosen.value_mm.is_some_and(|v| !(v.is_finite() && v > 0.0)) {
             self.issue(id, IssueCode::BadValue, "its value must be a length above 0".into(), value("give a length above 0"));
         }
@@ -1208,6 +1220,7 @@ impl Judge<'_> {
                     Some(given) => {
                         self.given_datums(id, given.iter().flat_map(|d| d.reference().letters().map(str::to_owned).collect::<Vec<_>>()).collect())
                     }
+                    None if plan.shown.datums_from != chosen.datums_from.clone().unwrap_or_default() => self.other_datums(plan, chosen),
                     None => self.datums(plan),
                 }
             }
@@ -1225,6 +1238,7 @@ impl Judge<'_> {
                 text: format!("letter it {letters}"),
                 letters: Some(letters),
                 datums: None,
+                datums_from: None,
             })
         };
         let Some(letters) = chosen.letters.as_deref() else {
@@ -1266,10 +1280,35 @@ impl Judge<'_> {
         if there || self.picked(&size).is_some() {
             return;
         }
-        let restore =
-            Remedy { act: RemedyAct::Restore, suggestion: size.clone(), letters: None, datums: None, text: "accept the diameter too".into() };
+        let restore = Remedy {
+            act: RemedyAct::Restore,
+            suggestion: size.clone(),
+            letters: None,
+            datums: None,
+            datums_from: None,
+            text: "accept the diameter too".into(),
+        };
         let reason = "it is on the diameter, which isn't accepted and isn't on the model".to_owned();
         self.issue(&plan.shown.id, IssueCode::NeedsSize, reason, vec![restore]);
+    }
+
+    /// The functions a frame's datums come from aren't the ones that were chosen: a function was cleared
+    /// or added, or the order is another one. The frame would name other datums than the person saw.
+    fn other_datums(&mut self, plan: &Plan, chosen: &AcceptParam) {
+        let now = compartments(&plan.shown.datums);
+        let reason = match chosen.datums_from {
+            Some(_) => format!("its datums are others than when it was chosen: it names {now} now"),
+            None => "say which functions its datums come from, as they were shown in `datums_from`".into(),
+        };
+        let take = Remedy {
+            act: RemedyAct::Datums,
+            suggestion: plan.shown.id.clone(),
+            letters: Some(now.clone()),
+            datums: None,
+            datums_from: Some(plan.shown.datums_from.clone()),
+            text: format!("take it with {now}"),
+        };
+        self.issue(&plan.shown.id, IssueCode::DatumsChanged, reason, vec![take]);
     }
 
     /// The datums a frame would name by itself: each has to be on the model or accepted with it.
@@ -1286,8 +1325,14 @@ impl Judge<'_> {
             }
             let letters = self.worked.letters.get(i).cloned();
             let shown = letters.clone().unwrap_or_default();
-            let restore =
-                Remedy { act: RemedyAct::Restore, suggestion: id.clone(), letters, datums: None, text: format!("accept datum {shown} too") };
+            let restore = Remedy {
+                act: RemedyAct::Restore,
+                suggestion: id.clone(),
+                letters,
+                datums: None,
+                datums_from: None,
+                text: format!("accept datum {shown} too"),
+            };
             let mut remedies = vec![restore];
             remedies.extend(self.bind(plan, *i));
             let reason =
@@ -1328,6 +1373,7 @@ impl Judge<'_> {
                 suggestion: plan.shown.id.clone(),
                 letters: Some(letters.clone()),
                 datums: Some(datums),
+                datums_from: None,
                 text: format!("name datum {letters} of the model in its place"),
             });
         }

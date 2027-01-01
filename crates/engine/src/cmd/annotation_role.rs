@@ -8,6 +8,7 @@ use solidcraft_doc::Document;
 use solidcraft_doc::annotations::is_size_dimension;
 use solidcraft_doc::drawing::dimension::{ContactFace, ContactSurface, EdgePick};
 use solidcraft_doc::face_roles::{self, FaceRole, FitChoice, MAX_FACES, MadeOn, Role, RoleFace};
+use solidcraft_doc::model_ref::ModelFace;
 
 use super::CommandSpec;
 use super::annotation::json;
@@ -114,6 +115,8 @@ const LEVEL: f64 = 1e-6;
 fn read_face(s: &Session, placed: &Document, pick: &FaceParam, cmd: &str) -> Result<RoleFace> {
     let refused = |e: solidcraft_doc::DocError| bad(cmd, e.to_string());
     let face = placed.face_reference(&s.model, &pick.pick, &pick.path).map_err(refused)?;
+    let owner = s.doc.body_component(&face.body, face.origin_feature);
+    let face = ModelFace { path: s.doc.short_path(owner, face.path), ..face };
     let at = match &pick.pick {
         EdgePick::Point(at) => *at,
         EdgePick::Index { body, index } => placed.face_with_point(&s.model, body, *index, &pick.path).map_err(refused)?.1,
@@ -129,10 +132,12 @@ fn read_face(s: &Session, placed: &Document, pick: &FaceParam, cmd: &str) -> Res
 pub(super) fn with(s: &Session, base: Option<&FaceRole>, id: u64, set: &RoleSet, cmd: &str) -> Result<(FaceRole, Contact)> {
     let mut role = match base {
         Some(base) => {
-            if set.component.is_some_and(|c| c != base.component) {
+            // Its own faces say where it is: a body can have moved to another component since.
+            let component = s.doc.face_role_component(base);
+            if set.component.is_some_and(|c| c != component) {
                 return Err(bad(cmd, "a function stays in its component: make a new one in the other"));
             }
-            base.clone()
+            FaceRole { component, ..base.clone() }
         }
         None => {
             let function = set.function.ok_or_else(|| bad(cmd, "say what the faces are for: `function`"))?;
@@ -209,7 +214,7 @@ fn result(s: &Session, role: &FaceRole) -> RoleResult {
     let found = found.ok();
     RoleResult {
         role: role.id,
-        component: role.component,
+        component: s.doc.face_role_component(role),
         function: role.role.into(),
         faces: role.faces.iter().map(face_result).collect(),
         status: status.into(),
@@ -278,6 +283,6 @@ fn clear(s: &mut Session, p: &Value) -> Result<Value> {
 
 fn list(s: &mut Session, p: &Value) -> Result<Value> {
     let request: RoleListParams = crate::schema::read(LIST, p)?;
-    let wanted = s.doc.face_roles.iter().filter(|r| request.component.is_none_or(|c| c == r.component));
+    let wanted = s.doc.face_roles.iter().filter(|r| request.component.is_none_or(|c| c == s.doc.face_role_component(r)));
     json(RoleListResult { roles: wanted.map(|r| result(s, r)).collect() })
 }

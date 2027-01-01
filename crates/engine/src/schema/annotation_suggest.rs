@@ -312,6 +312,10 @@ pub struct AcceptParam {
     /// Name these datums instead of the suggested ones.
     #[serde(default)]
     pub datums: Option<Vec<DatumRefParam>>,
+    /// For a frame that names the suggested datums: its `datums_from`, as it was shown. Where its
+    /// datums come from other functions by now, nothing is made and the issue says what it names.
+    #[serde(default)]
+    pub datums_from: Option<Vec<Vec<String>>>,
     /// Its place on its plane, in mm.
     #[serde(default)]
     pub at: Option<[f64; 2]>,
@@ -460,6 +464,10 @@ pub struct Suggestion {
     pub needs: Vec<String>,
     /// The datums it names: compartments, each the letters of its datums.
     pub datums: Vec<Vec<String>>,
+    /// The functions those datums come from, in the same order, as `order` takes them: `accept` gives
+    /// it back.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub datums_from: Vec<Vec<String>>,
     /// The annotation the model has: with `present` the same, with `conflict` another.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub on_model: Option<MadeResult>,
@@ -529,6 +537,9 @@ pub struct Remedy {
     /// The datums the suggestion would name then, as `accept` takes them.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub datums: Option<serde_json::Value>,
+    /// The functions its datums come from now, as `accept` takes them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub datums_from: Option<Vec<Vec<String>>>,
     pub text: String,
 }
 
@@ -545,6 +556,8 @@ pub enum RemedyAct {
     Letters,
     /// Give a value.
     Value,
+    /// Take the datums it names now.
+    Datums,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema)]
@@ -562,6 +575,8 @@ pub enum IssueCode {
     LetterTaken,
     /// It names a datum that isn't accepted and isn't on the model.
     NeedsDatum,
+    /// Its datums come from other functions than when it was chosen, or `datums_from` is missing.
+    DatumsChanged,
     /// It controls a size that isn't accepted and isn't on the model.
     NeedsSize,
     /// The model has the same annotation already.

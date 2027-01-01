@@ -148,6 +148,11 @@ fn transfer(s: &mut Session, named: &Named, to: u64, frames: &UniqueFrames, meas
         item.component = to;
         item.path = destination.0.clone();
     });
+    // So is what a face of it is for.
+    let doc = s.doc_mut();
+    let arrives = doc.short_path(to, destination.0.clone());
+    let left = doc.short_path(from, source.0.clone());
+    doc.follow_face_roles(|face| (face.body == name && face.path == left).then(|| arrives.clone()));
     Ok(id)
 }
 

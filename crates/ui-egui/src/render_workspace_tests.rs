@@ -3874,6 +3874,34 @@ fn creating_parameter_group_preserves_cpu_reflection_bindings() {
     assert!(!setups::same_model_source(&h.app, &Arc::downgrade(&before_extra)));
 }
 
+/// So does saying what a face is for: it takes an id, and is no part of a picture.
+#[test]
+fn a_function_of_a_face_preserves_cpu_reflection_bindings() {
+    use solidcraft_engine::render::job::ReflectionMode;
+
+    let mut h = Harness::new();
+    h.app.run("solid.box", json!({"length":10,"width":10,"height":3,"body_name":"Target"})).unwrap();
+    enter(&mut h.app, true).unwrap();
+    select_image_method(&mut h.app, ImageMethod::CpuRaytrace);
+    setups::save(&mut h.app).unwrap();
+    cpu::set_reflection(&mut h.app, "Target", Some(ReflectionMode::Mirror)).unwrap();
+    let baseline = image_request(&h.app).unwrap();
+    let source = h.app.session.doc.clone();
+    let same = |h: &Harness| setups::same_model_source(&h.app, &Arc::downgrade(&source));
+    let set = json!({"set": {"faces": [[5, 5, 0]], "function": "support"}});
+    let role = h.app.run("annotation.role.set", set).unwrap()["role"].clone();
+    assert!(h.app.session.doc.next_id > source.next_id && same(&h), "set");
+    setups::sync_revision(&mut h.app);
+    let after = image_request(&h.app).expect("the function of a face must not make a CPU reflection binding stale");
+    assert_eq!(after["raytrace"]["reflections"], baseline["raytrace"]["reflections"]);
+    h.app.run("annotation.role.clear", json!({"role": role})).unwrap();
+    assert!(same(&h), "cleared again");
+    let mut bumped = (*h.app.session.doc).clone();
+    bumped.next_id += 1;
+    h.app.session.doc = Arc::new(bumped);
+    assert!(!same(&h), "an unrelated id");
+}
+
 /// Keeping a measurement takes an id and changes nothing a picture shows: what was set for the
 /// bodies stays set, also once the measurement is deleted, undone or kept again.
 #[test]
