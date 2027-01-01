@@ -22,7 +22,7 @@ index 7a4ab28a42d..040007b8ce7 100644
          Ok(result)
      }
 diff --git a/crates/engine/src/cmd/render/library_tests.rs b/crates/engine/src/cmd/render/library_tests.rs
-index 69eb98cdf52..91b4cab1927 100644
+index 69eb98cdf52..df01cf1a8f0 100644
 --- a/crates/engine/src/cmd/render/library_tests.rs
 +++ b/crates/engine/src/cmd/render/library_tests.rs
 @@ -452,6 +452,48 @@ fn a_pattern_is_placed_by_a_hole_and_a_diagonal_and_follows_its_part() {
@@ -40,7 +40,7 @@ index 69eb98cdf52..91b4cab1927 100644
 +        p.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
 +        p
 +    };
-+    s.execute("render.surface.place", &ask(&target, json!({"direction":[1,1,0],"repeat_mm":[1e6,1e6]}))).unwrap();
++    s.execute("render.surface.place", &ask(&target, json!({"direction":{"vector":[1,1,0]},"repeat_mm":[1e6,1e6]}))).unwrap();
 +    // A frame saved with exactly that length, which laying it anew makes longer.
 +    let (u, v) = ([141_421.356_237_309_5, 989_949.493_661_166_5, 0.0], [-989_949.493_661_166_5, 141_421.356_237_309_5, 0.0]);
 +    let mut design: Value = serde_json::from_str(&s.doc.to_json()).unwrap();
@@ -442,7 +442,7 @@ index be7144757f5..72c95376cc2 100644
      }
  }
 diff --git a/crates/ui-egui/src/render_workspace_live.rs b/crates/ui-egui/src/render_workspace_live.rs
-index 0cdfebb6e58..921f34c4b74 100644
+index 0cdfebb6e58..a3a0dc0e53b 100644
 --- a/crates/ui-egui/src/render_workspace_live.rs
 +++ b/crates/ui-egui/src/render_workspace_live.rs
 @@ -33,6 +33,18 @@ struct Identity {
@@ -696,7 +696,7 @@ index 0cdfebb6e58..921f34c4b74 100644
 +pub(super) fn show_picture(app: &mut SolveApp, ctx: &Context) {
 +    let [width, height] = size(app, super::shot::render_rect(app, app.viewport.rect.unwrap()));
 +    let identity = identity_now(app, json!({"settings":{"camera":app.cam,"width":width,"height":height}}));
-+    let image = egui::ColorImage::filled([width as usize, height as usize], egui::Color32::GRAY);
++    let image = egui::ColorImage::filled([width as usize, height as usize], egui::Color32::TRANSPARENT);
 +    let state = &mut app.render_workspace.live;
 +    state.picture = Some(Picture {
 +        generation: state.generation,
@@ -731,10 +731,10 @@ index 26c12992564..4de00b1f4bd 100644
          "render.library.physical.prepare" => focus(app, object, Some("physical_profiles")),
          "render.library.studio.prepare" => focus(app, RenderSelection::Lighting, Some("rigs")),
 diff --git a/crates/ui-egui/src/render_workspace_tests.rs b/crates/ui-egui/src/render_workspace_tests.rs
-index fdcdeda411e..47b974da9ab 100644
+index fdcdeda411e..1db90a1a92c 100644
 --- a/crates/ui-egui/src/render_workspace_tests.rs
 +++ b/crates/ui-egui/src/render_workspace_tests.rs
-@@ -17606,3 +17606,176 @@ fn a_surface_placement_has_the_design_s_unit_and_says_when_there_is_nothing_to_p
+@@ -17606,3 +17606,183 @@ fn a_surface_placement_has_the_design_s_unit_and_says_when_there_is_nothing_to_p
      h.settle();
      assert!(crate::dialogs_surface_place::start(&h.app, None, &[]).is_err());
  }
@@ -804,6 +804,8 @@ index fdcdeda411e..47b974da9ab 100644
 +    h.step(&json!({"click": {"world": [20, 20, 4]}})).unwrap();
 +    h.settle();
 +    assert!(placing(&h).0.dist(Vec3::new(20.0, 20.0, 4.0)) < 1.0, "{:?}", placing(&h).0);
++    // The pick went on to the direction, which takes no face.
++    h.app.dialog.as_mut().unwrap().active = 0;
 +    h.step(&json!({"click": {"handle": "size:repeat_u"}})).unwrap();
 +    h.settle();
 +    let (origin, u, _) = placing(&h);
@@ -814,7 +816,7 @@ index fdcdeda411e..47b974da9ab 100644
 +#[test]
 +fn a_surface_is_shown_where_it_would_go_only_in_its_own_shot() {
 +    let mut h = cover_with_an_image();
-+    let setups = &mut Arc::make_mut(&mut h.app.session.doc).render.setups;
++    let setups = &mut Arc::make_mut(&mut Arc::make_mut(&mut h.app.session.doc).render).setups;
 +    let cover = setups["Cover"].clone();
 +    setups.insert("Other".into(), cover);
 +    place(&mut h);
@@ -831,12 +833,17 @@ index fdcdeda411e..47b974da9ab 100644
 +    assert!(crate::dialogs_surface_place::open(&h.app), "the window stays");
 +    assert!(live::surfaces_drawn(&h.app).is_none());
 +    assert!(crate::scenario::handles("surface_place:").is_empty());
-+    h.step(&json!({"click": {"world": [60, 20, 4]}})).unwrap();
-+    h.settle();
-+    assert_eq!(placing(&h).0, origin, "nothing is picked for it in another shot");
++    let pick = |h: &mut Harness| {
++        h.app.dialog.as_mut().unwrap().active = 0;
++        h.step(&json!({"click": {"world": [60, 20, 4]}})).unwrap();
++        h.settle();
++        placing(h).0
++    };
++    assert_eq!(pick(&mut h), origin, "nothing is picked for it in another shot");
 +    show(&mut h, "Cover");
 +    assert!(live::surfaces_drawn(&h.app).is_some());
 +    assert_eq!(crate::scenario::handles("surface_place:").len(), 2);
++    assert!(pick(&mut h).dist(Vec3::new(60.0, 20.0, 4.0)) < 1.0);
 +}
 +
 +#[test]
