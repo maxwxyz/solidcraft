@@ -248,6 +248,16 @@ pub(super) fn cards(host: &mut impl ToolBody, app: &SolveApp, form: &mut Rebuild
             form.choices.stock = (now == 1).then_some(TimelineStock::Box);
         }
     }
+    if plan.steps.iter().any(|s| s.repeats.len() > 1) {
+        let options = [tr!("rebuild_timeline.repeats_separate"), tr!("rebuild_timeline.repeats_pattern")];
+        let was = usize::from(form.choices.repeats == Some(TimelineRepeats::Pattern));
+        let mut now = was;
+        host.show([Field::segments("rebuild_repeats", tr!("rebuild_timeline.repeats"), &mut now, &options, &[])
+            .with_help(tr!("rebuild_timeline.repeats_help"))]);
+        if now != was {
+            form.choices.repeats = (now == 1).then_some(TimelineRepeats::Pattern);
+        }
+    }
     host.show([Field::hint("rebuild_inferred", tr!("rebuild_timeline.inferred"))]);
     let mut rows = std::mem::take(&mut form.rows);
     for step in &plan.steps {
@@ -260,16 +270,6 @@ pub(super) fn cards(host: &mut impl ToolBody, app: &SolveApp, form: &mut Rebuild
         card.settle(&Card::of(form, None, step), step, form);
     }
     form.rows = rows;
-    if plan.steps.iter().any(|s| s.repeats.len() > 1) {
-        let options = [tr!("rebuild_timeline.repeats_separate"), tr!("rebuild_timeline.repeats_pattern")];
-        let was = usize::from(form.choices.repeats == Some(TimelineRepeats::Pattern));
-        let mut now = was;
-        host.show([Field::segments("rebuild_repeats", tr!("rebuild_timeline.repeats"), &mut now, &options, &[])
-            .with_help(tr!("rebuild_timeline.repeats_help"))]);
-        if now != was {
-            form.choices.repeats = (now == 1).then_some(TimelineRepeats::Pattern);
-        }
-    }
     if form.choices != TimelineChoices::default() {
         let mut clicked = false;
         host.show([Field::action("rebuild_as_proposed", tr!("rebuild_timeline.as_proposed"), true, &mut clicked)
@@ -310,14 +310,18 @@ pub(super) fn outcome(host: &mut impl ToolBody, app: &SolveApp, edit: &TriedEdit
     if edit.broken.iter().any(|b| b == ENVELOPE) {
         host.show([Field::warning("rebuild_try_box", tr!("rebuild_timeline.try_box"))]);
     }
+    // One value where the edit leaves it.
+    let to = |before: String, after: String| {
+        if before == after { after } else { tr!("rebuild_timeline.try_change", before = &before, after = &after).into() }
+    };
     if let Some(e) = &edit.envelope {
         let size = |[a, b]: [[f64; 3]; 2]| [b[0] - a[0], b[1] - a[1], b[2] - a[2]].map(|v| length(app, v)).join(" × ");
-        let change = tr!("rebuild_timeline.try_change", before = &size(e.before), after = &size(e.after));
+        let change = to(size(e.before), size(e.after));
         host.show([Field::value("rebuild_try_size", tr!("rebuild_timeline.size"), &change)]);
     }
     if let Some(change) = edit.volume_mm3 {
         let [before, after] = change.map(|v| crate::prefs::show_mm(app, v, 3));
-        let change = tr!("rebuild_timeline.try_change", before = &before, after = &after);
+        let change = to(before, after);
         host.show([Field::value("rebuild_try_volume", tr!("rebuild_timeline.volume"), &change)]);
     }
 }

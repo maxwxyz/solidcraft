@@ -461,6 +461,24 @@ fn rebuild_as_timeline_has_a_card_for_each_step() {
     assert_eq!(h.app.docs.background().next().expect("the first design stays open").doc, source);
 }
 
+/// The view has the sizes of the stock: 40 and 24 mm on its outline, 10 mm between its ends. The
+/// 9 mm of the opening are not drawn there.
+#[test]
+fn rebuild_as_timeline_draws_the_sizes_of_the_stock_only() {
+    let mut h = Harness::new();
+    let body = pocketed(&mut h);
+    opened(&mut h, &body);
+    let proposal = form(&h).proposal().unwrap();
+    let planes = planes(proposal);
+    let drawn = |d: &ProposedDimension| span(d, &planes).map(|[a, b]| (d.id.clone(), (b - a).length()));
+    let drawn: Vec<(String, f64)> = proposal.dimensions.iter().filter_map(drawn).collect();
+    assert!(proposal.dimensions.iter().any(|d| d.id == "opening_1_height"));
+    assert_eq!(drawn.len(), 3, "{drawn:?}");
+    for (id, long) in [("width", 40.0), ("height", 24.0), ("depth", 10.0)] {
+        assert!(drawn.iter().any(|(n, l)| n == id && (l - long).abs() < 1e-9), "{drawn:?}");
+    }
+}
+
 /// Where the opening ends is chosen on its card, and As proposed takes it back.
 #[test]
 fn rebuild_as_timeline_takes_a_choice_about_a_step_and_back() {
@@ -568,6 +586,11 @@ fn rebuild_as_timeline_offers_a_pattern_for_holes_in_rows() {
     h.frames(3);
     opened(&mut h, &body);
     assert!(form(&h).ready(&h.app), "{:?}", titles(&h));
+    // The two are a list where the panel is too narrow for both.
+    if h.widget("As a pattern").is_none() {
+        h.step(&json!({"widget": "Each placed"})).unwrap();
+        h.frames(2);
+    }
     h.step(&json!({"widget": "As a pattern"})).unwrap();
     h.frames(1);
     read_through(&mut h);

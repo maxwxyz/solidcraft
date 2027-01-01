@@ -37,6 +37,8 @@ use crate::viewport::Proj;
 mod steps;
 
 const COMMAND: &str = "import.rebuild_timeline";
+/// The field of the body whose features are kept.
+pub(crate) const EARLIER: &str = "Earlier body";
 /// The ways the new sketch and feature can go: a design of their own, or this one.
 const HERE: usize = 1;
 
@@ -230,7 +232,7 @@ pub(crate) fn start(s: &Session) -> Dialog {
         body.items = vec![Sel::Body { name: name.clone() }];
     }
     let axis = SelInput::new("Axis", AXES | EDGES | FACES, true).tip("rebuild_timeline.axis_help");
-    let onto = SelInput::new("Earlier body", BODIES, true).tip("rebuild_timeline.onto_help");
+    let onto = SelInput::new(EARLIER, BODIES, true).tip("rebuild_timeline.onto_help");
     Dialog::new(Kind::RebuildTimeline(Box::default()), vec![body, axis, onto])
 }
 
@@ -694,7 +696,9 @@ fn outcome(host: &mut impl ToolBody, app: &SolveApp, rows: &[Row], id: &str, tri
     let count = edit.moved.iter().map(|m| m.faces.len()).sum::<usize>().to_string();
     let of_steps: Vec<String> = edit.moved.iter().filter_map(|m| m.step.as_deref()).map(steps::title).collect();
     let which = if of_steps.is_empty() { names(rows, edit.moved.iter().filter_map(|m| m.dimension.as_ref())) } else { of_steps.join(", ") };
-    host.show([Field::status("rebuild_try_moves", &tr!("rebuild_timeline.try_moves", count = &count, names = &which))]);
+    if !edit.moved.is_empty() {
+        host.show([Field::status("rebuild_try_moves", &tr!("rebuild_timeline.try_moves", count = &count, names = &which))]);
+    }
     let mut stays = true;
     for d in edit.dimensions.iter().filter(|d| d.id != id) {
         let (before, after) = (length(app, d.before), length(app, d.after));
@@ -896,6 +900,19 @@ pub(crate) fn overlay(app: &SolveApp, painter: &egui::Painter, proj: &Proj, d: &
     }
 }
 
+/// From where to where a dimension of the profile is drawn: on the first end, and the depth from
+/// one end to the other. What a step adds to the stock is shown by the step's own edges.
+fn span(d: &ProposedDimension, planes: &[Plane]) -> Option<[Vec3; 2]> {
+    let [first, last] = planes else { return None };
+    if d.step.as_deref().is_some_and(|s| s != steps::STOCK) {
+        return None;
+    }
+    match d.line {
+        Some(l) => Some(l.map(|p| first.to_world(Vec2::new(p[0], p[1])))),
+        None => (d.kind == DimensionKind::Depth).then_some([first.origin, last.origin]),
+    }
+}
+
 /// The dimensions that drive, with their values, on the profile at the first end.
 fn dimension_lines(
     app: &SolveApp,
@@ -906,13 +923,8 @@ fn dimension_lines(
     line: &impl Fn(Vec3, Vec3) -> Option<[egui::Pos2; 2]>,
     t: &Tokens,
 ) {
-    let [first, last] = planes else { return };
     for d in proposal.dimensions.iter().filter(|d| d.drives) {
-        let ends = match d.line {
-            Some(l) => l.map(|p| first.to_world(Vec2::new(p[0], p[1]))),
-            None => [first.origin, last.origin],
-        };
-        let Some(l) = line(ends[0], ends[1]) else { continue };
+        let Some(l) = span(d, planes).and_then(|[a, b]| line(a, b)) else { continue };
         let about = if form.trying.as_ref() == Some(&d.id) { t.preview_new } else { t.dimension };
         painter.line_segment(l, Stroke::new(1.25, about));
         for end in l {
