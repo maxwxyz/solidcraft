@@ -1,0 +1,1455 @@
+diff --git a/assets/locales/pending/45677-lighting-map.json b/assets/locales/pending/45677-lighting-map.json
+index 0f9dad06bee..6712ceedb80 100644
+--- a/assets/locales/pending/45677-lighting-map.json
++++ b/assets/locales/pending/45677-lighting-map.json
+@@ -6,7 +6,7 @@
+     "render.map_for_others": "Other programs",
+     "render.map_for_solidcraft": "SolidCraft",
+     "render.map_include": "Include",
+-    "render.map_light_disc": "{light} has no size: shown as a disc {angle} across that gives the same light",
++    "render.map_light_disc": "{light} is too small or too thin for the map: widened to {angle}, with the same light",
+     "render.map_light_left_out": "{light} is left out: {reason}",
+     "render.map_no_preview": "The lighting map could not be made",
+     "render.map_one_point": "The map holds the light at this one point, without the product, exposure or display curve. Further away, nearby lights would come from elsewhere. When you light a setup with it, remove the lights it came from.",
+@@ -39,7 +39,7 @@
+     "render.map_for_others": "Andere Programme",
+     "render.map_for_solidcraft": "SolidCraft",
+     "render.map_include": "Inhalt",
+-    "render.map_light_disc": "{light} hat keine Größe: als Scheibe mit {angle} Durchmesser dargestellt, die gleich viel Licht gibt",
++    "render.map_light_disc": "{light} ist für die Karte zu klein oder zu schmal: auf {angle} verbreitert, bei gleich viel Licht",
+     "render.map_light_left_out": "{light} fehlt: {reason}",
+     "render.map_no_preview": "Die Lichtkarte konnte nicht erstellt werden",
+     "render.map_one_point": "Die Karte enthält das Licht an diesem einen Punkt, ohne Produkt, Belichtung und Anzeigekurve. Weiter entfernt kämen nahe Lichter aus einer anderen Richtung. Wenn du eine Aufnahme mit der Karte beleuchtest, entferne die Lichter, aus denen sie entstanden ist.",
+@@ -72,7 +72,7 @@
+     "render.map_for_others": "برامج أخرى",
+     "render.map_for_solidcraft": "SolidCraft",
+     "render.map_include": "المحتوى",
+-    "render.map_light_disc": "الضوء {light} بلا حجم: يظهر كقرص عرضه {angle} يعطي الضوء نفسه",
++    "render.map_light_disc": "الضوء {light} أصغر أو أرفع من أن تظهره الخريطة: وُسّع إلى {angle} مع الضوء نفسه",
+     "render.map_light_left_out": "الضوء {light} مستبعد: {reason}",
+     "render.map_no_preview": "تعذر إنشاء خريطة الإضاءة",
+     "render.map_one_point": "تحتوي الخريطة على الضوء عند هذه النقطة وحدها، دون المنتج أو التعريض أو منحنى العرض. وعلى مسافة أبعد تأتي الأضواء القريبة من اتجاه آخر. عند إضاءة إعداد بهذه الخريطة، أزل الأضواء التي أُنشئت منها.",
+@@ -105,7 +105,7 @@
+     "render.map_for_others": "תוכנות אחרות",
+     "render.map_for_solidcraft": "SolidCraft",
+     "render.map_include": "תוכן",
+-    "render.map_light_disc": "לאור {light} אין גודל: הוא מוצג כדיסקה ברוחב {angle} שנותנת אותו אור",
++    "render.map_light_disc": "האור {light} קטן או צר מדי למפה: הוא מוצג ברוחב {angle} ונותן אותו אור",
+     "render.map_light_left_out": "האור {light} הושמט: {reason}",
+     "render.map_no_preview": "לא ניתן ליצור את מפת התאורה",
+     "render.map_one_point": "המפה מכילה את האור בנקודה הזאת בלבד, ללא המוצר, החשיפה או עקומת התצוגה. רחוק יותר, אורות קרובים יגיעו מכיוון אחר. כשמאירים איתה הגדרה, יש להסיר את האורות שמהם נוצרה.",
+@@ -138,7 +138,7 @@
+     "render.map_for_others": "他のプログラム",
+     "render.map_for_solidcraft": "SolidCraft",
+     "render.map_include": "内容",
+-    "render.map_light_disc": "{light} には大きさがないため、同じ光を与える幅 {angle} の円盤として表示します",
++    "render.map_light_disc": "{light} はマップには小さすぎるか細すぎるため、同じ光のまま幅 {angle} に広げて表示します",
+     "render.map_light_left_out": "{light} は含まれません: {reason}",
+     "render.map_no_preview": "照明マップを作成できませんでした",
+     "render.map_one_point": "マップはこの一点での光を持ち、製品、露出、表示カーブは含みません。離れた場所では、近くの光源は別の方向から来ます。このマップで設定を照らすときは、元の光源を削除してください。",
+@@ -171,7 +171,7 @@
+     "render.map_for_others": "Chương trình khác",
+     "render.map_for_solidcraft": "SolidCraft",
+     "render.map_include": "Nội dung",
+-    "render.map_light_disc": "{light} không có kích thước: hiển thị dưới dạng đĩa rộng {angle} cho cùng lượng sáng",
++    "render.map_light_disc": "{light} quá nhỏ hoặc quá mảnh đối với bản đồ: được mở rộng thành {angle} với cùng lượng sáng",
+     "render.map_light_left_out": "{light} bị bỏ qua: {reason}",
+     "render.map_no_preview": "Không thể tạo bản đồ chiếu sáng",
+     "render.map_one_point": "Bản đồ chứa ánh sáng tại đúng một điểm này, không có sản phẩm, phơi sáng hay đường cong hiển thị. Ở xa hơn, các đèn gần sẽ chiếu từ hướng khác. Khi chiếu sáng một thiết lập bằng bản đồ này, hãy xóa các đèn đã tạo ra nó.",
+@@ -204,7 +204,7 @@
+     "render.map_for_others": "其他程序",
+     "render.map_for_solidcraft": "SolidCraft",
+     "render.map_include": "内容",
+-    "render.map_light_disc": "{light} 没有尺寸：显示为宽 {angle}、光量相同的圆盘",
++    "render.map_light_disc": "{light} 对贴图来说太小或太细：显示为宽 {angle}，光量相同",
+     "render.map_light_left_out": "{light} 未包含：{reason}",
+     "render.map_no_preview": "无法创建照明贴图",
+     "render.map_one_point": "贴图只包含这一点处的光，不含产品、曝光或显示曲线。在更远处，近处的灯光会来自其他方向。用它照亮设置时，请移除生成它的灯光。",
+diff --git a/crates/engine/src/cmd/render/lighting_map.rs b/crates/engine/src/cmd/render/lighting_map.rs
+index 23781bba68b..967b0ee9c1b 100644
+--- a/crates/engine/src/cmd/render/lighting_map.rs
++++ b/crates/engine/src/cmd/render/lighting_map.rs
+@@ -35,7 +35,7 @@ pub struct LightingMap {
+ }
+ 
+ impl Lighting {
+-    /// Reads the design only; the origin defaults to the middle of the visible product.
++    /// Reads the design only; the origin defaults to the middle of what Render draws of it.
+     pub fn of(
+         s: &Session,
+         setup: &RenderSetup,
+@@ -54,7 +54,7 @@ impl Lighting {
+         }
+         let (origin_mm, origin_from) = match origin_mm {
+             Some(origin) => (origin, OriginFrom::Given),
+-            None => match crate::view::product_bounds(s)? {
++            None => match crate::product_scene::bounds_with(s, &crate::product_scene::shown_beads(s)?)? {
+                 bounds if bounds.is_empty() => (<[f64; 3]>::from(setup.camera.target), OriginFrom::CameraTarget),
+                 bounds => (<[f64; 3]>::from(bounds.center()), OriginFrom::ProductCenter),
+             },
+diff --git a/crates/engine/src/cmd/render/settings_tests.rs b/crates/engine/src/cmd/render/settings_tests.rs
+index 4a8a50a6367..0d3a8aeff8f 100644
+--- a/crates/engine/src/cmd/render/settings_tests.rs
++++ b/crates/engine/src/cmd/render/settings_tests.rs
+@@ -1300,27 +1300,21 @@ fn gpu_spot_cone_hostile_edits_refuse_atomically_without_widening_or_ignoring_in
+ }
+ 
+ /// A folder of a test's own, removed with what is in it.
+-struct Folder(std::path::PathBuf);
++struct Folder(tempfile::TempDir);
+ impl Folder {
+-    fn new(name: &str) -> Self {
+-        let path = std::env::temp_dir().join(format!("solidcraft-lighting-map-{}-{name}", std::process::id()));
+-        std::fs::create_dir_all(&path).unwrap();
+-        Self(path)
++    fn new() -> Self {
++        Self(tempfile::tempdir().unwrap())
+     }
+     fn file(&self, name: &str) -> String {
+-        self.0.join(name).to_string_lossy().into_owned()
++        self.0.path().join(name).to_string_lossy().into_owned()
+     }
+     fn names(&self) -> Vec<String> {
+-        let mut names: Vec<String> = std::fs::read_dir(&self.0).unwrap().map(|f| f.unwrap().file_name().to_string_lossy().into_owned()).collect();
++        let files = std::fs::read_dir(self.0.path()).unwrap();
++        let mut names: Vec<String> = files.map(|f| f.unwrap().file_name().to_string_lossy().into_owned()).collect();
+         names.sort();
+         names
+     }
+ }
+-impl Drop for Folder {
+-    fn drop(&mut self) {
+-        let _ = std::fs::remove_dir_all(&self.0);
+-    }
+-}
+ 
+ /// A plate of 20 x 20 x 2 mm with its top's middle at the origin, and the setup `Studio`: a red panel
+ /// of 400 x 400 mm one metre above it, a point light beside it and an even environment of 0.5.
+@@ -1339,7 +1333,7 @@ fn lit_card() -> Session {
+ 
+ #[test]
+ fn lighting_map_exports_the_shots_light_without_the_product() {
+-    let folder = Folder::new("shot");
++    let folder = Folder::new();
+     let mut s = lit_card();
+     let (doc, history) = (s.doc.clone(), (s.revision, s.undo.len(), s.redo.len()));
+     let path = folder.file("studio.HDR");
+@@ -1389,7 +1383,7 @@ fn lighting_map_exports_the_shots_light_without_the_product() {
+ 
+ #[test]
+ fn lighting_map_takes_a_saved_hdrs_turn_and_intensity_once() {
+-    let folder = Folder::new("hdr");
++    let folder = Folder::new();
+     let mut s = Session::default();
+     // The +X quarter of the source is 8, the rest 1, all above and below the horizon.
+     let mut hdr = b"#?RADIANCE\nFORMAT=32-bit_rle_rgbe\nPRIMARIES=0.64 0.33 0.30 0.60 0.15 0.06 0.3127 0.3290\n\n-Y 2 +X 4\n".to_vec();
+@@ -1418,9 +1412,67 @@ fn lighting_map_takes_a_saved_hdrs_turn_and_intensity_once() {
+     }
+ }
+ 
++/// Render draws neither sketches nor point clouds, so they don't move the point a map is taken at.
++#[test]
++fn lighting_map_is_taken_at_the_middle_of_what_render_draws() {
++    let folder = Folder::new();
++    let mut s = lit_card();
++    let path = folder.file("map.hdr");
++    let taken = |s: &mut Session| {
++        let r = s.execute("render.environment.export", &json!({"setup":"Studio","path":path,"width":64,"overwrite":true})).unwrap();
++        (r["origin_from"].as_str().unwrap().to_owned(), r["origin_mm"].clone())
++    };
++    let middle = ("product_center".to_owned(), json!([0.0, 0.0, -1.0]));
++    assert_eq!(taken(&mut s), middle);
++    for (command, params) in
++        [("sketch.create", json!({"plane":"XY"})), ("sketch.rectangle.two_point", json!({"p0":[500,0],"p1":[900,300]})), ("sketch.finish", json!({}))]
++    {
++        s.execute(command, &params).unwrap();
++    }
++    assert!(crate::view::product_bounds(&s).unwrap().max.x > 800.0, "the sketch is shown");
++    assert_eq!(taken(&mut s), middle);
++    assert_eq!(crate::product_scene::extract(&s).unwrap().bounds.center(), cad_values::Vec3::new(0.0, 0.0, -1.0));
++    // With only the sketch left there is no product, and the setup's camera says where to look.
++    s.execute("browser.visibility", &json!({"items":["Card"],"visible":false})).unwrap();
++    let target = serde_json::to_value(s.doc.render.setups["Studio"].camera.target).unwrap();
++    assert_eq!(taken(&mut s), ("camera_target".to_owned(), target));
++}
++
++/// What the file writer is told: nothing of the Cancel that comes in as its last bytes are written.
++struct LateCancel(Arc<solidcraft_doc::progress::Progress>);
++impl solidcraft_kernel::watch::Watch for LateCancel {
++    fn cancelled(&self) -> bool {
++        false
++    }
++    fn progress(&self, stage: &'static str, done: usize, total: usize) {
++        if stage == "writing" && done == total {
++            self.0.cancel();
++        }
++    }
++}
++
++/// A Cancel after the writer last asked finds the file replaced: the command says so, as Save As
++/// Mesh does, and doesn't report a file it wrote as cancelled.
++#[test]
++fn lighting_map_written_before_a_late_cancel_is_reported() {
++    let folder = Folder::new();
++    let mut s = lit_card();
++    let path = folder.file("map.hdr");
++    std::fs::write(&path, b"mine").unwrap();
++    let progress = Arc::new(solidcraft_doc::progress::Progress::default());
++    let late = Arc::new(LateCancel(progress.clone()));
++    let params = json!({"setup":"Studio","path":path,"width":64,"overwrite":true});
++    let r = solidcraft_doc::progress::watch(progress.clone(), || {
++        solidcraft_kernel::watch::watching(late, || s.execute("render.environment.export", &params))
++    });
++    assert!(progress.is_cancelled(), "the Cancel came in");
++    assert!(std::fs::read(&path).unwrap().starts_with(b"#?RADIANCE\n"), "the file is the new one");
++    assert_eq!(r.unwrap()["path"], json!(path));
++}
++
+ #[test]
+ fn lighting_map_refuses_and_cancels_without_touching_a_file() {
+-    let folder = Folder::new("refused");
++    let folder = Folder::new();
+     let mut s = lit_card();
+     let path = folder.file("kept.hdr");
+     std::fs::write(&path, b"mine").unwrap();
+@@ -1466,7 +1518,7 @@ fn a_card_looks_the_same_under_the_studio_and_under_its_map() {
+     use solidcraft_render::job::{CancelToken, ImageRequest, Integrator};
+     use solidcraft_render::lighting::environment_input::EnvironmentInput;
+     use solidcraft_render::raytrace::image::{ImagePoll, ImageTask};
+-    let folder = Folder::new("card");
++    let folder = Folder::new();
+     let mut s = lit_card();
+     let path = folder.file("studio.hdr");
+     // The point light is at the card's own height and gives it nothing; the panel and environment do.
+diff --git a/crates/engine/src/lib.rs b/crates/engine/src/lib.rs
+index cfa46692752..f3321f5b15c 100644
+--- a/crates/engine/src/lib.rs
++++ b/crates/engine/src/lib.rs
+@@ -8041,7 +8041,10 @@ impl Session {
+         // Export Each Part keeps its reply too, and an error that names the files written before the
+         // Cancel; one that came in before the first file is a plain `Cancelled` already.
+         let parts_written = spec.id == "file.export_parts" && matches!(&r, Ok(_) | Err(EngineError::Other(_)));
+-        let r = if solidcraft_doc::progress::cancelled() && self.replacements == replacements && !mesh_written && !parts_written {
++        // So does Export Lighting as HDR.
++        let map_written = spec.id == "render.environment.export" && r.is_ok();
++        let written = mesh_written || parts_written || map_written;
++        let r = if solidcraft_doc::progress::cancelled() && self.replacements == replacements && !written {
+             Err(EngineError::Cancelled(spec.id.to_string()))
+         } else {
+             r
+diff --git a/crates/engine/src/product_scene.rs b/crates/engine/src/product_scene.rs
+index 9498d18ed0e..7d6c030a0b3 100644
+--- a/crates/engine/src/product_scene.rs
++++ b/crates/engine/src/product_scene.rs
+@@ -118,9 +118,7 @@ fn bead_skin(mesh: &Arc<Mesh>) -> Arc<Mesh> {
+ /// `render.scene` is the explicit model-reading command for that boundary.
+ pub fn extract(s: &Session) -> Result<ProductScene> {
+     settled(s)?;
+-    let world = s.world_state()?;
+-    let beads = if s.weld_beads_building() { ShownBeads::of_soon(s, world) } else { ShownBeads::of(s, world) };
+-    extract_with(s, &beads)
++    extract_with(s, &shown_beads(s)?)
+ }
+ 
+ /// [`extract`] with `beads` as the welds', or with none where they are more bodies than a scene may have
+@@ -136,6 +134,18 @@ pub fn extract_with(s: &Session, beads: &ShownBeads) -> Result<ProductScene> {
+     Ok(scene)
+ }
+ 
++/// The beads [`extract`] takes.
++pub(crate) fn shown_beads(s: &Session) -> Result<ShownBeads> {
++    let world = s.world_state()?;
++    Ok(if s.weld_beads_building() { ShownBeads::of_soon(s, world) } else { ShownBeads::of(s, world) })
++}
++
++/// The bounds of what [`extract_with`] gives for `beads`, without making it: the visible bodies and
++/// those. Empty where Render draws nothing of the design.
++pub fn bounds_with(s: &Session, beads: &ShownBeads) -> Result<Aabb3> {
++    Ok(beads.0.iter().fold(crate::view::body_bounds(s)?, |bounds, bead| bounds.union(&bead.mesh_bounds())))
++}
++
+ fn settled(s: &Session) -> Result<()> {
+     if s.model.is_stale() {
+         return Err(EngineError::Other("render scene is stale; finish the modelling gesture before previewing".into()));
+diff --git a/crates/engine/src/schema/render_lighting_map.rs b/crates/engine/src/schema/render_lighting_map.rs
+index 4ca313c34a3..c4cd723d8bd 100644
+--- a/crates/engine/src/schema/render_lighting_map.rs
++++ b/crates/engine/src/schema/render_lighting_map.rs
+@@ -112,7 +112,8 @@ pub enum MapEnvironment {
+ pub enum LightShown {
+     /// At the size it is seen at.
+     AsSeen,
+-    /// As an even disc of `disc_radius_deg` that gives a surface facing it the same light.
++    /// Smaller or thinner than the map shows: spread `disc_radius_deg` around it, where it gives a
++    /// surface facing it the same light.
+     Disc,
+     /// Not in the map, for `reason`.
+     LeftOut,
+@@ -179,7 +180,8 @@ pub struct LightingMapInfo {
+     pub lights: Vec<MapLight>,
+     /// What else of the setup the map leaves out.
+     pub not_in_map: Vec<NotInMap>,
+-    /// The brightest pixel, before the file format rounds it.
++    /// The brightest pixel, before the file format rounds it. An `.exr` with the `openexr`
++    /// orientation takes means over its own grid, so its brightest can be a little lower.
+     pub peak_radiance: [f32; 3],
+     /// The direction from the origin to it, in the design.
+     pub peak_direction: [f64; 3],
+diff --git a/crates/engine/src/view.rs b/crates/engine/src/view.rs
+index 61d59547845..3130909e707 100644
+--- a/crates/engine/src/view.rs
++++ b/crates/engine/src/view.rs
+@@ -338,6 +338,14 @@ pub fn product_bounds(s: &Session) -> Result<Aabb3> {
+     bounds_by(s, true, |body| body.mesh_bounds(), false)
+ }
+ 
++/// [`product_bounds`] of the visible bodies alone, without sketches and point clouds.
++pub(crate) fn body_bounds(s: &Session) -> Result<Aabb3> {
++    let world = s.world_state()?;
++    let visible: Vec<&solidcraft_doc::ModelBody> = world.bodies.iter().filter(|body| s.body_visible(&body.name)).collect();
++    warm_mesh_in_place(&visible);
++    Ok(visible.iter().fold(Aabb3::EMPTY, |bounds, body| bounds.union(&body.mesh_bounds())))
++}
++
+ /// The Point Clouds folder's tree key (`Visibility::hidden_folders`).
+ pub const POINT_CLOUDS_FOLDER: &str = "c0/point_clouds";
+ 
+diff --git a/crates/render/src/lighting/panorama.rs b/crates/render/src/lighting/panorama.rs
+index 1613bbd6a91..c713160f098 100644
+--- a/crates/render/src/lighting/panorama.rs
++++ b/crates/render/src/lighting/panorama.rs
+@@ -6,9 +6,15 @@
+ //! The surroundings are taken over by solid angle, with their turn and intensity once. Panels and
+ //! the sun are sampled at the angle they are seen at, and a panel hides what is behind it, from its
+ //! dark side too, as the path tracers have it. A light without a size, or one smaller than a texel,
+-//! becomes a small even disc that lights a surface facing it as much as the light itself.
++//! becomes a small even disc that lights a surface facing it as much as the light itself, and a panel
++//! much thinner than a texel a row of them.
+ 
+-use cad_geom::lat_long::{Cover, LatLong, SeenDisc, SeenRectangle, band_shares, cone_share, hidden, seen_first, spread_points, towards, turn_shares};
++use std::collections::BTreeMap;
++
++use cad_geom::lat_long::{
++    Cover, LatLong, SeenDisc, SeenPart, SeenRectangle, band_shares, cone_share, hidden, pole_to_pole_shares, seam_to_seam_shares, seen_first,
++    seen_parts, spread_points, towards, turn_shares,
++};
+ use cad_values::Vec3;
+ 
+ use super::environment::EnvironmentResource;
+@@ -27,6 +33,8 @@ pub const MIN_DISC_RADIUS_RAD: f64 = std::f64::consts::PI / 360.0;
+ pub const MAX_ORIGIN_MM: f64 = 1e9;
+ /// Samples of a texel a panel or the sun only partly covers.
+ const SAMPLES: u32 = 256;
++/// A panel thinner than this part of a texel would fall between the samples.
++const THIN: f64 = 0.25;
+ 
+ fn invalid(message: impl Into<String>) -> JobError {
+     JobError::new(ErrorCode::InvalidRequest, message)
+@@ -34,6 +42,13 @@ fn invalid(message: impl Into<String>) -> JobError {
+ fn cancelled() -> JobError {
+     JobError::new(ErrorCode::Cancelled, "the lighting map was cancelled")
+ }
++/// An error once `stop` says so.
++fn go_on(stop: &dyn Fn() -> bool) -> Result<()> {
++    if stop() { Err(cancelled()) } else { Ok(()) }
++}
++fn too_bright() -> JobError {
++    invalid("the lighting is brighter than 99 million, the most an HDR file takes: lower the intensity")
++}
+ fn vector([x, y, z]: [f64; 3]) -> Vec3 {
+     Vec3::new(x, y, z)
+ }
+@@ -74,7 +89,7 @@ pub struct PanoramaRequest {
+ pub enum Placed {
+     /// At the size it is seen at.
+     AsSeen,
+-    /// As a disc of this angular radius.
++    /// Smaller or thinner than the map shows: spread this far around it, with the same light.
+     Disc {
+         radius_rad: f64,
+     },
+@@ -96,7 +111,7 @@ pub enum Reason {
+     FacesAway,
+     /// Another panel stands in front of it.
+     Hidden,
+-    /// Its disc would be brighter than the file can store.
++    /// With it the map would be brighter than the file can store.
+     TooBright,
+ }
+ 
+@@ -119,21 +134,41 @@ pub struct Panorama {
+     placed: Vec<Placed>,
+ }
+ 
+-/// A panel or a light reduced to a direction, a distance and what it sends.
++/// A light, or a part of a panel, reduced to a direction, a distance and what it sends.
+ struct Spot {
+-    index: usize,
+     direction: Vec3,
+     distance: f64,
+     incident: [f64; 3],
+ }
+ 
++/// The spots of one fixture.
++struct Spots {
++    index: usize,
++    spots: Vec<Spot>,
++    /// Whether the rest of it is among the panels.
++    more: bool,
++}
++
+ struct Panel {
+     seen: SeenRectangle,
+     radiance: [f64; 3],
+ }
+ 
++/// What each light is from the origin.
++#[derive(Default)]
++struct Sorted {
++    /// What [`cover`] draws with its outline.
++    panels: Vec<Panel>,
++    suns: Vec<(SeenDisc, [f64; 3])>,
++    spots: Vec<Spots>,
++    /// Every panel as it is, by its fixture's index: however small, it hides a spot behind it.
++    blocks: Vec<(usize, SeenRectangle)>,
++    placed: Vec<Placed>,
++}
++
+ impl Panorama {
+-    /// `stop` is asked between rows; a stopped map is an error, never half a map.
++    /// `stop` is asked before the work, between rows and after it; a stopped map is an error, never
++    /// half a map.
+     pub fn render(request: &PanoramaRequest, stop: &dyn Fn() -> bool) -> Result<Self> {
+         let width = request.width;
+         if !(MIN_WIDTH..=MAX_WIDTH).contains(&width) || !width.is_multiple_of(2) {
+@@ -143,23 +178,35 @@ impl Panorama {
+             return Err(invalid("the lighting map's origin must be finite and within 1e9 mm"));
+         }
+         let map = LatLong::new(width / 2).ok_or_else(|| invalid("the lighting map's size"))?;
++        go_on(stop)?;
+         let mut pixels = surroundings(&request.surroundings, map, stop)?;
+-        let (panels, suns, spots, mut placed) = sort(request, map)?;
++        let Sorted { panels, suns, spots, blocks, mut placed } = sort(request, map)?;
+         cover(&mut pixels, map, &panels, &suns, stop)?;
+-        for spot in spots {
+-            let hidden = hidden(panels.iter().map(|panel| &panel.seen), spot.direction, spot.distance);
+-            let how = if hidden { Placed::LeftOut(Reason::Hidden) } else { disc(&mut pixels, map, &spot)? };
+-            if let Some(slot) = placed.get_mut(spot.index) {
+-                *slot = how;
++        for Spots { index, mut spots, more } in spots {
++            // Its own panel is where it shines from and hides nothing of it.
++            let others = || blocks.iter().filter(|(of, _)| *of != index).map(|(_, seen)| seen);
++            spots.retain(|spot| !hidden(others(), spot.direction, spot.distance));
++            let how = if !spots.is_empty() {
++                discs(&mut pixels, map, &spots, stop)?
++            } else if more {
++                Placed::AsSeen
++            } else {
++                Placed::LeftOut(Reason::Hidden)
++            };
++            // The rest of it is drawn already, so it can't be left out any more.
++            if more && how == Placed::LeftOut(Reason::TooBright) {
++                return Err(too_bright());
+             }
+-            if stop() {
+-                return Err(cancelled());
++            if let Some(slot) = placed.get_mut(index) {
++                *slot = how;
+             }
++            go_on(stop)?;
+         }
+         if pixels.iter().flatten().any(|v| !v.is_finite() || *v < 0.0 || *v > MAX_RADIANCE) {
+-            return Err(invalid("the lighting is brighter than 99 million, the most an HDR file takes: lower the intensity"));
++            return Err(too_bright());
+         }
+         let pixels = pixels.into_iter().map(|rgb| rgb.map(|v| v as f32)).collect();
++        go_on(stop)?;
+         Ok(Self { map, origin_mm: request.origin_mm, pixels, placed })
+     }
+ 
+@@ -203,6 +250,34 @@ impl Panorama {
+         }
+     }
+ 
++    /// The pixels as an `OpenEXR` file declared a latitude-longitude map has them: samples on a grid
++    /// whose first and last rows are the poles, each of one value, and whose first and last columns
++    /// are both the seam. Each takes the mean over what is nearest to it, so the light stays the same.
++    fn pole_to_pole(&self, stop: &dyn Fn() -> bool) -> Result<Vec<[f32; 3]>> {
++        let (columns, rows) = (self.width(), self.height());
++        let across: Vec<Vec<(u32, f64)>> = (0..columns).map(|column| seam_to_seam_shares(column, columns, columns)).collect();
++        let mut pixels = Vec::with_capacity(self.pixels.len());
++        for row in 0..rows {
++            go_on(stop)?;
++            let mut band = vec![[0.0_f64; 3]; columns as usize];
++            for (index, share) in pole_to_pole_shares(row, rows, rows) {
++                for (sum, rgb) in band.iter_mut().zip(self.pixels.iter().skip(index as usize * columns as usize)) {
++                    add(sum, rgb.map(f64::from), share);
++                }
++            }
++            if row == 0 || row + 1 == rows {
++                let mut pole = [0.0; 3];
++                for rgb in &band {
++                    add(&mut pole, *rgb, 1.0 / f64::from(columns));
++                }
++                band.fill(pole);
++            }
++            // The columns run the other way round, as `oriented` has them.
++            pixels.extend(across.iter().rev().map(|shares| mixed(&band, shares).map(|v| v as f32)));
++        }
++        Ok(pixels)
++    }
++
+     /// What the file says about itself, in ASCII.
+     fn notes(&self, orientation: Orientation) -> Vec<String> {
+         let [x, y, z] = self.origin_mm;
+@@ -223,22 +298,30 @@ impl Panorama {
+     /// A Radiance .hdr file. Each pixel's channels share an exponent: a channel is off by at most
+     /// 1/256 of the pixel's largest one.
+     pub fn hdr(&self, orientation: Orientation, stop: &dyn Fn() -> bool) -> Result<Vec<u8>> {
+-        rgbe::encode(self.width(), self.height(), &self.oriented(orientation), &self.notes(orientation), stop)
+-            .map_err(|e| if e.code == super::HdrErrorCode::Cancelled { cancelled() } else { JobError::new(ErrorCode::EncodingFailed, e.message) })
++        let bytes = rgbe::encode(self.width(), self.height(), &self.oriented(orientation), &self.notes(orientation), stop)
++            .map_err(|e| if e.code == super::HdrErrorCode::Cancelled { cancelled() } else { JobError::new(ErrorCode::EncodingFailed, e.message) })?;
++        go_on(stop)?;
++        Ok(bytes)
+     }
+ 
+-    /// An uncompressed `OpenEXR` file of 32-bit floats: every value exactly.
++    /// An uncompressed `OpenEXR` file of 32-bit floats: every value exactly. In [`Orientation::Openexr`]
++    /// it is declared a latitude-longitude map and has that map's samples from pole to pole.
+     pub fn exr(&self, orientation: Orientation, stop: &dyn Fn() -> bool) -> Result<Vec<u8>> {
+-        let pixels = self.oriented(orientation).into_iter().map(|[r, g, b]| [r, g, b, 1.0]).collect();
++        go_on(stop)?;
++        let pixels = match orientation {
++            Orientation::Solidcraft => self.oriented(orientation),
++            Orientation::Openexr => self.pole_to_pole(stop)?,
++        };
++        let pixels = pixels.into_iter().map(|[r, g, b]| [r, g, b, 1.0]).collect();
+         let notes = self.notes(orientation).join("\n");
+         let mut task =
+             ExrTask::new_panorama(self.width(), self.height(), pixels, CancelToken::default(), &notes, orientation == Orientation::Openexr)?;
+         while !task.step(16)? {
+-            if stop() {
+-                return Err(cancelled());
+-            }
++            go_on(stop)?;
+         }
+-        Ok(task.finish()?.0)
++        let bytes = task.finish()?.0;
++        go_on(stop)?;
++        Ok(bytes)
+     }
+ }
+ 
+@@ -260,9 +343,7 @@ fn surroundings(from: &Surroundings, map: LatLong, stop: &dyn Fn() -> bool) -> R
+     let [from_columns, from_rows] = prepared.dimensions();
+     let across: Vec<Vec<(u32, f64)>> = (0..columns).map(|column| turn_shares(column, columns, from_columns, turn)).collect();
+     for row in 0..rows {
+-        if stop() {
+-            return Err(cancelled());
+-        }
++        go_on(stop)?;
+         // The source's rows first, then its columns: the shares of a texel are their products.
+         let mut band = vec![[0.0_f64; 3]; from_columns as usize];
+         for (index, share) in band_shares(row, rows, from_rows) {
+@@ -271,13 +352,7 @@ fn surroundings(from: &Surroundings, map: LatLong, stop: &dyn Fn() -> bool) -> R
+                 add(sum, texel.rgb.map(f64::from), share * intensity);
+             }
+         }
+-        pixels.extend(across.iter().map(|shares| {
+-            let mut sum = [0.0; 3];
+-            for (index, share) in shares {
+-                add(&mut sum, band.get(*index as usize).copied().unwrap_or_default(), *share);
+-            }
+-            sum
+-        }));
++        pixels.extend(across.iter().map(|shares| mixed(&band, shares)));
+     }
+     Ok(pixels)
+ }
+@@ -288,18 +363,25 @@ fn add(sum: &mut [f64; 3], rgb: [f64; 3], share: f64) {
+     }
+ }
+ 
+-type Sorted = (Vec<Panel>, Vec<(SeenDisc, [f64; 3])>, Vec<Spot>, Vec<Placed>);
++/// The `shares` of a row's texels together.
++fn mixed(row: &[[f64; 3]], shares: &[(u32, f64)]) -> [f64; 3] {
++    let mut sum = [0.0; 3];
++    for (index, share) in shares {
++        add(&mut sum, row.get(*index as usize).copied().unwrap_or_default(), *share);
++    }
++    sum
++}
+ 
+-/// What each light is from the origin: a panel, a sun, or a spot of light.
++/// What each light is from the origin: panels, a sun, or spots of light.
+ fn sort(request: &PanoramaRequest, map: LatLong) -> Result<Sorted> {
+     let origin = vector(request.origin_mm);
+     // A texel at the equator: what is smaller is better told by its energy than by its outline.
+     let texel = map.solid_angle(map.rows() / 2);
+-    let (mut panels, mut suns, mut spots) = (Vec::new(), Vec::new(), Vec::new());
+-    let mut placed = Vec::with_capacity(request.fixtures.len());
++    let mut sorted = Sorted::default();
+     for (index, fixture) in request.fixtures.iter().enumerate() {
+         let dark = |rgb: [f64; 3]| rgb.into_iter().all(|v| v <= 0.0);
+-        placed.push(match *fixture {
++        let spot = |direction, distance, incident| Spots { index, spots: vec![Spot { direction, distance, incident }], more: false };
++        let how = match *fixture {
+             Fixture::Sun(sun) => {
+                 sun.validate()?;
+                 let seen = SeenDisc::new(vector(sun.direction), sun.angular_radius_rad).ok_or_else(|| invalid("the sun's direction"))?;
+@@ -308,10 +390,10 @@ fn sort(request: &PanoramaRequest, map: LatLong) -> Result<Sorted> {
+                 } else if seen.solid_angle() < texel {
+                     // The disc's light on a surface facing it: π sin² of its angular radius.
+                     let facing = std::f64::consts::PI * sun.angular_radius_rad.sin().powi(2);
+-                    spots.push(Spot { index, direction: seen.axis(), distance: f64::INFINITY, incident: sun.radiance.map(|v| v * facing) });
++                    sorted.spots.push(spot(seen.axis(), f64::INFINITY, sun.radiance.map(|v| v * facing)));
+                     Placed::AsSeen
+                 } else {
+-                    suns.push((seen, sun.radiance));
++                    sorted.suns.push((seen, sun.radiance));
+                     Placed::AsSeen
+                 }
+             }
+@@ -320,13 +402,13 @@ fn sort(request: &PanoramaRequest, map: LatLong) -> Result<Sorted> {
+                 if dark(incident) {
+                     Placed::LeftOut(Reason::Dark)
+                 } else {
+-                    spots.push(Spot { index, direction, distance: f64::INFINITY, incident });
++                    sorted.spots.push(spot(direction, f64::INFINITY, incident));
+                     Placed::AsSeen
+                 }
+             }
+             Fixture::Punctual(light) => match punctual(&light, origin)? {
+                 Ok((direction, distance, incident)) => {
+-                    spots.push(Spot { index, direction, distance, incident });
++                    sorted.spots.push(spot(direction, distance, incident));
+                     Placed::AsSeen
+                 }
+                 Err(reason) => Placed::LeftOut(reason),
+@@ -335,27 +417,43 @@ fn sort(request: &PanoramaRequest, map: LatLong) -> Result<Sorted> {
+                 light.validate()?;
+                 let centre = vector(light.center) - origin;
+                 let seen = SeenRectangle::new(centre, vector(light.u), vector(light.v)).ok_or_else(|| invalid("an area light needs two sides"))?;
+-                let size = seen.solid_angle();
+-                let shines = seen.faces_viewpoint() && !dark(light.radiance);
+                 if seen.holds_viewpoint() {
+                     Placed::LeftOut(Reason::AtOrigin)
+                 } else {
+-                    let small = size < texel;
+-                    if small && let Some((direction, distance)) = towards(Vec3::ZERO, centre).filter(|_| shines && size > 0.0) {
+-                        spots.push(Spot { index, direction, distance, incident: light.radiance.map(|v| v * size) });
+-                    } else if !small {
+-                        panels.push(Panel { seen, radiance: if shines { light.radiance } else { [0.0; 3] } });
+-                    }
+-                    match (dark(light.radiance), shines && size > 0.0) {
+-                        (true, _) => Placed::LeftOut(Reason::Dark),
+-                        (false, false) => Placed::LeftOut(Reason::FacesAway),
+-                        (false, true) => Placed::AsSeen,
++                    sorted.blocks.push((index, seen));
++                    let size = seen.solid_angle();
++                    if dark(light.radiance) || !seen.faces_viewpoint() || size <= 0.0 {
++                        if size >= texel {
++                            sorted.panels.push(Panel { seen, radiance: [0.0; 3] });
++                        }
++                        Placed::LeftOut(if dark(light.radiance) { Reason::Dark } else { Reason::FacesAway })
++                    } else {
++                        // Half a disc's radius from one part to the next one's edge: no gaps between them.
++                        let parts = seen_parts(centre, vector(light.u), vector(light.v), texel, THIN * map.step(), 0.5 * disc_radius(map))
++                            .ok_or_else(|| invalid("an area light needs two sides"))?;
++                        let (mut spots, mut more) = (Vec::new(), false);
++                        for part in parts {
++                            match part {
++                                SeenPart::Outline(seen) => {
++                                    more = true;
++                                    sorted.panels.push(Panel { seen, radiance: light.radiance });
++                                }
++                                SeenPart::Speck { direction, distance, solid_angle } => {
++                                    spots.push(Spot { direction, distance, incident: light.radiance.map(|v| v * solid_angle) });
++                                }
++                            }
++                        }
++                        if !spots.is_empty() {
++                            sorted.spots.push(Spots { index, spots, more });
++                        }
++                        Placed::AsSeen
+                     }
+                 }
+             }
+-        });
++        };
++        sorted.placed.push(how);
+     }
+-    Ok((panels, suns, spots, placed))
++    Ok(sorted)
+ }
+ 
+ /// A point or spot light's direction, distance and light on a surface facing it at `origin`, as the
+@@ -391,9 +489,7 @@ fn cover(pixels: &mut [[f64; 3]], map: LatLong, panels: &[Panel], suns: &[(SeenD
+     }
+     let points: Vec<[f64; 2]> = spread_points(SAMPLES).collect();
+     for (row, texels) in (0..map.rows()).zip(pixels.chunks_mut(map.columns() as usize)) {
+-        if stop() {
+-            return Err(cancelled());
+-        }
++        go_on(stop)?;
+         for (column, texel) in (0..map.columns()).zip(texels) {
+             let middle = map.direction([column, row], [0.5, 0.5]);
+             let covers =
+@@ -435,12 +531,39 @@ fn cover(pixels: &mut [[f64; 3]], map: LatLong, panels: &[Panel], suns: &[(SeenD
+     Ok(())
+ }
+ 
+-/// Adds a light without a size as an even disc, scaled so that the map's texels light a surface
+-/// facing it with exactly `spot.incident`.
+-fn disc(pixels: &mut [[f64; 3]], map: LatLong, spot: &Spot) -> Result<Placed> {
+-    let radius = MIN_DISC_RADIUS_RAD.max(1.5 * map.step());
+-    let seen = SeenDisc::new(spot.direction, radius).ok_or_else(|| invalid("a light's direction"))?;
++fn disc_radius(map: LatLong) -> f64 {
++    MIN_DISC_RADIUS_RAD.max(1.5 * map.step())
++}
++
++/// Adds the spots of one fixture, each as an even disc, or none of them where a texel would become
++/// brighter than the file can store.
++fn discs(pixels: &mut [[f64; 3]], map: LatLong, spots: &[Spot], stop: &dyn Fn() -> bool) -> Result<Placed> {
+     let points: Vec<[f64; 2]> = spread_points(SAMPLES).collect();
++    let mut more = BTreeMap::new();
++    for spot in spots {
++        go_on(stop)?;
++        disc(&mut more, map, spot, &points)?;
++    }
++    let fits = |(at, more): (&usize, &[f64; 3])| {
++        let texel = pixels.get(*at).copied().unwrap_or_default();
++        // (written so that what is not a number doesn't fit)
++        texel.iter().zip(more).all(|(there, more)| there + more <= MAX_RADIANCE)
++    };
++    if !more.iter().all(fits) {
++        return Ok(Placed::LeftOut(Reason::TooBright));
++    }
++    for (at, rgb) in more {
++        if let Some(texel) = pixels.get_mut(at) {
++            add(texel, rgb, 1.0);
++        }
++    }
++    Ok(Placed::Disc { radius_rad: disc_radius(map) })
++}
++
++/// Adds to `more`, by texel, an even disc about the spot, scaled so that the map's texels light a
++/// surface facing it with exactly `spot.incident`.
++fn disc(more: &mut BTreeMap<usize, [f64; 3]>, map: LatLong, spot: &Spot, points: &[[f64; 2]]) -> Result<()> {
++    let seen = SeenDisc::new(spot.direction, disc_radius(map)).ok_or_else(|| invalid("a light's direction"))?;
+     let mut covered = Vec::new();
+     let mut facing = 0.0;
+     for row in seen.rows(map) {
+@@ -460,16 +583,10 @@ fn disc(pixels: &mut [[f64; 3]], map: LatLong, spot: &Spot) -> Result<Placed> {
+     if facing <= 0.0 {
+         return Err(invalid("a light's disc is outside the map"));
+     }
+-    let radiance = spot.incident.map(|v| v / facing);
+-    if radiance.iter().any(|v| !v.is_finite() || *v > MAX_RADIANCE) {
+-        return Ok(Placed::LeftOut(Reason::TooBright));
+-    }
+     for (at, share) in covered {
+-        if let Some(texel) = pixels.get_mut(at) {
+-            add(texel, radiance, share);
+-        }
++        add(more.entry(at).or_default(), spot.incident.map(|v| v / facing), share);
+     }
+-    Ok(Placed::Disc { radius_rad: radius })
++    Ok(())
+ }
+ 
+ #[cfg(test)]
+diff --git a/crates/render/src/lighting/panorama_tests.rs b/crates/render/src/lighting/panorama_tests.rs
+index 014341c80ae..8817a3e8ab8 100644
+--- a/crates/render/src/lighting/panorama_tests.rs
++++ b/crates/render/src/lighting/panorama_tests.rs
+@@ -64,6 +64,18 @@ fn an_even_surrounding_of_four_stays_four_everywhere_and_through_the_file() {
+     assert!(read.prepare(&CancelToken::default()).unwrap().texels().iter().all(|t| t.rgb == [4.0; 3]));
+ }
+ 
++#[test]
++fn a_file_keeps_the_small_channels_beside_a_large_one_just_below_a_power_of_two() {
++    for want in [[255.5_f32, 1.0, 0.0], [1.0, 511.9, 3.0], [0.0, 0.01, 0.999]] {
++        let even = Surroundings::Even(want.map(f64::from));
++        let map = Panorama::render(&request(64, even, Vec::new()), &never).unwrap();
++        let read = EnvironmentSource::hdr(map.hdr(Orientation::Solidcraft, &never).unwrap(), 0.0, 1.0, false).unwrap();
++        let got = read.prepare(&CancelToken::default()).unwrap().texels()[0].rgb;
++        let largest = want.iter().copied().fold(0.0, f32::max);
++        assert!(got.iter().zip(want).all(|(a, b)| (a - b).abs() <= largest / 256.0), "{got:?} {want:?}");
++    }
++}
++
+ /// 4 x 2 pixels, each its own colour and all brighter than 1.
+ fn picture() -> Vec<u8> {
+     let mut bytes = b"#?RADIANCE\nFORMAT=32-bit_rle_rgbe\nPRIMARIES=0.64 0.33 0.30 0.60 0.15 0.06 0.3127 0.3290\n\n-Y 2 +X 4\n".to_vec();
+@@ -260,6 +272,128 @@ fn lights_that_send_nothing_say_why() {
+     assert!(close(got, 0.04 / 90000.0, 1e-2), "{got}");
+ }
+ 
++/// 0.02 mm high and as long as it is far: a quarter of a turn, and a fraction of a texel's area.
++#[test]
++fn a_long_thin_panel_keeps_its_length_and_its_light() {
++    let strip = |half_height: f64| AreaLight { u: [0.0, 0.0, half_height], v: [0.0, 1000.0, 0.0], radiance: [1e4, 2e3, 0.0], ..across_the_seam() };
++    for (width, half_height) in [(64, 0.01), (512, 0.01), (1024, 0.01), (512, 0.3)] {
++        let map = dark(width, vec![Fixture::Area(strip(half_height))]);
++        assert!(matches!(map.placed(), [Placed::Disc { .. }]), "{width}: {:?}", map.placed());
++        let got = received(map.pixels(), width as usize, [1.0, 0.0, 0.0]);
++        let want = facing_panel(1000.0, half_height, 1000.0);
++        assert!(close(got[0], 1e4 * want, 1e-2) && close(got[1], 2e3 * want, 1e-2), "{width}: {got:?} {want}");
++        // It ends 45° to each side: lit all the way to 40°, dark from 60° on.
++        let columns = width as usize;
++        let equator = &map.pixels()[(columns / 4) * columns..][..columns];
++        for (column, rgb) in equator.iter().enumerate() {
++            let turn = 360.0 * (column as f64 + 0.5) / f64::from(width);
++            let aside = turn.min(360.0 - turn);
++            assert!((aside > 40.0 || rgb[0] > 0.0) && (aside < 60.0 || rgb[0] == 0.0), "{width}: {aside}° {rgb:?}");
++        }
++    }
++    // One that is thin only across, but large, is not lost between the samples either.
++    let map = dark(2048, vec![Fixture::Area(strip(0.02))]);
++    let got = received(map.pixels(), 2048, [1.0, 0.0, 0.0])[0];
++    assert!(close(got, 1e4 * facing_panel(1000.0, 0.02, 1000.0), 1e-2), "{got}");
++}
++
++#[test]
++fn a_panel_of_any_size_hides_the_lights_behind_it() {
++    // At the seam, 500 mm off, its back or its front towards the point.
++    let panel = |half: f64, front: f64| {
++        Fixture::Area(AreaLight { center: [500.0, 0.0, 0.0], u: [0.0, 0.0, half], v: [0.0, front * half, 0.0], radiance: [1.0; 3] })
++    };
++    for half in [0.1, 100.0] {
++        for front in [1.0, -1.0] {
++            let map =
++                dark(64, vec![panel(half, front), Fixture::Punctual(point([1000.0, 0.0, 0.0])), Fixture::Punctual(point([1000.0, 300.0, 0.0]))]);
++            let own = if front < 0.0 { Placed::LeftOut(Reason::FacesAway) } else { map.placed()[0] };
++            assert!(!matches!(map.placed()[0], Placed::LeftOut(Reason::Hidden)), "{half}: a panel hides nothing of itself");
++            assert_eq!(map.placed()[0], own);
++            assert_eq!(map.placed()[1], Placed::LeftOut(Reason::Hidden), "{half} {front}");
++            assert!(matches!(map.placed()[2], Placed::Disc { .. }), "{half} {front}: beside it");
++        }
++    }
++    // A long thin one behind a short one: only what is behind it goes.
++    let strip = AreaLight { u: [0.0, 0.0, 0.01], v: [0.0, 1000.0, 0.0], ..across_the_seam() };
++    let whole = dark(256, vec![Fixture::Area(strip)]);
++    let map = dark(256, vec![Fixture::Area(strip), panel(100.0, -1.0)]);
++    assert!(matches!(map.placed(), [Placed::Disc { .. }, Placed::LeftOut(Reason::FacesAway)]), "{:?}", map.placed());
++    let light = |map: &Panorama| received(map.pixels(), 256, [1.0, 0.0, 0.0])[0];
++    // It takes the middle 400 of the 2000 mm.
++    let want = facing_panel(1000.0, 0.01, 1000.0) - facing_panel(200.0, 0.01, 1000.0);
++    assert!(close(light(&map), 12.0 * want, 4e-2) && light(&map) < light(&whole), "{} {want}", light(&map));
++}
++
++#[test]
++fn a_light_that_makes_a_pixel_too_bright_together_with_others_is_left_out() {
++    let lamp = |intensity: f64| {
++        Fixture::Punctual(PunctualLightOptions { intensity, color: [1.0; 3], reference_distance_mm: 2e5, ..point([500.0, 0.0, 0.0]) })
++    };
++    let small = |radiance: f64| Fixture::Area(AreaLight { u: [0.0, 0.0, 40.0], v: [0.0, 40.0, 0.0], radiance: [radiance; 3], ..across_the_seam() });
++    // Both are in proportion: scaled for peaks of 98.95 million and of 80000, over 99 million together.
++    let scale = |of: &dyn Fn(f64) -> Fixture, peak: f64| peak / f64::from(dark(64, vec![of(1.0)]).peak().0[0]);
++    let (lamp, small) = (lamp(scale(&lamp, 98.95e6)), small(scale(&small, 8e4)));
++    let alone = dark(64, vec![lamp]);
++    let map = dark(64, vec![lamp, small]);
++    assert!(matches!(map.placed(), [Placed::Disc { .. }, Placed::LeftOut(Reason::TooBright)]), "{:?}", map.placed());
++    assert_eq!(map.pixels(), alone.pixels(), "no part of it stays behind");
++    assert!(matches!(dark(64, vec![small]).placed(), [Placed::Disc { .. }]));
++}
++
++/// The colours of an uncompressed file of 32-bit floats: each row is its number, its size and its
++/// alpha, blue, green and red values.
++fn samples(exr: &[u8], width: usize) -> Vec<[f32; 3]> {
++    let height = width / 2;
++    let rows = &exr[exr.len() - height * (8 + 16 * width)..];
++    let value = |row: &[u8], at: usize| f32::from_le_bytes(row[8 + 4 * at..][..4].try_into().unwrap());
++    rows.chunks(8 + 16 * width).flat_map(|row| (0..width).map(move |x| [3, 2, 1].map(|plane| value(row, plane * width + x)))).collect()
++}
++
++/// A declared latitude-longitude map has samples from pole to pole and from the seam to the seam,
++/// as the format's public description says.
++#[test]
++fn a_declared_map_has_the_formats_samples() {
++    // One panel starts at the seam, towards +Y, and one at the pole.
++    let side = AreaLight { center: [1000.0, 250.0, 0.0], ..across_the_seam() };
++    let top = AreaLight { center: [0.0, 40.0, 100.0], u: [0.0, 40.0, 0.0], v: [40.0, 0.0, 0.0], radiance: [5.0; 3] };
++    let fixtures = vec![Fixture::Area(side), Fixture::Area(top)];
++    let map = Panorama::render(&request(256, Surroundings::Even([0.25; 3]), fixtures), &never).unwrap();
++    let got = samples(&map.exr(Orientation::Openexr, &never).unwrap(), 256);
++    let near = |rgb: [f32; 3], want: [f64; 3]| rgb.iter().zip(want).all(|(a, b)| close(f64::from(*a), b, 1e-2));
++    // The seam is half the panel and half its surroundings, in the first column and in the last.
++    for row in got.chunks(256) {
++        assert_eq!(row[0], row[255]);
++    }
++    assert!(near(got[64 * 256], [6.125, 1.625, 0.375]), "{:?}", got[64 * 256]);
++    // Half of what is around the top pole is the panel, and its samples are all the same.
++    assert!(got[..256].iter().all(|rgb| *rgb == got[0]) && near(got[0], [2.625; 3]), "{:?}", got[0]);
++    assert!(got[127 * 256..].iter().all(|rgb| *rgb == [0.25; 3]));
++    // Each sample is at 2π / 255 and π / 127 from the next, from the seam towards -Y.
++    let (mut met, mut total) = (0, 0.0);
++    for (at, rgb) in got.iter().enumerate() {
++        let (turn, down) = (TAU * (at % 256) as f64 / 255.0, PI * (at / 256) as f64 / 127.0);
++        let d = [down.sin() * turn.cos(), -down.sin() * turn.sin(), down.cos()];
++        // How far inside the side panel it is, as a part of its distance: a sample takes in half its own
++        // step and a texel of the map, 0.037 together, and up to a quarter more out at the sides.
++        let inside = if d[0] > 0.1 { (d[1] / d[0]).min(0.5 - d[1] / d[0]).min(0.15 - (d[2] / d[0]).abs()) } else { -1.0 };
++        if inside > 0.05 {
++            met += 1;
++            assert_eq!(*rgb, [12.0, 3.0, 0.5], "{d:?}");
++        } else if inside < -0.05 && d[2] < 0.7 {
++            assert_eq!(*rgb, [0.25; 3], "{d:?}");
++        }
++        let edge = |at: f64| (PI * at.clamp(0.0, 127.0) / 127.0).cos();
++        let (row, part) = ((at / 256) as f64, if matches!(at % 256, 0 | 255) { 0.5 } else { 1.0 });
++        total += f64::from(rgb[0]) * (edge(row - 0.5) - edge(row + 0.5)) * TAU / 255.0 * part;
++    }
++    assert!(met > 100, "{met}");
++    // The light is the map's: what it has over a texel is over the samples there.
++    let solid = |row: usize| ((PI * row as f64 / 128.0).cos() - (PI * (row + 1) as f64 / 128.0).cos()) * TAU / 256.0;
++    let want: f64 = map.pixels().iter().enumerate().map(|(at, rgb)| f64::from(rgb[0]) * solid(at / 256)).sum();
++    assert!(close(total, want, 1e-6), "{total} {want}");
++}
++
+ #[test]
+ fn files_keep_bright_values_and_say_how_they_are_turned() {
+     let panel = AreaLight { radiance: [90000.0, 1.0, 0.01], ..across_the_seam() };
+@@ -286,12 +420,9 @@ fn files_keep_bright_values_and_say_how_they_are_turned() {
+         // One byte, 0: latitude-longitude.
+         assert_eq!(head.contains("envmap\0envmap\0\u{1}\0\0\0\0"), declared);
+         assert!(head.contains("scene") || head.contains("Linear sRGB/D65"));
+-        // The last row's last blue, green and red values end the three colour planes, in file order.
+-        let (end, plane) = (exr.len(), 256 * 4);
+-        let last = map.oriented(orientation)[127 * 256 + 255];
+-        for (channel, back) in [(0, 0), (1, 1), (2, 2)] {
+-            let at = end - back * plane;
+-            assert_eq!(exr[at - 4..at], last[channel].to_le_bytes(), "{orientation:?} {channel}");
++        // As SolidCraft has it the file holds every value exactly.
++        if !declared {
++            assert_eq!(samples(&exr, 256), map.pixels());
+         }
+     }
+ }
+@@ -306,7 +437,32 @@ fn stopping_and_bad_sizes_give_no_map() {
+     let light = vec![Fixture::Area(across_the_seam())];
+     let e = Panorama::render(&request(256, Surroundings::Even([1.0; 3]), light.clone()), &stop).unwrap_err();
+     assert_eq!(e.code, ErrorCode::Cancelled);
++    // Nothing to work on is no reason to go on, and a stop that comes late counts too.
++    let bare = request(64, Surroundings::Even([1.0; 3]), Vec::new());
++    assert_eq!(Panorama::render(&bare, &|| true).unwrap_err().code, ErrorCode::Cancelled);
+     let map = dark(64, light);
++    let asks = |work: &dyn Fn(&dyn Fn() -> bool) -> bool| {
++        let asked = Cell::new(0);
++        assert!(work(&|| {
++            asked.set(asked.get() + 1);
++            false
++        }));
++        let all = asked.get();
++        asked.set(0);
++        assert!(
++            !work(&|| {
++                asked.set(asked.get() + 1);
++                asked.get() == all
++            }),
++            "the last answer counts"
++        );
++        all
++    };
++    // Before and after the work, and between the 32 rows that are resampled or written by sixteens.
++    assert!(asks(&|stop| Panorama::render(&bare, stop).is_ok()) >= 2);
++    assert!(asks(&|stop| map.exr(Orientation::Solidcraft, stop).is_ok()) >= 3);
++    assert!(asks(&|stop| map.exr(Orientation::Openexr, stop).is_ok()) >= 3 + 32);
++    assert!(asks(&|stop| map.hdr(Orientation::Solidcraft, stop).is_ok()) > 32);
+     assert_eq!(map.hdr(Orientation::Solidcraft, &|| true).unwrap_err().code, ErrorCode::Cancelled);
+     assert_eq!(map.exr(Orientation::Openexr, &|| true).unwrap_err().code, ErrorCode::Cancelled);
+     for width in [0, 2, 62, 65, MAX_WIDTH + 2, u32::MAX] {
+diff --git a/crates/render/src/lighting/rgbe.rs b/crates/render/src/lighting/rgbe.rs
+index 1dccccf30cf..d46447ce4cb 100644
+--- a/crates/render/src/lighting/rgbe.rs
++++ b/crates/render/src/lighting/rgbe.rs
+@@ -10,11 +10,8 @@ fn pixel(rgb: [f32; 3]) -> [u8; 4] {
+         return [0; 4];
+     }
+     // largest = f · 2^exponent with f from 0.5 to 1, read from the number's own bits.
+-    let mut exponent = ((largest.to_bits() >> 23) & 255) as i32 - 126;
+-    // The largest may round up to 256, which takes the next exponent.
+-    if (f64::from(largest) * 2.0_f64.powi(8 - exponent)).round() >= 256.0 {
+-        exponent += 1;
+-    }
++    // Just below a power of two it stays at 255: the next exponent would double the others' step.
++    let exponent = ((largest.to_bits() >> 23) & 255) as i32 - 126;
+     let Ok(stored @ 1..) = u8::try_from(exponent + 128) else { return [0; 4] };
+     let [r, g, b] = rgb.map(|v| (f64::from(v) * 2.0_f64.powi(8 - exponent)).round().clamp(0.0, 255.0) as u8);
+     [r, g, b, stored]
+diff --git a/crates/ui-egui/src/render_workspace_inspector_tests.rs b/crates/ui-egui/src/render_workspace_inspector_tests.rs
+index 6ee1bda2f78..5423babeb6d 100644
+--- a/crates/ui-egui/src/render_workspace_inspector_tests.rs
++++ b/crates/ui-egui/src/render_workspace_inspector_tests.rs
+@@ -4975,6 +4975,43 @@ fn the_lighting_map_previews_and_exports_the_shots_light_without_changing_the_de
+     assert_eq!((h.app.session.revision, h.app.session.undo.len(), h.app.session.redo.len()), history);
+ }
+ 
++/// A preview that was stopped says nothing about its source, and while another is being made the old
++/// one stays to look at but can't be exported.
++#[test]
++fn the_lighting_maps_export_waits_for_the_preview_of_what_is_chosen() {
++    let mut h = fixture();
++    h.call("ui.resize", json!({"width":1440,"height":3000}));
++    h.app.start("render.environment.export");
++    let can_export = |h: &Harness| {
++        let at = crate::scenario::rect_of("render:lighting:map:export").unwrap();
++        let inside = |b: egui::accesskit::Rect| at.expand(1.0).contains(egui::pos2(((b.x0 + b.x1) / 2.0) as f32, ((b.y0 + b.y1) / 2.0) as f32));
++        let nodes = &h.output.accesskit_update.as_ref().unwrap().nodes;
++        let button = nodes.iter().find(|(_, n)| n.role() == egui::accesskit::Role::Button && n.bounds().is_some_and(inside));
++        !button.expect("the export button").1.is_disabled()
++    };
++    lighting_preview(&mut h);
++    h.frames(20);
++    assert!(can_export(&h));
++    let mut waited = 0;
++    for _ in 0..8 {
++        // To another size and back before that one is there: the first is stopped and then wanted again.
++        for width in [2048, 1024, 2048] {
++            h.app.render_workspace.lighting_map.choose_width(width);
++            h.frames(1);
++            if h.app.render_workspace.lighting_map.waits() {
++                waited += 1;
++                assert!(!can_export(&h), "the preview shown is of another map");
++            }
++        }
++        assert_eq!(lighting_preview(&mut h).width, 2048);
++        h.app.render_workspace.lighting_map.choose_width(1024);
++        assert_eq!(lighting_preview(&mut h).width, 1024);
++        h.frames(2);
++        assert!(can_export(&h));
++    }
++    assert!(waited > 0);
++}
++
+ /// The point of the lighting map is shown and typed in the design's unit, and the command gets it
+ /// in millimetres, as every render command does.
+ #[test]
+@@ -4982,7 +5019,13 @@ fn the_lighting_maps_point_follows_the_designs_unit() {
+     let mut h = fixture();
+     h.call("ui.resize", json!({"width":1440,"height":3000}));
+     h.app.start("render.environment.export");
+-    // The product's middle is 10, 7.5, 5 mm.
++    // The product's middle is 10, 7.5, 5 mm, and a sketch, which Render doesn't draw, doesn't move it.
++    for (command, params) in
++        [("sketch.create", json!({"plane":"XY"})), ("sketch.rectangle.two_point", json!({"p0":[500,0],"p1":[900,300]})), ("sketch.finish", json!({}))]
++    {
++        h.app.run(command, params).unwrap();
++    }
++    h.app.start("render.environment.export");
+     assert_eq!(lighting_preview(&mut h).origin_mm, [10.0, 7.5, 5.0]);
+     let field = |h: &Harness, index: usize| {
+         let at = crate::scenario::rect_of(&format!("render:lighting:map:origin:{index}")).unwrap();
+diff --git a/crates/ui-egui/src/render_workspace_lighting_map.rs b/crates/ui-egui/src/render_workspace_lighting_map.rs
+index b84a463ee50..89bbc8edb9b 100644
+--- a/crates/ui-egui/src/render_workspace_lighting_map.rs
++++ b/crates/ui-egui/src/render_workspace_lighting_map.rs
+@@ -4,6 +4,7 @@ use std::sync::mpsc::{Receiver, TryRecvError, sync_channel};
+ 
+ use serde_json::json;
+ use solidcraft_engine::doc::render_settings::RenderSetup;
++use solidcraft_engine::product_scene::{ShownBeads, bounds_with};
+ use solidcraft_engine::render::job::CancelToken;
+ use solidcraft_engine::render::lighting::panorama::Orientation;
+ use solidcraft_engine::schema::render_lighting_map::{Include, LeftOutReason, LightShown, LightingMapInfo, MapOrientation, NotInMap};
+@@ -22,6 +23,9 @@ const WIDTHS: [u32; 4] = [256, 512, 1024, 2048];
+ /// The furthest an origin may be, as the command has it.
+ const FURTHEST_MM: f64 = 1e9;
+ 
++/// How much of a preview is seen while the one that replaces it is being made.
++const STALE: f32 = 0.4;
++
+ /// What a map is taken from: a preview stays while this does.
+ #[derive(Clone, PartialEq)]
+ struct Source {
+@@ -65,6 +69,10 @@ impl Panel {
+         self.pending.is_some()
+     }
+ 
++    pub(super) fn choose_width(&mut self, width: u32) {
++        self.width = width;
++    }
++
+     /// What the preview shown holds.
+     pub(super) fn info(&self) -> Option<&LightingMapInfo> {
+         self.shown.as_ref().and_then(|(_, shown)| shown.as_ref().ok()).map(|(_, info)| info)
+@@ -126,8 +134,10 @@ fn refresh(app: &mut SolveApp, ctx: &egui::Context, source: &Source) {
+             }
+             Err(TryRecvError::Disconnected) => Err(crate::tr!(app, "render.map_no_preview").to_string()),
+         };
++        // What a stopped one gives says nothing of the source, even where that is chosen again.
+         if let Some(pending) = app.render_workspace.lighting_map.pending.take()
+             && pending.source == *source
++            && !pending.cancel.is_cancelled()
+         {
+             let shown = made.map(|(image, info)| (ctx.load_texture("sc_lighting_map", image, egui::TextureOptions::LINEAR), info));
+             app.render_workspace.lighting_map.shown = Some((pending.source, shown));
+@@ -226,7 +236,7 @@ fn body(app: &mut SolveApp, ui: &mut egui::Ui) {
+             app.render_workspace.lighting_map.include = if chosen == 0 { Include::EnvironmentAndLights } else { Include::Environment };
+         }
+     });
+-    let centre = super::light::product_centre(app);
++    let centre = product_centre(app);
+     origin(app, ui, centre);
+     let orientations = [(MapOrientation::Solidcraft, "render.map_for_solidcraft"), (MapOrientation::Openexr, "render.map_for_others")];
+     let now = app.render_workspace.lighting_map.orientation;
+@@ -275,7 +285,7 @@ fn body(app: &mut SolveApp, ui: &mut egui::Ui) {
+         width: panel.width,
+     };
+     refresh(app, ui.ctx(), &source);
+-    let ready = preview(app, ui);
++    let ready = preview(app, ui, &source);
+     let clicked = ui_kit::button(ui, crate::tr!(app, "render.map_export"), ui_kit::Button::Enabled(ready));
+     crate::scenario::publish_target("render:lighting:map:export", clicked.rect);
+     if clicked.clicked() {
+@@ -288,6 +298,16 @@ fn note(app: &SolveApp, ui: &mut egui::Ui, key: &'static str) {
+     ui_kit::text(ui, app.tr_by_id(key), ui_kit::Text::Note(key));
+ }
+ 
++/// The middle of what Render draws of the design, as the command takes it without a point. (The
++/// lights' own middle counts sketches too.)
++fn product_centre(app: &SolveApp) -> [f64; 3] {
++    let beads = app.session.world_state().map(|world| ShownBeads::of_soon(&app.session, world)).unwrap_or_default();
++    match bounds_with(&app.session, &beads) {
++        Ok(bounds) if !bounds.is_empty() => bounds.center().into(),
++        _ => app.cam.target.into(),
++    }
++}
++
+ /// The point the light is taken at: the product's middle, what is selected or typed.
+ fn origin(app: &mut SolveApp, ui: &mut egui::Ui, centre: [f64; 3]) {
+     let selected = (!app.session.selection.is_empty())
+@@ -331,9 +351,9 @@ fn origin(app: &mut SolveApp, ui: &mut egui::Ui, centre: [f64; 3]) {
+     }
+ }
+ 
+-/// The 360° preview and what it leaves out. The last one stays until the next is there. Returns
+-/// whether there is a map to export.
+-fn preview(app: &SolveApp, ui: &mut egui::Ui) -> bool {
++/// The 360° preview of `source` and what it leaves out. The last one stays, faded, until the next is
++/// there. Returns whether what is shown is what would be exported.
++fn preview(app: &SolveApp, ui: &mut egui::Ui, source: &Source) -> bool {
+     match &app.render_workspace.lighting_map.shown {
+         None => {
+             note(app, ui, "render.map_preparing");
+@@ -343,17 +363,24 @@ fn preview(app: &SolveApp, ui: &mut egui::Ui) -> bool {
+             ui_kit::text(ui, reason, ui_kit::Text::Note("render:lighting:map:refused"));
+             false
+         }
+-        Some((_, Ok((texture, info)))) => {
+-            let width = ui.available_width();
+-            let picture = ui.add(egui::Image::new(texture).fit_to_exact_size(egui::vec2(width, width * 0.5)));
+-            crate::scenario::publish_target("render:lighting:map:preview", picture.rect);
+-            picture.backing_on_hover_text(crate::tr!(app, "render.map_preview_help"));
+-            let peak = info.peak_radiance.into_iter().fold(0.0_f32, f32::max);
+-            ui_kit::text(ui, &crate::tr!(app, "render.map_peak", value = &format!("{peak:.4}")), ui_kit::Text::Note("render.map_peak"));
+-            for (index, line) in told(app, info).iter().enumerate() {
+-                ui_kit::text(ui, line, ui_kit::Text::Note(&format!("render:lighting:map:told:{index}")));
+-            }
+-            true
++        Some((of, Ok((texture, info)))) => {
++            ui.scope(|ui| {
++                let current = of == source;
++                if !current {
++                    ui.multiply_opacity(STALE);
++                }
++                let width = ui.available_width();
++                let picture = ui.add(egui::Image::new(texture).fit_to_exact_size(egui::vec2(width, width * 0.5)));
++                crate::scenario::publish_target("render:lighting:map:preview", picture.rect);
++                picture.backing_on_hover_text(crate::tr!(app, "render.map_preview_help"));
++                let peak = info.peak_radiance.into_iter().fold(0.0_f32, f32::max);
++                ui_kit::text(ui, &crate::tr!(app, "render.map_peak", value = &format!("{peak:.4}")), ui_kit::Text::Note("render.map_peak"));
++                for (index, line) in told(app, info).iter().enumerate() {
++                    ui_kit::text(ui, line, ui_kit::Text::Note(&format!("render:lighting:map:told:{index}")));
++                }
++                current
++            })
++            .inner
+         }
+     }
+ }
+diff --git a/docs/render-settings.md b/docs/render-settings.md
+index aaad87987cc..92c8fe703d1 100644
+--- a/docs/render-settings.md
++++ b/docs/render-settings.md
+@@ -290,9 +290,9 @@ latitude-longitude map. The path's ending is the format: `.hdr` (Radiance RGBE)
+ (OpenEXR, 32-bit float). Nothing is rendered and the design doesn't change. Render ›
+ Lighting › **Export lighting as HDR** is the same command with a preview.
+ 
+-- **Point.** `origin_mm`, or the middle of the visible product. The map is exact there
+-  only: further away, a nearby light comes from elsewhere and is stronger or weaker, so keep
+-  the setup itself for close-ups.
++- **Point.** `origin_mm`, or the middle of what Render draws of the design: its visible bodies
++  and weld beads, not its sketches. The map is exact there only: further away, a nearby light
++  comes from elsewhere and is stronger or weaker, so keep the setup itself for close-ups.
+ - **Content.** `include: "environment"` leaves the lights out, `lights` names the ones to
+   take, and `visibility` mutes or solos as in the Render workspace. The product, its
+   shadow, the background, exposure, bloom and display curve are never in it. The stage's
+@@ -303,15 +303,22 @@ Lighting › **Export lighting as HDR** is the same command with a preview.
+ - **Axes.** The top row is +Z and the first column starts at +X. With
+   `orientation: "solidcraft"` the columns run towards +Y, as SolidCraft reads a map; with
+   `"openexr"` towards -Y, as someone at the point sees them and other programs expect.
+-  SolidCraft reads `.hdr` files back, not `.exr`.
++  SolidCraft reads `.hdr` files back, not `.exr`. An `.exr` with `"openexr"` is declared a
++  latitude-longitude map and has that map's samples: the first and last rows are the poles and
++  the first and last columns are both the seam. Each is the mean around it, with the same light
++  in all, so its brightest value can be a little below the reply's `peak_radiance`.
+ - **Lights.** A panel or sun covers what it is seen to cover, nearer panels hide farther
+   ones, and a panel seen from behind hides what is behind it. A point, spot or directional
+   light has no size, so it becomes an even disc of at least 1° across that gives a surface
+-  facing it the same light; `lights` gives each one's `disc_radius_deg`, or the `reason` it
+-  is left out (muted, outside its cone, too bright for the file, ...).
++  facing it the same light. So does a panel or sun smaller than a pixel, and a panel much
++  thinner than one becomes a band of them along its length. `lights` gives each one's
++  `disc_radius_deg`, or the `reason` it is left out (muted, outside its cone, too bright for
++  the file, ...).
+ 
+ When you light a setup with the map, leave the lights it came from out of that setup, or
+-they count twice. A cancelled or failed export leaves a file already at the path as it was.
++they count twice. A cancelled or failed export leaves a file already at the path as it was;
++one written through a sandbox's file portal, which takes no second file beside it, is written
++in place, so a full disk can leave it incomplete.
+ 
+ ### Explicit portability boundary
+ 
+diff --git a/solidcore/crates/cad-geom/src/lat_long.rs b/solidcore/crates/cad-geom/src/lat_long.rs
+index bd3c75fa330..b653a0054a0 100644
+--- a/solidcore/crates/cad-geom/src/lat_long.rs
++++ b/solidcore/crates/cad-geom/src/lat_long.rs
+@@ -123,6 +123,42 @@ pub fn turn_shares(column: u32, columns: u32, from: u32, turn: f64) -> Vec<(u32,
+     whole(shares)
+ }
+ 
++/// [`band_shares`] for a map whose rows are samples from pole to pole, the first and the last on the
++/// poles themselves: each stands for what is nearer to it than to its neighbours.
++#[must_use]
++pub fn pole_to_pole_shares(row: u32, rows: u32, from: u32) -> Vec<(u32, f64)> {
++    if row >= rows || rows < 2 {
++        return Vec::new();
++    }
++    // Half a step on each side of a row, and only one at a pole.
++    let halves = (rows - 1).saturating_mul(2);
++    let middle = row.saturating_mul(2);
++    let shares = [middle.checked_sub(1), Some(middle)]
++        .into_iter()
++        .flatten()
++        .filter(|half| *half < halves)
++        .flat_map(|half| {
++            let (top, bottom) = band(half, halves);
++            band_shares(half, halves, from)
++                .into_iter()
++                .map(move |(index, share)| (index, share * (top - bottom)))
++        })
++        .collect();
++    whole(shares)
++}
++
++/// [`turn_shares`] without a turn for a map whose columns are samples from the seam all the way
++/// round to it: the last is the first again.
++#[must_use]
++pub fn seam_to_seam_shares(column: u32, columns: u32, from: u32) -> Vec<(u32, f64)> {
++    if column >= columns || columns < 2 {
++        return Vec::new();
++    }
++    let steps = columns - 1;
++    // Half a step back: a sample is in the middle of what it stands for.
++    turn_shares(column % steps, steps, from, PI / f64::from(steps))
++}
++
+ /// `shares`, scaled so that they add up to 1.
+ fn whole(mut shares: Vec<(u32, f64)>) -> Vec<(u32, f64)> {
+     let sum: f64 = shares.iter().map(|(_, share)| share).sum();
+@@ -383,6 +419,84 @@ impl SeenRectangle {
+     }
+ }
+ 
++/// A part of a flat rectangle, by how a map can hold it.
++#[derive(Clone, Copy, Debug)]
++pub enum SeenPart {
++    /// Large enough to show its outline.
++    Outline(SeenRectangle),
++    /// So small or thin that only how much of the sphere it fills counts.
++    Speck {
++        /// The unit direction of its middle.
++        direction: Vec3,
++        /// How far off its middle is.
++        distance: f64,
++        /// In steradians.
++        solid_angle: f64,
++    },
++}
++
++/// The most parts [`seen_parts`] looks at.
++const MAX_PARTS: usize = 1 << 14;
++
++/// The rectangle of the half-sides `u` and `v` about `centre`, seen from the origin, as a map holds
++/// it. What fills at least `texel` steradians and is at least `thin` radians across both ways keeps
++/// its outline. The rest is halved until no corner is more than `reach` radians from its middle, so
++/// that a long thin rectangle stays long. The parts fill the rectangle once. `None` where
++/// [`SeenRectangle::new`] gives none.
++#[must_use]
++pub fn seen_parts(
++    centre: Vec3,
++    u: Vec3,
++    v: Vec3,
++    texel: f64,
++    thin: f64,
++    reach: f64,
++) -> Option<Vec<SeenPart>> {
++    let angle = |a: Vec3, b: Vec3| det::atan2(a.cross(b).length(), a.dot(b));
++    let mut parts = Vec::new();
++    let mut open = vec![[centre, u, v]];
++    let mut looked = 0;
++    while let Some([centre, u, v]) = open.pop() {
++        let seen = SeenRectangle::new(centre, u, v)?;
++        looked += 1;
++        let solid_angle = seen.solid_angle();
++        let thin_along = |side: Vec3| angle(centre - side, centre + side) < thin;
++        let (thin_u, thin_v) = (thin_along(u), thin_along(v));
++        let holds_outline = solid_angle >= texel && !thin_u && !thin_v;
++        let Some((direction, distance)) =
++            towards(Vec3::ZERO, centre).filter(|_| !holds_outline && looked < MAX_PARTS)
++        else {
++            parts.push(SeenPart::Outline(seen));
++            continue;
++        };
++        if [u + v, u - v, v - u, -u - v]
++            .into_iter()
++            .all(|corner| angle(centre, centre + corner) <= reach)
++        {
++            parts.push(SeenPart::Speck {
++                direction,
++                distance,
++                solid_angle,
++            });
++            continue;
++        }
++        // Along the side that is not thin, or the longer one.
++        let along_u = if thin_u == thin_v {
++            u.length() >= v.length()
++        } else {
++            thin_v
++        };
++        let [u, v, aside] = if along_u {
++            [u * 0.5, v, u * 0.5]
++        } else {
++            [u, v * 0.5, v * 0.5]
++        };
++        open.push([centre + aside, u, v]);
++        open.push([centre - aside, u, v]);
++    }
++    Some(parts)
++}
++
+ /// Which of `rectangles` is seen along the unit `direction`, by its place: the nearest one that is
+ /// met there, the first of two equally near.
+ #[must_use]
+@@ -631,4 +745,106 @@ mod tests {
+         assert!(hidden(&panels, x, 10.5) && !hidden(&panels, x, 9.5));
+         assert!(!hidden(&panels[..1], x, 15.0));
+     }
++
++    /// Samples on the poles and on both ends of the seam, as the shares of a map's rows and columns.
++    #[test]
++    fn samples_from_pole_to_pole_and_seam_to_seam_take_what_is_nearest() {
++        for (rows, from) in [(2, 2), (4, 4), (33, 32), (128, 128)] {
++            let map = LatLong::new(from).unwrap();
++            let mut taken = vec![0.0; from as usize];
++            for row in 0..rows {
++                let edge =
++                    |at: f64| (PI * at.clamp(0.0, f64::from(rows - 1)) / f64::from(rows - 1)).cos();
++                let fills = edge(f64::from(row) - 0.5) - edge(f64::from(row) + 0.5);
++                let shares = pole_to_pole_shares(row, rows, from);
++                let sum: f64 = shares.iter().map(|(_, share)| share).sum();
++                assert!((sum - 1.0).abs() < 1e-12, "{row} of {rows}: {sum}");
++                for (index, share) in shares {
++                    taken[index as usize] += share * fills;
++                }
++            }
++            // Every row of the map is used up, once.
++            for (row, taken) in (0..from).zip(taken) {
++                let want = map.solid_angle(row) * f64::from(map.columns()) / TAU;
++                assert!(
++                    (taken - want).abs() < 1e-12,
++                    "{row} of {from}: {taken} {want}"
++                );
++            }
++        }
++        // Five samples a quarter turn apart over eight columns: the first is in the middle of the
++        // last and the first column and half of the next ones, and the last is the same.
++        let want = [(7, 0.5), (0, 0.5)];
++        for column in [0, 4] {
++            let shares = seam_to_seam_shares(column, 5, 8);
++            assert_eq!(shares, want, "{column}");
++        }
++        assert_eq!(seam_to_seam_shares(1, 5, 8), [(1, 0.5), (2, 0.5)]);
++        assert!(pole_to_pole_shares(0, 1, 4).is_empty() && pole_to_pole_shares(4, 4, 4).is_empty());
++        assert!(seam_to_seam_shares(0, 1, 4).is_empty() && seam_to_seam_shares(5, 5, 4).is_empty());
++    }
++
++    #[test]
++    fn a_long_thin_rectangle_falls_into_parts_along_it() {
++        let parts =
++            |centre: Vec3, u: Vec3, v: Vec3| seen_parts(centre, u, v, 9.6e-3, 0.02, 0.07).unwrap();
++        let (ahead, up, aside) = (
++            Vec3::new(1000.0, 0.0, 0.0),
++            Vec3::new(0.0, 0.0, 1.0),
++            Vec3::new(0.0, 1.0, 0.0),
++        );
++        // Wide and high enough both ways, and small both ways.
++        assert!(matches!(
++            parts(ahead, up * 150.0, aside * 250.0)[..],
++            [SeenPart::Outline(_)]
++        ));
++        assert!(matches!(
++            parts(ahead, up * 20.0, aside * 20.0)[..],
++            [SeenPart::Speck { .. }]
++        ));
++        // A quarter of a turn long and 0.02 mm high, whichever side is named first.
++        for [u, v] in [[up * 0.01, aside * 1000.0], [aside * 1000.0, up * 0.01]] {
++            let whole = SeenRectangle::new(ahead, u, v).unwrap().solid_angle();
++            let (mut sum, mut ends) = (0.0, [0.0_f64; 2]);
++            let parts = parts(ahead, u, v);
++            assert!((12..=32).contains(&parts.len()), "{}", parts.len());
++            for part in parts {
++                let SeenPart::Speck {
++                    direction,
++                    distance,
++                    solid_angle,
++                } = part
++                else {
++                    panic!("{part:?}")
++                };
++                sum += solid_angle;
++                let turn = direction.y.atan2(direction.x);
++                ends = [ends[0].min(turn), ends[1].max(turn)];
++                assert!((distance * direction.x - 1000.0).abs() < 1e-9 && direction.z == 0.0);
++            }
++            // 45° each way, less half a part.
++            assert!((sum / whole - 1.0).abs() < 1e-6, "{sum} {whole}");
++            assert!(ends[0] < -0.71 && ends[1] > 0.71, "{ends:?}");
++        }
++        // So long that it nears the point: what is near keeps its outline, and nothing is lost.
++        let (u, v) = (Vec3::new(1e6, 0.0, 0.0), aside * 5.0);
++        let (mut outlines, mut sum) = (0, 0.0);
++        for part in parts(Vec3::new(0.0, 0.0, 50.0), u, v) {
++            sum += match part {
++                SeenPart::Outline(seen) => {
++                    outlines += 1;
++                    seen.solid_angle()
++                }
++                SeenPart::Speck { solid_angle, .. } => solid_angle,
++            };
++        }
++        let whole = SeenRectangle::new(Vec3::new(0.0, 0.0, 50.0), u, v)
++            .unwrap()
++            .solid_angle();
++        assert!(
++            outlines > 0 && (sum / whole - 1.0).abs() < 1e-6,
++            "{outlines} {sum} {whole}"
++        );
++        assert!(seen_parts(ahead, up, up, 1.0, 1.0, 1.0).is_none());
++    }
+ }
