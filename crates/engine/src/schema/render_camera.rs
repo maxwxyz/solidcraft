@@ -70,6 +70,7 @@ impl JsonSchema for RenderCamera {
         if given {
             distance["maximum"] = json!(MAX_LENGTH_MM);
         }
+        let shift = picture_shift();
         let bounds = if given { " Lengths are at most 1e9 mm in size, and angles at most 1e6 radians." } else { "" };
         json_schema!({
             "description": format!("A render camera orbiting a target point. Lengths are in mm and angles in radians, about the design frame in `frame` when there is one, else about the up axis.{bounds}"),
@@ -88,12 +89,26 @@ impl JsonSchema for RenderCamera {
                 "distance": distance,
                 "fov": {"description": "Vertical field of view in radians; 0 is orthographic, with visible height 0.8 times distance.", "type": "number", "minimum": 0, "exclusiveMaximum": std::f64::consts::PI},
                 "up": {"description": "The world's up axis. Default: z.", "enum": ["z", "y"], "default": "z"},
-                "frame": {"description": "The design's own frame the angles are in (#6455): {front, top}, two principal world axes at right angles, or null for none (the up axis). A render camera is kept as given, not turned into the design's frame, so omitted is null, as in render setups saved before frames. Every camera given back has it. A given camera with a bad `frame` is refused.", "type": ["object", "null"]}
+                "frame": {"description": "The design's own frame the angles are in (#6455): {front, top}, two principal world axes at right angles, or null for none (the up axis). A render camera is kept as given, not turned into the design's frame, so omitted is null, as in render setups saved before frames. Every camera given back has it. A given camera with a bad `frame` is refused.", "type": ["object", "null"]},
+                "shift": shift
             },
             "required": ["target", "yaw", "pitch", "distance", "fov"],
             "additionalProperties": false
         })
     }
+}
+
+/// The schema of a camera's `shift`, here and in the view commands' cameras.
+pub(super) fn picture_shift() -> Value {
+    let most = solidcraft_viewport::MAX_PICTURE_SHIFT;
+    json!({
+        "description": "How far the lens moves the picture, [right, up], as shares of the picture's height; the eye and the line of sight stay. Left out of a camera given back when zero. Default: [0, 0].",
+        "type": "array",
+        "items": {"type": "number", "minimum": -most, "maximum": most},
+        "minItems": 2,
+        "maxItems": 2,
+        "default": [0.0, 0.0]
+    })
 }
 
 /// `serde(default)` makes schemars publish `"default": null` on a key; drop it from a key the
