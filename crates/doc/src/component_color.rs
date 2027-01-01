@@ -1312,7 +1312,7 @@ mod tests {
             let n = features.len() as u64;
             features.push(feature(serde_json::json!({"id": 0, "name": "Copies", "type": "pattern", "features": [n], "pattern": {"type": "rectangular",
                 "dir1": [1.0, 0.0, 0.0], "count1": "2", "spacing1": "18"}}), n + 1));
-            let mut doc = Document { next_id: n + 2, features, ..Document::default() };
+            let mut doc = Document { next_id: n + 2, features: features.into(), ..Document::default() };
             let model = built(&doc);
             doc.mark_identification_body("Tool", plain(RED));
             doc.mark_identification_body("Pin", plain(GREEN));
