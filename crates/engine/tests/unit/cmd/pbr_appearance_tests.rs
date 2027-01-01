@@ -1564,8 +1564,8 @@ fn a_features_finish_is_over_a_carried_one_and_is_not_carried_on() {
     assert_eq!(colors_on(&s, "Plate", [[30.0, 10.0 + later, 4.0 + later]]), [Some(GRAY)], "the round is not the pocket's");
 }
 
-/// What shows a finish on a face shows the feature's the same way: the file picture, the Render
-/// scene and every export that knows face colours match a plate whose faces were each given it.
+/// What shows a finish on a face shows the feature's the same way: a snapshot, the file picture, the
+/// Render scene and every export that knows face colours match a plate whose faces were each given it.
 /// An identification colour on the same faces is in none of them.
 #[test]
 fn exports_and_pictures_show_the_features_finish_like_one_given_to_each_face() {
@@ -1592,6 +1592,16 @@ fn exports_and_pictures_show_the_features_finish_like_one_given_to_each_face() {
     let picture = |s: &Session| crate::thumbnail::png(s).expect("a picture of the plate");
     assert!(picture(&by_feature) == picture(&by_face), "the file picture");
     assert!(picture(&by_feature) != picture(&plain), "the file picture shows it");
+    let snapshot = |s: &Session| {
+        let mut faces = crate::view::scene(s, &crate::view::home_camera(s).unwrap()).unwrap().meshes.remove(0).face_colors;
+        faces.sort_unstable_by_key(|(face, ..)| *face);
+        format!("{faces:?}")
+    };
+    let marked = snapshot(&by_feature);
+    assert!(marked.contains("Rgb(250, 120, 10)") && !marked.contains("Rgb(32, 64, 192)"), "Component Colors is on: {marked}");
+    did(&mut by_feature, "inspect.colored_components", json!({"enabled": false}));
+    assert_eq!(snapshot(&by_feature), snapshot(&by_face), "a snapshot");
+    assert_ne!(snapshot(&by_feature), snapshot(&plain), "a snapshot shows it");
     let looks = |s: &Session| {
         let mut faces = product_scene::extract(s).unwrap().meshes.remove(0).faces.iter().map(|f| (f.face, f.color)).collect::<Vec<_>>();
         faces.sort_unstable();
