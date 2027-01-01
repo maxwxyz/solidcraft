@@ -12,11 +12,11 @@
   - Engine, betroffene Filter: 1.629 bestanden, 2 ignoriert, 1 rot. Rot ist weiter nur `a_zh_cn_drawings_section_label_and_title_block_print_in_chinese` (Schriftauswahl dieses Rechners, siehe `issue-zh-cn-note-test-fonts.md`).
   - Oberfläche, betroffene Filter: 1.608 bestanden, 7 ignoriert. Darin alle 12 Tests des Fensters.
   - `cad-geom` 1.349 bestanden, 1 ignoriert. `solidcraft-viewport` 135 und `solidcraft-viewport-gpu` 212 bestanden, zusammen 5 ignoriert. `solidcraft-gpu` `analysis_hooks` 8 bestanden.
-  - Clippy `--all-targets -D warnings` für `cad-geom`, Engine, Oberfläche, Viewport, Viewport-GPU und GPU: sauber. `cargo fmt --check`: sauber.
+  - Clippy `--all-targets -D warnings` für `cad-geom`, Engine, Oberfläche, Viewport, Viewport-GPU und GPU: sauber. `cargo fmt --check` und `cargo check` von `solidcraft-web` für wasm32: sauber.
   - xtask `layers`, `mesh-decisions`, `ui-containers`, `lists`, `icons`, `licences --check`, `i18n --no-registry`, `app-geometry --base`: sauber. Der frühere Hinweis, `app-geometry` ende mit Fehler, gilt mit `--base` nicht: Es meldet nur Altbestand und endet mit 0.
 - **Gegenlauf:** ein Bau, in dem sich jede Korrektur einzeln abschalten ließ. Abgeschaltet schlägt jeweils genau der Test aus der Tabelle fehl, mit allen Korrekturen bestehen alle.
 - **Genauigkeit der Angabe:** Nach den großen Läufen von Engine und Oberfläche änderten sich für Clippy nur noch zwei Teststellen (`across.rs`, Haltefunktion in `scan_deviation_tests.rs`). Beide Testgruppen liefen danach noch einmal, die 12 Fenstertests im Bau des Gegenlaufs.
-- **Nicht gelaufen:** `cargo xtask ci` als Ganzes, der lange Lauf von `cargo xtask i18n`, die übrigen GPU-Tests, wasm32 für diese zwei Commits, Windows und macOS.
+- **Nicht gelaufen:** `cargo xtask ci` als Ganzes, der lange Lauf von `cargo xtask i18n`, die übrigen GPU-Tests, Windows und macOS.
 
 | Hinweis | Stelle | Test, der ohne die Korrektur fehlschlägt |
 |---|---|---|
@@ -67,6 +67,6 @@ Im Abschnitt Validation ersetzt dies die Commit-Angabe und die Testzahlen:
 > - `cad-geom` 1,349 passed, 1 ignored; `solidcraft-viewport` and `solidcraft-viewport-gpu` 135 and 212 passed, 5 ignored; `solidcraft-gpu`, `analysis_hooks`, with a software Vulkan driver: 8 passed.
 > - A plate 0.4 mm thick with a scan 5 mm above its top: 200 of 424 mm² scanned, all of it the top, at 5 mm. The bottom and the walls are not scanned.
 > - Each fix of the review was switched off once: its test fails without it.
-> - `cargo clippy --all-targets -- -D warnings` for every crate changed since `1c845985d5`, `cargo fmt --check` and `cargo xtask layers`, `mesh-decisions`, `ui-containers`, `lists`, `icons`, `licences --check`, `i18n --no-registry` and `app-geometry --base`: clean.
+> - `cargo clippy --all-targets -- -D warnings` for every crate changed since `1c845985d5`, `cargo check` of `solidcraft-web` for wasm32, `cargo fmt --check` and `cargo xtask layers`, `mesh-decisions`, `ui-containers`, `lists`, `icons`, `licences --check`, `i18n --no-registry` and `app-geometry --base`: clean.
 
-Die Zeilen zu `solidcraft-geom`, `xtask` und wasm32 im bisherigen Text stammen vom Stand `1c845985d5` und müssen so gekennzeichnet bleiben. Der Halbsatz, `app-geometry` ende mit einem Fehler, kann entfallen.
+Die Zeilen zu `solidcraft-geom` und `xtask` im bisherigen Text stammen vom Stand `1c845985d5` und müssen so gekennzeichnet bleiben. Der Halbsatz, `app-geometry` ende mit einem Fehler, kann entfallen.
