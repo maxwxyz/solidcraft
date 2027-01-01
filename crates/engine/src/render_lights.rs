@@ -10,6 +10,8 @@ use solidcraft_render::job::{
     Sun,
 };
 
+pub mod place;
+
 pub fn parse_id(id: &str) -> Result<(&str, usize), String> {
     if id.len() > 16 {
         return Err("invalid light id".into());
@@ -244,7 +246,10 @@ pub fn patch(light: &mut Light, edit: &crate::schema::render_lights::LightPatch,
             if moved {
                 let normal = solidcraft_viewport::surface::unit_direction(vector(aim) - vector(*position_mm)).unwrap_or(-Vec3::Z);
                 let up = if normal.z.abs() > 0.99 { Vec3::Y } else { Vec3::Z };
-                let u = solidcraft_viewport::surface::unit_direction(up.cross(normal)).unwrap_or(Vec3::X);
+                let side = |edge: [f64; 3]| solidcraft_viewport::surface::unit_direction(vector(edge)).ok();
+                // A panel that faces that way already keeps the roll it was given.
+                let lies = side(*edge_u_mm).filter(|u| !type_changed && side(*edge_v_mm).is_some_and(|v| u.cross(v).dot(normal) > 1.0 - 1e-9));
+                let u = lies.unwrap_or_else(|| solidcraft_viewport::surface::unit_direction(up.cross(normal)).unwrap_or(Vec3::X));
                 *edge_u_mm = array(u * size);
                 *edge_v_mm = array(normal.cross(u) * size * ratio);
             } else if edit.size_mm.is_some() || edit.softness.is_some() {
