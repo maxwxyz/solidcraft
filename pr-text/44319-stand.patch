@@ -73,7 +73,7 @@ index 6a4a8e387c..c53e0c4fbe 100644
                      "required": ["at", "along", "across", "place", "of", "facing"]
                  }
 diff --git a/crates/engine/tests/unit/construct_tests.rs b/crates/engine/tests/unit/construct_tests.rs
-index 74772af900..2b01758637 100644
+index 74772af900..b516b50e62 100644
 --- a/crates/engine/tests/unit/construct_tests.rs
 +++ b/crates/engine/tests/unit/construct_tests.rs
 @@ -4059,8 +4059,8 @@ fn a_saved_crossing_out_of_range_is_refused() {
@@ -126,7 +126,7 @@ index 74772af900..2b01758637 100644
 +    assert_eq!(side[0], -side[1]);
 +    for turned in [45.0f64, 89.0, 91.0, 180.0, 270.0, 0.0] {
 +        run(&mut s, "parameters.change", json!({"name": "turn", "expression": format!("{turned} deg")}));
-+        let (sin, cos) = turned.to_radians().sin_cos();
++        let (sin, cos) = cad_geom::det::sin_cos(turned.to_radians());
 +        for (s, when) in [(&s, "changed"), (&reopened(&s), "opened")] {
 +            for ((name, _), side) in ways.iter().zip(side) {
 +                let (at, want) = (point(s, name), Vec3::new(-10.0 * side * sin, 10.0 * side * cos, 5.0));
@@ -253,10 +253,10 @@ index 128f2fd4de..d2d5e27770 100644
      h.frames(3);
      h.app.dialog.as_mut().unwrap().extra.insert("crossing".into(), json!(1));
 diff --git a/solidcore/crates/cad-geom/src/curve_meet.rs b/solidcore/crates/cad-geom/src/curve_meet.rs
-index 019c6ef4e9..8733cb4998 100644
+index 019c6ef4e9..b564f244fc 100644
 --- a/solidcore/crates/cad-geom/src/curve_meet.rs
 +++ b/solidcore/crates/cad-geom/src/curve_meet.rs
-@@ -9,6 +9,11 @@
+@@ -9,10 +9,16 @@
  //! the same crossing the other way round. So the side is saved with the crossing
  //! ([`KeptMeet::facing`]), and where only one of the two has been turned over, which leaves open
  //! what is the same way, the crossing counts as gone rather than being taken for another one.
@@ -268,7 +268,12 @@ index 019c6ef4e9..8733cb4998 100644
  
  use cad_values::Vec3;
  use cad_values::curve_query::{KeptMeet, Meet, Meets};
-@@ -144,6 +149,7 @@ pub fn keep(meets: &Meets, index: usize) -> Option<KeptMeet> {
+ 
++use crate::det::hypot;
+ use crate::vec_geom::Vec3Geom;
+ 
+ /// The sine of the angle between a curve and what it meets below which the two count as touching.
+@@ -144,6 +150,7 @@ pub fn keep(meets: &Meets, index: usize) -> Option<KeptMeet> {
          place: 0,
          of: 0,
          facing: meets.facing.map(|n| n + Vec3::ZERO),
@@ -276,7 +281,7 @@ index 019c6ef4e9..8733cb4998 100644
      };
      let alike = alike(meets, &kept);
      kept.place = alike.iter().position(|&i| i == index)?;
-@@ -152,8 +158,9 @@ pub fn keep(meets: &Meets, index: usize) -> Option<KeptMeet> {
+@@ -152,8 +159,9 @@ pub fn keep(meets: &Meets, index: usize) -> Option<KeptMeet> {
  }
  
  /// The place of `meets` that `kept` is now: the one crossed the same way, and of several the one
@@ -288,7 +293,7 @@ index 019c6ef4e9..8733cb4998 100644
  /// crossed that way, or fewer than there were: the chosen one may be the one that is gone. Two that
  /// can meet at one place only meet at the one there is.
  #[must_use]
-@@ -171,6 +178,9 @@ pub fn follow(meets: &Meets, kept: &KeptMeet) -> Option<usize> {
+@@ -171,6 +179,9 @@ pub fn follow(meets: &Meets, kept: &KeptMeet) -> Option<usize> {
      if alike.len() == kept.of && !meets.closed {
          return alike.get(kept.place).copied();
      }
@@ -298,7 +303,7 @@ index 019c6ef4e9..8733cb4998 100644
      let far = |i: usize| {
          meets
              .points
-@@ -180,14 +190,61 @@ pub fn follow(meets: &Meets, kept: &KeptMeet) -> Option<usize> {
+@@ -180,14 +191,59 @@ pub fn follow(meets: &Meets, kept: &KeptMeet) -> Option<usize> {
      alike.into_iter().min_by(|&a, &b| far(a).total_cmp(&far(b)))
  }
  
@@ -321,9 +326,7 @@ index 019c6ef4e9..8733cb4998 100644
 +    let own = kept.own?;
 +    let apart = |m: &Meet| {
 +        let mut out = [0.0; 2];
-+        for (((out, now), before), round) in
-+            out.iter_mut().zip(m.own).zip(own).zip(meets.round)
-+        {
++        for (((out, now), before), round) in out.iter_mut().zip(m.own).zip(own).zip(meets.round) {
 +            let far = (now - before).abs();
 +            *out = if round { far.min(1.0 - far) } else { far };
 +        }
@@ -340,7 +343,7 @@ index 019c6ef4e9..8733cb4998 100644
 +        }
 +    };
 +    if meets.on_surface {
-+        return nearest(|[a, b]| a.hypot(b));
++        return nearest(|[a, b]| hypot(a, b));
 +    }
 +    match (nearest(|[a, _]| a), nearest(|[_, b]| b)) {
 +        (Some(a), Some(b)) if a != b => None,
@@ -364,7 +367,7 @@ index 019c6ef4e9..8733cb4998 100644
      let mut best: Option<(usize, f64, f64)> = None;
      for (i, m) in meets.points.iter().enumerate() {
          let (lies, far) = (m.across.dot(kept.across), m.at.dist(kept.at));
-@@ -239,6 +296,7 @@ mod tests {
+@@ -239,6 +295,7 @@ mod tests {
                      along: Vec3::X,
                      across,
                      touch: touches(Vec3::X, across, true),
@@ -372,7 +375,7 @@ index 019c6ef4e9..8733cb4998 100644
                  }
              })
              .collect();
-@@ -301,6 +359,7 @@ mod tests {
+@@ -301,6 +358,7 @@ mod tests {
              along: Vec3::X,
              across: up.cross(Vec3::new(x / 10.0, y / 10.0, 0.0)),
              touch: x == 0.0,
@@ -380,7 +383,7 @@ index 019c6ef4e9..8733cb4998 100644
          }
      }
  
-@@ -359,6 +418,7 @@ mod tests {
+@@ -359,6 +417,7 @@ mod tests {
                      along: up.cross(Vec3::new(x / 10.0, 0.0, 0.0)),
                      across: normal,
                      touch: false,
@@ -388,7 +391,7 @@ index 019c6ef4e9..8733cb4998 100644
                  })
                  .to_vec(),
              on_surface: true,
-@@ -385,6 +445,7 @@ mod tests {
+@@ -385,6 +444,7 @@ mod tests {
                  along,
                  across,
                  touch: false,
@@ -396,7 +399,7 @@ index 019c6ef4e9..8733cb4998 100644
              }],
              once: true,
              ..Meets::default()
-@@ -414,6 +475,7 @@ mod tests {
+@@ -414,6 +474,7 @@ mod tests {
                  along: Vec3::ZERO,
                  across: Vec3::new(-x / 20.0 / long, 0.0, 1.0 / long),
                  touch: true,
@@ -404,7 +407,7 @@ index 019c6ef4e9..8733cb4998 100644
              }
          };
          let meets = |points: Vec<Meet>| Meets {
-@@ -469,4 +531,88 @@ mod tests {
+@@ -469,4 +530,86 @@ mod tests {
          let whole = [f64::NEG_INFINITY, f64::INFINITY];
          assert_eq!(run_along(ends, whole, -Vec3::X).1, whole);
      }
@@ -414,7 +417,7 @@ index 019c6ef4e9..8733cb4998 100644
 +    #[test]
 +    fn a_place_stays_on_a_wall_that_turns() {
 +        let feet = |deg: f64| {
-+            let (s, c) = deg.to_radians().sin_cos();
++            let (s, c) = crate::det::sin_cos(deg.to_radians());
 +            let foot = |n: Vec3, on: f64| Meet {
 +                at: n * 10.0,
 +                along: Vec3::ZERO,
@@ -436,10 +439,7 @@ index 019c6ef4e9..8733cb4998 100644
 +                assert_eq!(follow(&feet(deg), &kept), Some(index), "{index} by {deg}");
 +            }
 +            // saved without the place on the face, it is told by the way the face lies
-+            let older = KeptMeet {
-+                own: None,
-+                ..kept
-+            };
++            let older = KeptMeet { own: None, ..kept };
 +            assert_eq!(follow(&feet(89.0), &older), Some(index));
 +        }
 +    }
@@ -450,11 +450,12 @@ index 019c6ef4e9..8733cb4998 100644
 +    fn two_ellipses(d: f64, start: f64) -> Meets {
 +        let r = 0.8f64.sqrt();
 +        let at = [(r, r), (-r, r), (-r, -r), (r, -r)];
-+        let part = |y: f64, x: f64| (y.atan2(x) / std::f64::consts::TAU).rem_euclid(1.0);
++        let part =
++            |y: f64, x: f64| (crate::det::atan2(y, x) / std::f64::consts::TAU).rem_euclid(1.0);
 +        let points = at.map(|(x, y)| Meet {
 +            at: Vec3::new(x + d, y + d, 0.0),
-+            along: Vec3::new(-4.0 * y, x, 0.0) / (4.0 * y).hypot(x),
-+            across: Vec3::new(-y, 4.0 * x, 0.0) / y.hypot(4.0 * x),
++            along: Vec3::new(-4.0 * y, x, 0.0) / hypot(4.0 * y, x),
++            across: Vec3::new(-y, 4.0 * x, 0.0) / hypot(y, 4.0 * x),
 +            touch: false,
 +            own: [(part(y, x / 2.0) + start).rem_euclid(1.0), part(y / 2.0, x)],
 +        });
@@ -679,7 +680,7 @@ index 44e7d868a7..2489b7938c 100644
  fn curve_box(k: &Kernel, pieces: &[Piece]) -> Result<Extent3d> {
      let request = BoundingBoxRequest {
 diff --git a/solidcore/crates/solidcore-kernel/src/query/face_feet.rs b/solidcore/crates/solidcore-kernel/src/query/face_feet.rs
-index b2ca307fba..36a8fda9c4 100644
+index b2ca307fba..6e86434d86 100644
 --- a/solidcore/crates/solidcore-kernel/src/query/face_feet.rs
 +++ b/solidcore/crates/solidcore-kernel/src/query/face_feet.rs
 @@ -35,6 +35,9 @@ pub struct Foot {
@@ -701,7 +702,7 @@ index b2ca307fba..36a8fda9c4 100644
  }
  
  /// The sides of the grid cells over one span of the surface, and the most a side of the grid has.
-@@ -109,6 +114,26 @@ pub fn face_feet(k: &mut Kernel, b: &mut Brep, f: FaceId, p: Point3) -> Result<F
+@@ -109,6 +114,28 @@ pub fn face_feet(k: &mut Kernel, b: &mut Brep, f: FaceId, p: Point3) -> Result<F
                  .then(az.total_cmp(&bz))
          });
      }
@@ -723,12 +724,14 @@ index b2ca307fba..36a8fda9c4 100644
 +                .map(|part| if part.is_finite() { part } else { 0.0 });
 +        }
 +    } else {
-+        places.iter_mut().for_each(|place| place.own = [0.0; 2]);
++        for place in &mut places {
++            place.own = [0.0; 2];
++        }
 +    }
      feet.places = places;
      Ok(feet)
  }
-@@ -155,10 +180,12 @@ fn foot(
+@@ -155,10 +182,12 @@ fn foot(
      if !square && aside > LEVEL * distance {
          return Ok(None);
      }
@@ -741,7 +744,7 @@ index b2ca307fba..36a8fda9c4 100644
      };
      let outer = outer_faceuse(b, f)?
          .ok_or_else(|| SolidError::invalid_input(OP, "a face without a face use"))?;
-@@ -462,7 +489,11 @@ mod tests {
+@@ -462,7 +491,11 @@ mod tests {
              assert!((foot.distance - 10.0 * 5.0_f64.sqrt()).abs() < 1e-6);
              let square = foot.normal.cross(at(-x / 20.0, 0.0, 1.0)).length();
              assert!(square < 1e-6, "{foot:?}");
@@ -754,7 +757,7 @@ index b2ca307fba..36a8fda9c4 100644
          // x = (9 + √157) / 2 is now the nearer one
          let feet = face_feet(&mut k, &mut b, f, at(0.21375, 12.0, 22.5)).unwrap();
 diff --git a/solidcore/crates/solidcore-ops/src/curve_meet.rs b/solidcore/crates/solidcore-ops/src/curve_meet.rs
-index d3b825fd5d..f7e4717e1e 100644
+index d3b825fd5d..0676e1bb6a 100644
 --- a/solidcore/crates/solidcore-ops/src/curve_meet.rs
 +++ b/solidcore/crates/solidcore-ops/src/curve_meet.rs
 @@ -75,6 +75,7 @@ fn answer(
@@ -807,7 +810,7 @@ index d3b825fd5d..f7e4717e1e 100644
 +            radius: 10.0,
 +        };
 +        let round = [0.0, std::f64::consts::TAU];
-+        let q = (2.0 - 2.0_f64.sqrt()) / 4.0;
++        let q = (1.0 - std::f64::consts::FRAC_1_SQRT_2) / 2.0;
 +        for by in [0.0, 50.0] {
 +            let (a, b) = (circle(by), circle(12.0 + by));
 +            let m = curves_meet(&[(&a, round)], &[(&b, round)]).unwrap();
