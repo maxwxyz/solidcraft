@@ -1381,13 +1381,13 @@ mod tests {
                 let model = built(&doc);
                 let state = model.state();
                 let count = if copied { 10 } else { 5 };
-                let marks = |doc: &mut Document, by: usize, color| match by {
-                    0 => _ = doc.mark_identification_body("Tool", color),
-                    1 => _ = doc.mark_identification_component(part, color),
-                    _ => match color {
-                        Some(tint) => _ = doc.identification.features.insert(4, tint.color),
-                        None => _ = doc.identification.features.remove(&4),
-                    },
+                let marks = |doc: &mut Document, by: usize, color: Option<Tint>| match by {
+                    0 => doc.mark_identification_body("Tool", color),
+                    1 => assert!(doc.mark_identification_component(part, color)),
+                    _ => {
+                        doc.identification.features.remove(&4);
+                        doc.identification.features.extend(color.map(|tint| (4, tint.color)));
+                    }
                 };
                 for by in 0..3 {
                     marks(&mut doc, by, plain(RED));
