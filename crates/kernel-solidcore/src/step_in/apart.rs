@@ -67,7 +67,9 @@ pub(crate) fn sewn(pieces: &[(u64, Body)], groups: usize, tolerance: f64) -> Opt
         // Bodies that touch, with no other edge open: the file's faces are no surface. A sheet that
         // branches is one.
         let touching = part.body.open_edge_count().is_ok_and(|open| open <= crowded);
-        return apart(touching.then(|| format!("imported as an open body: more than two of its {count} faces meet at one edge, so they were left apart")));
+        return apart(
+            touching.then(|| format!("imported as an open body: more than two of its {count} faces meet at one edge, so they were left apart")),
+        );
     }
     if part.closed {
         return Some(Sewn { part: Some(part), notes: fails.into_iter().collect() });

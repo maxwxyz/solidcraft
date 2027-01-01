@@ -2926,8 +2926,7 @@ fn source_bodies(
     let first_record_units = mode.first_record_units && solidcraft_geom::step_text::complex_measures(&String::from_utf8_lossy(bytes));
     let faces_apart = mode.faces_apart && solidcraft_geom::step_text::open_shells(&String::from_utf8_lossy(bytes));
     let mode = StepImportMode { first_record_units, faces_apart, ..mode };
-    let read_mode =
-        solidcraft_kernel::StepReadMode { complex_unit_factors: !first_record_units, join_faces: !faces_apart, ..Default::default() };
+    let read_mode = solidcraft_kernel::StepReadMode { complex_unit_factors: !first_record_units, join_faces: !faces_apart, ..Default::default() };
     let parsed_names = solidcraft_io::StepNames::parse(names).ok_or_else(|| EngineError::Other("invalid linked STEP naming policy".into()))?;
     let shown = file.to_string_lossy();
     let reader = if mode.cadmpeg { solidcraft_io::StepReader::Cadmpeg } else { solidcraft_io::StepReader::SolidCraft };

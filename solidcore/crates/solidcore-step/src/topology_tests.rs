@@ -17815,11 +17815,15 @@ fn a_spline_edge_shorter_than_the_tolerance_reads_as_its_chord() {
 /// the same edges where they meet; else each has its own.
 fn three_sides(kind: &str, shared: bool, closed_shell_beside: bool) -> (p21::Exchange, u64) {
     let mut w = W::default();
-    let corner = |k: usize| [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 1.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0], [1.0, 0.0, 1.0], [0.0, 1.0, 1.0]][k];
+    let corner =
+        |k: usize| [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 1.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0], [1.0, 0.0, 1.0], [0.0, 1.0, 1.0]][k];
     let (mut ends, mut made): (HashMap<usize, u64>, HashMap<(usize, usize), u64>) = Default::default();
     let mut faces = Vec::new();
-    for (sides, z, x) in [([0, 3, 2, 1], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]), ([0, 1, 5, 4], [0.0, -1.0, 0.0], [1.0, 0.0, 0.0]), ([0, 4, 6, 3], [-1.0, 0.0, 0.0], [0.0, 0.0, 1.0])]
-    {
+    for (sides, z, x) in [
+        ([0, 3, 2, 1], [0.0, 0.0, -1.0], [0.0, 1.0, 0.0]),
+        ([0, 1, 5, 4], [0.0, -1.0, 0.0], [1.0, 0.0, 0.0]),
+        ([0, 4, 6, 3], [-1.0, 0.0, 0.0], [0.0, 0.0, 1.0]),
+    ] {
         if !shared {
             (ends.clear(), made.clear());
         }
@@ -17880,9 +17884,7 @@ fn only_faces_with_edges_of_their_own_are_written_apart() {
 /// Each face is as close to the true edge as the file says, so two of them are within twice that.
 #[test]
 fn faces_written_apart_join_within_twice_what_the_file_states() {
-    let at = |uncertainty, joining| {
-        joining_tolerance(&units::Context { uncertainty, joining, ..Default::default() })
-    };
+    let at = |uncertainty, joining| joining_tolerance(&units::Context { uncertainty, joining, ..Default::default() });
     assert_eq!(at(Some(0.005), None), 0.01);
     assert_eq!(at(Some(1e-4), Some(0.005)), 0.01);
     assert_eq!(at(Some(0.005), Some(1e-4)), 0.01);

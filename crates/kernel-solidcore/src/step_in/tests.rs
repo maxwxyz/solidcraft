@@ -17808,7 +17808,8 @@ fn faces_of_bodies_that_touch_are_never_joined_to_each_other() {
     let (bodies, open) = joined_faces(include_str!("../../../../tests/step-regressions/faces_apart_two_cubes.step"), StepReadMode::default());
     assert!(matches!(bodies[..], [(6, Some(a)), (6, Some(b))] if (a - 8000.0).abs() < 1e-6 && (b - 8000.0).abs() < 1e-6), "{bodies:?}");
     assert!(open.is_empty(), "{open:?}");
-    let (bodies, open) = joined_faces(include_str!("../../../../tests/step-regressions/faces_apart_two_cubes_one_model.step"), StepReadMode::default());
+    let (bodies, open) =
+        joined_faces(include_str!("../../../../tests/step-regressions/faces_apart_two_cubes_one_model.step"), StepReadMode::default());
     assert!(matches!(bodies[..], [(_, None)]), "{bodies:?}");
     assert!(matches!(&open[..], [one] if one.contains("its 12 faces could not be joined")), "{open:?}");
 }

@@ -621,7 +621,11 @@ fn group_open_shells(ir: &mut CadIr) {
     let mut into: HashMap<String, cadmpeg_ir::ids::RegionId> = HashMap::new();
     for region in &g.regions {
         let mut shells = region.stated_shells().peekable();
-        if region.unstated.is_some() || scattered.contains(region.body.as_str()) || shells.peek().is_none() || !shells.all(|s| open.contains(s.as_str())) {
+        if region.unstated.is_some()
+            || scattered.contains(region.body.as_str())
+            || shells.peek().is_none()
+            || !shells.all(|s| open.contains(s.as_str()))
+        {
             continue;
         }
         if let Some(taker) = first.get(region.body.as_str()) {
@@ -722,8 +726,7 @@ fn open_shells(ir: &CadIr) -> std::collections::HashSet<String> {
 fn shell_edges(ir: &CadIr) -> impl Iterator<Item = (&str, &str)> {
     let g = &ir.geometry;
     let shells: std::collections::HashMap<&str, &str> = g.faces.iter().map(|f| (f.id.as_str(), f.shell.as_str())).collect();
-    let loops: std::collections::HashMap<&str, &str> =
-        g.loops.iter().filter_map(|l| Some((l.id.as_str(), *shells.get(l.face.as_str())?))).collect();
+    let loops: std::collections::HashMap<&str, &str> = g.loops.iter().filter_map(|l| Some((l.id.as_str(), *shells.get(l.face.as_str())?))).collect();
     g.coedges.iter().filter_map(move |c| Some((*loops.get(c.owner_loop.as_str())?, c.edge.as_str())))
 }
 
@@ -740,8 +743,7 @@ pub(crate) fn grouped_faces(ir: &CadIr) -> std::collections::BTreeMap<String, Op
     let bodies: HashMap<&str, &str> = grouped.flat_map(|r| r.stated_shells().map(|s| (s.as_str(), r.body.as_str()))).collect();
     let mut out: BTreeMap<String, Option<f64>> = bodies.values().map(|b| ((*b).to_string(), None)).collect();
     let edges: HashMap<&str, &cadmpeg_ir::topology::Edge> = ir.geometry.edges.iter().map(|e| (e.id.as_str(), e)).collect();
-    let vertices: HashMap<&str, f64> =
-        ir.geometry.vertices.iter().filter_map(|v| Some((v.id.as_str(), v.tolerance?.get()))).collect();
+    let vertices: HashMap<&str, f64> = ir.geometry.vertices.iter().filter_map(|v| Some((v.id.as_str(), v.tolerance?.get()))).collect();
     for (shell, edge) in shell_edges(ir) {
         let (Some(slot), Some(edge)) = (bodies.get(shell).and_then(|b| out.get_mut(*b)), edges.get(edge)) else { continue };
         let ends = edge.vertices().filter_map(|v| vertices.get(v.as_str()).copied());

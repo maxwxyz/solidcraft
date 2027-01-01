@@ -42,7 +42,9 @@ pub const JOINING_ACCURACY: &str = "face_joining_accuracy";
 pub fn state_joining_accuracy(step: String, mm: f64) -> String {
     const CONTEXT: &str = "GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((";
     let Some(end) = step.rfind("ENDSEC;").filter(|_| mm.is_finite() && mm > 0.0 && step.contains(CONTEXT)) else { return step };
-    let Some(last) = crate::p21::parse(&step).ok().and_then(|ex| ex.entities.keys().max().copied()).filter(|id| *id < u64::MAX - 2) else { return step };
+    let Some(last) = crate::p21::parse(&step).ok().and_then(|ex| ex.entities.keys().max().copied()).filter(|id| *id < u64::MAX - 2) else {
+        return step;
+    };
     let (unit, measure) = (last + 1, last + 2);
     let (data, rest) = step.split_at(end);
     let data = data.replace(CONTEXT, &format!("{CONTEXT}#{measure},"));

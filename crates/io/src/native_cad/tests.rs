@@ -2345,7 +2345,9 @@ fn a_freecad_object_of_single_faces_is_one_body() {
     for reader in READERS {
         let sf = read(FACES_APART, "faces_apart.FCStd", reader);
         let shapes = faces_and_volumes(&sf);
-        let [(6, None), (6, Some(left)), (6, Some(right)), (7, Some(block))] = shapes[..] else { panic!("{reader:?}: {shapes:?}, {:?}", sf.warnings) };
+        let [(6, None), (6, Some(left)), (6, Some(right)), (7, Some(block))] = shapes[..] else {
+            panic!("{reader:?}: {shapes:?}, {:?}", sf.warnings)
+        };
         assert!((left - 8000.0).abs() < 1e-6 && (right - 8000.0).abs() < 1e-6, "{reader:?}: {shapes:?}");
         assert!((block - SUNK_BLOCK).abs() < 1e-6, "{reader:?}: {block} vs {SUNK_BLOCK}");
         let open: Vec<_> = sf.warnings.iter().filter(|w| w.contains("imported as an open body")).collect();
@@ -2353,14 +2355,14 @@ fn a_freecad_object_of_single_faces_is_one_body() {
 
         let painted = sf.import.bodies.iter().find(|b| b.body.face_count() == 7).unwrap();
         let faces = &painted.body.paint().unwrap_or_else(|| panic!("{reader:?}: no paint")).faces;
-        let mut colours: Vec<[i64; 3]> = faces.iter().filter_map(|f| f.color).map(|c| c.map(|v| (v * 255.0).round() as i64)).collect();
+        let mut colours: Vec<[i64; 3]> = faces.iter().map(|f| f.color.map(|v| (v * 255.0).round() as i64)).collect();
         colours.sort();
         let mut want = [[255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 0], [0, 255, 255], [255, 0, 255], [255, 153, 0]];
         want.sort();
         assert_eq!(colours, want, "{reader:?}: a colour for each face");
         // The ball's own colour, whichever number its face has now: the last in the file.
         let ball = (0..7).find(|f| matches!(painted.body.record().faces[*f].surface, solidcraft_kernel::api::record::brep::Surface::Sphere { .. }));
-        let of_ball = faces.iter().find(|f| Some(f.face) == ball).and_then(|f| f.color).map(|c| c.map(|v| (v * 255.0).round() as i64));
+        let of_ball = faces.iter().find(|f| Some(f.face) == ball).map(|f| f.color.map(|v| (v * 255.0).round() as i64));
         assert_eq!(of_ball, Some([255, 153, 0]), "{reader:?}");
     }
 }
