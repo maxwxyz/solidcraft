@@ -1,6 +1,8 @@
 # 45837: answers to the review findings
 
-Fixed in `e468b001c578e4fd114304cdcbcb9eb2a8ac338f`, one commit directly on `99d5e0517303b5a99f8bc8aec274b08d7b76d248`.
+Fixed in `aa60b65e0f849482e6d5ea699668759cafe9f803`, one commit directly on `99d5e0517303b5a99f8bc8aec274b08d7b76d248`.
+
+That commit also moves the paragraph on **Use shown points only** in `docs/point-clouds.md` to the section on stray points: `main` has gained a section in its old place, which was a conflict.
 
 ## Answers, one for each finding
 
@@ -27,13 +29,15 @@ For 5113736182 the behaviour is unchanged; `cmd::scan_align::tests::shown_only_t
 
 No line of an existing test changed.
 
-## Checks at `e468b001c578e4fd114304cdcbcb9eb2a8ac338f`
+## Checks
+
+The code checks ran at `e468b001c578e4fd114304cdcbcb9eb2a8ac338f`. `aa60b65e0f849482e6d5ea699668759cafe9f803` replaces it and differs in `docs/point-clouds.md` only, which no code reads.
 
 - `doc`: 284 tests passed (point clouds, saved format).
 - `engine`: 538 tests passed (point clouds, Align Scan, schemas, hostile parameters), and 903 integration tests (point clouds, scans, schemas).
 - `ui-egui`: 494 tests passed (point clouds, range tracks, file loading, Align Scan, UI kit rules, texts).
 - Clippy with all targets and `-D warnings` for `doc`, `engine` and `ui-egui`; `cargo fmt --all -- --check`.
 - `cargo xtask lists`, `layers`, `app-geometry`, `mesh-decisions`, `ui-containers`, `i18n --check` and `wasm` (64 crates).
-- Merges without a conflict into `5415c4e86b6db23f05665442733b44258b204c6e`, the newest state of `main` that could be seen here. The merged result was not built.
+- `aa60b65e0f849482e6d5ea699668759cafe9f803` merges without a conflict into `5415c4e86b6db23f05665442733b44258b204c6e`, the newest state of `main` that could be seen here. In that merged state `cargo check` passes for `doc`, `engine` and `ui-egui`; its tests were not run.
 
 Not run: the whole test suite, the UI scenarios and `cargo xtask ci`. No new picture was taken; the new line on the card is checked by its test.
