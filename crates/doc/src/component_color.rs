@@ -1330,7 +1330,7 @@ mod tests {
         let mut doc = plate_and_tool(vec![]);
         let part = doc.add_component(Some("Part"), 0).unwrap();
         doc.feature_mut(2).unwrap().component = part;
-        let second = doc.add_occurrence(part, 0, [[1.0, 0.0, 0.0, -4.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]]).unwrap();
+        let second = doc.add_occurrence(part, 0, [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [-4.0, 0.0, 0.0, 1.0]]).unwrap();
         eprintln!("{second:?}");
         let model = built(&doc);
         let world = crate::eval::world_state(&doc, &model.state()).unwrap();
