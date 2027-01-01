@@ -83,6 +83,46 @@ impl StepMetadata {
     }
 }
 
+/// A sheet an import made of the faces of one object that its file writes one by one, and the
+/// openings its edges of one face make: what a kernel finds, for [`OpenSheet::is_unfinished`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct OpenSheet {
+    /// How many faces it has.
+    pub faces: usize,
+    /// Its faces all lie in one plane.
+    pub flat: bool,
+    /// How far it reaches along x, y and z (mm).
+    pub size: [f64; 3],
+    pub openings: Vec<Opening>,
+}
+
+/// One opening of an [`OpenSheet`]: open edges that follow each other.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Opening {
+    /// Its edges lie in one plane, so a flat face would close it.
+    pub flat: bool,
+    /// How far it reaches along x, y and z (mm).
+    pub size: [f64; 3],
+}
+
+impl OpenSheet {
+    /// Whether the sheet looks like a body with a face missing rather than a surface that is meant
+    /// to be open, so an import says that it is open. A surface's own outline runs around all of it:
+    /// it reaches as far as the surface does, and does not lie in one plane unless the surface does.
+    /// Nothing in a file tells a box without its lid from a tray, so a tray written face by face
+    /// counts as unfinished too.
+    #[must_use]
+    pub fn is_unfinished(&self) -> bool {
+        /// How much of the sheet's reach its outline spans at least, along each axis.
+        const OUTLINE: f64 = 0.9;
+        if self.faces < 2 || self.flat || self.openings.is_empty() {
+            return false;
+        }
+        let outline = |o: &Opening| !o.flat && o.size.iter().zip(self.size).all(|(opening, sheet)| *opening >= OUTLINE * sheet);
+        !self.openings.iter().any(outline)
+    }
+}
+
 /// What an import warning is about, so a window can word a summary of them (the warning's
 /// text is the detail).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]

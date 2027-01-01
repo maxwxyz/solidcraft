@@ -219,6 +219,16 @@ pub fn complex_measures(text: &str) -> bool {
     false
 }
 
+/// Whether STEP text can hold an `OPEN_SHELL` (by either of its names, in either case, and one
+/// inside a string counts too), the shell of a surface whose faces imports left apart before #46163
+/// where the file writes them apart. Never misses one: text without any reads the same either way.
+pub fn open_shells(text: &str) -> bool {
+    text.as_bytes().split(|b| !b.is_ascii_alphanumeric() && *b != b'_').any(|name| {
+        // An ORIENTED_OPEN_SHELL is of an OPEN_SHELL, which is then in the file too.
+        name.eq_ignore_ascii_case(b"OPEN_SHELL") || name.eq_ignore_ascii_case(b"OPNSHL")
+    })
+}
+
 /// Whether an entity name, in either case, is a `..._MEASURE_WITH_UNIT` or the short name of one.
 fn is_measure_with_unit(name: &[u8]) -> bool {
     const LONG: &[u8] = b"MEASURE_WITH_UNIT";

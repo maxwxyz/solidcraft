@@ -2709,7 +2709,7 @@ fn parallel_body_preparation_reports_errors_in_place_and_preserves_placement() {
     // The second item is not in the file.
     let jobs: Vec<_> = [solid, 999_999_999, solid, solid]
         .into_iter()
-        .map(|item| parallel::Job { source: parallel::Source::Item { item, units }, placement, check_mesh: true, alone: false })
+        .map(|item| parallel::Job { source: parallel::Source::Item { item, units, join_faces: true }, placement, check_mesh: true, alone: false })
         .collect();
     let serial = parallel::bodies(&ex, &jobs, 1);
     let threaded = parallel::bodies(&ex, &jobs, 4);
@@ -6391,7 +6391,7 @@ fn a_body_stitched_from_its_faces_says_which_chords_were_read_as_arcs() {
     let faces = solidcore_step::topology::read_faces_with(&ex, item, units, &solidcraft_smlib::pcurves::SmlibImportTrims).unwrap();
     let said = |returned: Vec<u64>| -> Vec<String> {
         let notes = repaired_alone(&faces, &returned).into_iter();
-        notes.map(|(Note::Repaired(m) | Note::LeftOut(m) | Note::NotSewn(m) | Note::NeedsRepair(m))| m).collect()
+        notes.map(|(Note::Repaired(m) | Note::LeftOut(m) | Note::NotSewn(m) | Note::NeedsRepair(m) | Note::Open(m))| m).collect()
     };
     let arcs = |n: usize| vec![format!("{n} straight edges across a cylinder read as the arcs they are the chords of")];
     assert_eq!(said(faces.iter().map(|f| f.face).collect()), arcs(4));
