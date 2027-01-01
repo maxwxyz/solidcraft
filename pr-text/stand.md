@@ -17,7 +17,18 @@
 - **44886 (vier Bot-Hinweise zu 44849):** behoben in `c21095d7bcf9b90302691593169d57c944a3da0b` auf `ff449be4a2e730ca96883bb589cc612db95c1272`, `pr-text/44886-bericht.md`. Offen: Tests und Clippy mit echtem Kernel, Zeitmessung.
 - **44506 (neun Bot-Hinweise):** behoben in `3de7128ca0807cd95f265f081efb224384055227` auf `021b5bbf12952df47962392eb1abfe11358a5529`, `pr-text/44506-bericht.md`. **Die Fenstertests sind nicht gelaufen, vorher nicht pushen.**
 - **44292:** Dazu lief hier nichts mehr, der Stand ist der aus `pr-text/44292-bericht.md`.
-- **45010 (Stechplatte in der Nut einer Welle):** in Arbeit, Zwischenstand, noch nicht übernehmen.
+- **45010 (Stechplatte in der Nut einer Welle):** fertig, 8 Commits direkt auf dem Claim `038e7499d603975ff46b78d7b591bdb891df1fd2`:
+  1. `5902c2e37fdbc48612495e077c957a38809b2e1b` Kernel: read a turned groove's profile and how far a body reaches from an axis
+  2. `7965c3c93bae0e00a3f67780ed309cf9de7c6805` Inspect: add inspect.groove_insert, whether an insert fits a shaft groove
+  3. `4448c2d4e8cced28a776c20b24fb9cc76358a29d` Inspect: add the Check Groove Insert dialog
+  4. `af365963b028b426c7b342fedd7e471b3b071ba5` Tests: put hostile values into a complete groove insert check
+  5. `1e8c5bfbd4cb446de83f9b9e19ea785696d762d6` solidcore: take the point level with a body's farthest one from the kernel
+  6. `7e0ffac9eee08a51dc8f82da0ab1d70385869069` Inspect: say what the holder's shank does on a line of its own
+  7. `94e050381a791fc7c4ee63cb41e3924636ffca3b` Inspect: put the groove insert's verdict above its numbers
+  8. `f9002e98e4ae4959a59eca1bf4fe3a86a5bda75f` Inspect: take a null offset and list the groove check's length fields
+
+  Text `pr-text/45010.md`, sechs Bilder `pr-text/bilder/45010-*.png`, alle angesehen. Was nicht gelaufen ist, steht im PR-Text.
+- **Fremder Fehler, aufgefallen bei 45010:** `pr-text/issue-chinese-drawing-mixed-fonts.md`. Auf Basis und Release nicht gegengeprüft, Ursache im Code nicht bestätigt.
 - **PMI-Entwürfe:** nicht angefangen.
 
 ## Offen bei 41263
