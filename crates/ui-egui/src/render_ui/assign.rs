@@ -481,9 +481,9 @@ pub(crate) fn keep_favorite(prefs: &mut crate::prefs::Prefs, reply: &Value) -> R
     Ok(())
 }
 
-fn selection_name(app: &SolveApp, sel: &Sel) -> String {
+pub(crate) fn selection_name(app: &SolveApp, sel: &Sel) -> String {
     match sel {
-        Sel::Body { name } | Sel::Face { body: name, .. } | Sel::Edge { body: name, .. } => name.clone(),
+        Sel::Body { name } | Sel::Face { body: name, .. } | Sel::Edge { body: name, .. } | Sel::Vertex { body: name, .. } => name.clone(),
         Sel::Occurrence { path } => {
             path.last().and_then(|id| app.session.doc.occurrences.iter().find(|o| o.id == *id)).map(|o| o.name.clone()).unwrap_or_default()
         }

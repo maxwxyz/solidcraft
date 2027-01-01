@@ -4639,7 +4639,7 @@ mod tests {
                     app.preferences.navigation.free_orbit = true;
                     // Test change: Camera gained `frame` (the design's own orientation, #6455); None is the camera as before.
                     app.cam =
-                        Camera { target: Vec3::new(2.0, 3.0, 4.0), yaw: 0.08, pitch: 0.1, roll: roll + 0.08, distance: 47.0, fov, up, frame: None };
+                        Camera { target: Vec3::new(2.0, 3.0, 4.0), yaw: 0.08, pitch: 0.1, roll: roll + 0.08, distance: 47.0, fov, up, frame: None, shift: [0.0; 2] };
                     let expected = Camera { yaw: 0.0, pitch: 0.0, roll, ..app.cam };
                     orbit_drag(&mut app, rect, 0.0, 0.0, None, true, false);
                     let (right, vertical, back) = app.cam.basis();
