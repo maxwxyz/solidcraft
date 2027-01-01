@@ -82,7 +82,7 @@ fn fitted_again(
         moved.push(on.map_or(*p, |on| on.to.into()));
     }
     let lineage =
-        Lineage { history, operands: vec![Arc::new(Operand::Body(mb.name.clone()))], cap_pieces: Vec::new(), pieces: None, placed: Vec::new() };
+        Lineage { history, operands: vec![Arc::new(Operand::Body(mb.name.clone()))], cap_pieces: Vec::new(), pieces: None, placed: Vec::new(), exact: crate::lineage::Exact::Named };
     Ok(Ok((mb.remade(Traced { body: refit, lineage: Some(lineage), recipe: None }), moved)))
 }
 
