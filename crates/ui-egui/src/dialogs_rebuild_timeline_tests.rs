@@ -97,12 +97,12 @@ fn rebuild_as_timeline_waits_for_a_match() {
     assert_eq!(form(&h).shown.as_ref().unwrap().params["keep"], json!(["diameter_2"]));
 }
 
-/// A part that is not turned says so, and marks what the section does not explain.
+/// A part that is not turned, with a dimple no step makes, says so, and marks what is not explained.
 #[test]
 fn rebuild_as_timeline_names_what_it_cannot_explain() {
     let mut h = Harness::new();
     let body = shaft(&mut h);
-    h.app.run("solid.box", json!({"corner": [3, -1, 11], "length": 3, "width": 2, "height": 5, "operation": "cut"})).unwrap();
+    h.app.run("solid.sphere", json!({"center": [5, 0, 14], "radius": 2, "operation": "cut"})).unwrap();
     h.frames(3);
     opened(&mut h, &body);
     let answer = form(&h).shown.as_ref().unwrap().answer.clone().unwrap();
@@ -208,12 +208,20 @@ fn a_host_can_refuse_rebuild_as_timeline() {
 /// #37754's plate: 40 x 24 x 10 mm, one corner rounded at R3, a 6 mm bore at (12, 12) as deep as
 /// `deep`. Where `mesh`, read back from an STL.
 fn plate(h: &mut Harness, deep: f64, mesh: bool) -> String {
+    plate_with(h, deep, mesh, None)
+}
+
+/// The same with a hollow of a ball about `ball` besides.
+fn plate_with(h: &mut Harness, deep: f64, mesh: bool, ball: Option<[f64; 3]>) -> String {
     h.app.home.open = false;
     let path = h.dir.join("plate.stl");
     let r = &mut h.app;
     r.run("solid.box", json!({"corner": [0, 0, 0], "length": 40, "width": 24, "height": 10, "operation": "new"})).unwrap();
     r.run("solid.fillet", json!({"edges": [[40, 0, 5]], "radius": 3})).unwrap();
     r.run("solid.cylinder", json!({"base": [12, 12, 10], "axis": [0, 0, -1], "radius": 3, "height": deep, "operation": "cut"})).unwrap();
+    if let Some(center) = ball {
+        r.run("solid.sphere", json!({"center": center, "radius": 3, "operation": "cut"})).unwrap();
+    }
     if mesh {
         let stl = json!({"path": path.to_str().unwrap()});
         r.run("file.export_stl", stl.clone()).unwrap();
@@ -351,13 +359,17 @@ fn rebuild_as_timeline_reads_a_moved_part_again() {
     assert!(form(&h).shown.as_ref().unwrap().placed == Placed::of(&h.app.session) && form(&h).ready(&h.app));
 }
 
-/// A bore that stops at 6 mm is no hole through the part: OK waits, and the window offers the
-/// section tool for the body, with the body picked in it.
+/// A bore that stops at 6 mm is a hole of that depth. With a hollow beside it that no step makes,
+/// OK waits, and the window offers the section tool for the body, with the body picked in it.
 #[test]
 fn rebuild_as_timeline_offers_the_section_tools_for_a_blind_bore() {
     for (mesh, button, inputs) in [(true, "mesh.section_stack", "Mesh body"), (false, "inspect.section", "")] {
         let mut h = Harness::new();
         let body = plate(&mut h, 6.0, mesh);
+        opened(&mut h, &body);
+        assert!(form(&h).ready(&h.app), "{button}: {:?}", form(&h).proposal());
+        let mut h = Harness::new();
+        let body = plate_with(&mut h, 6.0, mesh, Some([28.0, 12.0, 10.0]));
         opened(&mut h, &body);
         assert!(!form(&h).ready(&h.app), "{button}");
         let proposal = form(&h).proposal().unwrap();
@@ -380,10 +392,6 @@ fn rebuild_as_timeline_lights_what_an_edit_moves() {
     let mut h = Harness::new();
     let body = plate(&mut h, 10.0, false);
     opened(&mut h, &body);
-    let lit = |h: &Harness| {
-        let face = |s: &Sel| if let Sel::Face { index, .. } = s { *index } else { usize::MAX };
-        h.app.highlighted().iter().map(face).collect::<BTreeSet<usize>>()
-    };
     assert_eq!(lit(&h).len(), 8, "two ends, four walls, the rounded corner and the bore");
     edit_form(&mut h, |f| {
         f.trying = Some("hole_1".into());
@@ -393,4 +401,176 @@ fn rebuild_as_timeline_lights_what_an_edit_moves() {
     let bore = form(&h).proposal().unwrap().dimensions.iter().find(|d| d.id == "hole_1").unwrap().faces.clone();
     assert_eq!(edit.moved.iter().map(|m| &m.faces).collect::<Vec<_>>(), [&bore]);
     assert_eq!(lit(&h), bore.into_iter().collect());
+}
+
+/// #37827's block: 40 x 24 x 10 mm with a pocket 14 x 8 x 3 mm and an opening 4 x 9 mm.
+fn pocketed(h: &mut Harness) -> String {
+    h.app.home.open = false;
+    let block = |corner: [f64; 3], size: [f64; 3], operation: &str| json!({"corner": corner, "length": size[0], "width": size[1], "height": size[2], "operation": operation});
+    h.app.run("solid.box", block([0.0; 3], [40.0, 24.0, 10.0], "new")).unwrap();
+    h.app.run("solid.box", block([6.0, 8.0, 7.0], [14.0, 8.0, 10.0], "cut")).unwrap();
+    h.app.run("solid.box", block([28.0, 8.0, -1.0], [4.0, 9.0, 12.0], "cut")).unwrap();
+    h.frames(3);
+    h.app.session.world_state().unwrap().bodies[0].name.clone()
+}
+
+/// The faces lit.
+fn lit(h: &Harness) -> BTreeSet<usize> {
+    h.app.highlighted().iter().map(|s| if let Sel::Face { index, .. } = s { *index } else { usize::MAX }).collect()
+}
+
+fn faces_of(h: &Harness, step: &str) -> BTreeSet<usize> {
+    form(h).steps().iter().find(|s| s.id == step).unwrap_or_else(|| panic!("no {step}")).faces.iter().copied().collect()
+}
+
+fn titles(h: &Harness) -> Vec<String> {
+    form(h).steps().iter().map(|s| steps::title(&s.id)).collect()
+}
+
+/// A card for each step: the pointer on it lights its faces, Show keeps them lit, and OK opens a
+/// design with one body and those features.
+#[test]
+fn rebuild_as_timeline_has_a_card_for_each_step() {
+    let mut h = Harness::new();
+    let body = pocketed(&mut h);
+    let source = h.app.session.doc.clone();
+    opened(&mut h, &body);
+    assert_eq!(titles(&h), ["Stock", "Pocket 1", "Opening 1"]);
+    assert_eq!(lit(&h).len(), 15, "every face is explained");
+    let (pocket, opening) = (faces_of(&h, "pocket_1"), faces_of(&h, "opening_1"));
+    assert_eq!((pocket.len(), opening.len()), (5, 4));
+    // Opened by its title, with the pointer left on it.
+    h.step(&json!({"widget": "Pocket 1"})).unwrap();
+    h.frames(2);
+    assert_eq!(lit(&h), pocket);
+    assert!(form(&h).shown.as_ref().unwrap().answer.as_ref().unwrap().regions["pocket_1"].len() >= 12, "the edges it made are drawn");
+    h.step(&json!({"widget": "Show in the view"})).unwrap();
+    h.step(&json!({"move": {"world": [100, 100, 0]}})).unwrap();
+    h.frames(2);
+    assert!(form(&h).over.is_none() && lit(&h) == pocket);
+    h.step(&json!({"widget": "Opening 1"})).unwrap();
+    h.frames(2);
+    assert_eq!(lit(&h), opening);
+    assert!(form(&h).ready(&h.app));
+    h.step(&json!({"widget": "OK"})).unwrap();
+    h.frames(3);
+    assert!(h.app.dialog.is_none(), "{:?}", h.app.status);
+    assert!((volume(&mut h) - 8904.0).abs() < 1e-3);
+    assert_eq!(h.app.session.world_state().unwrap().bodies.len(), 1);
+    assert!(h.app.session.doc.param("pocket_1_depth").is_some(), "the new design is shown");
+    assert_eq!(h.app.docs.background().next().expect("the first design stays open").doc, source);
+}
+
+/// Where the opening ends is chosen on its card, and As proposed takes it back.
+#[test]
+fn rebuild_as_timeline_takes_a_choice_about_a_step_and_back() {
+    let mut h = Harness::new();
+    let body = pocketed(&mut h);
+    opened(&mut h, &body);
+    h.step(&json!({"widget": "Opening 1"})).unwrap();
+    h.step(&json!({"widget": "To a depth"})).unwrap();
+    h.frames(1);
+    read_through(&mut h);
+    let asked = form(&h).shown.as_ref().unwrap().params["choices"].clone();
+    let chosen = asked["ends"][0].clone();
+    assert!(chosen["end"] == "distance" && faces_of(&h, "opening_1").contains(&(chosen["face"].as_u64().unwrap() as usize)), "{asked}");
+    assert!(form(&h).ready(&h.app) && form(&h).rows.iter().any(|r| r.id == "opening_1_depth"));
+    h.step(&json!({"widget": "As proposed"})).unwrap();
+    h.frames(1);
+    read_through(&mut h);
+    assert!(form(&h).shown.as_ref().unwrap().params.get("choices").is_none());
+    assert!(form(&h).ready(&h.app) && form(&h).rows.iter().all(|r| r.id != "opening_1_depth"));
+}
+
+/// A step that is not made stays in the base body, once that is asked for.
+#[test]
+fn rebuild_as_timeline_keeps_what_no_step_makes_as_a_base() {
+    let mut h = Harness::new();
+    let body = pocketed(&mut h);
+    opened(&mut h, &body);
+    h.step(&json!({"widget": "Pocket 1"})).unwrap();
+    h.step(&json!({"widget": "Do not make this step"})).unwrap();
+    h.frames(1);
+    read_through(&mut h);
+    assert!(!form(&h).ready(&h.app), "faces are left over");
+    h.step(&json!({"widget": "Keep the rest as a base body"})).unwrap();
+    h.frames(1);
+    read_through(&mut h);
+    assert!(form(&h).ready(&h.app));
+    assert_eq!(titles(&h), ["Base body", "Opening 1"]);
+    assert_eq!(lit(&h), faces_of(&h, "opening_1"), "the base is not explained");
+}
+
+/// An edit of the pocket is tried with the outer size kept: only its floor moves. Deeper than the
+/// part, its floor is gone.
+#[test]
+fn rebuild_as_timeline_tries_an_edit_of_a_step() {
+    let mut h = Harness::new();
+    let body = pocketed(&mut h);
+    opened(&mut h, &body);
+    let design = h.app.session.doc.clone();
+    edit_form(&mut h, |f| {
+        f.trying = Some("pocket_1_depth".into());
+        f.try_text = "5 mm".into();
+        f.hold_box = true;
+    });
+    let deeper = tried_through(&mut h);
+    assert!(deeper.broken.is_empty() && deeper.gone.is_empty() && deeper.moved.len() == 1, "{deeper:?}");
+    assert!((deeper.volume_mm3.unwrap()[1] - 8680.0).abs() < 1e-3);
+    assert!(lit(&h).len() == 1 && lit(&h).is_subset(&faces_of(&h, "pocket_1")));
+    edit_form(&mut h, |f| f.try_text = "12 mm".into());
+    let through = tried_through(&mut h);
+    assert_eq!(through.gone.iter().map(|g| g.faces.len()).sum::<usize>(), 1, "{through:?}");
+    edit_form(&mut h, |f| {
+        f.trying = Some("depth".into());
+        f.try_text = "12 mm".into();
+    });
+    let thicker = tried_through(&mut h);
+    assert_eq!(thicker.broken, [steps::ENVELOPE]);
+    assert_eq!(h.app.session.doc, design, "nothing is made or changed");
+}
+
+/// Goes on from an earlier body of the design: its features are kept, and the result is a design
+/// of its own.
+#[test]
+fn rebuild_as_timeline_goes_on_from_an_earlier_body() {
+    let mut h = Harness::new();
+    let body = pocketed(&mut h);
+    h.app.run("solid.box", json!({"corner": [0, 0, 0], "length": 40, "width": 24, "height": 10, "operation": "new"})).unwrap();
+    let earlier = h.app.session.world_state().unwrap().bodies.iter().map(|b| b.name.clone()).find(|n| *n != body).unwrap();
+    opened(&mut h, &body);
+    let d = h.app.dialog.as_mut().unwrap();
+    d.inputs[2].items = vec![Sel::Body { name: earlier.clone() }];
+    h.frames(1);
+    read_through(&mut h);
+    assert_eq!(form(&h).shown.as_ref().unwrap().params["onto"], json!(earlier));
+    assert_eq!(titles(&h), ["Existing features", "Pocket 1", "Opening 1"]);
+    assert!(form(&h).ready(&h.app) && h.widget("This design").is_none(), "only in a design of its own");
+    h.step(&json!({"widget": "OK"})).unwrap();
+    h.frames(3);
+    assert!(h.app.dialog.is_none(), "{:?}", h.app.status);
+    assert_eq!(h.app.session.world_state().unwrap().bodies.len(), 1);
+    assert!((volume(&mut h) - 8904.0).abs() < 1e-3);
+}
+
+/// Four holes in rows are placed one by one, or as a pattern when that is chosen.
+#[test]
+fn rebuild_as_timeline_offers_a_pattern_for_holes_in_rows() {
+    let mut h = Harness::new();
+    h.app.home.open = false;
+    h.app.run("solid.box", json!({"corner": [0, 0, 0], "length": 40, "width": 24, "height": 10, "operation": "new"})).unwrap();
+    for (x, y) in [(8, 6), (32, 6), (8, 18), (32, 18)] {
+        h.app.run("solid.cylinder", json!({"base": [x, y, 0], "axis": [0, 0, 1], "radius": 2, "height": 10, "operation": "cut"})).unwrap();
+    }
+    // A pocket, so that it is no single profile.
+    h.app.run("solid.box", json!({"corner": [15, 8, 7], "length": 10, "width": 8, "height": 10, "operation": "cut"})).unwrap();
+    let body = h.app.session.world_state().unwrap().bodies[0].name.clone();
+    h.frames(3);
+    opened(&mut h, &body);
+    assert!(form(&h).ready(&h.app), "{:?}", titles(&h));
+    h.step(&json!({"widget": "As a pattern"})).unwrap();
+    h.frames(1);
+    read_through(&mut h);
+    assert_eq!(form(&h).shown.as_ref().unwrap().params["choices"]["repeats"], json!("pattern"));
+    assert!(form(&h).ready(&h.app) && form(&h).rows.iter().any(|r| r.id == "hole_1_spacing"), "{:?}", form(&h).rows);
 }

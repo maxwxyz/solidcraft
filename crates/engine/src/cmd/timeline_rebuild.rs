@@ -18,10 +18,10 @@ mod straight;
 
 use std::collections::BTreeMap;
 
+use cad_geom::blank::cone_to;
 use cad_geom::prism::{Part, Side};
 use cad_geom::shell::Shell;
 use cad_geom::turned::{self, Axis, Edge, Face, HalfSection, Only, Shape, Size, Suggested, Tolerance, Triangles, Why};
-use cad_geom::vec_geom::Vec3Geom;
 use cad_values::{Vec2, Vec3};
 use serde_json::{Value, json};
 use solidcraft_doc::{Document, ModelBody};
@@ -411,8 +411,11 @@ fn faces_of(body: &Body, cmd: &str) -> std::result::Result<Vec<Face>, String> {
                 }
             }
         }
-        let shape = match solidcraft_kernel::face_surface(body, f) {
-            Some(FaceSurface::Plane { normal, point }) => Shape::Plane { point, normal: normal.into() },
+        // One held as a spline too: the ball where three rounds meet, as a file has it, or the piece
+        // taking a feature off ran a cylinder on by.
+        let own = solidcraft_kernel::face_surface(body, f);
+        let shape = match own.or_else(|| solidcraft_kernel::spline_face_surface(body, f)) {
+            Some(FaceSurface::Plane { normal, point }) if own.is_some() => Shape::Plane { point, normal: normal.into() },
             Some(FaceSurface::Cylinder { origin, axis, radius }) => rim
                 .first()
                 .and_then(|at| body.face_normal_at(f, *at).ok().flatten().map(|n| Shape::cylinder(origin, axis.into(), radius, *at, n)))
@@ -427,19 +430,15 @@ fn faces_of(body: &Body, cmd: &str) -> std::result::Result<Vec<Face>, String> {
     Ok(faces)
 }
 
-/// A cone, sphere or torus, with the side its material is on. One with no edge says nothing: it is
-/// a body of its own.
+/// A cone, sphere, torus or flat spline, with the side its material is on. One with no edge says
+/// nothing: it is a body of its own.
 fn curved(body: &Body, f: usize, surface: FaceSurface, rim: &[Vec3]) -> Option<Shape> {
     let shape = match surface {
-        FaceSurface::Cone { apex, axis, half_angle } => {
-            let axis: Vec3 = axis.into();
-            // Into the cone: to where its edges are.
-            let ahead: f64 = rim.iter().map(|p| (*p - apex).dot(axis)).sum();
-            Shape::Cone { apex, axis: if ahead < 0.0 { axis * -1.0 } else { axis }, half_angle: half_angle.abs(), outward: true }
-        }
+        FaceSurface::Cone { apex, axis, half_angle } => cone_to(apex, axis.into(), half_angle, rim),
         FaceSurface::Sphere { center, radius } => Shape::Sphere { centre: center, radius, outward: true },
         FaceSurface::Torus { center, axis, major, minor } => Shape::Torus { centre: center, axis: axis.into(), major, minor, outward: true },
-        _ => return None,
+        FaceSurface::Plane { normal, point } => Shape::Plane { point, normal: normal.into() },
+        FaceSurface::Cylinder { .. } => return None,
     };
     // At an apex or on an axis there is no direction out.
     let at = rim.iter().find(|p| shape.normal_at(**p).is_some())?;
@@ -529,7 +528,9 @@ fn plan(s: &Session, request: Request, cmd: &str) -> Result<Plan> {
     // What only features have says that they are meant.
     let only = p.onto.is_some() || partial || choices != Default::default();
     let look = |kind| kinds.contains(&kind) && (kind == TimelineKind::Features || !only);
-    let ready = |best: &Option<(Option<Shaped>, ProposedTimeline, f64)>| best.as_ref().is_some_and(|(shaped, reply, _)| reply.ready || (shaped.is_some() && reply.plan.is_some()));
+    let ready = |best: &Option<(Option<Shaped>, ProposedTimeline, f64)>| {
+        best.as_ref().is_some_and(|(shaped, reply, _)| reply.ready || (shaped.is_some() && reply.plan.is_some()))
+    };
     if look(TimelineKind::Turned) && best.is_none() {
         let mut reply = blank(TimelineKind::Turned);
         let section = read_turned(&source, explicit, &picked, &mut reply);
@@ -784,7 +785,8 @@ impl Shaped {
             }
             (Shaped::Steps(a), Shaped::Steps(b)) => {
                 let [first, second] = a.shell.unlike(&b.shell, &Tolerance { length: near, ..a.tol });
-                let own = a.by_step(first).into_iter().map(|(step, dimension, faces)| FaceDiffers { of: ComparedBody::Source, faces, dimension, step });
+                let own =
+                    a.by_step(first).into_iter().map(|(step, dimension, faces)| FaceDiffers { of: ComparedBody::Source, faces, dimension, step });
                 own.chain((!second.is_empty()).then(|| differ(false, second))).collect()
             }
             _ => vec![differ(true, Vec::new())],
@@ -824,6 +826,15 @@ impl Made {
     #[must_use]
     pub fn into_session(self) -> Session {
         self.session
+    }
+
+    /// The edges of what each step made, by its id, for a part read as steps.
+    #[must_use]
+    pub fn regions(&self) -> BTreeMap<String, Vec<Vec<Vec3>>> {
+        match (&self.source, &self.again) {
+            (Shaped::Steps(own), Shaped::Steps(now)) => own.regions(now),
+            _ => BTreeMap::new(),
+        }
     }
 
     /// What every dimension comes to in `after`, by `id`.
@@ -996,7 +1007,11 @@ fn checked(s: &Session, plan: Plan, cmd: &str) -> Result<(Option<Made>, CheckedT
     if out.status == TimelineMatch::Differs {
         let held: std::collections::BTreeSet<&str> = out.differs.iter().filter_map(|d| d.dimension.as_deref()).collect();
         let held = if held.is_empty() { String::new() } else { format!(" ({})", held.into_iter().collect::<Vec<_>>().join(", ")) };
-        out.why = Some(format!("the result is up to {most:.3} mm from the body, more than {allowed:.3} mm{held}"));
+        out.why = Some(if most > allowed {
+            format!("the result is up to {most:.3} mm from the body, more than {allowed:.3} mm{held}")
+        } else {
+            format!("the result lies within {allowed:.3} mm of the body, but not all of its faces are the body's{held}")
+        });
     }
     let faces = solidcraft_doc::naming::face_names(body);
     let mut made = Made { session, body: name, source: shaped, again, from: source, dimensions: Vec::new(), faces, near };

@@ -1543,6 +1543,12 @@ pub fn sweep_face_count(_b: &Body) -> usize {
     0
 }
 
+/// The analytic surface a spline face of `b` lies on: none known of a body another kernel holds.
+#[must_use]
+pub fn spline_face_surface(_b: &Body, _face: usize) -> Option<solidcraft_kernel_api::face_surface::FaceSurface> {
+    None
+}
+
 /// The axes of the rounds Offset Face extended beside the faces it moved to make `b`: none known
 /// of a body another kernel holds.
 #[must_use]

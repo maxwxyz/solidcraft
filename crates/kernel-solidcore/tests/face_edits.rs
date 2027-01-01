@@ -6,8 +6,12 @@ extern crate solidcraft_kernel_solidcore as solidcraft_kernel;
 
 use cad_geom::vec_geom::Vec3Geom;
 use solidcore_record::Vec3;
+use solidcraft_geom::prelude::*;
 use solidcraft_kernel::rigor::{Rigor, with_rigor};
-use solidcraft_kernel::{Body, MeshTolerance, measure, offset_faces, step_import, transform_face, validity};
+use solidcraft_kernel::{
+    Body, BoolOp, ExportBody, FaceSurface, MeshTolerance, StepHeader, boolean, box_solid, chamfer, cylinder, delete_faces, face_surface, fillet,
+    measure, offset_faces, spline_face_surface, step_export_bodies, step_import, transform_face, validity,
+};
 
 /// NIST CTC-01 (the NIST MBE PMI Validation and Conformance Testing Project, public domain):
 /// a plate of 139 faces whose tolerance is 0.0254.
@@ -67,4 +71,84 @@ fn ctc_01_face_edits_build_with_certify_off_as_certified() {
     let (at, normal) = on_face(&part, 0);
     let axis = normal.cross(if normal.x.abs() < 0.9 { Vec3::X } else { Vec3::Y }).normalized().unwrap();
     fast_builds_the_certified_body("turn face 0 by 2 degrees", || transform_face(&part, at, Vec3::ZERO, at, axis, 2f64.to_radians()).unwrap());
+}
+
+/// `b` written as STEP and read back.
+fn through_step(b: &Body) -> Body {
+    let text = step_export_bodies(&[ExportBody { name: "part".into(), body: b, color: None }], &StepHeader::default()).unwrap();
+    step_import(&text).unwrap().bodies.remove(0).body
+}
+
+/// A round all the way round a shaft's end, a hole's rim and a shoulder's foot, read from a file:
+/// the cylinder beside it ends where the round starts, so its surface has to run on to the sharp
+/// circle. Delete Face puts that circle back; each volume is the part's before the round.
+#[test]
+fn a_ring_round_read_from_a_file_comes_off() {
+    use std::f64::consts::PI;
+    let block = box_solid(Vec3::ZERO, Vec3::new(40.0, 24.0, 10.0)).unwrap();
+    let hole = cylinder(Vec3::new(12.0, 12.0, 0.0), Vec3::Z, 3.0, 10.0).unwrap();
+    let shaft = cylinder(Vec3::ZERO, Vec3::Z, 10.0, 40.0).unwrap();
+    let thin = cylinder(Vec3::ZERO, Vec3::Z, 6.0, 60.0).unwrap();
+    let parts = [
+        ("shaft", shaft.clone(), Vec3::new(10.0, 0.0, 40.0), 4000.0 * PI),
+        ("hole", boolean(&block, &hole, BoolOp::Cut).unwrap().unwrap(), Vec3::new(15.0, 12.0, 10.0), 9600.0 - 90.0 * PI),
+        ("shoulder", boolean(&shaft, &thin, BoolOp::Union).unwrap().unwrap(), Vec3::new(6.0, 0.0, 40.0), 4720.0 * PI),
+    ];
+    for (name, sharp, edge, volume) in parts {
+        let read = through_step(&fillet(&sharp, &[edge], 1.0).unwrap());
+        let rounds: Vec<usize> = (0..read.face_count()).filter(|&f| matches!(face_surface(&read, f), Some(FaceSurface::Torus { .. }))).collect();
+        assert!(!rounds.is_empty(), "{name}");
+        let healed = delete_faces(&read, &rounds).unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert!(healed.validity().is_empty(), "{name}: {:?}", healed.validity());
+        let got = measure(&healed).unwrap().volume;
+        assert!((got - volume).abs() < 1e-6 * volume, "{name}: volume {got}, want {volume}");
+        assert_eq!(healed.face_count(), sharp.face_count(), "{name}");
+    }
+}
+
+/// Where three rounds meet, a file holds the ball as a spline. It is named as the ball it is, by
+/// its centre and radius, and no other face is.
+#[test]
+fn a_ball_corner_read_from_a_file_is_named_a_ball() {
+    let block = box_solid(Vec3::ZERO, Vec3::new(40.0, 24.0, 10.0)).unwrap();
+    let edges = [Vec3::new(20.0, 0.0, 10.0), Vec3::new(40.0, 12.0, 10.0), Vec3::new(40.0, 0.0, 5.0)];
+    let read = through_step(&fillet(&block, &edges, 2.0).unwrap());
+    let balls: Vec<_> = (0..read.face_count()).filter_map(|f| spline_face_surface(&read, f)).collect();
+    let [FaceSurface::Sphere { center, radius }] = balls[..] else { panic!("{balls:?}") };
+    assert!((center - Vec3::new(38.0, 2.0, 8.0)).length() < 1e-9, "{center:?}");
+    assert!((radius - 2.0).abs() < 1e-9, "{radius}");
+}
+
+/// A point on each edge round the top of the block of 60 x 40 x 10 mm with corners of R5.
+fn top_edges() -> Vec<Vec3> {
+    let in_by = 5.0 - 5.0 * 0.5_f64.sqrt();
+    let sides = [(30.0, 0.0), (60.0, 20.0), (30.0, 40.0), (0.0, 20.0)];
+    let corners = [(in_by, in_by), (60.0 - in_by, in_by), (60.0 - in_by, 40.0 - in_by), (in_by, 40.0 - in_by)];
+    sides.into_iter().chain(corners).map(|(x, y)| Vec3::new(x, y, 10.0)).collect()
+}
+
+/// A chamfer round the top of a block with a rounded corner leaves the corner in two pieces when it
+/// comes off, one of them a spline (#37827). That one is named the cylinder it is, so the corner
+/// can be taken as a whole, and the block is back: 60·40·10 mm³.
+#[test]
+fn a_cylinder_run_on_as_a_spline_is_named_a_cylinder() {
+    let block = box_solid(Vec3::ZERO, Vec3::new(60.0, 40.0, 10.0)).unwrap();
+    let corners = [(0.0, 0.0), (60.0, 0.0), (60.0, 40.0), (0.0, 40.0)].map(|(x, y)| Vec3::new(x, y, 5.0));
+    let round = fillet(&block, &corners, 5.0).unwrap();
+    let read = through_step(&chamfer(&round, &top_edges(), 1.5).unwrap());
+    let slanted = |b: &Body, f: usize| match face_surface(b, f) {
+        Some(FaceSurface::Plane { normal, .. }) => (normal.z.abs() - 0.5_f64.sqrt()).abs() < 1e-6,
+        Some(FaceSurface::Cone { .. }) => true,
+        _ => false,
+    };
+    let ring: Vec<usize> = (0..read.face_count()).filter(|&f| slanted(&read, f)).collect();
+    assert_eq!(ring.len(), 8);
+    let bare = delete_faces(&read, &ring).unwrap();
+    let shape = |f: usize| face_surface(&bare, f).or_else(|| spline_face_surface(&bare, f));
+    let corner = |f: &usize| matches!(shape(*f), Some(FaceSurface::Cylinder { radius, .. }) if (radius - 5.0).abs() < 1e-6);
+    let corners: Vec<usize> = (0..bare.face_count()).filter(corner).collect();
+    assert_eq!(bare.face_count() - corners.len(), 6, "every face that is not flat is a corner");
+    let healed = delete_faces(&bare, &corners).unwrap();
+    assert!((measure(&healed).unwrap().volume - 24_000.0).abs() < 1e-4);
+    assert_eq!(healed.face_count(), 6);
 }

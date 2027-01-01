@@ -44,13 +44,14 @@ pub enum TimelineEnd {
     Distance,
 }
 
-/// Whether holes that repeat are one feature.
+/// Whether what repeats is one feature.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum TimelineRepeats {
     /// Each at a place of its own.
     Separate,
-    /// Evenly spaced ones in rows or on a circle as one with a pattern.
+    /// Evenly spaced ones in rows or all round an axis as one with a pattern, and those on both
+    /// sides of the middle with a mirror.
     Pattern,
 }
 
@@ -92,7 +93,8 @@ pub struct TimelineChoices {
     /// Steps to make as early as what they stand on allows, in this order.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub first: Option<Vec<usize>>,
-    /// Whether evenly spaced holes become a pattern. Default: separate places in one Hole.
+    /// Whether what is alike and evenly spaced, or on both sides of the middle, becomes a pattern
+    /// or a mirror. Default: each of its own, holes on one face as places of one Hole.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub repeats: Option<TimelineRepeats>,
 }
@@ -111,8 +113,13 @@ pub enum StepKind {
     Step,
     /// A cut that comes out at the other side.
     Opening,
+    /// What stands on a face.
+    Boss,
     Hole,
+    /// Others like an earlier step's, in rows or all round an axis.
     Pattern,
+    /// Others across the middle of the part from earlier steps'.
+    Mirror,
     Fillet,
     Chamfer,
     /// Any other, as a plan from elsewhere may have.
@@ -231,6 +238,10 @@ pub struct PlanStep {
     /// The other sides it may have been cut from.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub directions: Vec<[f64; 3]>,
+    /// How it repeats, and how else it may: what is alike and evenly spaced can be a pattern, and
+    /// what is on both sides of the middle a mirror.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub repeats: Vec<TimelineRepeats>,
 }
 
 /// The body a plan is for.
@@ -591,6 +602,12 @@ pub enum DimensionKind {
     CutY,
     /// How far from the axis or first face the floor of a cut without a flat side to start on is.
     CutLevel,
+    /// A boss's lower left corner from its sketch's y axis.
+    BossX,
+    /// A boss's lower left corner from its sketch's x axis.
+    BossY,
+    /// How high a boss stands on its face.
+    BossHeight,
     /// How deep a hole goes at its full diameter.
     HoleDepth,
     /// The diameter of a counterbore, or a countersink's at the face.
@@ -842,6 +859,10 @@ pub struct TriedEdit {
     pub dimensions: Vec<TriedDimension>,
     /// The parts of the body that would lie elsewhere. One that only ends elsewhere is not named.
     pub moved: Vec<MovedFaces>,
+    /// The parts of the body that would no longer be there, as a pocket's floor cut deeper than the
+    /// part is thick.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub gone: Vec<MovedFaces>,
     /// Those of `keep` that would not stay, by `id`.
     pub broken: Vec<String>,
     /// Features that could no longer be made, by name.

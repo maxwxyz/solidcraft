@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use cad_geom::shell::{Gauge, Place, Shell};
+use cad_geom::shell::{Gauge, Place, Region, Shell};
 use cad_geom::turned::{self, Axis, Face, Tolerance, Triangles};
 use cad_values::{Plane, Vec3};
 use serde_json::{Value, json};
@@ -16,8 +16,8 @@ use super::{EXACT, FACET_SAG, Made, Names, Source, cancelled, loops_of, shell_of
 use crate::params::bad;
 use crate::schema::timeline_rebuild::{
     AxisCandidate, MeshLand, MeshSupport, MovedFaces, PlanDimension, PlanMeasure, PlanOrigin, PlanPlace, PlanSource, PlanUnresolved,
-    ProposedDimension, ProposedTimeline, StepStatus, TimelineChoices, TimelinePlan, TimelineTrial, TriedDimension, TriedEdit,
-    TriedEnvelope, UnresolvedFace, UnresolvedWhy, ValueStatus,
+    ProposedDimension, ProposedTimeline, StepStatus, TimelineChoices, TimelinePlan, TimelineTrial, TriedDimension, TriedEdit, TriedEnvelope,
+    UnresolvedFace, UnresolvedWhy, ValueStatus,
 };
 use crate::{EngineError, Result, Session};
 
@@ -80,6 +80,9 @@ pub(super) fn read(s: &Session, source: &Source, asked: Asked<'_>, reply: &mut P
         Blank::Kept | Blank::Base => {}
     }
     reply.dimensions = written.dimensions;
+    for d in reply.dimensions.iter_mut().filter(|d| d.value.is_some()) {
+        d.value = Some(turned::nominal(d.measured, steps::rounding(tol)));
+    }
     reply.unresolved = peeled.left.iter().flat_map(|u| u.faces.iter()).map(|&f| unread(shell, f)).collect();
     let plan = TimelinePlan {
         version: 1,
@@ -130,7 +133,14 @@ fn unread(shell: &Shell, face: usize) -> UnresolvedFace {
 
 fn planned(d: &ProposedDimension, measure: Option<&PlanMeasure>) -> PlanDimension {
     let value = d.value.unwrap_or(d.measured);
-    PlanDimension { id: d.id.clone(), kind: d.kind, measured_mm: d.measured, value_mm: value, status: ValueStatus::Nominal, measure: measure.cloned() }
+    PlanDimension {
+        id: d.id.clone(),
+        kind: d.kind,
+        measured_mm: d.measured,
+        value_mm: value,
+        status: ValueStatus::Nominal,
+        measure: measure.cloned(),
+    }
 }
 
 /// A plan given, for this body: what in it cannot be is refused, whatever else is wrong with it
@@ -207,6 +217,10 @@ fn allowed(command: &str, params: &Value) -> std::result::Result<(), String> {
     const OUTSIDE: [&str; 5] = ["insert_", "export_", "paste", "options", "cancel"];
     const FILES: [&str; 4] = ["path", "file", "url", "data"];
     let spec = super::super::find_command(command).ok_or_else(|| format!("there is no command `{command}`"))?;
+    // It ends a sketch, which is no step of its own to undo.
+    if command == "sketch.finish" {
+        return Ok(());
+    }
     let models = AREAS.iter().any(|a| command.strip_prefix(a).is_some_and(|rest| !OUTSIDE.iter().any(|o| rest.starts_with(o))));
     if !models || !spec.undoable {
         return Err(format!("`{command}` is no command that models"));
@@ -291,7 +305,7 @@ impl Steps {
             own.value_mm = value;
             own.status = match () {
                 () if d.kept || same(d.measured) => ValueStatus::Measured,
-                () if same(turned::nominal(d.measured, self.tol.length)) => ValueStatus::Nominal,
+                () if same(turned::nominal(d.measured, steps::rounding(&self.tol))) => ValueStatus::Nominal,
                 () => ValueStatus::User,
             };
         }
@@ -334,16 +348,16 @@ impl Steps {
     /// How well a mesh shows each round.
     fn support(&self, mesh: &Triangles, reply: &ProposedTimeline) -> MeshSupport {
         let regions = self.shell.regions(mesh, self.tol.length);
-        let mut enough = regions.iter().map(|r| r.triangles.len()).sum::<usize>() == mesh.count();
+        let mut enough = regions.iter().map(Region::count).sum::<usize>() == mesh.count();
         let mut lands = Vec::new();
         for (f, r) in regions.iter().enumerate() {
-            enough &= !r.triangles.is_empty();
+            enough &= r.count() > 0;
             let Some(radius) = self.shell.measure(&Gauge::Radius(f), &self.tol) else { continue };
             // The angle a facet's side spans, by how far its middle is inside.
             let gap = 2.0 * (1.0 - (r.sag / radius).min(1.0)).acos();
             enough &= r.sag <= FACET_SAG * radius + self.tol.length;
             let dimension = reply.dimensions.iter().find(|d| d.faces.contains(&f)).map(|d| d.id.clone()).unwrap_or_default();
-            lands.push(MeshLand { dimension, directions: r.triangles.len(), largest_gap_deg: gap.to_degrees(), rms_mm: r.rms, max_mm: r.most });
+            lands.push(MeshLand { dimension, directions: r.count(), largest_gap_deg: gap.to_degrees(), rms_mm: r.rms, max_mm: r.most });
         }
         MeshSupport { triangle_count: mesh.count(), lands, cuts: Vec::new(), enough }
     }
@@ -367,6 +381,18 @@ impl Steps {
         dimensions.iter().filter_map(one).collect()
     }
 
+    /// The edges of each step's faces on `now`, what was made of them.
+    pub(super) fn regions(&self, now: &Steps) -> BTreeMap<String, Vec<Vec<Vec3>>> {
+        let near = self.near();
+        let there = |f: &usize| now.shell.holder(&self.shell, *f, &near);
+        let edges = |faces: &[usize]| {
+            let own: BTreeSet<usize> = faces.iter().filter_map(there).collect();
+            let steps = own.iter().filter_map(|&f| now.shell.loops.get(f)).flatten().flatten();
+            steps.map(|s| s.points.clone()).collect()
+        };
+        self.plan.steps.iter().map(|s| (s.id.clone(), edges(&s.faces))).collect()
+    }
+
     fn near(&self) -> Tolerance {
         Tolerance { length: self.tol.length + EXACT.length, ..self.tol }
     }
@@ -383,14 +409,20 @@ impl Steps {
         cancelled(cmd)?;
         let Some((body, shell)) = after else { return Ok(TriedEdit { why: Some("the edit leaves no such part".into()), ..out }) };
         let found: BTreeMap<String, usize> = solidcraft_doc::naming::face_names(body).iter().enumerate().map(|(i, n)| (n.clone(), i)).collect();
-        let names = |f: usize| made.faces.get(f).and_then(|n| found.get(n)).copied();
+        // An edit can part a face: then its first piece stands for it.
+        let names = |f: usize| {
+            let name = made.faces.get(f)?;
+            let piece = format!("{name}#");
+            found.get(name).or_else(|| found.range(piece.clone()..).next().filter(|(n, _)| n.starts_with(&piece)).map(|(_, f)| f)).copied()
+        };
         let after = Steps { shell, plan: self.plan.clone(), tol: EXACT, onto: None, rest: None };
         let keep = trial.keep.as_deref().unwrap_or_default();
         let values: BTreeMap<String, f64> = self.measured_in(now, &after, Some(&names), &made.dimensions).into_iter().collect();
         for d in made.dimensions.iter().filter(|d| d.drives) {
             let before = d.value.unwrap_or(d.measured);
             let measure = values.get(&d.id).copied();
-            if keep.contains(&d.id) && measure.is_none_or(|v| (v - before).abs() > EXACT.length) {
+            let gauged = self.plan.dimensions.iter().any(|p| p.id == d.id && p.measure.is_some());
+            if keep.contains(&d.id) && measure.map_or(gauged, |v| (v - before).abs() > EXACT.length) {
                 out.broken.push(d.id.clone());
             }
             if let Some(after) = measure {
@@ -398,14 +430,16 @@ impl Steps {
             }
         }
         let near = self.near();
-        let mut moved = Vec::new();
+        let (mut moved, mut gone) = (Vec::new(), Vec::new());
         for f in 0..self.shell.faces.len() {
-            let there = now.shell.holder(&self.shell, f, &near).and_then(names);
-            if there.is_none_or(|g| !after.shell.shape(g).same_as(&self.shell.shape(f), &near)) {
-                moved.push(f);
+            match now.shell.holder(&self.shell, f, &near).and_then(names) {
+                None => gone.push(f),
+                Some(g) if !after.shell.shape(g).same_as(&self.shell.shape(f), &near) => moved.push(f),
+                Some(_) => {}
             }
         }
-        out.moved = self.by_step(moved).into_iter().map(|(step, dimension, faces)| MovedFaces { faces, dimension, step, line: Vec::new() }).collect();
+        let listed = |faces| self.by_step(faces).into_iter().map(|(step, dimension, faces)| MovedFaces { faces, dimension, step, line: Vec::new() });
+        (out.moved, out.gone) = (listed(moved).collect(), listed(gone).collect());
         let corners = |s: &Shell| s.bounds().map(|b| b.map(xyz));
         if let (Some(before), Some(after)) = (corners(&now.shell), corners(&after.shell)) {
             let apart = before.iter().flatten().zip(after.iter().flatten()).any(|(a, b)| (a - b).abs() > 10.0 * EXACT.length);
