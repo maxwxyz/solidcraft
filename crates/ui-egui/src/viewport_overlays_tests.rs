@@ -4467,10 +4467,11 @@ fn the_component_colors_pill_says_what_it_shows_and_its_close_ends_it() {
     h.app.run("appearance.identification_color", json!({"body": "Block", "color": "#ff0000"})).unwrap();
     h.settle();
     assert_eq!(pill(&h).unwrap().setting, "Marked only");
-    // Surface Types covers the marks, and Escape leaves alone what has no pill.
+    // Surface Types covers the marks: no pill says they show, and Escape does not end what has none.
     h.app.run("inspect.surface_types", json!({"enabled": true})).unwrap();
     h.settle();
-    assert!(pill(&h).is_none());
+    assert!(effect(&h).is_some() && pill(&h).is_none());
+    assert!(!crate::viewport_status::has_effect(&h.app));
     h.app.run("inspect.surface_types", json!({"enabled": false})).unwrap();
     h.settle();
     assert_eq!(pill(&h).unwrap().setting, "Marked only");

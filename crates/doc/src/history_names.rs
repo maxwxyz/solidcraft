@@ -245,19 +245,19 @@ impl<'a> Scope<'a> {
 pub(crate) fn leaves_history_out(o: &NamingOrigin, lineage: &Lineage) -> bool {
     !matches!(lineage.exact, Exact::Named)
         || lineage.operands.iter().enumerate().any(|(k, operand)| match operand.as_ref() {
-        Operand::Body(name) | Operand::Copy { body: name, .. } => {
-            let earlier = lineage.placed.get(k).and_then(|placed| placed.earlier.as_deref());
-            match o.before.body(name) {
-                Some(body) => {
-                    earlier.is_some_and(|earlier| earlier.body.mesh_cell_id() != body.mesh_cell_id())
-                        || body.names.known_names().is_some_and(|names| names.info.iter().any(|info| info.exact.is_some()))
+            Operand::Body(name) | Operand::Copy { body: name, .. } => {
+                let earlier = lineage.placed.get(k).and_then(|placed| placed.earlier.as_deref());
+                match o.before.body(name) {
+                    Some(body) => {
+                        earlier.is_some_and(|earlier| earlier.body.mesh_cell_id() != body.mesh_cell_id())
+                            || body.names.known_names().is_some_and(|names| names.info.iter().any(|info| info.exact.is_some()))
+                    }
+                    None => earlier.is_some(),
                 }
-                None => earlier.is_some(),
             }
-        }
-        Operand::Stage(stage) => leaves_history_out(o, &stage.lineage),
-        _ => false,
-    })
+            Operand::Stage(stage) => leaves_history_out(o, &stage.lineage),
+            _ => false,
+        })
 }
 
 /// `names` of body `b`, those that do not follow exact history also with the one that does, where

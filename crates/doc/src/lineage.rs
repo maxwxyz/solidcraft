@@ -250,7 +250,14 @@ impl Lineage {
 
     /// `body` as it is: every face and edge its own, named as `operand` names them.
     pub(crate) fn of(body: &Body, operand: Operand) -> Lineage {
-        Lineage { history: History::identity(body), operands: vec![Arc::new(operand)], cap_pieces: Vec::new(), pieces: None, placed: Vec::new(), exact: Exact::Named }
+        Lineage {
+            history: History::identity(body),
+            operands: vec![Arc::new(operand)],
+            cap_pieces: Vec::new(),
+            pieces: None,
+            placed: Vec::new(),
+            exact: Exact::Named,
+        }
     }
 
     /// The lineage of `result`, made by one kernel operation from operands whose lineages are
