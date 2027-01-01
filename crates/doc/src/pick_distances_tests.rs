@@ -367,7 +367,7 @@ fn a_varying_thickness_given_on_its_own_is_dropped_with_a_warning() {
         }
         let saved_with = serde_json::from_value(fields.remove("distances_saved_with").unwrap()).unwrap();
         let mut feature: Feature = serde_json::from_value(f).unwrap();
-        let said = crate::settle_recorded(&mut feature, saved_with, &Document::new("Other"), &[]);
+        let said = crate::settle_recorded(&mut feature, saved_with);
         let FeatureKind::Thicken { thickness: left, varying: None, distances_saved_with: None, .. } = &feature.kind else {
             panic!("one thickness: {:?}", feature.kind)
         };
@@ -379,34 +379,6 @@ fn a_varying_thickness_given_on_its_own_is_dropped_with_a_warning() {
         assert!(said.starts_with("the sizes it had (5 mm, 10 mm) are dropped") && said.contains(everywhere), "{said}");
     }
     assert_eq!(settled("5", false), None);
-}
-
-/// An offset's changing distance given on its own (`timeline.add`) is kept where each of its
-/// lengths is what it was in the units it was saved in (#40206), as a design that opens keeps it:
-/// `1/4` saved in inches is 6.35 mm, and would be 0.25 mm here. Then it is offset by the first
-/// distance, and says so. A length with a unit of its own, or of a parameter that comes with it,
-/// reads the same anywhere.
-#[test]
-fn a_changing_distance_given_on_its_own_keeps_its_lengths_or_is_dropped() {
-    let settled = |end: &str, saved_in: &str, into: &str, brought: &[crate::Param]| {
-        let kind = json!({"type": "surface_offset", "body": "Block", "faces": [[5, 5, 10]], "distance": "2 mm",
-            "changing": {"along": {"type": "vector", "dir": [1, 0, 0]}, "then": [[1, end]]}});
-        let mut feature = Feature { kind: serde_json::from_value(kind).unwrap(), ..varying().features[0].clone() };
-        let saved_with = json!({"distance": "2 mm", "inputs": {"units": saved_in, "names": ["d2"]}});
-        let mut design = Document::new("Other");
-        design.units = into.into();
-        let said = crate::settle_recorded(&mut feature, serde_json::from_value(saved_with).unwrap(), &design, brought);
-        let FeatureKind::SurfaceOffset { changing, distance, distances_saved_with: None, .. } = &feature.kind else { panic!("{:?}", feature.kind) };
-        assert_eq!(distance.as_str(), "2 mm");
-        (changing.is_some(), said)
-    };
-    let (kept, said) = settled("1/4", "in", "mm", &[]);
-    let said = said.unwrap();
-    assert!(!kept && said.starts_with("saved in in, whose lengths read otherwise in mm") && said.contains("(2 mm, 1/4)"), "{said}");
-    assert_eq!(settled("1/4", "in", "in", &[]), (true, None));
-    assert_eq!(settled("0.25 in", "in", "mm", &[]), (true, None));
-    let wide = crate::Param { name: "wide".into(), expr: "0.25 in".into(), unit: "mm".into(), comment: String::new(), model: false };
-    assert_eq!(settled("wide", "in", "mm", &[wide]), (true, None));
 }
 
 /// Distances of another feature that only a newer build can read, and what they go with, go back

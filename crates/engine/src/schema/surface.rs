@@ -7,8 +7,7 @@
 //! The handlers read their parameters from the raw JSON, so each key here reads as its handler
 //! reads it and fails with the handler's message. Whether a body or a face exists, and whether a
 //! value evaluates and fits the surface, stay the handlers' to check. Where a handler ignores a
-//! key of the wrong type (a `chain` that isn't true or false, an item of `faces` that isn't a
-//! point, which the handlers skip), the contract refuses it.
+//! key of the wrong type (a `chain` that isn't true or false), the contract refuses it.
 
 use std::borrow::Cow;
 
@@ -23,7 +22,6 @@ use super::check::{truncate, whole};
 use super::config::NameList;
 use super::features::FeatureResult;
 use super::motion::require;
-use super::offset_distance::{changing_distance, changing_distance_schema};
 use super::sizes::{sizes, sizes_schema};
 use super::surface_boundary::message;
 use super::types::{
@@ -50,8 +48,8 @@ fn body_name<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
 }
 
 /// Points on faces of one body, at most 10 000: the faces Unstitch takes out, Reverse Normal turns
-/// over or Fair Surface fairs. The handlers skip an item that isn't a point, and read `faces`
-/// that isn't a list as none; the contract refuses both.
+/// over or Fair Surface fairs. An item that isn't a point, or `faces` that isn't a list, is
+/// refused.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FacePoints(pub Vec<Value>);
 
@@ -271,8 +269,6 @@ fn thicken_thickness_schema(generator: &mut SchemaGenerator) -> Schema {
 }
 
 /// Points on the faces to offset, 1 to 10 000, with the handler's message for anything else.
-/// The handler skips an item that isn't a point and refuses the call only when none is left; the
-/// contract refuses any such item.
 #[derive(Clone, Debug, PartialEq)]
 pub struct OffsetFaces(pub Vec<Value>);
 
@@ -312,34 +308,9 @@ fn faces_required(schema: &mut Schema) {
     require(schema, "faces");
 }
 
-/// Offset Surface's `distance`: a length, or an object, one that changes along the faces
-/// ([`changing_distance`]).
-fn offset_distance<'de, D: Deserializer<'de>>(d: D) -> Result<Value, D::Error> {
-    let v = Value::deserialize(d)?;
-    match &v {
-        Value::Object(o) => {
-            changing_distance(o).map_err(|m| D::Error::custom(whole(format!("`distance`: {m}"))))?;
-        }
-        length => {
-            LengthExpr::deserialize(length.clone()).map_err(D::Error::custom)?;
-        }
-    }
-    Ok(v)
-}
-
-fn offset_distance_schema(generator: &mut SchemaGenerator) -> Schema {
-    let length = generator.subschema_for::<LengthExpr>();
-    let changing = changing_distance_schema(generator);
-    json_schema!({
-        "description": "How far, along the faces' normals; negative: against them; 0 copies the faces. One length, or one that changes along the faces.",
-        "anyOf": [length, changing]
-    })
-}
-
 /// Copy faces at a distance along their normals, as a new surface body (a solid where its faces
-/// close). Every face moves to its exact offset, none is fitted, except a curved face by a distance
-/// that changes, which becomes a spline within the body's tolerance; an offset that would fold a
-/// face over is refused. One undo step.
+/// close). Every face moves to its exact offset, none is fitted; an offset that would fold a face
+/// over is refused. One undo step.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[schemars(deny_unknown_fields, transform = faces_required)]
 pub struct OffsetParams {
@@ -352,9 +323,8 @@ pub struct OffsetParams {
     /// The body the faces are on, by name. Default: the body at the points.
     #[serde(default)]
     pub body: Option<String>,
-    #[serde(deserialize_with = "offset_distance")]
-    #[schemars(schema_with = "offset_distance_schema")]
-    pub distance: Value,
+    /// How far, along the faces' normals; negative: against them; 0 copies the faces.
+    pub distance: LengthExpr,
     /// True: each point picks its face's whole chain of smoothly joined faces. Default: false.
     #[serde(default)]
     pub chain: Option<bool>,
@@ -653,7 +623,7 @@ fn up_to_schema(generator: &mut SchemaGenerator) -> Schema {
     });
     let plane = generator.subschema_for::<PlaneParam>();
     json_schema!({
-        "description": "Extend up to this instead of by `distance`: `bounds`, back to the surface's own bounds (natural mode only); `each_other`, two faces extended at each other (`edges` picks exactly two edges, the end edge of each of two faces at a corner they share, such as two law strips off a base's two edges at its corner: each face is continued in its own surface past its edge until it reaches the other's surface, both are cut where they meet and sewn, the joint running from the corner up to the shorter face's top and the taller keeping its part above it; natural, tangent or curvature mode, not law; refused with the reason when they don't meet past their end edges); a face, its surface extended; a whole body, where the surface first runs into any of its faces (natural or law mode: a law strip stops there; where the body is smaller than the extension, the surfaces of the faces it meets first are extended for the cut); or a plane.",
+        "description": "Extend up to this instead of by `distance`: `bounds`, back to the surface's own bounds (natural mode only); `each_other`, two faces extended at each other (`edges` picks exactly two edges, the end edge of each of two faces at a corner they share, such as two law strips off a base's two edges at its corner: each face is continued in its own surface past its edge until it reaches the other's surface, both are cut where they meet and sewn, the joint running from the corner up to the shorter face's top and the taller keeping its part above it; natural, tangent or curvature mode, not law; refused with the reason when they don't meet past their end edges); a face, its surface extended; a whole body, where the surface first runs into any of its faces (natural mode, or an Angle strip (mode `law`), which stops there; where the body is smaller than the extension, the surfaces of the faces it meets first are extended for the cut; where the extension passes a surface body beside its border, the surfaces of the faces it passes; the warning then names the end that stays open past the body, or says that the end could not be checked for it); or a plane.",
         "anyOf": [{"const": "bounds"}, {"const": "each_other"}, face, whole, plane]
     })
 }
@@ -1600,7 +1570,7 @@ fn patch_crown_schema(_: &mut SchemaGenerator) -> Schema {
     })
 }
 
-/// A patch's `edges`: points on a closed loop of a body's edges, at most 10 000, with the
+/// A patch's `edges`: points on closed loops of a body's edges, at most 10 000, with the
 /// handler's message for too many. The handler refuses an item that isn't a point and reads an
 /// `edges` that isn't a list as left out; the contract refuses both (`null` reads as left out,
 /// as the handler reads it).
@@ -1615,7 +1585,7 @@ fn patch_edges<'de, D: Deserializer<'de>>(d: D) -> Result<Option<FacePoints>, D:
 
 fn patch_edges_schema(generator: &mut SchemaGenerator) -> Schema {
     json_schema!({
-        "description": "Points on a closed loop of a body's edges: one face on them, planar when the loop is, else a smooth B-spline surface. Up to 10 000. With `edges`, `sketch`, `profiles` and `profiles_3d` do nothing.",
+        "description": "Points on a closed loop of a body's edges: one face on them, planar when the loop is, else a smooth B-spline surface. Points on several loops apart from each other make a patch, and a body, for each. Up to 10 000. With `edges`, `sketch`, `profiles` and `profiles_3d` do nothing.",
         "anyOf": [
             {"type": "array", "items": point_schema(generator), "maxItems": MAX_PICKS},
             {"type": "null"}

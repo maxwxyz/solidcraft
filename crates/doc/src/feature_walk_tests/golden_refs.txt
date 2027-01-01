@@ -111,6 +111,10 @@ sweep_options
   sketches: [1, 2]
   remap_refs: path_sketch, sketch, target_features[0]
   remap_bodies: targets[0]
+sweep_square_to_faces
+  sketches: [1, 2]
+  remap_refs: path_sketch, sketch, target_features[0]
+  remap_bodies: orientation.faces.body, targets[0]
 shell
   remap_bodies: body
 dome
@@ -296,9 +300,6 @@ surface_blend
   remap_bodies: from.body
 surface_offset
   remap_bodies: body
-surface_offset_changing
-  remap_bodies: body
-surface_offset_along_line
 surface_midsurface
   remap_bodies: body
 surface_fillet

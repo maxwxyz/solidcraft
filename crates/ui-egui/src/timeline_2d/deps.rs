@@ -785,7 +785,6 @@ fn collect_link_source_prereqs(
         | LinkSource::Vertex { body, .. }
         | LinkSource::Iso { body, .. }
         | LinkSource::Helix { body, .. }
-        | LinkSource::DraftCurve { body, .. }
         | LinkSource::Spun { body, .. } => {
             if let Some(&id) = body_producers.get(body.as_str()) {
                 prereqs.insert(id);

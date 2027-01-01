@@ -2715,7 +2715,6 @@ mod tests {
                     "sketch.intersection_curve",
                     "sketch.spun_profile",
                     "sketch.isoparametric_curve",
-                    "sketch.draft_curve",
                     "sketch.fit_curves_to_section",
                 ][..],
             ),

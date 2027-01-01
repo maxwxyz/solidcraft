@@ -235,7 +235,7 @@ const ANSWERING: &[&str] = &[
     "fillet_two_distances",
     "shell",
     "shell_faces",
-    "shell_faces_with_walls",
+    "shell_faces_noted",
     "curved_wall_at_four_face_corner",
     "rest_of_flat_ends",
     "rounds_left_on_edges",
@@ -279,13 +279,13 @@ const ANSWERING: &[&str] = &[
     "stitch_imported",
     "sheet_from_net",
     "offset_sheet",
-    "offset_sheet_along",
     "offset_sheet_joined",
     "turns_sharply",
     "classify_point",
     "classify_points",
     "refuting_point",
     "right_at_every_point",
+    "has_sunk_cylinder",
     "mass_properties",
     "clearly_encloses_volume",
     "bounds",
@@ -301,6 +301,7 @@ const ANSWERING: &[&str] = &[
     "face_flat_corners",
     "has_trim_pole_at_middle",
     "check_owned",
+    "check_owned_stitched",
     "check_stitched",
     "make_cylinder",
     "make_sphere",
@@ -460,7 +461,7 @@ fn every_entry_point_answers() {
     says("fillet_two_distances", a.fillet_two_distances(&edge, 0.1, [1.0, 2.0], false));
     says("shell", a.shell(&top, 0.1, 1.0));
     says("shell_faces", a.shell_faces(&[0], 1.0));
-    says("shell_faces_with_walls", a.shell_faces_with_walls(&[0], 1.0, crate::ShellRules::Usual).map(|(made, _)| made));
+    says("shell_faces_noted", a.shell_faces_noted(&[0], 1.0, crate::ShellRules::Usual).map(|(made, _)| made));
     says("curved_wall_at_four_face_corner", a.curved_wall_at_four_face_corner());
     says("rest_of_flat_ends", a.rest_of_flat_ends(&[0], 1.0));
     assert!(a.shell_faces(&[usize::MAX], 1.0).is_err());
@@ -518,9 +519,6 @@ fn every_entry_point_answers() {
     says("sheet_from_net", Brep::sheet_from_net([1, 1], None, &[vec![[0.0; 3], [1.0, 0.0, 0.0]], vec![[0.0, 1.0, 0.0], [1.0, 1.0, 0.0]]], None));
     says("sheet_from_net", Brep::sheet_from_net([3, 3], None, &[vec![[f64::NAN; 3]]], None));
     says("offset_sheet", sheet.offset_sheet(1.0));
-    let stations = solidcore_ops::offset_along::Stations::new(&[[0.0, 1.0], [1.0, 2.0]], false).unwrap();
-    let along = solidcore_ops::offset_along::distance_along(stations, [0.0; 3], [10.0, 0.0, 0.0]).unwrap();
-    says("offset_sheet_along", sheet.offset_sheet_along(&along));
     says("offset_sheet_joined", sheet.offset_sheet_joined(1.0));
     assert!(sheet.offset_sheet_joined(f64::NAN).is_err());
     says("turns_sharply", sheet.turns_sharply(1.0));
@@ -532,6 +530,8 @@ fn every_entry_point_answers() {
         a.refuting_point(&t, BooleanOp::Union, a.boolean(&t, BooleanOp::Union).ok().flatten().as_ref(), &[[7.0, 7.0, 10.0], [f64::NAN; 3]], 0.0),
     );
     says("right_at_every_point", a.right_at_every_point(&t, BooleanOp::Union, None, &[[7.0, 7.0, 10.0], [f64::NAN; 3]]));
+    says("has_sunk_cylinder", a.has_sunk_cylinder(&t));
+    says("has_sunk_cylinder", a.has_sunk_cylinder(&a));
     says("mass_properties", a.mass_properties(1e-6));
     says("clearly_encloses_volume", a.clearly_encloses_volume());
     says("bounds", a.bounds());
@@ -548,6 +548,7 @@ fn every_entry_point_answers() {
     says("face_flat_corners", a.face_flat_corners(0));
     says("has_trim_pole_at_middle", a.has_trim_pole_at_middle());
     says("check_owned", a.try_clone().and_then(|c| c.check_owned(CheckLevel::All)));
+    says("check_owned_stitched", a.try_clone().and_then(|c| c.check_owned_stitched(CheckLevel::All)));
     says("make_cylinder", Brep::make_cylinder([0.0; 3], 1.0, 1.0));
     says("make_sphere", Brep::make_sphere([0.0; 3], 1.0));
     says("make_cone", Brep::make_cone([0.0; 3], 2.0, 1.0, 1.0));

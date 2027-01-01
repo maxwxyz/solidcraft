@@ -97,36 +97,6 @@ impl Brep {
         r
     }
 
-    /// This sheet of one face with each of its points moved along the normal by the distance
-    /// `along` gives there (tangency-labs/solidcraft#40206); the inner refusal is a point of the
-    /// face where an edge the distance runs along gives no one distance.
-    pub fn offset_sheet_along(
-        &self,
-        along: &solidcore_ops::offset_along::Course,
-    ) -> Result<std::result::Result<Brep, crate::core::offset::OffsetUnclear>> {
-        let mut unclear = None;
-        let r = core::offset::offset_sheet_along(self.core(), along).map(|made| match made {
-            Ok(made) => Some(Brep::made_core(made)),
-            Err(place) => {
-                unclear = Some(place);
-                None
-            }
-        });
-        trace::maybe("offset_sheet_along", &[self], &r, || {
-            let [from, to] = along.ends();
-            let mut said = json!({"from": from, "to": to, "at": along.stations().list(), "smooth": along.stations().is_smooth()});
-            if let (Some(guide), Some(said)) = (along.guide(), said.as_object_mut()) {
-                said.insert("guide".into(), json!(guide));
-            }
-            said
-        });
-        Ok(match (r?, unclear) {
-            (Some(made), _) => Ok(made),
-            (None, Some(place)) => Err(place),
-            (None, None) => return Err(crate::Error::Empty),
-        })
-    }
-
     /// This sheet's faces moved by `distance` along their normals as one sheet
     /// (tangency-labs/solidcraft#32027): across a sharp edge the faces are extended until their
     /// offsets meet, or trimmed where they cross; faces that close give the offset solid. A tagged

@@ -32,13 +32,13 @@ pub mod edge_turn;
 )]
 pub mod exact;
 pub mod face;
+pub mod face_ball;
 pub mod face_chart;
 pub mod face_normal_angle;
 mod face_surface;
 pub mod faces_continue;
 pub mod farthest_point;
 pub mod flush_contact;
-pub mod isocline;
 pub mod joint_offset;
 pub mod like_features;
 pub mod line_contact;
@@ -74,6 +74,7 @@ pub mod touching_faces;
 pub mod trim_onto_domain;
 pub mod vertex_meet;
 pub mod walls_square;
+pub mod way_out;
 
 pub use face_surface::{
     face_line_hits, face_surface_feet, face_surface_intersect, FaceLineHit, SurfaceFoot,

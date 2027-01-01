@@ -22,7 +22,7 @@ use crate::SolveApp;
 use crate::dialogs::{FROM_OBJECT, Kind, OPS, object_on, object_point, op_index};
 use crate::loft_sections::SurfaceSection;
 use crate::selection::{
-    AXES, BODIES, CURVES, EDGES, FACES, PLANES, POINTS, PROFILES, SKETCH_LINES, SNAP_POINTS, SelInput, SelectionExt as _, VERTICES, items,
+    BODIES, CURVES, EDGES, FACES, PLANES, POINTS, PROFILES, SKETCH_LINES, SNAP_POINTS, SelInput, SelectionExt as _, VERTICES, items,
     point_value as pt,
 };
 
@@ -192,8 +192,6 @@ crate::dialog_descriptor::dialog_descriptors! {
             OffsetCurve(crate::dialogs_offset_curve::OffsetCurveOpts),
             /// A helix wound on a cylindrical or conical face, into the sketch being edited.
             Helix(crate::dialogs_helix::HelixOpts),
-            /// The curves where faces have a draft angle, into the sketch being edited.
-            DraftCurve(crate::dialogs_draft_curve::DraftCurveOpts),
             /// The solid's proposed wall pairs, the limit and the options (#11439).
             Midsurface(crate::dialogs_midsurface::MidOpts),
             /// `rail_fit`: how the guide rails reshape the sections (an index into the sweep dialog's
@@ -290,7 +288,6 @@ impl Surf {
             Surf::Sweep(_) => "SURFACE SWEEP",
             Surf::OffsetCurve(_) => "OFFSET CURVE",
             Surf::Helix(_) => "cmd.sketch.helix",
-            Surf::DraftCurve(_) => "cmd.sketch.draft_curve",
             Surf::Midsurface(_) => "MIDSURFACE",
             Surf::Loft { .. } => "SURFACE LOFT",
             Surf::Blend { .. } => "BLEND SURFACE",
@@ -322,7 +319,6 @@ impl Surf {
             }
             Surf::Revolve { angle, .. } => ("Angle", ValueKind::Angle, angle),
             Surf::OffsetCurve(o) => ("Distance", ValueKind::Length, &mut o.distance),
-            Surf::DraftCurve(o) => ("Angle", ValueKind::Angle, &mut o.angle),
             _ => return None,
         })
     }
@@ -792,15 +788,17 @@ fn inputs(k: &Surf) -> Vec<SelInput> {
     match k {
         Surf::Extrude { .. } => vec![SelInput::new("Profiles or curves", PROFILES | CURVES, true)],
         Surf::Revolve { .. } => vec![SelInput::new("Profiles or curves", PROFILES | CURVES, true), SelInput::axis("Axis")],
-        Surf::Sweep(_) => {
+        Surf::Sweep(opts) => {
             let [rail, rail2] = crate::dialogs_sweep::rail_inputs(crate::dialogs_sweep::SWEEP_RAIL_TIP);
-            vec![
-                SelInput::new("Profiles or curves", PROFILES | CURVES, true),
+            let mut v = vec![
+                SelInput::new("Profiles or curves", PROFILES | CURVES | EDGES, true).tip("ui.surface_sweep_profile_tip"),
                 SelInput::new("Path", CURVES | EDGES, true).chains(),
                 crate::dialogs_sweep::direction_input(),
                 rail,
                 rail2,
-            ]
+            ];
+            v.extend((opts.orientation == crate::dialogs_sweep::SQUARE_TO_FACES).then(crate::dialogs_sweep::faces_input));
+            v
         }
         Surf::Loft { .. } => {
             let [rail, rail2] = crate::dialogs_sweep::rail_inputs(crate::dialogs_sweep::SURFACE_LOFT_RAIL_TIP);
@@ -818,7 +816,6 @@ fn inputs(k: &Surf) -> Vec<SelInput> {
         }
         Surf::OffsetCurve(_) => crate::dialogs_offset_curve::inputs(),
         Surf::Helix(_) => crate::dialogs_helix::inputs(),
-        Surf::DraftCurve(_) => crate::dialogs_draft_curve::inputs(),
         Surf::Midsurface(_) => crate::dialogs_midsurface::inputs(),
         Surf::Patch { .. } => {
             vec![
@@ -830,11 +827,7 @@ fn inputs(k: &Surf) -> Vec<SelInput> {
         Surf::Unstitch => vec![SelInput::new("ui.unstitch_picks", BODIES | FACES | EDGES, true).tip("ui.unstitch_picks_tip")],
         Surf::ReverseNormal => vec![SelInput::new("Surface, or faces to turn over", BODIES | FACES, true)],
         Surf::Ruled { .. } => {
-            vec![
-                SelInput::new("Edges", EDGES, true).chains(),
-                SelInput::new("Reference face", FACES, false),
-                SelInput::new("Direction", AXES | EDGES, false),
-            ]
+            vec![SelInput::new("Edges", EDGES, true).chains(), SelInput::new("Reference face", FACES, false), SelInput::direction("Direction")]
         }
         Surf::Trim { .. } => vec![
             SelInput::new("Surface", BODIES, false),
@@ -852,7 +845,7 @@ fn inputs(k: &Surf) -> Vec<SelInput> {
             // its picks are 3D curves of one sketch does it take several ([`sync_split_tool`]).
             SelInput::new("Splitting tool", PLANES | FACES | SKETCH_LINES, false).tip("ui.split_face_tool_tip"),
             // The direction the sketch's curves are swept along (optional).
-            SelInput::new("Direction", AXES | EDGES, false).tip("ui.split_face_direction_tip"),
+            SelInput::direction("Direction").tip("ui.split_face_direction_tip"),
         ],
         _ => k.simple_inputs(),
     }
@@ -878,7 +871,6 @@ pub fn start(app: &SolveApp, id: &str) -> Option<(Kind, Vec<SelInput>)> {
         "surface.offset_curve" => {
             Surf::OffsetCurve(crate::dialogs_offset_curve::OffsetCurveOpts::new(crate::dialogs::length_default(&app.session, "5")))
         }
-        "sketch.draft_curve" => Surf::DraftCurve(crate::dialogs_draft_curve::DraftCurveOpts::default()),
         "sketch.helix" => Surf::Helix(crate::dialogs_helix::HelixOpts::new(crate::dialogs::length_default(&app.session, "5"))),
         "surface.midsurface" => Surf::Midsurface(crate::dialogs_midsurface::MidOpts::default()),
         "surface.blend" => Surf::Blend { continuity: [Continuity::G1; 2], bulge: [0.0, 0.0], stitch: false },
@@ -1228,9 +1220,8 @@ pub(crate) fn rows(
             }
             render(host, [Field::section("trim_options", "Options", true, options)]);
         }
-        Surf::Sweep(opts) => enter |= crate::dialogs_sweep::rows(host, opts, "ss"),
+        Surf::Sweep(opts) => enter |= crate::dialogs_sweep::rows(host, opts, crate::dialogs_sweep::Picks { inputs, active, drafts }, "ss"),
         Surf::OffsetCurve(o) => enter |= crate::dialogs_offset_curve::rows(host, o),
-        Surf::DraftCurve(o) => enter |= crate::dialogs_draft_curve::rows(host, o),
         Surf::Helix(o) => enter |= crate::dialogs_helix::rows(host, o, inputs, active, drafts),
         Surf::Loft { rail_fit, rail_type, continuity, keep_between, .. } => {
             crate::dialogs_sweep::rail_type_row(host, "sl", rail_type);
@@ -1876,7 +1867,11 @@ pub fn commands(app: &SolveApp, k: &Surf, inputs: &[SelInput], extra: &Map<Strin
         Surf::Sweep(opts) => {
             need(0, "profiles or curves to sweep")?;
             need(1, "the path")?;
-            let mut p = sheet_picks(app, items(inputs, 0))?;
+            // The profile is the edges of a body or the profiles and curves of a sketch (#14313).
+            let mut p = match crate::dialogs_sweep::edge_profile(items(inputs, 0))? {
+                Some((body, edges)) => json!({"profile_body": body, "profile_edges": edges}),
+                None => sheet_picks(app, items(inputs, 0))?,
+            };
             // The path is a chain of a body's edges or the curves of a sketch (#2216).
             if let Some((body, edges)) = crate::dialogs_sweep::edge_path(&crate::dialogs::path_picks(&app.session, items(inputs, 1)))? {
                 p["path_body"] = json!(body);
@@ -1888,7 +1883,7 @@ pub fn commands(app: &SolveApp, k: &Surf, inputs: &[SelInput], extra: &Map<Strin
                 );
                 p["path"] = json!(path);
             }
-            crate::dialogs_sweep::params(app, opts, items(inputs, 2).first(), &[items(inputs, 3), items(inputs, 4)], &mut p)?;
+            crate::dialogs_sweep::params(app, opts, inputs, &mut p)?;
             ("surface.sweep", p)
         }
         Surf::Loft { rail_fit, rail_type, continuity, keep_between, stored } => {
@@ -2365,7 +2360,6 @@ pub fn commands(app: &SolveApp, k: &Surf, inputs: &[SelInput], extra: &Map<Strin
         }
         Surf::OffsetCurve(o) => crate::dialogs_offset_curve::command(app, o, inputs)?,
         Surf::Helix(o) => crate::dialogs_helix::command(app, o, inputs)?,
-        Surf::DraftCurve(o) => crate::dialogs_draft_curve::command(app, o, inputs)?,
         Surf::Midsurface(o) => crate::dialogs_midsurface::command(o, inputs)?,
         Surf::SplitFace { direction, keep_direction } => {
             if extra.contains_key(SPLIT_MISSING_TARGET) {
@@ -2658,6 +2652,7 @@ pub fn for_feature(app: &SolveApp, kind: &FeatureKind, frame: &Mat, face_names: 
                     direction.into_iter().collect(),
                     sweep_rails.next().unwrap_or_default(),
                     sweep_rails.next().unwrap_or_default(),
+                    crate::dialogs_sweep::face_sels(s, orientation, frame, face_names),
                 ],
             )
         }

@@ -84,7 +84,7 @@ const NOTE: &str = "distances_saved_with";
 const PLACES_ON: &str = "places_on";
 /// The distances this build reads beside a feature's one: the kind of feature, by the name a file
 /// has it under, and the field they are saved in.
-const READ: [(&str, &str); 2] = [("surface_offset", "changing"), ("thicken", "varying")];
+const READ: [(&str, &str); 1] = [("thicken", "varying")];
 
 /// Two picks this near (mm) are one: a window gives a pick back through its body's placement,
 /// which rounds.
@@ -124,15 +124,6 @@ fn own<'a>(feature: &'a Feature, earlier: &[Feature]) -> Option<Own<'a>> {
                 saved_with: distances_saved_with.as_ref(),
             })
         }
-        // Its positions are shares of whatever faces it has, so they go with any picks.
-        FeatureKind::SurfaceOffset { distance, changing: Some(changing), distances_saved_with, .. } => Some(Own {
-            distance,
-            picks: Vec::new(),
-            settings: BTreeMap::new(),
-            by_distance: true,
-            sizes: changing.then.len(),
-            saved_with: distances_saved_with.as_ref(),
-        }),
         _ => None,
     }
 }
@@ -183,18 +174,10 @@ const NAMED: usize = 8;
 
 /// The first [`NAMED`] saved distances as a message names them, and how many there are.
 fn each(kind: &FeatureKind) -> (Vec<String>, usize) {
-    let (now, then, saved_with): (_, Vec<&Expr>, _) = match kind {
-        FeatureKind::Thicken { thickness, varying: Some(places), distances_saved_with, .. } => {
-            (thickness, places.then.iter().map(|next| &next.size).collect(), distances_saved_with)
-        }
-        FeatureKind::SurfaceOffset { distance, changing: Some(changing), distances_saved_with, .. } => {
-            (distance, changing.then.iter().map(|(_, next)| next).collect(), distances_saved_with)
-        }
-        _ => return (Vec::new(), 0),
-    };
-    let first = saved_with.as_ref().map_or(now, |was| &was.distance);
-    let count = then.len().saturating_add(1);
-    (std::iter::once(first).chain(then).take(NAMED).map(shown).collect(), count)
+    let FeatureKind::Thicken { thickness, varying: Some(places), distances_saved_with, .. } = kind else { return (Vec::new(), 0) };
+    let first = distances_saved_with.as_ref().map_or(thickness, |was| &was.distance);
+    let sizes = std::iter::once(first).chain(places.then.iter().map(|next| &next.size));
+    (sizes.take(NAMED).map(shown).collect(), places.then.len().saturating_add(1))
 }
 
 /// Take the note out of `kind`, and with `all` the distances it goes with.
@@ -206,17 +189,11 @@ fn take(kind: &mut FeatureKind, all: bool) {
             *places_on = None;
         }
     }
-    if let FeatureKind::SurfaceOffset { changing, distances_saved_with, .. } = kind {
-        *distances_saved_with = None;
-        if all {
-            *changing = None;
-        }
-    }
 }
 
 /// Write `note` into `kind`, where it is of a kind that has distances of its picks' own.
 fn put_note(kind: &mut FeatureKind, note: SavedWith) {
-    if let FeatureKind::Thicken { distances_saved_with, .. } | FeatureKind::SurfaceOffset { distances_saved_with, .. } = kind {
+    if let FeatureKind::Thicken { distances_saved_with, .. } = kind {
         *distances_saved_with = Some(note);
     }
 }
@@ -261,9 +238,7 @@ fn saved_inputs(feature: &Feature, sizes: usize, units: &str) -> SavedInputs {
 /// What `kind`, just read, says its distances were read with.
 fn inputs_said(kind: &FeatureKind) -> Option<&SavedInputs> {
     match kind {
-        FeatureKind::Thicken { distances_saved_with, .. } | FeatureKind::SurfaceOffset { distances_saved_with, .. } => {
-            distances_saved_with.as_ref()?.inputs.as_ref()
-        }
+        FeatureKind::Thicken { distances_saved_with, .. } => distances_saved_with.as_ref()?.inputs.as_ref(),
         _ => None,
     }
 }
@@ -516,29 +491,8 @@ fn sizes_it_had(kind: &FeatureKind) -> String {
 /// a design of its own would lose with that design's warnings.
 ///
 /// A varying thickness always is: its sheets are told by the ids of the features that made them,
-/// every design counts those from 1, and nothing says which design they are of. An offset's changing
-/// distance goes with any faces, so it is kept while its first distance is the one it was saved with
-/// and its lengths read in the units of `design`, which it goes into, as in those it was saved in;
-/// `brought` are the parameters that come with it.
-pub fn settle_recorded(feature: &mut Feature, saved_with: SavedWith, design: &Document, brought: &[crate::Param]) -> Option<String> {
-    if let FeatureKind::SurfaceOffset { changing: Some(_), .. } = &feature.kind {
-        let saved = saved_with.inputs.clone().filter(|saved| saved.units != design.units);
-        put_note(&mut feature.kind, saved_with);
-        let dropped = settle_one(feature, &[]);
-        let Some(saved) = saved.filter(|_| dropped.is_none()) else { return dropped };
-        let mut into = design.clone();
-        into.params.retain(|own| brought.iter().all(|p| p.name != own.name));
-        into.params.extend(brought.iter().cloned());
-        into.features.push(feature.clone());
-        let last = into.features.len() - 1;
-        let otherwise = !read_otherwise(&into, &[(last, saved.clone())]).is_empty();
-        return otherwise.then(|| {
-            let why = format!("saved in {}, whose lengths read otherwise in {}", saved.units, design.units);
-            let sizes = sizes_it_had(&feature.kind);
-            take(&mut feature.kind, true);
-            format!("{why}: {sizes} are dropped, and it is offset by its first distance everywhere; give them again with surface.offset")
-        });
-    }
+/// every design counts those from 1, and nothing says which design they are of.
+pub fn settle_recorded(feature: &mut Feature, saved_with: SavedWith) -> Option<String> {
     let FeatureKind::Thicken { thickness, varying: Some(_), distances_saved_with, .. } = &mut feature.kind else { return None };
     let everywhere = shown(thickness);
     *distances_saved_with = Some(saved_with);

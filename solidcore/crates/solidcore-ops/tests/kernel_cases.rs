@@ -88,7 +88,6 @@ use solidcore_ops::blend::{
 };
 use solidcore_ops::boolean::{boolean, union_all, BooleanOp};
 use solidcore_ops::extend::{extend_sheet_measured, Continuation, Measure};
-use solidcore_ops::offset_along::{distance_along, offset_face_along, Stations};
 use solidcore_ops::split::{split_faces, Tool};
 use solidcore_ops::stitch::{merge_faces, stitch, stitch_imported};
 use solidcore_ops::sweep::{
@@ -114,7 +113,6 @@ const PORTED: &[&str] = &[
     "shell",
     "offset_faces",
     "offset_sheet",
-    "offset_sheet_along",
     "offset_sheet_joined",
     "transform_face",
     "split_faces",
@@ -544,9 +542,6 @@ fn call_outputs(c: &Value, ins: &mut [Slot]) -> Result<Result<Vec<Slot>, String>
             "tool does not divide the body",
         ));
     }
-    if c["op"].as_str() == Some("offset_sheet_along") {
-        return offset_sheet_along(c, ins);
-    }
     if c["op"].as_str() != Some("split_body_by_sheet") {
         return call(c, ins).map(|r| r.map(|out| vec![out]));
     }
@@ -575,43 +570,6 @@ fn call_outputs(c: &Value, ins: &mut [Slot]) -> Result<Result<Vec<Slot>, String>
         solidcore_ops::split::split_body_by_sheet(&body[0].body, &sheet.body, order, face),
         "sheet does not divide the body",
     ))
-}
-
-/// One face moved by a distance that runs along a direction or an edge: no output, as the rig
-/// records it, where the edge tells no one distance for a point of the face.
-fn offset_sheet_along(c: &Value, ins: &[Slot]) -> Result<Result<Vec<Slot>, String>, Stop> {
-    let p = &c["params"];
-    let bad = |what: &str| Stop::Fail(format!("offset_sheet_along: parameter {what}"));
-    let [input] = ins else {
-        return Err(bad("input"));
-    };
-    let body = input
-        .copied()?
-        .map_err(|why| Stop::Fail(format!("copy before offset_sheet_along: {why}")))?
-        .body;
-    let end = |key: &str| f64s(&p[key]).ok_or_else(|| bad(key));
-    let at: Vec<[f64; 2]> = p["at"]
-        .as_array()
-        .and_then(|a| a.iter().map(f64s).collect())
-        .ok_or_else(|| bad("at"))?;
-    let smooth = p["smooth"].as_bool().ok_or_else(|| bad("smooth"))?;
-    let stations = Stations::new(&at, smooth).map_err(|_| bad("at"))?;
-    let along = if p["guide"].is_null() {
-        distance_along(stations, end("from")?, end("to")?)
-    } else {
-        let spans: Vec<Vec<[f64; 4]>> =
-            serde_json::from_value(p["guide"].clone()).map_err(|_| bad("guide"))?;
-        body.to_record().and_then(|(_, order)| {
-            let along = body.distance_by(&order, &[0], &spans, stations)?;
-            along.map_err(|_| solidcore_ops::Error::Argument)
-        })
-    };
-    let moved = along.and_then(|along| offset_face_along(&body, &along));
-    Ok(match moved {
-        Ok(None) => Ok(vec![Slot { body, order: None }]),
-        Ok(Some(_)) => Ok(Vec::new()),
-        Err(e) => Err(e.to_string()),
-    })
 }
 
 /// Runs one traced call: its output, or the operation's error as text.
@@ -2728,39 +2686,6 @@ fn an_unmarked_refusal_keeps_the_existing_terminal_behavior() {
     let mut e = handled_refusal_case();
     e["calls"][0].as_object_mut().unwrap().remove("continued");
     assert_eq!(run_case(Path::new("unused.json"), &e).unwrap(), None);
-}
-
-/// A disc of radius 10 along its own rim has no one distance at its centre, so the rig records the
-/// call with no output, and so does the replay; along a line across it there is one.
-#[test]
-fn an_offset_with_no_one_distance_replays_with_no_output() {
-    let round = solidcore_ops::make_cylinder([0.0; 3], 10.0, 30.0).unwrap();
-    let order = round.to_record().unwrap().1;
-    let on = |f: &usize| {
-        let top = round.closest_to_point(&order, &[*f], &[], [0.0, 0.0, 30.0]);
-        top.unwrap().unwrap().distance < 1e-9
-    };
-    let top = (0..order.faces.len()).find(on).unwrap();
-    let rest: Vec<usize> = (0..order.faces.len()).filter(|f| *f != top).collect();
-    let disc = solidcore_ops::trim::remove_faces(&round, &order, &rest).unwrap();
-    let order = disc.to_record().unwrap().1;
-    let guide = disc.guide_spans(&order, 0).unwrap();
-    let input = Slot {
-        body: Arc::new(disc),
-        order: None,
-    };
-    let step = |params: Value| serde_json::json!({"op": "offset_sheet_along", "params": params});
-    let rim = step(serde_json::json!({
-        "at": [[0.0, 1.0], [0.5, 4.0], [1.0, 1.0]], "smooth": false, "guide": guide,
-    }));
-    let made = call_outputs(&rim, &mut [input.clone()]).unwrap().unwrap();
-    assert!(made.is_empty(), "{} bodies", made.len());
-    let across = step(serde_json::json!({
-        "at": [[0.0, 1.0], [1.0, 4.0]], "smooth": false,
-        "from": [-10.0, 0.0, 30.0], "to": [10.0, 0.0, 30.0],
-    }));
-    let made = call_outputs(&across, &mut [input]).unwrap().unwrap();
-    assert_eq!(made.len(), 1);
 }
 
 #[test]

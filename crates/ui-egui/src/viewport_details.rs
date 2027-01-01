@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use solidcraft_engine::{
     Sel,
     geom::prelude::*,
-    schema::surface_analysis::ZebraPattern,
+    schema::{section::SectionReference, surface_analysis::ZebraPattern},
     status_details::ContinuityDetail,
     status_items::{StatusItem, StatusSetting},
 };
@@ -96,6 +96,7 @@ pub(crate) fn description(app: &SolveApp, effect: &StatusItem) -> Details {
                 field("direction", "ui.details_build_direction", build_direction(direction)),
                 field("angle", "ui.details_overhang_limit", number(angle_deg, 0.0, 90.0, "°")),
             ];
+            crate::cavity_job::describe(app, &mut details);
         }
         StatusSetting::Zebra { stripes, pattern, light } => {
             details.caption = Some(match pattern {
@@ -331,16 +332,11 @@ fn direction_params(effect: &StatusItem, direction: Vec3) -> Option<Value> {
     }
 }
 
-/// The direction the one selected item gives ([`picked_direction`]).
+/// The direction the one selected item gives: a planar face's normal (out of the material), a
+/// plane's normal, or the axis of a straight or round edge, a round face, a sketch line or an axis.
+/// All of them are unit vectors.
 fn selected_direction(app: &SolveApp) -> Option<Vec3> {
     let [sel] = app.session.selection.as_slice() else { return None };
-    picked_direction(app, sel)
-}
-
-/// The direction the pick `sel` gives, for the analyses here and for a dialog that asks for the same
-/// pull direction: a planar face's normal (out of the material), a plane's normal, or the axis of a
-/// straight or round edge, a round face, a sketch line or an axis. All of them are unit vectors.
-pub(crate) fn picked_direction(app: &SolveApp, sel: &Sel) -> Option<Vec3> {
     // A short arc can look straight to the chord check in picked_axis. Use its
     // exact axis first, oriented the same way as other round picks.
     if let Sel::Edge { body, index, .. } = sel
@@ -420,9 +416,14 @@ pub(crate) fn edit_params(app: &SolveApp, effect: &StatusItem, id: &str, value: 
             };
             let focus = if id == "focus" { check(value)? } else { focus };
             let edge_margin = if id == "edge_margin" { scalar(value)?.max(0.0) } else { edge_margin_mm };
-            let mut params = json!({ "min": format!("{min} mm") });
+            // A limit not edited here goes back as it was given, so one from a parameter still follows it.
+            let kept = app.session.thickness_limit_expressions();
+            let limit = |i: usize, key: &str, value: f64| {
+                kept.get(i).copied().flatten().filter(|_| id != key).map_or_else(|| format!("{value} mm"), str::to_string)
+            };
+            let mut params = json!({ "min": limit(0, "min", min) });
             if let Some(max) = max {
-                params["max"] = json!(format!("{max} mm"));
+                params["max"] = json!(limit(1, "max", max));
             }
             if method == solidcraft_engine::ThicknessMethod::Ball {
                 params["method"] = json!("ball");
@@ -430,8 +431,8 @@ pub(crate) fn edit_params(app: &SolveApp, effect: &StatusItem, id: &str, value: 
             if focus {
                 params["focus"] = json!(true);
             }
-            if edge_margin > 0.0 {
-                params["edge_margin"] = json!(format!("{edge_margin} mm"));
+            if edge_margin > 0.0 || (id != "edge_margin" && kept[2].is_some()) {
+                params["edge_margin"] = json!(limit(2, "edge_margin", edge_margin));
             }
             Some(params)
         }
@@ -455,6 +456,7 @@ pub(crate) fn edit_params(app: &SolveApp, effect: &StatusItem, id: &str, value: 
                 if let Some(t) = app.session.section_slices.get(&plane.id) {
                     params["slice"] = json!(t);
                 }
+                keep_following(app, plane.id, None, &mut params);
             }
             Some(params)
         }
@@ -484,6 +486,9 @@ pub(crate) fn edit_params(app: &SolveApp, effect: &StatusItem, id: &str, value: 
                 if let Some(t) = app.session.section_slices.get(&plane.id) {
                     params["slice"] = json!(if id == "thickness" { scalar(value)?.max(0.0) } else { *t });
                 }
+                // Distance and Plane move the cut; the other fields leave it where it is.
+                let flipped = (id == "flip").then(|| check(value)).flatten().is_some_and(|on| on != flip);
+                keep_following(app, plane.id, (!matches!(id, "offset" | "plane")).then_some(flipped), &mut params);
             }
             Some(params)
         }
@@ -500,6 +505,28 @@ pub(crate) fn edit_params(app: &SolveApp, effect: &StatusItem, id: &str, value: 
         StatusSetting::Environment | StatusSetting::Isolate { .. } | StatusSetting::ControlNet { .. } => None,
     }
 }
+/// A saved section's plane that follows a face or a construction plane goes on following it:
+/// saving without `follow` would fix the cut in world space. `stays` says the edit leaves the
+/// plane where it is, so the offset stays as typed (and follows its parameters), and whether it
+/// turns over. A plane the card moved is taken where `params` puts it.
+fn keep_following(app: &SolveApp, id: u64, stays: Option<bool>, params: &mut Value) {
+    let Some(&(saved, plane)) = app.session.section_sources.get(&id) else { return };
+    let Some(attached) = app.session.saved_section_plane(saved, plane).and_then(|p| p.attachment.as_ref()) else { return };
+    let pick = SectionReference::Saved { saved, plane };
+    params["follow"] = json!(pick);
+    // With the support gone the command refuses, as the Section Analysis dialog does.
+    let Some(flipped) = stays else { return };
+    let Some((_, frame)) = app.session.section_support(&pick) else { return };
+    let Some((base, pivot)) = attached.placed(&frame) else { return };
+    params["plane"] = json!({"origin": base.origin, "normal": base.normal()});
+    params["x_direction"] = json!(base.x);
+    params["offset"] = json!(attached.offset);
+    params["flip"] = json!(attached.flip != flipped);
+    if let Some(pivot) = pivot {
+        params["pivot"] = json!(pivot);
+    }
+}
+
 fn scalar(value: &DetailValue) -> Option<f64> {
     match value {
         DetailValue::Number { value, .. } | DetailValue::Length { value, .. } | DetailValue::Slider { value, .. } | DetailValue::Angle(value) => {
@@ -513,6 +540,23 @@ fn check(value: &DetailValue) -> Option<bool> {
 }
 fn axis_value(value: &DetailValue) -> Option<[f64; 3]> {
     if let DetailValue::Axis { value, .. } = value { Some(*value) } else { None }
+}
+
+/// Bring `points` into view.
+fn fit_points(app: &mut SolveApp, points: &[Vec3]) {
+    let mut bounds = solidcraft_engine::geom::Aabb3::EMPTY;
+    for point in points {
+        bounds.add(*point);
+    }
+    if bounds.is_empty() {
+        return;
+    }
+    let mut camera = app.cam;
+    camera.fit(&solidcraft_engine::render::view_bounds(&bounds));
+    let params = json!({"camera":{"target":camera.target,"yaw":camera.yaw,"pitch":camera.pitch,"distance":camera.distance,"fov":camera.fov,"roll":camera.roll}});
+    if let Err(error) = app.run("view.apply", params) {
+        app.set_status(error, true);
+    }
 }
 
 pub(crate) fn dispatch(app: &mut SolveApp, ctx: &egui::Context, owner: &str, event: DetailEvent) {
@@ -539,6 +583,15 @@ pub(crate) fn dispatch(app: &mut SolveApp, ctx: &egui::Context, owner: &str, eve
                 app.set_status(error, true);
             }
         }
+        // The card's cavity check: what it looks at is no part of the analysis' own command.
+        DetailEvent::Change(id, DetailValue::Check(on)) if id == "cavities" && effect.command == "inspect.overhang" => {
+            crate::cavity_job::set(app, on.then_some(solidcraft_engine::DEFAULT_MIN_OPENING));
+        }
+        DetailEvent::Change(id, DetailValue::Length { value, .. }) if id == "min_opening" && effect.command == "inspect.overhang" => {
+            if value > 0.0 && value < solidcraft_engine::MAX_MIN_OPENING {
+                crate::cavity_job::set(app, Some(value));
+            }
+        }
         DetailEvent::Change(id, value) => {
             if let Some(params) = edit_params(app, &effect, &id, &value)
                 && let Err(error) = app.run(&effect.command, params)
@@ -549,18 +602,12 @@ pub(crate) fn dispatch(app: &mut SolveApp, ctx: &egui::Context, owner: &str, eve
         DetailEvent::Target(id) if effect.command == "inspect.continuity" => {
             let Some((body, edge)) = serde_json::from_str::<(String, usize)>(&id).ok() else { return };
             let Some(points) = app.session.continuity_target_points(&body, edge) else { return };
-            let mut bounds = solidcraft_engine::geom::Aabb3::EMPTY;
-            for point in points {
-                bounds.add(*point);
-            }
-            if bounds.is_empty() {
-                return;
-            }
-            let mut camera = app.cam;
-            camera.fit(&solidcraft_engine::render::view_bounds(&bounds));
-            let params = json!({"camera":{"target":camera.target,"yaw":camera.yaw,"pitch":camera.pitch,"distance":camera.distance,"fov":camera.fov,"roll":camera.roll}});
-            if let Err(error) = app.run("view.apply", params) {
-                app.set_status(error, true);
+            let points = points.to_vec();
+            fit_points(app, &points);
+        }
+        DetailEvent::Target(id) if effect.command == "inspect.overhang" => {
+            if let Some(points) = crate::cavity_job::target(app, &id) {
+                fit_points(app, &points);
             }
         }
         DetailEvent::Action(id) if id == "copy" && effect.command == "inspect.continuity" => {

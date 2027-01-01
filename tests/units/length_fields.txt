@@ -896,6 +896,7 @@ frame.rotate_member .face<FacePick>.face Point3
 frame.rotate_member .move_across LengthExpr
 frame.rotate_member .move_up LengthExpr
 frame.trim .gap LengthExpr
+inspect.cavity_openings .min_opening LengthExpr
 inspect.classify_points .face<FaceRef> Point3
 inspect.classify_points .face<FaceRef>.point Point3
 inspect.classify_points .points[] Point3
@@ -913,10 +914,17 @@ inspect.measure .within<MeasureRegion>.min Point3
 inspect.minimum_radius .edges[] Point3
 inspect.minimum_radius .faces[] Point3
 inspect.section .at LengthExpr
+inspect.section .box<SectionBoxParams>.max Point3
+inspect.section .box<SectionBoxParams>.min Point3
+inspect.section .box<SectionBoxParams>.space LengthExpr
 inspect.section .offset LengthExpr
 inspect.section .pivot Point3
 inspect.section .plane<Plane>.origin Point3
 inspect.section .slice LengthExpr
+inspect.section.curves .planes[]<SectionCurvesPlane>.at LengthExpr
+inspect.section.curves .planes[]<SectionCurvesPlane>.offset LengthExpr
+inspect.section.curves .planes[]<SectionCurvesPlane>.plane<Plane>.origin Point3
+inspect.section.curves .sample_tolerance LengthExpr
 inspect.section.measure .at LengthExpr
 inspect.section.measure .offset LengthExpr
 inspect.section.measure .plane<Plane>.origin Point3
@@ -925,6 +933,7 @@ inspect.thickness .edge_margin LengthExpr
 inspect.thickness .max LengthExpr
 inspect.thickness .min LengthExpr
 inspect.value_at .at Point3
+inspect.value_at .edge_margin LengthExpr
 joint.edit .offset LengthExpr
 joint.edit .offset_x LengthExpr
 joint.edit .offset_y LengthExpr
@@ -1373,7 +1382,6 @@ sketch.dimension .text_at Point2
 sketch.dimension .text_offset Point2
 sketch.dimension .value LengthExpr
 sketch.dimension_text .at Point2
-sketch.draft_curve .faces[] Point3
 sketch.drag .from Point2
 sketch.drag .to Point2
 sketch.draw.dimensioned .dimensions<DimensionValues>.diameter LengthExpr
@@ -1794,6 +1802,7 @@ solid.hole .far.cb_diameter LengthExpr
 solid.hole .far.cs_diameter LengthExpr
 solid.hole .head_clearance LengthExpr
 solid.hole .head_gap LengthExpr
+solid.hole .position<HolePosition>.point Point3
 solid.hole .position<HolePosition>[] LengthExpr
 solid.hole .thread_depth LengthExpr
 solid.hole .to Point3
@@ -1802,6 +1811,7 @@ solid.hole .to.plane<Plane>.origin<PointExpr3>.x LengthExpr
 solid.hole .to.plane<Plane>.origin<PointExpr3>.y LengthExpr
 solid.hole .to.plane<Plane>.origin<PointExpr3>.z LengthExpr
 solid.hole .to.plane<Plane>.origin<PointExpr3>[] LengthExpr
+solid.hole .to.point Point3
 solid.living_hinge .anchor PointExpr3
 solid.living_hinge .anchor<PointExpr3>.x LengthExpr
 solid.living_hinge .anchor<PointExpr3>.y LengthExpr
@@ -1987,6 +1997,8 @@ solid.split_face .plane<Plane>.origin<PointExpr3>.z LengthExpr
 solid.split_face .plane<Plane>.origin<PointExpr3>[] LengthExpr
 solid.split_face .tool<ToolFace>.point Point3
 solid.sweep .face Point3
+solid.sweep .orientation<SweepOrientation>.faces.faces[] Point3
+solid.sweep .orientation<SweepOrientation>.faces[] Point3
 solid.sweep .path_edges<PathEdgePoints>[] Point3
 solid.sweep .profiles<Profiles>[].point Point2
 solid.tab_slot .bit_diameter LengthExpr
@@ -2129,16 +2141,6 @@ surface.morph .control_face Point3
 surface.morph .faces[] Point3
 surface.morph .tolerance LengthExpr
 surface.offset .distance LengthExpr
-surface.offset .distance.along<RibGrowthParam><GeoRef>.edge Point3
-surface.offset .distance.along<RibGrowthParam><GeoRef>.face Point3
-surface.offset .distance.along<RibGrowthParam><GeoRef>.plane<Plane>.origin PointExpr3
-surface.offset .distance.along<RibGrowthParam><GeoRef>.plane<Plane>.origin<PointExpr3>.x LengthExpr
-surface.offset .distance.along<RibGrowthParam><GeoRef>.plane<Plane>.origin<PointExpr3>.y LengthExpr
-surface.offset .distance.along<RibGrowthParam><GeoRef>.plane<Plane>.origin<PointExpr3>.z LengthExpr
-surface.offset .distance.along<RibGrowthParam><GeoRef>.plane<Plane>.origin<PointExpr3>[] LengthExpr
-surface.offset .distance.along<RibGrowthParam><GeoRef>.point Point3
-surface.offset .distance.along<RibGrowthParam><GeoRef>.vertex Point3
-surface.offset .distance.at[] LengthExpr
 surface.offset .faces[] Point3
 surface.offset .tolerance LengthExpr
 surface.offset_curve .face Point3
@@ -2164,7 +2166,10 @@ surface.ruled .edges<RuledEdges>[] Point3
 surface.ruled .face Point3
 surface.ruled .far<RuledFar>[][] Point3
 surface.stitch .tolerance LengthExpr
+surface.sweep .orientation<SweepOrientation>.faces.faces[] Point3
+surface.sweep .orientation<SweepOrientation>.faces[] Point3
 surface.sweep .path_edges<PathEdgePoints>[] Point3
+surface.sweep .profile_edges<PathEdgePoints>[] Point3
 surface.sweep .profiles<Profiles>[].point Point2
 surface.thicken .thickness LengthExpr
 surface.thicken .thickness.sizes[].at Point3

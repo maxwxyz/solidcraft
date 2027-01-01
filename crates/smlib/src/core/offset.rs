@@ -129,17 +129,17 @@ pub(crate) fn shell(body: &Body, points: &[[f64; 3]], tolerance: f64, thickness:
 }
 
 /// Open faces identified in the operand's own order, carrying that order through the copy. With
-/// the shell, made by `rules`, the walls it left thicker than asked.
-pub(crate) fn shell_faces(body: &Body, open: &[usize], thickness: f64, rules: ShellRules) -> Result<(Body, Vec<solidcore_ops::offset::ThickWall>)> {
+/// the shell, made by `rules`, what it made otherwise than asked.
+pub(crate) fn shell_faces(body: &Body, open: &[usize], thickness: f64, rules: ShellRules) -> Result<(Body, solidcore_ops::offset::ShellNotes)> {
     if open.len() > crate::MAX_POINTS || !distance_ok(thickness) {
         return Err(Error::Argument);
     }
     const CALL: &str = "smlib_shell";
     let (w, order) = ordered_copy(CALL, body)?;
     match ops_as(CALL, &[("brep", body)], offset_error, || {
-        solidcore_ops::offset::shell_with_walls(&w, &order, open, thickness, solidcore_ops::Contract::Closed, rules)
+        solidcore_ops::offset::shell_noted(&w, &order, open, thickness, solidcore_ops::Contract::Closed, rules)
     }) {
-        Ok(walls) => Ok((w, walls)),
+        Ok(notes) => Ok((w, notes)),
         // (#18568) said why where a face's outline touches itself: the copy was put back as it
         // came in, so its faces are the body's
         Err(e) if is_bare_failure(&e) => match ops_as(CALL, &[], offset_error, || w.outline_touch())? {
@@ -321,23 +321,6 @@ pub(crate) fn offset_sheet(body: &Body, distance: f64) -> Result<Body> {
     // Closed, as offset_faces: the feature's body is checked by SolidCraft, not proved here too
     ops_as(CALL, &[("brep", body)], offset_error, || solidcore_ops::offset::offset_sheet_with(&w, distance, solidcore_ops::Contract::Closed))?;
     Ok(w)
-}
-
-/// Why an edge gives no one distance at a point of a face, and the point
-/// ([`solidcore_ops::offset_along::offset_face_along`]).
-pub type OffsetUnclear = (solidcore_ops::offset_along::Unclear, [f64; 3]);
-
-/// The one face of a sheet moved along its normal by the distance `along` gives at each point
-/// ([`solidcore_ops::offset_along::offset_face_along`]), or where that distance is not told. The
-/// copy is changed, not `body`.
-pub(crate) fn offset_sheet_along(body: &Body, along: &solidcore_ops::offset_along::Course) -> Result<std::result::Result<Body, OffsetUnclear>> {
-    const CALL: &str = "smlib_offset_sheet_along";
-    let w = working_copy(CALL, body)?;
-    let unclear = ops_as(CALL, &[("brep", body)], offset_error, || solidcore_ops::offset_along::offset_face_along(&w, along))?;
-    Ok(match unclear {
-        Some(place) => Err(place),
-        None => Ok(w),
-    })
 }
 
 /// The faces of a sheet moved by `distance` along their normals as one sheet
