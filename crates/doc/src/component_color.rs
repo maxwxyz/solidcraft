@@ -1286,6 +1286,77 @@ mod tests {
     }
 
     #[test]
+    fn repro_last_made_tool() {
+        let feature = |mut f: serde_json::Value, id: u64| -> crate::Feature {
+            f["id"] = id.into();
+            serde_json::from_value(f).unwrap()
+        };
+        let plate = block(1, "Plate", ["0", "0", "0"], ["40", "30", "10"]);
+        let tool = block(2, "Tool", ["5", "10", "5"], ["12", "10", "10"]);
+        let pin = block(3, "Pin", ["8", "12", "12"], ["4", "4", "8"]);
+        let into = serde_json::json!({"id": 4, "name": "Into", "type": "combine", "target": "Tool", "tools": ["Pin"], "operation": "join"});
+        let boss = serde_json::json!({"id": 4, "name": "Boss", "type": "box", "corner": ["8", "12", "12"], "length": "4", "width": "4",
+            "height": "8", "operation": "join", "participants": ["Tool"]});
+        let round = serde_json::json!({"id": 4, "name": "Round", "type": "fillet", "edges": [[11.0, 10.0, 15.0]], "radius": "2"});
+        let join = combine("Plate", "Tool", "join");
+        let cut = combine("Plate", "Tool", "cut");
+        for (what, steps) in [
+            ("box", vec![&plate, &tool, &join]),
+            ("box cut", vec![&plate, &tool, &cut]),
+            ("combined", vec![&plate, &tool, &pin, &into, &join]),
+            ("boss", vec![&plate, &tool, &boss, &join]),
+            ("round", vec![&plate, &tool, &round, &join]),
+            ("spaced", vec![&plate, &tool, &pin, &into, &block(9, "Apart", ["70", "0", "0"], ["10", "10", "10"]), &join]),
+        ] {
+            let mut features: Vec<crate::Feature> = steps.into_iter().enumerate().map(|(i, f)| feature(f.clone(), i as u64 + 1)).collect();
+            let n = features.len() as u64;
+            features.push(feature(serde_json::json!({"id": 0, "name": "Copies", "type": "pattern", "features": [n], "pattern": {"type": "rectangular",
+                "dir1": [1.0, 0.0, 0.0], "count1": "2", "spacing1": "18"}}), n + 1));
+            let mut doc = Document { next_id: n + 2, features, ..Document::default() };
+            let model = built(&doc);
+            doc.mark_identification_body("Tool", plain(RED));
+            doc.mark_identification_body("Pin", plain(GREEN));
+            eprintln!("{what}: {:?}", shown(&doc, &model.state(), "Plate"));
+            let st = model.state();
+            let names = crate::naming::names(st.body("Plate").unwrap());
+            for (name, info) in names.faces.iter().zip(&names.info) {
+                eprintln!("   {name} v{} taken {:?} exact {:?}", info.verified, info.taken.keys().collect::<Vec<_>>(), info.exact.as_ref().map(|e| (&e.name, &e.taken)));
+            }
+        }
+    }
+
+    #[test]
+    fn repro_placed_tool() {
+        let mut doc = plate_and_tool(vec![]);
+        let part = doc.add_component(Some("Part"), 0).unwrap();
+        doc.feature_mut(2).unwrap().component = part;
+        let second = doc.add_occurrence(part, 0, [[1.0, 0.0, 0.0, -4.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]]).unwrap();
+        eprintln!("{second:?}");
+        let model = built(&doc);
+        let world = crate::eval::world_state(&doc, &model.state()).unwrap();
+        eprintln!("{:?}", world.bodies.iter().map(|b| &b.name).collect::<Vec<_>>());
+        let name = world.bodies.iter().map(|b| b.name.clone()).find(|n| n.starts_with("Tool ")).unwrap();
+        let mut join = combine("Plate", &name, "join");
+        join["keep_tools"] = true.into();
+        let copies = serde_json::json!({"id": 5, "name": "Copies", "type": "pattern", "features": [4], "pattern": {"type": "rectangular",
+            "dir1": [1.0, 0.0, 0.0], "count1": "2", "spacing1": "15"}});
+        doc.features.extend([join, copies].map(|f| serde_json::from_value(f).unwrap()));
+        doc.next_id = 6;
+        let model = built(&doc);
+        doc.mark_identification_body("Tool", plain(RED));
+        let st = model.state();
+        for (i, r) in model.results.iter().enumerate().skip(3) {
+            let Some(body) = r.state.body("Plate") else { continue };
+            let names = crate::naming::names(body);
+            eprintln!("result {i}");
+            for (name, info) in names.faces.iter().zip(&names.info) {
+                eprintln!("   {name} v{} taken {:?} exact {:?}", info.verified, info.taken, info.exact.as_ref().map(|e| (&e.name, &e.taken)));
+            }
+        }
+        eprintln!("{:?}", shown(&doc, &st, "Plate"));
+    }
+
+    #[test]
     fn marks_are_the_colours_someone_set_and_never_the_palette() {
         use cad_values::Vec3;
 
