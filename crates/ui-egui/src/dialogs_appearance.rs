@@ -1776,7 +1776,7 @@ mod tests {
         let (mut h, pocket) = machined_plate();
         let floor = hit(&h.app, Vec3::new(25.0, 20.0, 4.0));
         let painted = hit(&h.app, Vec3::new(30.0, 30.0, 7.0));
-        let index = |hit: &Hit| if let Hit::Face { index, .. } = hit { *index } else { unreachable!() };
+        let index = |hit: &Hit| if let Hit::Face { index, .. } = hit { *index } else { panic!("a face: {hit:?}") };
         for target in [Target::Feature { id: pocket }, Target::Timeline { feature: pocket }] {
             let row = items(&h.app, &target).into_iter().find(|i| i.id == "ui.appearance").expect("the feature's menu offers Appearance");
             assert_eq!(row.params, Some(json!({"features": [pocket]})));
