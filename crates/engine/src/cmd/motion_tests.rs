@@ -2307,6 +2307,15 @@ fn study_export_frames_intermediate_joint_travel_and_preserves_explicit_cameras(
     assert_eq!(keyed.len(), 5);
     assert!(keyed.iter().all(|(c, _)| c.target == home.target && c.distance == home.distance));
     assert!((keyed[4].0.yaw - 1.0).abs() < 1e-9);
+    // #45622: a camera's picture shift, and one that moves from key to key.
+    let shifted = Camera { shift: [0.25, -0.5], ..fixed };
+    assert!(export(&s, json!({"camera":shifted})).iter().all(|(c, _)| *c == shifted));
+    let keys = json!([{"at":0.0,"shift":[0.0,0.5]},{"at":1.0,"shift":[0.5,-0.5]}]);
+    let moved = export(&s, json!({"camera":fixed,"camera_keys":keys}));
+    for (k, want) in [(0, [0.0, 0.5]), (2, [0.25, 0.0]), (4, [0.5, -0.5])] {
+        assert!((0..2).all(|axis| (moved[k].0.shift[axis] - want[axis]).abs() < 1e-12), "{k}: {:?}", moved[k].0);
+        assert_eq!(Camera { shift: [0.0; 2], ..moved[k].0 }, fixed);
+    }
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -2353,6 +2362,15 @@ fn an_animation_is_drawn_from_the_camera_given() {
     };
     assert_ne!(pictures(json!({"yaw": 0.3})), pictures(json!({"yaw": 1.3})));
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn zz_scratch_frame_in_an_animation_camera() {
+    let s = rail();
+    for camera in [solidcraft_viewport::Camera::default().captured()] {
+        let p = json!({"joint": "Rail", "from": 10, "to": 0, "path": out_dir("zz").join("a.gif").to_string_lossy(), "samples": 2, "width": 40, "height": 30, "camera": camera});
+        println!("ZZ {:?}", super::animation::export_with(&s, &p, Some(&cpu)).map_err(|e| e.to_string()));
+    }
 }
 
 #[test]
