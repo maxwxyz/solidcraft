@@ -7362,7 +7362,7 @@ mod tests {
     /// Ctrl or Shift added is selected together.
     #[test]
     fn identification_color_leaves_out_the_component_the_history_bar_still_follows() {
-        for left in [false, true] {
+        let start = |left: bool| {
             let mut h = Harness::new();
             h.app.home.open = false;
             h.app.ui.show_browser = true;
@@ -7377,47 +7377,46 @@ mod tests {
             }
             h.app.run("component.activate", json!({"component": 0})).unwrap();
             h.app.run("select.clear", json!({})).unwrap();
-            h.app.tree.picked_components = vec![leg];
             h.frames(4);
             let ids = ["First", "Second"].map(|name| h.app.session.doc.find_feature(name).unwrap().id);
-            let params = |h: &Harness, target: &Target| {
-                let menu = entries(&h.app, target).into_iter().find(|i| i.id == "appearance.identification_color").unwrap();
-                let mut params = menu.children[0].params.clone().unwrap();
-                params.as_object_mut().unwrap().remove("color");
-                params
-            };
-            let (first, second) = (Target::Timeline { feature: ids[0] }, Target::Timeline { feature: ids[1] });
-            let row = Target::Component { id: leg };
-
+            (h, leg, ids)
+        };
+        let params = |h: &Harness, target: &Target| {
+            let menu = entries(&h.app, target).into_iter().find(|i| i.id == "appearance.identification_color").unwrap();
+            let mut params = menu.children[0].params.clone().unwrap();
+            params.as_object_mut().unwrap().remove("color");
+            params
+        };
+        for left in [false, true] {
+            let (mut h, leg, ids) = start(left);
+            h.app.tree.picked_components = vec![leg];
+            h.frames(3);
             h.step(&json!({"click": {"handle": "timeline:First"}})).unwrap();
             assert_eq!(h.app.tree.picked_components, [leg], "the bar keeps its range, left: {left}");
-            assert_eq!(params(&h, &first), json!({"feature": ids[0]}), "left: {left}");
-            assert_eq!(params(&h, &row), json!({"component": leg}), "its own row is for the component alone");
+            assert_eq!(params(&h, &Target::Timeline { feature: ids[0] }), json!({"feature": ids[0]}), "left: {left}");
+            assert_eq!(params(&h, &Target::Component { id: leg }), json!({"component": leg}), "its own row is for the component alone");
             // Ctrl adds another feature, still without the component.
             h.step(&json!({"click": {"handle": "timeline:Second"}, "ctrl": true})).unwrap();
-            assert_eq!(params(&h, &second), json!({"features": ids}), "left: {left}");
-
-            // The same with clicks alone, on the design's row and on a placed component's: a plain
-            // click replaces what was picked, Ctrl adds to it.
-            let placed = format!("row:occurrence:{}", h.app.session.doc.occurrence_of(leg).unwrap().id);
-            for (row, component) in [("row:Untitled", 0), (placed.as_str(), leg)] {
-                for (ctrl, expected) in [(false, json!({"feature": ids[0]})), (true, json!({"features": [ids[0]], "components": [component]}))] {
-                    h.step(&json!({"click": {"handle": "timeline:Second"}})).unwrap();
-                    h.app.tree.picked_components.clear();
-                    h.frames(3);
-                    h.step(&json!({"click": {"handle": row}})).unwrap();
-                    h.frames(3);
-                    h.step(&json!({"click": {"handle": "timeline:First"}, "ctrl": ctrl})).unwrap();
-                    assert_eq!(params(&h, &first), expected, "{row}, Ctrl: {ctrl}, left: {left}");
-                }
-            }
+            assert_eq!(params(&h, &Target::Timeline { feature: ids[1] }), json!({"features": ids}), "left: {left}");
 
             // A body clicked in the view replaces what is selected as well.
-            h.app.run("select.clear", json!({})).unwrap();
             h.app.tree.picked_components = vec![leg];
             crate::browser::let_go_of_picks(&mut h.app);
             h.app.run("select.set", json!({"items": [{"type": "body", "name": "First"}]})).unwrap();
             assert_eq!(params(&h, &Target::Viewport), json!({"body": "First"}));
+
+            // The same with clicks alone, on the design's row and on a placed component's: a plain
+            // click replaces what was picked, Ctrl adds to it.
+            for (design, ctrl) in [(true, false), (true, true), (false, false), (false, true)] {
+                let (mut h, leg, ids) = start(left);
+                let placed = format!("row:occurrence:{}", h.app.session.doc.occurrence_of(leg).unwrap().id);
+                let (row, component) = if design { ("row:Untitled", 0) } else { (placed.as_str(), leg) };
+                h.step(&json!({"click": {"handle": row}})).unwrap();
+                h.frames(3);
+                h.step(&json!({"click": {"handle": "timeline:First"}, "ctrl": ctrl})).unwrap();
+                let expected = if ctrl { json!({"features": [ids[0]], "components": [component]}) } else { json!({"feature": ids[0]}) };
+                assert_eq!(params(&h, &Target::Timeline { feature: ids[0] }), expected, "{row}, Ctrl: {ctrl}, left: {left}");
+            }
         }
     }
 

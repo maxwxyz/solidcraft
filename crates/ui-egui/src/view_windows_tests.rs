@@ -653,11 +653,11 @@ fn more_colors_opens_in_the_view_window_it_was_chosen_in() {
         // The menu's choice, made while the window's own menu state is the app's.
         let choose = |h: &mut Harness| {
             let app = &mut h.app;
-            let mut menu = std::mem::take(crate::view_windows::host_menu(app, 0).unwrap());
+            let mut menu = std::mem::take(crate::view_windows::host_menu(app, children[0]).unwrap());
             std::mem::swap(&mut app.menu, &mut menu);
             crate::identification_menu::ask(app, &json!({"body": body, "color": [1, 2, 3]}));
             std::mem::swap(&mut app.menu, &mut menu);
-            *crate::view_windows::host_menu(app, 0).unwrap() = menu;
+            *crate::view_windows::host_menu(app, children[0]).unwrap() = menu;
         };
         choose(&mut h);
         FOCUSED.with(|f| *f.borrow_mut() = Some(children[0]));

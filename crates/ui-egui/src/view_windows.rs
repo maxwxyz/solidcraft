@@ -1859,10 +1859,10 @@ impl Host {
     }
 }
 
-/// The menu state of the `i`th view window, as [`host_viewport_mut`] gives its view's (for tests).
+/// The menu state of the view window drawn in `window` (for tests).
 #[cfg(test)]
-pub(crate) fn host_menu(app: &mut SolveApp, i: usize) -> Option<&mut crate::context_menu::MenuState> {
-    app.view_windows.hosts.get_mut(i).map(|host| &mut host.menu)
+pub(crate) fn host_menu(app: &mut SolveApp, window: ViewportId) -> Option<&mut crate::context_menu::MenuState> {
+    app.view_windows.hosts.iter_mut().find(|host| viewport_id(host.tab, host.id) == window).map(|host| &mut host.menu)
 }
 
 /// The view state of the `i`th view window, the one its own passes swap in (for tests).
