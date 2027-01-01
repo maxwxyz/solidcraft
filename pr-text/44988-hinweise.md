@@ -1,6 +1,6 @@
 # Bot-Hinweise zu PR 44988: Stand
 
-Basis: `b994312a2cc4f4be97bb7dac8a930f5e276bd91f`, ohne main. Kopf der Korrekturen: `d10542133a6dfe7579a6c33045c3f4fc49ea38da` (sieben Commits, je Hinweis unten genannt). **Zwischenstand:** die drei Major sind behoben und geprüft. Was noch läuft, steht unter „Prüfungen“.
+Basis: `b994312a2cc4f4be97bb7dac8a930f5e276bd91f`, ohne main. Kopf der Korrekturen: `603961e4af941434e6f3a399593c7f39085e07aa`, acht Commits. Die sieben aus dem Zwischenstand sind unverändert, dazu kam nur die Umformulierung einer Zeile auf Hinweis von Clippy.
 
 ## Major
 
@@ -68,14 +68,22 @@ Antwortsätze:
 
 ## Prüfungen
 
-Gelaufen auf dem Stand des Kopfs:
+Tests, gelaufen auf `d10542133a` (die Clippy-Zeile danach ändert das Verhalten nicht, die Engine-Tests liefen danach nicht noch einmal):
 
 - Engine, Bibliothekstests: 465 zu Messungen und Markups, 607 zu Komponenten, Verknüpfungen, Verschieben und Eigenschaften, alle bestanden (die Filter überschneiden sich).
-- Vorher dieselben zwölf neuen Engine-Tests auf dem Stand ohne die Korrekturen: alle zwölf scheitern, jeder an der erwarteten Stelle.
-- doc, Bibliothekstests zu Ausdrücken, Parametern, Messungen, Konfigurationen und neueren Dateien: 276 bestanden. Für die zwei neuen doc-Tests ist der Lauf ohne Korrektur nicht gemacht.
-- `cad-geom`: 17 Tests zu Masse und Maßzeichen bestanden, Clippy `--all-targets` ohne Meldung.
-- Jeder der vier Engine-Commits baut für sich (`cargo check -p solidcraft-engine`).
+- Zwölf der 13 neuen Engine-Tests liefen vorher auf dem Stand ohne die Korrekturen: alle zwölf scheitern, jeder an der erwarteten Stelle.
+- doc, Bibliothekstests zu Ausdrücken, Parametern, Messungen, Konfigurationen und neueren Dateien: 276 bestanden.
+- ui-egui, Bibliothekstests zu Messungen, Beschriftungen und Schnitten: 269 bestanden, dazu 176 zu Escape und Eigenschaften.
+- `cad-geom`: 17 Tests zu Masse und Maßzeichen bestanden.
+- Ohne die Korrektur nicht gelaufen: der doc-Test zu 5112039884, die Zeilen zu 5112039857 und der UI-Test zu 5112039943.
 
-Noch offen: UI-Tests (Bau läuft), Clippy `--all-targets` für doc, engine und ui-egui, wasm32, `cargo fmt --check`, layers, app-geometry, mesh-decisions, lists.
+Auf dem Kopf `603961e4af`:
+
+- Clippy `--all-targets -D warnings` für doc, engine und ui-egui ohne Meldung, für `cad-geom` ebenso.
+- wasm32: `cargo check` für doc, io, exchange, engine, ui-egui und web.
+- exchange `--test edits`: 9 bestanden
+- xtask `lists`, `layers`, `app-geometry`, `mesh-decisions`, `ui-containers`, `maths-copies`, `raw-files`, `assets`, `ui-text-ids`; `cargo fmt --check` (vor der Clippy-Zeile, diese ist einzeln geprüft).
+
+Jeder der vier Engine-Commits baut für sich (`cargo check -p solidcraft-engine`). Nicht gelaufen: die vollständigen Testreihen.
 
 Die Zeile `Claude-Session` steht in den Commits, weil meine Umgebung sie verlangt. Beim Übernehmen kann sie weg.
