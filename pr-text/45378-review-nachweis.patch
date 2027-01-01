@@ -1,0 +1,142 @@
+diff --git a/crates/ui-egui/src/dialogs_helix_tests.rs b/crates/ui-egui/src/dialogs_helix_tests.rs
+index 52adceb5f4..4666ebe85e 100644
+--- a/crates/ui-egui/src/dialogs_helix_tests.rs
++++ b/crates/ui-egui/src/dialogs_helix_tests.rs
+@@ -475,3 +475,137 @@ fn helix_turn_stages_one_shared_angle_only_once_and_preserves_a_difference() {
+     assert_eq!(h.app.session.doc.param("phase").unwrap().expr, "30 deg");
+     assert!(links(&h).is_empty());
+ }
++
++/// The bar with the parameter `phase` and, where given, a second one, and the Helix dialog open on
++/// its wall with the two angles, seen from the top.
++fn angled(second: Option<&str>, start: &str, end: &str) -> Harness {
++    let mut h = Harness::new();
++    h.app.run("parameters.add", json!({"name":"phase","expression":"30 deg"})).unwrap();
++    if let Some(e) = second {
++        h.app.run("parameters.add", json!({"name":"lead","expression":e})).unwrap();
++    }
++    h.app.run("solid.cylinder", json!({"radius":10,"height":40,"body_name":"Bar"})).unwrap();
++    h.app.run("sketch.create", json!({"plane":"XY","name":"Path"})).unwrap();
++    h.app.start("sketch.helix");
++    h.settle();
++    let f = face(&h, Vec3::new(10.0, 0.0, 20.0));
++    set_pick(&mut h, FACE, f);
++    let o = opts_mut(&mut h);
++    (o.start_angle, o.end_angle) = (start.into(), end.into());
++    h.call("ui.view", json!({"view":"top"}));
++    h.settle();
++    h
++}
++
++fn press(h: &mut Harness, at: [f64; 2], pressed: bool) {
++    let pos = egui::pos2(at[0] as f32, at[1] as f32);
++    h.frame_with(vec![egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE }]);
++}
++
++/// The pointer on the wall at `degrees`, seen from the top, and what the end angle then reads.
++fn lead_to(h: &mut Harness, degrees: f64) {
++    let (sin, cos) = degrees.to_radians().sin_cos();
++    let at = h.at(&json!({"world":[10.0 * cos, 10.0 * sin, 30.0]})).unwrap();
++    h.frame_with(vec![egui::Event::PointerMoved(egui::pos2(at[0] as f32, at[1] as f32))]);
++    h.frames(3);
++}
++
++/// 40 mm at 60 mm a turn is two thirds of a turn: from 0, angles up to 240 degrees are on the wall.
++#[test]
++fn proof_past_the_face_and_back_in_one_pull() {
++    let mut h = angled(None, "0 deg", "180 deg");
++    opts_mut(&mut h).input = 1;
++    opts_mut(&mut h).pitch = "60 mm".into();
++    h.settle();
++    let from = h.at(&json!({"handle":"helix_end"})).unwrap();
++    h.frame_with(vec![egui::Event::PointerMoved(egui::pos2(from[0] as f32, from[1] as f32))]);
++    press(&mut h, from, true);
++    for angle in [200.0, 235.0, 270.0, 300.0, 330.0, 300.0, 250.0, 210.0, 180.0] {
++        lead_to(&mut h, angle);
++        assert_eq!(opts(&h).end_angle, format!("{angle} deg"));
++        assert!(h.at(&json!({"handle":"helix_end"})).is_ok(), "held at {angle}");
++        let commands = apply_commands(&h.app, h.app.dialog.as_ref().unwrap()).unwrap();
++        assert_eq!(h.app.session.preview(&commands).is_ok(), angle <= 240.0, "{angle}");
++    }
++    let back = h.at(&json!({"world":[-10, 0, 30]})).unwrap();
++    press(&mut h, back, false);
++    h.settle();
++    assert_eq!((opts(&h).start_angle.as_str(), opts(&h).end_angle.as_str()), ("0 deg", "180 deg"));
++    for name in ["helix_start", "helix_end", "helix_both"] {
++        assert!(h.at(&json!({"handle":name})).is_ok(), "{name}");
++    }
++    h.step(&json!({"click":{"handle":"dialog:ok"}})).unwrap();
++    h.settle();
++    let LinkSource::Helix { helix, .. } = &links(&h)[0].1 else { panic!("helix") };
++    assert_eq!((helix.start, helix.end, helix.pitch), (HelixEnd::Angle(0.0), HelixEnd::Angle(180.0), 60.0));
++}
++
++/// What is left to pull when the pointer is let go past the face.
++#[test]
++fn proof_let_go_past_the_face() {
++    let mut h = angled(None, "0 deg", "180 deg");
++    opts_mut(&mut h).input = 1;
++    opts_mut(&mut h).pitch = "60 mm".into();
++    h.settle();
++    turn(&mut h, "helix_end", [0.0, -10.0, 30.0]);
++    assert_eq!(opts(&h).end_angle, "270 deg");
++    let shown = ["helix_start", "helix_end", "helix_both"].map(|name| h.at(&json!({"handle":name})).is_ok());
++    eprintln!("PROOF let go past the face, handles shown: {shown:?}");
++    opts_mut(&mut h).end_angle = "180 deg".into();
++    h.settle();
++    assert!(h.at(&json!({"handle":"helix_end"})).is_ok(), "typed back, it is there again");
++}
++
++/// The end hangs on the start's parameter, by a formula and by a second parameter: it goes along in
++/// every frame of the pull, in the preview and after OK, and one Undo takes all of it back.
++#[test]
++fn proof_a_linked_end_goes_along_while_the_start_is_pulled() {
++    for (second, end, shift) in [(None, "phase + 90 deg", 90.0), (Some("phase + 45 deg"), "lead", 45.0)] {
++        let mut h = angled(second, "phase", end);
++        let undo = h.app.session.undo.len();
++        let from = h.at(&json!({"handle":"helix_start"})).unwrap();
++        assert!(h.at(&json!({"handle":"helix_end"})).is_err() && h.at(&json!({"handle":"helix_both"})).is_err(), "a formula is not pulled");
++        h.frame_with(vec![egui::Event::PointerMoved(egui::pos2(from[0] as f32, from[1] as f32))]);
++        press(&mut h, from, true);
++        let mut last = [0.0; 2];
++        for angle in [60.0, 100.0, 150.0, 75.0] {
++            lead_to(&mut h, angle);
++            let d = h.app.dialog.as_ref().unwrap();
++            let commands = apply_commands(&h.app, d).unwrap();
++            assert_eq!(crate::dialogs::preview_commands(&h.app, d).unwrap(), commands);
++            assert_eq!(commands.len(), 2, "{commands:?}");
++            assert_eq!(commands[0], ("parameters.change".to_owned(), json!({"name":"phase","expression":format!("{angle} deg")})));
++            let of = |key: &str| commands[1].1[key]["angle"].as_f64().unwrap();
++            assert!((of("start") - angle).abs() < 1e-9 && (of("end") - angle - shift).abs() < 1e-9, "{commands:?}");
++            assert_eq!(opts(&h).end_angle, end);
++            h.app.session.preview(&commands).unwrap();
++            let (sin, cos) = angle.to_radians().sin_cos();
++            last = h.at(&json!({"world":[10.0 * cos, 10.0 * sin, 30.0]})).unwrap();
++        }
++        assert_eq!(h.app.session.doc.param("phase").unwrap().expr, "30 deg", "nothing is changed before OK");
++        press(&mut h, last, false);
++        h.settle();
++        h.step(&json!({"click":{"handle":"dialog:ok"}})).unwrap();
++        h.settle();
++        assert_eq!(h.app.session.doc.param("phase").unwrap().expr, "75 deg");
++        let LinkSource::Helix { helix, .. } = &links(&h)[0].1 else { panic!("helix") };
++        let (HelixEnd::Angle(a), HelixEnd::Angle(b)) = (helix.start, helix.end) else { panic!("angles") };
++        assert!((a - 75.0).abs() < 1e-9 && (b - 75.0 - shift).abs() < 1e-9, "{a} {b}");
++        assert_eq!(h.app.session.undo.len(), undo + 1);
++        h.app.run("edit.undo", json!({})).unwrap();
++        assert_eq!(h.app.session.doc.param("phase").unwrap().expr, "30 deg");
++        assert!(links(&h).is_empty());
++    }
++}
++
++/// The other way round: the start hangs on the end's parameter, at twice its angle.
++#[test]
++fn proof_a_linked_start_goes_along_while_the_end_is_pulled() {
++    let mut h = angled(None, "phase * 2", "phase");
++    turn(&mut h, "helix_end", [0.0, 10.0, 40.0]);
++    let commands = apply_commands(&h.app, h.app.dialog.as_ref().unwrap()).unwrap();
++    assert_eq!(commands[0].1["expression"], "90 deg");
++    assert!((commands[1].1["start"]["angle"].as_f64().unwrap() - 180.0).abs() < 1e-9, "{commands:?}");
++    assert_eq!(commands[1].1["end"]["angle"], 90.0);
++    assert_eq!(opts(&h).start_angle, "phase * 2");
++}
