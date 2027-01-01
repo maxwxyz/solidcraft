@@ -129,6 +129,8 @@ many points they hide (`6 of 3,208 points hidden`).
   larger spacing is at least 1.5 times the one before. It is the geometric mean of the two.
   Without such a gap nothing is suggested ("Nothing stands out. Set the limit yourself."), and
   **Filter by Spacing** adds a filter that keeps every point, for you to set.
+- **Four filters at most.** The view applies the first four. With four set already, the card says to remove
+  one in place of offering another that would hide nothing.
 - **A coarsely scanned area looks like stray points.** When the limit would hide more than 5 % of the
   cloud, the card asks before anything is hidden: "500 of 8,285 points would be hidden. Is one area
   scanned more coarsely?"
@@ -154,7 +156,7 @@ gives
 ```
 
 `suggested_limit_mm` and `above_limit` are `null` when nothing stands out, and `warnings` says so. To hide
-the points, give the filter to `pointcloud.edit`; to leave them out of a comparison or an alignment, use
+the points, give `pointcloud.edit` a filter on the name in `property`; to leave them out of a comparison or an alignment, use
 `shown_only`:
 
 ```json
@@ -282,7 +284,7 @@ Scripted `view.pick` calls use the stored point cloud placement, even while the 
 [stray points](#stray-points) picked before they were hidden, and the window says how many it left out.
 It is off at first. For `scan.align` it is `shown_only: true`: it looks at the points in `plane` and
 `origin` that have the exact coordinates of one of the cloud's points, and the result gives `left_out`
-and `left_out_by`. A hidden point given as an end of the direction, or as the only origin, is refused.
+and `left_out_by`. `"origin"` always means the design's origin, never a point of the cloud. A hidden point given as an end of the direction, or as the only origin, is refused.
 
 ## Commands
 
