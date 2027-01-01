@@ -1317,7 +1317,10 @@ mod tests {
                 let mut doc = Document::from_json(&doc.to_json()).unwrap();
                 let model = built(&doc);
                 let state = model.state();
+                // Marked before the pin was joined to it, the tool keeps the pin's own colour.
+                doc.marker = Some(2);
                 doc.mark_identification_body("Tool", plain(RED));
+                doc.marker = None;
                 doc.mark_identification_body("Pin", plain(GREEN));
                 let faces = shown(&doc, &state, "Plate");
                 all(&faces, 1, None);
