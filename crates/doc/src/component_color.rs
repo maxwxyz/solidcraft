@@ -1313,7 +1313,8 @@ mod tests {
                     "dir1": [1.0, 0.0, 0.0], "count1": "2", "spacing1": "18"}}));
                 steps.iter_mut().zip(1..).for_each(|(step, id)| step["id"] = id.into());
                 let features = serde_json::from_value(steps.into()).unwrap();
-                let mut doc = Document { next_id: at as u64 + 2, features, ..Document::default() };
+                let doc = Document { next_id: at as u64 + 2, features, ..Document::default() };
+                let mut doc = Document::from_json(&doc.to_json()).unwrap();
                 let model = built(&doc);
                 let state = model.state();
                 doc.mark_identification_body("Tool", plain(RED));
