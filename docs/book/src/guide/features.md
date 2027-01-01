@@ -9,65 +9,6 @@ moves after it), rolled back to, and deleted. Deleting asks first when other fea
 it. In the view, double-click a body's face to edit the feature that made it, or a construction
 plane, axis or point to edit it.
 
-## Transfer appearance
-
-**Transfer appearance** starts on when you create a feature that offers it. Earlier
-versions left new faces with their usual body appearance. To keep that behaviour,
-clear the checkbox for that operation or pass `transfer_appearance: false`.
-
-- With **Combine**, join a blue tool to an orange plate. The exposed tool faces stay
-  blue. With **Cut**, the pocket walls and floor turn blue. A painted tool face takes
-  priority over the tool body. If a later size leaves no pocket, the other faces keep
-  their own paint, and the blue returns with the pocket.
-- **Extrude**, **Revolve** or **Sweep** a red face to make red faces. **Loft** carries
-  the paint when the source faces agree.
-- Select a blue face in **Fillet** to get blue rounds. Pick an edge in **Fillet** or
-  **Chamfer** to use the painted side. If the sides have different paints, an edge
-  alone does not choose between them.
-- **Shell**, **Offset Face**, **Offset Surface** and **Thicken** follow the source
-  faces where the operation records their origin. **Press Pull** follows the tool
-  it uses to make a new feature.
-- **Unstitch** keeps paint on detached faces. **Stitch** uses their current
-  finish, including changes you made while they were separate.
-- **Surface Fillet** and **Surface Chamfer** use the paint of the faces at
-  the seam. If their paints disagree, the new face keeps its usual appearance.
-- **Move** with **Create Copy** and **Rectangular Pattern** with separate
-  bodies copy face paint. Repaint the copy's body to change its unpainted
-  faces. Increasing the pattern count paints only the new copies.
-- An **Edge Flange** carries each side's finish around the bend and onto
-  the corresponding side of the new panel. The cut edges keep their usual finish.
-
-A face with no clear source keeps its usual appearance. Existing face assignments
-take priority. You can repaint or clear a transferred appearance just like any other
-face appearance. Opening or rebuilding a design does not apply the paint again.
-The physical material stays the same.
-
-## Appearance of a feature
-
-Give an earlier feature a finish of its own without going back in the timeline. Right-click the
-feature on the timeline or in the Browser and choose **Appearance**, or open **Appearance** (A)
-and set **Apply To** to **Features**. Pick features on the timeline, in the Browser, or by clicking a
-face they made. The faces that will show the finish light up, and the window counts them before
-you choose a look.
-
-- The finish covers the faces the feature made. Later cuts may split or trim them. The new
-  walls of a later cut and the round of a later fillet keep their own finish.
-- Pattern, mirror and pasted copies of the feature show its finish. Give the pattern a finish
-  of its own to change only the copies.
-- A face merged from the work of several features takes no feature's finish. The window says
-  how many faces it left out.
-- The finish follows the feature when you edit, move or suppress it, and goes when you delete it.
-
-When several looks meet on a face, the first of these shows: a finish given to the face itself,
-the feature's, one carried over by **Transfer appearance**, the body's, the component's, and
-last the physical material's. **Remove override** clears one and shows the next.
-
-**Apply To** also takes **Components**: click a part or its Browser row. Every placement of that
-component shows the finish.
-
-Scripts pass `features` (ids or names) to `appearance.assign`, `appearance.paste` and
-`appearance.list`.
-
 ## Step by step
 
 The sketch from [Sketching step by step](sketching.md#step-by-step) becomes an open box: extruded,
@@ -129,34 +70,6 @@ To move the same part again, select it again. **Done** applies the last move and
 window. **Cancel** discards the current preview and keeps moves and copies already applied. In the
 History, a step made with **Create Copy** is named Copy/Move1, one without it Move1.
 
-### Move/Copy, Align or a joint?
-
-All three can place a part. They differ in what they remember.
-
-| I want to | Use |
-|---|---|
-| move a part by a distance or an angle, or to a typed position | **Move/Copy** |
-| place a part once against a face, an axis or a point | **Align** |
-| keep two parts connected so that they still move together | a **joint** (see [Components and joints](assemblies.md)) |
-
-Move/Copy places the part once and keeps nothing: if the other part moves later, this one stays
-where it was put. Align can keep a plane or frame it was set on and follows that reference when
-the design is rebuilt, but it does not keep two parts connected. A joint is kept in the design and is solved again whenever the parts
-change. For a joint, both parts must be components.
-
-Example: a 60 × 40 × 10 mm plate with its lower corner at (0, 0, 0), its length along X, width
-along Y and thickness along Z (Z 0 to 10 mm), with a ⌀8 mm through hole at (45, 20), and a ⌀8 × 6 mm
-peg with its base at (100, 20, 0).
-
-- **Move/Copy** by X -55 mm puts the peg in the hole, from Z 0 to 6 mm.
-- **Align** from the peg's top rim to the hole's top rim centres the peg without measuring. It
-  then stands on the plate, from Z 10 to 16 mm. With **Flip** it sits in the hole, flush with the
-  top face, from Z 4 to 10 mm.
-- A **rigid joint** between the peg and the hole keeps the peg in the hole when the plate moves.
-
-Components can also be placed from the Assemble Mode tab: see **Align on the Assemble Mode tab** in
-[Components and joints](assemblies.md).
-
 **Identification Color** lets you mark machining steps. Right-click the stock body in the
 Browser and choose **Identification Color** to make it grey. On the timeline or in the Browser,
 right-click the feature that cut the pocket and give it a red colour. Setting a colour turns on
@@ -198,9 +111,8 @@ on the navigation bar, press **S** and search for **Quick Measurement**, or use
 **Preferences › Graphics › In the view › Quick measurement**. All four controls change the same setting.
 
 Select an edge for its length, a circle for its diameter (⌀) and radius (R), a face for its area and
-perimeter, or a point for its position. Select a whole body, in the Browser or in the view, for its
-volume. Select two items for their distance or angle; either can be a whole body. Click the readout
-to copy it. For a distance, the click also shows or hides the X, Y and Z offsets.
+perimeter, or a point for its position. Select two items for their distance or angle. Click the
+readout to copy it. For a distance, the click also shows or hides the X, Y and Z offsets.
 
 The Measure tool (**I**) does more. With one circle selected, click its ⌀ or R row to show that value
 on the circle in the view, and click the row again to hide it. With its **Spacing of several holes** option ticked, three or more round edges or
@@ -1086,12 +998,6 @@ along `x_axis` and `y_axis`. `x_axis` is the world's X as seen on the plane (its
 to X). `bodies` names the bodies to measure; without it, every visible
 body the plane cuts is measured. Mesh bodies, open bodies and sections that can't be read exactly
 are listed in `unmeasured` with the reason, and are not part of the total.
-
-`inspect.section.curves` gives the outline of the cut instead, as exact curves, without a sketch.
-It takes `bodies` and `planes` (each a `plane`, with `offset` or `at` as above). For each body and
-plane it lists the regions, with the lines, arcs and other curves of their outer loop and holes, in
-the plane's own coordinates. A cut that can't be read exactly is listed in `unmeasured` with the
-reason, and the others are still given.
 
 To keep two cuts together, pick the first plane in **Section Analysis** and press **Apply**.
 Pick the second plane and press **Apply** again. Under **Saved sections**, enter a name and

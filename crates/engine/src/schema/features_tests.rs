@@ -37,7 +37,6 @@ fn schemas_and_the_key_check_agree() {
             "origin",
             "participants",
             "tolerance",
-            "transfer_appearance",
             "translate",
         ],
     );
@@ -113,7 +112,6 @@ fn schemas_and_the_key_check_agree() {
             "to_offset",
             "to_offset2",
             "touching",
-            "transfer_appearance",
             "whole_curves",
         ],
     );
@@ -148,7 +146,6 @@ fn schemas_and_the_key_check_agree() {
             "targets",
             "to",
             "touching",
-            "transfer_appearance",
         ],
     );
     assert_keys(
@@ -318,7 +315,6 @@ fn schemas_and_the_key_check_agree() {
             "smooth",
             "start",
             "tangent_chain",
-            "transfer_appearance",
             "turn",
             "type",
         ],
@@ -341,7 +337,6 @@ fn schemas_and_the_key_check_agree() {
             "overflow",
             "participants",
             "tangent_chain",
-            "transfer_appearance",
         ],
     );
 }
@@ -368,7 +363,6 @@ fn combine_schema_and_the_key_check_agree() {
             "tool_features",
             "tools",
             "touching",
-            "transfer_appearance",
         ],
     );
     assert_keys(
@@ -729,7 +723,6 @@ fn sweep_schemas_and_the_key_check_agree() {
         "touching",
         "whole_curves",
     ];
-    solid.push("transfer_appearance");
     solid.extend(shape);
     solid.sort_unstable();
     assert_keys(input_schema_for::<SweepParams>(), &solid);
@@ -745,8 +738,6 @@ fn sweep_schemas_and_the_key_check_agree() {
         "path_body",
         "path_edges",
         "path_sketch",
-        "profile_body",
-        "profile_edges",
         "profiles",
         "sketch",
         "stays_surface",
@@ -773,14 +764,6 @@ fn sweep_path_on_a_body_is_accepted_and_unknown_keys_are_not() {
         assert_eq!(issues.len(), 1, "{typo}");
         assert_eq!(issues[0].path, "path_boddy", "{typo}");
         assert_eq!(issues[0].message, "unknown key `path_boddy`; did you mean `path_body`?", "{typo}");
-    }
-    // The profile's edges and their body are refused by their own names.
-    for (p, key, says) in [
-        (json!({"profile_edges": [[0, 0, 0]], "profile_body": 5}), "profile_body", "`profile_body` must be a body name"),
-        (json!({"profile_edges": 5}), "profile_edges", "`profile_edges` must list 1 to 1000 points [x, y, z] on a body's edges"),
-    ] {
-        let issues = crate::schema::Contract::check(&surface, &p);
-        assert!(issues.len() == 1 && issues[0].path == key && issues[0].message == says, "{p}: {issues:?}");
     }
     // `path_body` is a body name, or `null` (which the handler reads as absent).
     for p in [json!({"path_body": null}), json!({"path_body": "Body1", "path_edges": [[0, 0, 0]]})] {
@@ -1848,7 +1831,6 @@ fn pattern_schemas_and_the_key_check_agree() {
             "spacing2",
             "spacing_list1",
             "spacing_list2",
-            "transfer_appearance",
         ],
     );
     assert_keys(
@@ -2121,7 +2103,7 @@ fn press_pull_block(level: ParamCheck, rounded: bool) -> Session {
 /// output schema: a new feature from a flat face and from edges, and a fillet's size edited.
 #[test]
 fn press_pull_contract_and_replies() {
-    assert_keys(input_schema_for::<PressPullParams>(), &["body", "distance", "edges", "face", "face_body", "transfer_appearance"]);
+    assert_keys(input_schema_for::<PressPullParams>(), &["body", "distance", "edges", "face", "face_body"]);
     assert_strict_keeps_todays_errors(&[
         ("solid.press_pull", json!({"face": [0, 0, 0]})),
         ("solid.press_pull", json!({"distance": 1})),
@@ -2240,7 +2222,7 @@ fn with_key(base: &Value, key: &str, value: Value) -> Value {
 fn the_shell_and_draft_schemas_and_the_key_check_agree() {
     assert_keys(
         input_schema_for::<ShellParams>(),
-        &["body", "body_name", "body_names", "direction", "faces", "name", "participants", "tangent_chain", "thickness", "transfer_appearance"],
+        &["body", "body_name", "body_names", "direction", "faces", "name", "participants", "tangent_chain", "thickness"],
     );
     assert_keys(
         input_schema_for::<DraftParams>(),

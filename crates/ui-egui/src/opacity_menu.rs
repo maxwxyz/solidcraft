@@ -100,24 +100,6 @@ pub fn ask(app: &mut SolveApp, params: &Value) {
 
 /// Opacity started without a menu (the command search, a key): the card for what is selected.
 pub fn ask_for_selection(app: &mut SolveApp) {
-    if let Some(targets) = selected(app) {
-        open(app, targets);
-    }
-}
-
-/// Toggle See-Through, by its key or from the command search, for what is selected.
-pub fn toggle_see_through(app: &mut SolveApp) {
-    if crate::render_workspace::active(app) {
-        return;
-    }
-    let Some(targets) = selected(app) else { return };
-    if let Err(error) = app.run("browser.see_through", targets.params()) {
-        app.set_status(crate::friendly_error("browser.see_through", &error), true);
-    }
-}
-
-/// What is selected, in the view or the Browser. With nothing selected the status line says so.
-fn selected(app: &mut SolveApp) -> Option<Targets> {
     let paths: Vec<Vec<u64>> = app
         .session
         .selection
@@ -140,9 +122,9 @@ fn selected(app: &mut SolveApp) -> Option<Targets> {
     let targets = Targets { bodies, paths };
     if targets.is_empty() {
         app.set_status(tr!("opacity.select_first"), true);
-        return None;
+        return;
     }
-    Some(targets)
+    open(app, targets);
 }
 
 fn open(app: &mut SolveApp, targets: Targets) {

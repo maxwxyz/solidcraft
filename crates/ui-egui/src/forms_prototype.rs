@@ -439,19 +439,15 @@ pub fn inspect(app: &SolveApp) -> serde_json::Value {
         "vertices":app.forms_prototype.projected.iter().map(|(i,world,p)|json!({"index":i,"world":[world.x,world.y,world.z],"screen":[p.x,p.y]})).collect::<Vec<_>>()})
 }
 fn run(app: &mut SolveApp, id: &str, p: serde_json::Value) -> bool {
-    reply(app, id, p).is_some()
-}
-/// Runs a command and returns its reply, or shows why it was refused.
-fn reply(app: &mut SolveApp, id: &str, p: serde_json::Value) -> Option<serde_json::Value> {
     match app.session.execute(id, &p) {
-        Ok(reply) => {
+        Ok(_) => {
             command_completed(app, id);
             app.status = None;
-            Some(reply)
+            true
         }
         Err(e) => {
             app.set_status(e.to_string(), true);
-            None
+            false
         }
     }
 }

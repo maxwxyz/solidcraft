@@ -115,7 +115,7 @@ pub(super) fn evaluate(
         ))
     };
     for (k, copy) in copies.iter().enumerate() {
-        if !super::meets_on_one_kernel(&mb.body, &copy.body)? {
+        if !mb.body.meets(&copy.body)? {
             return Err(apart(k + 1));
         }
     }

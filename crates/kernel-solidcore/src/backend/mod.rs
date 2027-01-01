@@ -157,9 +157,7 @@ mod tests {
 
     #[test]
     fn a_cancelled_call_reads_as_the_kernel_says_it() {
-        let stop = KernelError::from(BackendError::Cancelled("boolean".into()));
-        assert!(matches!(stop, KernelError::Stopped(_)), "{stop:?}");
-        assert_eq!(stop.failed_words(), crate::watch::cancelled_error("boolean").failed_words());
+        assert_eq!(KernelError::from(BackendError::Cancelled("boolean".into())), crate::watch::cancelled_error("boolean"));
     }
 
     #[test]

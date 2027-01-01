@@ -262,7 +262,7 @@ pub struct Headless {
 
 impl Default for Headless {
     fn default() -> Self {
-        Headless::new(Session::new_design("Untitled"))
+        Headless::new(Session::default())
     }
 }
 

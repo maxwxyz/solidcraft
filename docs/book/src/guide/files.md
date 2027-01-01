@@ -98,15 +98,7 @@ come along when a design is inserted into another or pasted there; a built-in ma
 values this design gives it, if any.
 An open surface has no collision unless `box`, `sphere` or `cylinder` is
 chosen for it, and a warning says so. A cylindrical, planar or ball joint is written without its saved
-drive and dynamics, with a warning. The reply's `joint_settings` lists what became of each number saved on
-each joint: its saved value and unit, the value written, where it came from (the joint's dynamics, its limits, or
-a motion link) and the attributes that hold it, or that it was left out and why (an effort limit is written
-only with a position drive). `motion.simulate` replies the same list for its run, with each number applied,
-only warned about, left for an export, or not used, so the two can be compared joint by joint. Both give the
-occurrences each joint connects, the axis a growing value turns or slides about in the world, and the
-collision shapes. "Written" says nothing of how a simulator uses a value. `read_back: true` reads the written file
-again with SolidCraft's own reader and says of each attribute whether the file holds the same number, another
-or none, and whether the joint has its two sides the same way round; it runs no simulator. With bodies chosen, a placement that is not rigid, or copies of a
+drive and dynamics, with a warning. With bodies chosen, a placement that is not rigid, or copies of a
 flexible subassembly in different poses, no physics is written, and a warning says why. With `render_setup: <name>` and a `.usdz` path, the images that render setup gives the
 bodies (base colour, roughness, metallic, and a normal map the file can show as the renderer does) go
 into the package, on each body's mesh; a `.usda` or `.usdc` file is written without them, with a warning.
@@ -158,6 +150,13 @@ call `file.export_step` with `{"pmi": true, "dry_run": true}`: it answers withou
 A STEP or IGES file can also hold the curves of your sketches, such as a rim line or a cable path.
 Check **Sketch curves** under File › Export › CAD & 2D › STEP options or IGES options, or pass
 `"sketch_curves": true` to `file.export`; a list such as `["Rim line"]` writes only those sketches.
+To export only part of a design, right-click it in the **Browser** and choose **Export › Export…**. This
+works for a body, a component, the **Bodies** folder, a group of bodies or components, and a named
+selection. With several bodies and components selected, a right-click on any of them exports all of
+them, each body once; a row that isn't selected exports only itself. Hidden bodies are exported as well,
+and components stay components in a STEP file. The entry is greyed out when there is no body in what you
+clicked. **Save As Mesh** and **Send to Slicer** beside it take the same bodies.
+
 To send one sketch without the bodies, right-click it in the **Browser** and choose
 **Export STEP or IGES…** (`"sketch_curves_only": true` in a script).
 Each sketch is one named set of curves where the design has it, and a design with no bodies exports
@@ -578,8 +577,7 @@ assembly's joints, so the parts move in the simulator as they do in SolidCraft. 
 written as STL files next to the `.urdf`. See [`docs/urdf.md`](https://github.com/tangency-labs/solidcraft/blob/main/docs/urdf.md).
 
 Saves are atomic: a crash at any moment leaves either the old file or the new one, and the
-replaced version is kept as `<file>.bak`. If the file on disk is empty, or is a `.sc` cut short, for example after
-a power cut, a save over it leaves a good `<file>.bak` as it is. A save keeps the file's permissions, and a design
+replaced version is kept as `<file>.bak`. A save keeps the file's permissions, and a design
 opened through a symbolic link (a synced folder linked into a project) is saved into the file the
 link points to, so the link stays. Unsaved changes in every open tab are autosaved to separate
 entries in a recovery folder, and the next launch offers to recover each design. Saving or
@@ -785,7 +783,9 @@ With `{part_number}_rev{revision}`, a design with part number RV-102 and revisio
 name that Windows keeps for a device, such as `CON` or `NUL`, gets a `_` in front. A long name is
 cut to 200 characters and 240 bytes, so it fits with its extension. Left empty, File → Export
 offers the design's name, and Save As Mesh and a body's Export… offer the body's name; when what
-is exported is exactly the bodies of one browser group, they offer the group's name. The control
+is exported is exactly the bodies of one browser group, they offer the group's name. Opened on a group
+or a named selection, they offer its name; on a **Bodies** folder with several bodies, the name of its
+component or of the design; and for bodies and components selected together, the design's name. The control
 channel sets it with `ui.prefs {"export_name": "{design}-{body}"}`.
 
 **Preferences → Design → Send to Slicer file name** names the file that **Send to Slicer** writes,
@@ -1091,9 +1091,7 @@ its centre, width and angle. If **Edit Canvas** is greyed out, the canvas is loc
 and choose **Unlock**.
 
 **To see an image that is behind a body**, make the body see-through instead: right-click the body,
-open **Modify › Opacity** and choose a percentage. To do it with one key, give the command **Toggle
-See-Through** a key in Preferences → Keyboard Shortcuts: it draws the selected bodies and components
-at 40%, and the next press makes them opaque again.
+open **Modify › Opacity** and choose a percentage.
 
 To give the image its true size, right-click it, choose **Calibrate**, click two points on it,
 enter the real distance between them and click **Calibrate**.

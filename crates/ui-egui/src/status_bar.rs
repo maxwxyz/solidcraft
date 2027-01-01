@@ -45,16 +45,15 @@ pub(crate) enum SketchState {
 }
 
 impl SketchState {
-    /// The state of `ss` with `dof` freedoms to show ([`crate::sketch_freedom::shown`]).
-    pub(crate) fn of(ss: &solidcraft_engine::doc::SolvedSketch, dof: usize) -> SketchState {
+    pub(crate) fn of(ss: &solidcraft_engine::doc::SolvedSketch) -> SketchState {
         if !ss.report.shown_ok() {
             SketchState::Conflict
         } else if !crate::sketch_palette::has_geometry(&ss.sketch) {
             SketchState::Empty
-        } else if dof == 0 {
+        } else if ss.report.shown_dof() == 0 {
             SketchState::Full
         } else {
-            SketchState::Under(dof)
+            SketchState::Under(ss.report.shown_dof())
         }
     }
 
@@ -222,7 +221,7 @@ pub(crate) fn describe_contents(app: &SolveApp) -> Contents<Text> {
     Contents {
         editing: edited
             .map(|name| Text::Msg { id: MessageId("status.editing".into()), args: [("name".into(), Arg::Text(crate::i18n::tr_name(&name)))].into() }),
-        sketch: sketch.map(|ss| SketchState::of(ss, crate::sketch_freedom::shown(app, &st, ss.feature).unwrap_or_else(|| ss.report.shown_dof()))),
+        sketch: sketch.map(SketchState::of),
         units: app.session.doc.units.clone(),
         navigation: Text::Msg { id: MessageId(crate::prefs::nav_preset(&app.preferences.navigation.nav).label_id.into()), args: Default::default() },
     }

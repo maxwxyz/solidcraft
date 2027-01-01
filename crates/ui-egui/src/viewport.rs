@@ -614,8 +614,6 @@ pub struct ViewportState {
 
     /// Snap points woken by the last edge or face hovered (`snap_wake`).
     pub woken: crate::snap_wake::Woken,
-    /// The point-pick hold binding is down over an existing set of snap points.
-    pub(crate) holding_points: bool,
     /// Every point woken while this dialog is open, with the item that woke it, so a pick can
     /// be saved as the snap point it is after other points have woken (`snap_wake::snapped`).
     pub snapped: Vec<(Sel, solidcraft_engine::snap::SnapPoint)>,
@@ -3178,10 +3176,7 @@ struct AppearanceCache {
 #[derive(Default)]
 struct FaceAppearanceHashes {
     by_body: std::collections::HashMap<String, u64>,
-    /// The features' identification colours.
     features: Option<u64>,
-    /// The features' looks.
-    feature_looks: Option<u64>,
 }
 
 fn face_appearance_hashes(doc: &solidcraft_engine::doc::Document) -> FaceAppearanceHashes {
@@ -3197,11 +3192,6 @@ fn face_appearance_hashes(doc: &solidcraft_engine::doc::Document) -> FaceAppeara
         let mut h = std::collections::hash_map::DefaultHasher::new();
         doc.identification.features.hash(&mut h);
         out.features = Some(h.finish());
-    }
-    if !doc.appearances.features.is_empty() {
-        let mut h = std::collections::hash_map::DefaultHasher::new();
-        serde_json::to_string(&doc.appearances.features).ok().hash(&mut h);
-        out.feature_looks = Some(h.finish());
     }
     out
 }
@@ -3275,7 +3265,6 @@ fn look_key(doc: &solidcraft_engine::doc::Document, b: &solidcraft_engine::doc::
     material.hash(&mut h);
     hash_look(material.and_then(|m| doc.material_look(m)).as_ref(), &mut h);
     faces.by_body.get(name).copied().unwrap_or(0).hash(&mut h);
-    faces.feature_looks.hash(&mut h);
     colored.hash(&mut h);
     if colored.components {
         let tint = doc.identification_tint(b);
@@ -3287,24 +3276,6 @@ fn look_key(doc: &solidcraft_engine::doc::Document, b: &solidcraft_engine::doc::
             name.hash(&mut h);
             features.hash(&mut h);
         }
-    }
-    h.finish()
-}
-
-/// What the looks of features add to [`look_key`] for the copies of one body: a pattern's own look
-/// is on its copies alone, and which faces show one is known only once `resolved` is. 0 for a
-/// design whose features have none.
-fn feature_looks_key(doc: &solidcraft_engine::doc::Document, resolved: &ResolvedAppearance) -> u64 {
-    use std::hash::{Hash as _, Hasher as _};
-    if doc.appearances.features.is_empty() {
-        return 0;
-    }
-    let mut faces: Vec<_> = resolved.face_looks.iter().collect();
-    faces.sort_unstable_by_key(|(face, _)| **face);
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    for (face, look) in faces {
-        face.hash(&mut h);
-        hash_look(Some(look), &mut h);
     }
     h.finish()
 }
@@ -5455,23 +5426,12 @@ fn body_scene(
                     }
                 };
                 let identity = at_display_key(identity, display);
-                let resolved = match appearance.bodies.get(&b.name) {
-                    Some((key, resolved)) if *key == identity => resolved.clone(),
-                    _ => {
-                        let resolved = std::sync::Arc::new(resolve_appearance(app, scene_doc, b));
-                        appearance.bodies.insert(b.name.clone(), (identity, resolved.clone()));
-                        resolved
-                    }
-                };
                 let copy = b
                     .placed_definition()
                     // A copy drawn finer than the others (zoomed in on) is drawn from its own plan, in
                     // its face slots: shared, they would name no motion, and a joint drag would leave it.
                     .filter(|_| repeated_copy(app, b) && refined(app, b).is_none())
-                    .map(|definition| {
-                        let look = look_key(scene_doc, b, &appearance.faces, colored) ^ feature_looks_key(scene_doc, &resolved);
-                        (definition, at_display_key(look, display))
-                    });
+                    .map(|definition| (definition, at_display_key(look_key(scene_doc, b, &appearance.faces, colored), display)));
                 let slots = match copy {
                     Some((definition, look)) => {
                         let key =
@@ -5484,6 +5444,14 @@ fn body_scene(
                 // its own for them; no other body takes one.
                 let triangle_edge =
                     if b.body.is_mesh() && s.doc.triangle_edge_bodies.contains(b.definition_name()) { arena.triangle_edge(&b.name) } else { None };
+                let resolved = match appearance.bodies.get(&b.name) {
+                    Some((key, resolved)) if *key == identity => resolved.clone(),
+                    _ => {
+                        let resolved = std::sync::Arc::new(resolve_appearance(app, scene_doc, b));
+                        appearance.bodies.insert(b.name.clone(), (identity, resolved.clone()));
+                        resolved
+                    }
+                };
                 (faded, slots, copy, triangle_edge, resolved)
             })
             .collect();
@@ -7624,10 +7592,6 @@ pub(crate) fn round_pick_feedback(app: &SolveApp) -> (Vec<(Vec3, Vec3)>, Vec<Vec
     let (mut lines, mut centres): (Vec<(Vec3, Vec3, Vec3, Vec3)>, Vec<Vec3>) = (Vec::new(), Vec::new());
     let Some(d) = app.dialog.as_ref() else { return (Vec::new(), centres) };
     let Some(inp) = d.active_input() else { return (Vec::new(), centres) };
-    // A feature has neither, and finding the one that made the face works out its names.
-    if inp.accept == crate::selection::FEATURES {
-        return (Vec::new(), centres);
-    }
     let s = &app.session;
     let hovered = app.viewport.hover.as_ref().and_then(|h| d.candidate(s, h));
     let chained = crate::dialogs_move::chained(app);
@@ -8370,7 +8334,6 @@ fn pick_cached_with(app: &mut SolveApp, proj: &Proj, pos: Pos2, feedback: Option
     crate::dialogs_frame::hash_picks(app, &mut h);
     // Where each woken point shows (a Move preview moves them), on which body and of what kind:
     // a hit of the same place on another body is another hit.
-    crate::snap_wake::pick_through(app).hash(&mut h);
     for (at, p) in crate::snap_wake::shown(app) {
         [at.x, at.y, at.z].map(f64::to_bits).hash(&mut h);
         p.body.hash(&mut h);
@@ -9509,9 +9472,7 @@ fn pick_hits(app: &SolveApp, proj: &Proj, pos: Pos2, options: PickOptions<'_>) -
     // sketch curve under the pointer is nearer (a small hole's rim stays pickable).
     let edge_near = beste.v.iter().map(|x| x.0.0).fold(curve_near, f32::min);
     // Like a vertex, a woken point behind the nearest face or cut away by the section is not
-    // picked. A centre inside its own face or an axis midpoint inside its body can
-    // be picked. Only the tool's pick-through option lets held points cross another body.
-    // The clipping plane still applies, as does each body's visibility.
+    // picked; a centre inside its own face (a sphere's, a torus's) is, when that face is in front.
     let own_face_in_front = cap.is_none()
         && matches!(&bestf, Some((_, Hit::Face { body, index, .. })) if [&app.viewport.woken.item, &app.viewport.woken.face].into_iter().flatten().any(|w| matches!(w, Sel::Face { body: wb, index: wi, .. } if body == wb && index == wi)));
     // A body's point lies on the face in front within that body's own slack, as its vertices do;
@@ -9529,28 +9490,17 @@ fn pick_hits(app: &SolveApp, proj: &Proj, pos: Pos2, options: PickOptions<'_>) -
         .filter(|(_, h)| matches!(h, Hit::Vertex { body, .. } if !body.is_empty() && woken_body.is_some_and(|w| w != body)))
         .map(|x| x.0.2)
         .fold(f32::INFINITY, f32::min);
-    // A held marker directly under the pointer wins even if a vertex projects to
-    // the same spot. Further away, keep the usual edge and point priorities.
-    let through_snap = crate::snap_wake::pick_through(app);
-    let on_held = |dd: f32| through_snap && dd < crate::snap_wake::ON;
     let (woken, behind_points): (Vec<_>, Vec<_>) = crate::snap_wake::hits(app, proj, pos)
         .into_iter()
         .filter(|(dd, h, kind)| {
-            let Hit::Vertex { body, point } = h else { return false };
-            if on_held(*dd) {
-                return kept(*point);
-            }
-            if *dd >= other_vertex || (*dd >= crate::snap_wake::ON && *dd >= edge_near) {
-                return false;
-            }
-            let inside_wall = *kind == solidcraft_engine::snap::SnapKind::AxisMiddle
-                && cap.is_none()
-                && matches!(&bestf, Some((_, Hit::Face { body: front, .. })) if front == body);
-            visible(*point, point_slack(body))
-                || (kept(*point) && (through_snap || inside_wall || (own_face_in_front && *kind == solidcraft_engine::snap::SnapKind::Centre)))
+            *dd < other_vertex
+                && (*dd < crate::snap_wake::ON || *dd < edge_near)
+                && matches!(h, Hit::Vertex { body, point } if visible(*point, point_slack(body))
+                    || (kept(*point) && own_face_in_front && *kind == solidcraft_engine::snap::SnapKind::Centre))
         })
-        // A sketch or construction point as near (within a point) normally comes first.
-        .partition(|(dd, ..)| on_held(*dd) || *dd + 1.0 < point_near);
+        // A sketch or construction point as near (within a point) comes first: a sketch point
+        // on a line's middle stays the sketch point.
+        .partition(|(dd, ..)| *dd + 1.0 < point_near);
     hits.splice(after_points..after_points, behind_points.into_iter().map(|x| x.1));
     // Align's From and To mean the face under the pointer when that face's centre, or the
     // middle of one of its edges, snaps there (`dialogs_align::snap_as_face`).
@@ -10072,24 +10022,21 @@ fn named_feature_parts(
         let Some(names) = face_names(b) else { continue };
         let target_indices: std::collections::HashSet<usize> =
             names.iter().enumerate().filter(|(_, n)| solidcraft_engine::doc::persistent_name::made_by(n) == Some(id)).map(|(i, _)| i).collect();
-        let faces = face_items(b, &target_indices);
-        let found_face = !faces.is_empty();
-        out.extend(faces);
+        let mut found_face = false;
+        if !target_indices.is_empty() {
+            let face_points = first_triangle_point(&b.mesh(), &target_indices);
+            for index in 0..names.len() {
+                if let Some(&point) = face_points.get(&index) {
+                    out.push(Sel::Face { body: b.name.clone(), index, point });
+                    found_face = true;
+                }
+            }
+        }
         if !found_face && b.feature == id {
             out.push(Sel::Body { name: b.name.clone() });
         }
     }
     out
-}
-
-/// The faces `indices` of `b` as items to light, in face order: those its mesh shows.
-pub(crate) fn face_items(b: &solidcraft_engine::doc::ModelBody, indices: &std::collections::HashSet<usize>) -> Vec<Sel> {
-    if indices.is_empty() {
-        return Vec::new();
-    }
-    let mut points: Vec<_> = first_triangle_point(&b.mesh(), indices).into_iter().collect();
-    points.sort_unstable_by_key(|(index, _)| *index);
-    points.into_iter().map(|(index, point)| Sel::Face { body: b.name.clone(), index, point }).collect()
 }
 
 /// The first triangle midpoint for each face index in `targets` of `m`, in a single pass.
@@ -10452,12 +10399,6 @@ pub(crate) fn displayed_selection(app: &SolveApp, item: &Sel) -> Vec<Sel> {
 pub(crate) fn displayed_selection_in(app: &SolveApp, item: &Sel, grouping: &mut solidcraft_engine::pick_pieces::Grouping) -> Vec<Sel> {
     if app.preview.active && !app.preview.rolled_back && app.preview.interaction.is_some() && matches!(item, Sel::Face { .. } | Sel::Edge { .. }) {
         return vec![item.clone()];
-    }
-    // The Appearance dialog lights exactly the faces that take a feature's look.
-    if let Sel::Feature { id } = item
-        && let Some(faces) = crate::appearance_targets::faces_lit(app, *id)
-    {
-        return faces;
     }
     match item {
         Sel::Feature { id } => match crate::timeline::viewport_sel_of_feature(&app.session.doc, *id) {
@@ -11209,9 +11150,6 @@ fn candidate_with_profile_behind(app: &SolveApp, hits: &[Hit], asked: For) -> (O
         let snap = d.face_snap(&app.session, hits, crate::hole_place::drops_off_face(app));
         let snaps = crate::dialogs_assembly::takes_snaps(d);
         let take = |h: &Hit| {
-            if asked == For::Hover && crate::appearance_targets::waits_for_names(app, h) {
-                return None;
-            }
             d.candidate_on(&app.session, h, snap.as_ref())
                 .map(|s| (h.clone(), crate::dialogs_assembly::woken_pick(app, snaps, crate::dialogs_move::component_pick(app, h, s))))
         };
@@ -12133,9 +12071,6 @@ fn hash_sel(sel: &Sel, h: &mut impl Hasher) {
 /// highlight is made again as [`crate::timeline::name_followed`] has them worked out, under a
 /// pointer that does not move.
 pub(crate) fn followed_names_known(app: &SolveApp) -> usize {
-    if let Some(known) = crate::appearance_targets::names_known(app) {
-        return known;
-    }
     let Some(Hit::Face { body, .. }) = &app.viewport.hover else { return 0 };
     let known = |b: &solidcraft_engine::doc::ModelBody| crate::timeline::followed_names(b).is_some();
     if crate::selection_mode::lights_features(app) {
@@ -13759,7 +13694,7 @@ fn build_highlight_with_projection(app: &SolveApp, routes: &[(String, Vec<Vec3>)
             if feature_body_pick {
                 st.feature_body_names(id).into_iter().filter(|name| app.body_visible(name)).map(|name| Sel::Body { name: name.to_string() }).collect()
             } else {
-                crate::appearance_targets::faces_lit(app, id).unwrap_or_else(|| feature_geometry(app, id))
+                feature_geometry(app, id)
             }
         })
         .unwrap_or_default();
@@ -13770,7 +13705,6 @@ fn build_highlight_with_projection(app: &SolveApp, routes: &[(String, Vec<Vec3>)
         hovered.extend(displayed_selection(app, &Sel::Occurrence { path: path.to_vec() }));
     }
     hovered.extend(crate::selection_mode::hovered(app, hover));
-    hovered.extend(crate::appearance_targets::hovered(app, hover));
     hovered.extend(component_hover.into_iter().flatten());
     let body_hover = hovered_body(app);
     hovered.extend(body_hover.iter().map(|name| Sel::Body { name: name.clone() }));
@@ -14726,14 +14660,11 @@ fn show_view(app: &mut SolveApp, ui: &mut egui::Ui) {
     let freehand = crate::brush_3d::active(app);
     let ink_color_pick = crate::brush_3d::edit_picking(app);
     let brush_pointer = freehand || ink_color_pick;
-    let keep = crate::tool_modifiers::keep_snap_points(crate::tool_modifiers::Held::new(mods, crate::tool_modifiers::Platform::of(ui.ctx())));
-    app.viewport.holding_points = crate::snap_wake::holding(app, keep);
     let picking_pivot = crate::snap_wake::pivot_face(app).is_some();
     if picking_pivot {
         // This input knows its face before hover testing and needs no hover to show its handles.
         crate::snap_wake::update(app, &[], false, None);
     }
-    crate::dialogs::section::offer_next(app, crate::tool_modifiers::Held::from_modifiers(ui.input(|i| i.modifiers)));
     // Where the pick under the pointer runs: nowhere while something else owns the pointer. An
     // empty `hits` means empty space only where it ran (`picked`).
     let picked = hover.filter(|_| {
@@ -14786,9 +14717,7 @@ fn show_view(app: &mut SolveApp, ui: &mut egui::Ui) {
         // A centreline of the Frame Member being made lights up for Remove Tube (#15705).
         (Some((hit, None)), false)
     } else {
-        // What is under the pointer is what a click takes, but the click waits for the feature.
-        let asked = if resp.clicked() && crate::appearance_targets::takes_features(app) { For::Click } else { For::Hover };
-        let (pick, behind) = candidate_with_profile_behind(app, &hits, asked);
+        let (pick, behind) = candidate_with_profile_behind(app, &hits, For::Hover);
         (pick.map(|(h, s)| (h, Some(s))), behind)
     };
     let cand = stable_alignment_hover(app, &proj, hover.filter(|_| inside && !navigating), cand);
@@ -14813,14 +14742,11 @@ fn show_view(app: &mut SolveApp, ui: &mut egui::Ui) {
     wake_centre(app, &hits, hover, &proj);
 
     if !picking_pivot {
+        let keep = crate::tool_modifiers::keep_snap_points(crate::tool_modifiers::Held::new(
+            ui.input(|i| i.modifiers),
+            crate::tool_modifiers::Platform::of(ui.ctx()),
+        ));
         crate::snap_wake::update(app, &hits, keep, hover.filter(|_| inside).map(|p| (&proj, p)));
-        // Shift may already be down when the first marker wakes. Show the held
-        // state immediately and pick again with the updated cache key.
-        let holding = crate::snap_wake::holding(app, keep);
-        if app.viewport.holding_points != holding {
-            app.viewport.holding_points = holding;
-            ui.ctx().request_repaint();
-        }
     }
     // Select Other: a press held still opens the list of everything under it; while the list is
     // open its row under the pointer is what lights up. A mode lit in the navigation bar or a
@@ -15687,10 +15613,7 @@ fn show_view(app: &mut SolveApp, ui: &mut egui::Ui) {
                         if three_d || crate::sketch_move_ui::enabled(&d.extra))
                 });
                 let drawn = (copy_free_3d_move && app.applying.is_none()).then(|| crate::sketch3d::drawn_at(app, &proj, p)).flatten();
-                if add
-                    && !cand.as_ref().is_some_and(|(hit, _)| crate::snap_wake::held_through(app, hit, &hits, proj.ray(p).1))
-                    && crate::dialogs_move::add_body_click(app, &hits, allow_toggle)
-                {
+                if add && crate::dialogs_move::add_body_click(app, &hits, allow_toggle) {
                     // Ctrl/Shift+click: one more body for Move, which stays on From, Point or Axis.
                 } else if let Some((Hit::PatternOpening { handle }, None)) = &cand {
                     crate::pattern_skip::apply_picks(app, std::iter::once(*handle), !add || allow_toggle);
@@ -15730,11 +15653,6 @@ fn show_view(app: &mut SolveApp, ui: &mut egui::Ui) {
                         d.pick(&app.session, member);
                         app.dialog = Some(d);
                     }
-                } else if let Some((_, Some(sel))) = &cand
-                    && add
-                    && crate::dialogs::section::shift_click(app, sel, held_mods)
-                {
-                    // Apply will start the next cut. Do not also replace the current support.
                 } else if let Some((hit, Some(sel))) = cand {
                     // Ctrl+click on a point of Frame Member's path takes out its last occurrence.
                     if !(held_mods.primary && crate::dialogs_frame::take_out(app, &sel)) && !mark_picked_row(app, &sel, add && allow_toggle) {

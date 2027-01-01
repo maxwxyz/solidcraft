@@ -21,15 +21,11 @@ macro_rules! sketch_target_doc {
 /// when a feature is redefined.
 ///
 /// - `feature_common_doc!()`: `name`, `body_name` and `body_names`.
-/// - `feature_common_doc!(transfer_appearance)`: copy paint from a tool or picked face.
 /// - `feature_common_doc!(all_bodies_touched)`: those, and `all_bodies_touched`, for a command
 ///   whose contract takes it.
 /// - `feature_common_doc!(body_names)`: `body_names` alone, for a note that describes `name` and
 ///   `body_name` in its own words because the command uses them differently.
 macro_rules! feature_common_doc {
-    (transfer_appearance) => {
-        "; transfer_appearance?: bool (default true on creation, copy an unambiguous tool or face appearance to new faces)"
-    };
     () => {
         concat!(
             "; name?: string (the feature's name in the timeline; default: a numbered name such as Fillet1); ",
@@ -134,7 +130,6 @@ mod drawing_table;
 mod drawing_template_import;
 mod drawing_ui;
 mod drawing_view;
-mod edge_profile;
 mod edit;
 pub use edit::convert_blend_refusal;
 pub use mesh::SECTION_STACK_END;
@@ -163,7 +158,6 @@ mod thread_engagement;
 pub use annotation::PlaneNow;
 pub use annotation::plane_now as annotation_plane_now;
 pub use annotation::view_plane as annotation_view_plane;
-pub use annotation_rules::annotation_shape_mismatch;
 pub(crate) use bom::SAME_AS_COMPONENT;
 pub(crate) use bom::occurrence_bom_type;
 pub(crate) use bom::record_item_numbers;
@@ -234,6 +228,7 @@ pub(crate) use features::axis_param;
 pub(crate) use features::carry_looks_to_late_pieces;
 pub use features::clearance_diameter;
 pub use features::clearance_sizes;
+pub(crate) use features::copy_pairs_for;
 pub(crate) use features::copy_sources_of;
 pub(crate) use features::edge_ref_form;
 pub(crate) use features::explicit_plane;
@@ -259,14 +254,12 @@ pub(crate) use features::profiles as feature_profiles;
 pub use features::root_placements;
 pub use features::shown_scope;
 pub use features::shown_scope_for;
-pub use features::sketch_hole_points;
 pub use features::sketch_join_target;
 pub(crate) use features::sketch_key;
 pub(crate) use features::sketch_profiles as feature_sketch_profiles;
 #[doc(hidden)]
 pub use features::sweep_orientation;
 pub(crate) use features::transform_face_motion;
-pub(crate) use features::{copy_pairs_for, transfer_appearance};
 pub(crate) use features::{rail_curves_form, rail_fit_form};
 pub(crate) use features_more::MAX_SKETCH_ID;
 pub(crate) use features_more::SNAP_KINDS;
@@ -315,7 +308,6 @@ pub use joints::reach_preview;
 #[cfg(any(test, feature = "test-support"))]
 #[doc(hidden)]
 pub use motion::drives_solved;
-pub(crate) use open_on_kernel::opened_from_text;
 pub use parameters::{completion_catalog, completion_rank, completion_word, is_taper_dimension, parameter_completions};
 pub use parts::{part_diameter_mm, part_length_label};
 pub use section::BOX_SPACE_MM;
@@ -340,7 +332,6 @@ pub use sketch_construction::ConstructionLine;
 pub use sketch_construction::construction_line_choice;
 pub use sketch_construction::construction_line_mode;
 pub use sketch_construction::construction_line_solutions;
-pub use sketch_construction::construction_line_takes_bounds;
 pub use sketch_construction::construction_line_takes_length;
 pub use sketch_construction::construction_segment;
 pub use sketch_create::arc_start_toward;
@@ -396,7 +387,6 @@ mod hole_callout;
 pub(crate) mod inspect;
 mod intended_contacts;
 pub(crate) mod interference;
-pub(crate) mod joint_settings;
 pub(crate) mod joints;
 pub mod kept_body;
 mod libraries;
@@ -432,7 +422,6 @@ mod notes;
 pub(crate) mod old_sections;
 #[cfg(test)]
 mod open_kept_tests;
-mod open_on_kernel;
 pub(crate) mod open_saved_model;
 #[cfg(test)]
 mod open_saved_model_pass_tests;
@@ -456,7 +445,6 @@ pub mod scale_size;
 pub(crate) mod scan_align;
 mod script;
 mod section;
-mod section_curves;
 mod selection;
 pub mod settings;
 mod shaft_spline;
@@ -576,7 +564,6 @@ pub use sketch_project::dimension_operands;
 pub(crate) use sketch_project::model_ref;
 pub(crate) use sketch_project::ref_form;
 mod sketch_rational;
-mod sketch_rebuild;
 pub mod sketch_selection;
 mod sketch_store;
 /// What the command family crates (crates/engine-*) use from this module's private ones. Not
@@ -754,9 +741,6 @@ pub struct CommandSpec {
     pub edit_start: crate::EditStart,
     /// Command authority, independent of undo history. New commands require edit authority.
     pub effect: craft_plugin::Effect,
-    /// Only changes what is shown, selected or measured, so its key also works in the view-only
-    /// web embed. Off unless the command says so ([`CommandSpec::for_viewing`]).
-    pub viewing: bool,
     /// What runs instead of `run` when the command is given `live: true` (a frame of an
     /// interactive gesture, see [`Session::execute`]).
     pub live: Option<LiveRun>,
@@ -792,7 +776,6 @@ impl CommandSpec {
             undoable: true,
             edit_start: crate::EditStart::Preserve,
             effect: craft_plugin::Effect::Edit,
-            viewing: false,
             live: None,
             reads_model: true,
             planned: None,
@@ -875,12 +858,6 @@ impl CommandSpec {
     /// Explicitly reviewed to leave the design and authoring state unchanged.
     pub const fn read_only(mut self) -> Self {
         self.effect = craft_plugin::Effect::Read;
-        self
-    }
-    /// Only for looking at the design: what is shown or selected, the camera, or a measurement.
-    /// Never for a command that changes geometry, handles files or opens Preferences.
-    pub const fn for_viewing(mut self) -> Self {
-        self.viewing = true;
         self
     }
     pub const fn noundo(mut self) -> Self {
@@ -1102,7 +1079,6 @@ fn gather_command_specs() -> Vec<&'static CommandSpec> {
     v.extend(sketch_create::COMMANDS.iter());
     v.extend(sketch_construction::COMMANDS.iter());
     v.extend(sketch_divide::COMMANDS.iter());
-    v.extend(sketch_rebuild::COMMANDS.iter());
     v.extend(sketch_merge_lines::COMMANDS.iter());
     v.extend(sketch_equation::COMMANDS.iter());
     v.extend(sketch_constraints::COMMANDS.iter());
@@ -1161,7 +1137,6 @@ fn gather_command_specs() -> Vec<&'static CommandSpec> {
     v.extend(weld_import::COMMANDS.iter());
     v.extend(component::COMMANDS.iter());
     v.extend(component_link::COMMANDS.iter());
-    v.extend(section_curves::COMMANDS.iter());
     v.extend(where_used::COMMANDS.iter());
     v.extend(joints::COMMANDS.iter());
     v.extend(joints::constraint::COMMANDS.iter());

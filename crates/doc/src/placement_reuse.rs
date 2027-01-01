@@ -1504,7 +1504,6 @@ fn same_geometry_inputs(a: &Document, b: &Document) -> bool {
         container_generator: _,
         // The route a design was saved on is a record; the process's route builds it.
         kernel: _,
-        kept_on_solidcore: _,
         // Weld graphics and their sequence do not feed feature evaluation.
         weld_sequence: _,
         welds: _,
@@ -1624,7 +1623,6 @@ fn same_feature(a: &Feature, b: &Feature) -> bool {
         network_face_history,
         geometry_face_names,
         sheet_walls,
-        transfer_appearance,
         closed_surface_models,
         complex_unit_factors,
         pattern_names_in_order,
@@ -1678,7 +1676,6 @@ fn same_feature(a: &Feature, b: &Feature) -> bool {
         && *network_face_history == b.network_face_history
         && *geometry_face_names == b.geometry_face_names
         && *sheet_walls == b.sheet_walls
-        && *transfer_appearance == b.transfer_appearance
         && *closed_surface_models == b.closed_surface_models
         && *complex_unit_factors == b.complex_unit_factors
         && *pattern_names_in_order == b.pattern_names_in_order

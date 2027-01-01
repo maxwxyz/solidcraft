@@ -92,8 +92,11 @@ pub fn run(app: &mut SolveApp, f: &SdfExport) -> Result<(), String> {
     let name = crate::export_name::offered(app, body.as_deref(), &app.session.doc.name);
     app.pick_save(&name, &[], move |app, path| {
         let Some(path) = path else { return };
-        // Written on the file worker, as the other exports are.
-        crate::file_load::export_command(app, &path, "file.export", params(&form, &path), true, crate::file_load::ExportReport::Folder);
+        match app.run("file.export", params(&form, &path)) {
+            Ok(result) if crate::file_load::waits_for_rebuild(&result) => {}
+            Ok(result) => report(app, &path, &result),
+            Err(e) => app.set_status(e, true),
+        }
     });
     Ok(())
 }

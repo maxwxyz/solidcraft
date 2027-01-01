@@ -17,12 +17,11 @@
 //! subcomponents) is refused.
 
 use solidcraft_geom::prelude::*;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use cad_values::Vec3;
 use serde_json::{Value, json};
-use solidcraft_doc::appearance::{FaceLook, Look};
 use solidcraft_doc::config::Column;
 use solidcraft_doc::construct::GeoRef;
 use solidcraft_doc::metadata::{DESCRIPTION, FINISH, MATERIAL, PART_NUMBER, PART_NUMBER_EXPRESSION, REVISION};
@@ -1527,10 +1526,6 @@ fn part_design(s: &Session, sc: &Scope, stem: &str, cmd: &str) -> Result<(Sessio
         let kept: BTreeSet<_> = part.features.iter().map(|f| f.id).collect();
         part.identification.features.retain(|id, _| kept.contains(id));
     }
-    if !part.appearances.features.is_empty() {
-        let kept: BTreeSet<_> = part.features.iter().map(|f| f.id).collect();
-        part.appearances.features.retain(|id, _| kept.contains(id));
-    }
     // A later body can reuse the name and have its own look. Discard that override before
     // giving the removed body the look it inherited from the component being extracted.
     keep_component_looks(&mut part, &removed_owners, &BTreeSet::from([comp]));
@@ -2566,8 +2561,7 @@ fn open_linked(
         return Err(format!("{shown}: links inside linked designs go more than {MAX_LINK_DEPTH} deep"));
     }
     let bytes = super::read_linked_file(&file, s.design_path(), false).map_err(|p| p.reason)?;
-    let (mut doc, saved) = super::parse_design_bytes(&super::Source::File(file.clone()), &bytes).map_err(|e| e.to_string())?;
-    doc.runs_on = solidcraft_doc::kernel_stamp::RunsOn::as_here();
+    let (doc, saved) = super::parse_design_bytes(&super::Source::File(file.clone()), &bytes).map_err(|e| e.to_string())?;
     let mut part = Session::opened_at_validating(doc, saved.as_ref(), Some(&shown), s.validation());
     out.notices.extend(super::super::kept_body::settle_linked(&mut part, &bytes).into_iter().map(|note| format!("{shown}: {note}")));
     if !part.doc.configs.is_empty() {
@@ -2805,59 +2799,6 @@ fn bring_history(
     brought
 }
 
-/// Which of `faces` are as the link gave them to the faces of its bodies, not changed here.
-fn faces_from_link(link: &DesignLink, faces: &[FaceLook]) -> Vec<bool> {
-    let mut given: HashMap<(&str, Option<&str>), Vec<&FaceLook>> = HashMap::new();
-    for face in link.inherited.iter().filter_map(|body| body.faces.as_ref()).flatten() {
-        given.entry((&face.body, face.name.as_deref())).or_default().push(face);
-    }
-    faces.iter().map(|face| given.get(&(face.body.as_str(), face.name.as_deref())).is_some_and(|given| given.contains(&face))).collect()
-}
-
-/// Gives `looks`, those the linked design's features have there, back to these features now that
-/// they are in `doc`, and takes the copies the link gave the faces off (`from_link`, for each of
-/// the saved looks). A feature with a face that shows neither its look nor one of its own, as its
-/// look was taken off here, keeps none: its look stays on its other faces. Nothing looks different.
-fn looks_back_to_features(doc: &mut Document, state: &ModelState, mut looks: BTreeMap<u64, Look>, from_link: &[bool]) {
-    if looks.is_empty() {
-        return;
-    }
-    let drawn = |doc: &Document, body: &ModelBody| doc.face_colors(body).into_iter().collect::<BTreeMap<usize, Look>>();
-    let mut before = Vec::new();
-    let mut blocked = BTreeSet::new();
-    // The features whose faces each copy is on, and the saved looks that are on any other face.
-    let (mut copies, mut others): (BTreeMap<usize, BTreeSet<u64>>, BTreeSet<usize>) = Default::default();
-    for body in &state.bodies {
-        let made = solidcraft_doc::feature_faces::feature_faces(body, |id| looks.contains_key(&id).then_some(id)).faces;
-        if made.is_empty() {
-            continue;
-        }
-        let mut bare: BTreeMap<usize, u64> = made.iter().copied().collect();
-        let made = bare.clone();
-        for (k, (face, pieces)) in doc.appearances.faces.iter().zip(doc.face_look_pieces(body)).enumerate() {
-            for (index, _) in pieces {
-                bare.remove(&index);
-                let same = |id: &&u64| from_link.get(k) == Some(&true) && looks.get(id) == Some(&face.look);
-                match made.get(&index).filter(same) {
-                    Some(id) => copies.entry(k).or_default().insert(*id),
-                    None => others.insert(k),
-                };
-            }
-        }
-        blocked.extend(bare.into_values());
-        before.push((body, drawn(doc, body)));
-    }
-    looks.retain(|id, _| !blocked.contains(id));
-    let goes = |k: &usize| !others.contains(k) && copies.get(k).is_some_and(|features| features.iter().all(|id| looks.contains_key(id)));
-    let mut next = doc.appearances.clone();
-    next.faces = next.faces.into_iter().enumerate().filter(|(k, _)| !goes(k)).map(|(_, face)| face).collect();
-    next.features.extend(looks.iter().map(|(id, look)| (*id, look.clone())));
-    let was = std::mem::replace(&mut doc.appearances, next);
-    if before.iter().any(|(body, before)| drawn(doc, body) != *before) {
-        doc.appearances = was;
-    }
-}
-
 /// [`bring_history`], whose notices tell of a history that may be refused in the end.
 fn history_brought_in(
     s: &Session,
@@ -2975,7 +2916,6 @@ fn history_brought_in(
         ));
     }
     // This design's looks and materials of the linked bodies stay, over the design's own.
-    let feature_looks: BTreeMap<u64, Look>;
     {
         let d = next.doc_mut();
         for old in matched.iter().filter(|(_, p)| p.first).map(|(old, _)| old) {
@@ -3001,11 +2941,6 @@ fn history_brought_in(
             index += 1;
             index <= ours || !names.contains(f.body.as_str())
         });
-        // Those of the history's features are on the faces already, as the link gave them
-        // ([`looks_back_to_features`]).
-        let (brought, kept) = std::mem::take(&mut d.appearances.features).into_iter().partition(|(id, _)| ids.contains(id));
-        feature_looks = brought;
-        d.appearances.features = kept;
         // Nothing stays recorded for the names of the further placements: no body has them.
         if !further.is_empty() {
             d.forget_bodies(&further.iter().map(|(old, _)| old.name.clone()).filter(|name| !firsts.contains_key(name.as_str())).collect());
@@ -3024,21 +2959,6 @@ fn history_brought_in(
     let now: Vec<&ModelBody> = now.iter().collect();
     drop(state);
     let mut faces = next.doc.appearances.faces.clone();
-    let from_link = faces_from_link(link, &faces);
-    // The link's own feature goes, so its look stays on the faces that show it.
-    for (old, _) in firsts.values() {
-        let shown = s.doc.feature_looks_on_faces(old, |id| next.doc.feature(id).is_none());
-        let names = if shown.is_empty() { Default::default() } else { solidcraft_doc::naming::face_names(old) };
-        faces.extend(shown.into_iter().map(|(face, point, look)| solidcraft_doc::appearance::FaceLook {
-            body: old.name.clone(),
-            point,
-            look,
-            name: names.get(face).filter(|name| !name.is_empty()).cloned(),
-            strict_name: false,
-            name_only: false,
-            certificate: None,
-        }));
-    }
     for f in &mut faces {
         let Some((old, p)) = firsts.get(f.body.as_str()) else { continue };
         if let Some(name) = f.name.as_mut()
@@ -3053,9 +2973,6 @@ fn history_brought_in(
     }
     next.doc_mut().appearances.faces = faces;
     next.refresh();
-    let state = next.model.state();
-    looks_back_to_features(next.doc_mut(), &state, feature_looks, &from_link);
-    drop(state);
     let own: BTreeSet<u64> = next.doc.occurrences.iter().filter(|o| o.component == comp).map(|o| o.id).collect();
     let mut held = Vec::new();
     rename_joint_faces_on(&mut next, &old_state, &now, &own, false, Some((&*s.doc, &mut held)));

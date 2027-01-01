@@ -5,6 +5,7 @@ use crate::context_menu::{RenameWhat, Target, id_of, open_for, remove_history_re
 use crate::ui_kit::Item;
 use egui::Pos2;
 use serde_json::{Value, json};
+use solidcraft_engine::Sel;
 use solidcraft_engine::doc::FeatureKind;
 use solidcraft_engine::doc::ids::ObjectId;
 
@@ -198,8 +199,12 @@ pub(crate) fn run(app: &mut SolveApp, item: &Item, p: &Value, bodies: &[String],
         }
         "ui.designProperties" => app.start("document.metadata"),
         "ui.export" => {
+            // No bodies means the whole design, which only the design's own row asks for.
+            if bodies.is_empty() && id_of(p, "component") != Some(0) {
+                return true;
+            }
             let body = bodies.first().map(String::as_str);
-            let default_name = crate::export_name::default_for_bodies(app, bodies);
+            let default_name = crate::export_name::default_for_row(app, p.get("name").and_then(Value::as_str), bodies);
             let name = crate::export_name::offered_for_component(app, body, id_of(p, "component"), &default_name);
             // cadmpeg's Rhino writer needs a temporary file, which the browser has not.
             let formats: Vec<&str> = ["step", "stp", "igs", "stl", "3mf", "obj", "osd", "glb", "usd", "usda", "usdc", "usdz", "3dm"]
@@ -371,26 +376,25 @@ pub(crate) fn run(app: &mut SolveApp, item: &Item, p: &Value, bodies: &[String],
             }
         }
         "ui.appearance" => {
-            // The dialog opens on what is selected, and from a component's menu on the component: on
-            // its first placement, or by its name when it is placed nowhere.
-            let component = id_of(p, "component").filter(|id| *id != 0);
-            let placed = component
-                .map(|id| (id, app.session.doc.first_path(id)))
-                .filter(|(id, path)| crate::appearance_targets::component_at(&app.session.doc, path) == Some(*id))
-                .map(|(_, path)| path);
             if item.params.is_some() {
-                let features = p.get("features").and_then(Value::as_array).into_iter().flatten();
-                let items: Vec<Value> = bodies
-                    .iter()
-                    .map(|b| json!({"type": "body", "name": b}))
-                    .chain(features.map(|id| json!({"type": "feature", "id": id})))
-                    .chain(placed.iter().map(|path| json!({"type": "occurrence", "path": path})))
-                    .collect();
+                let items: Vec<Value> = bodies.iter().map(|b| json!({"type": "body", "name": b})).collect();
                 let _ = app.run("select.set", json!({ "items": items }));
             }
             app.start("appearance.assign");
-            if let Some(id) = component {
-                crate::dialogs_appearance::open_on_component(app, id, placed);
+            if let Some(name) = id_of(p, "component").and_then(|id| app.session.doc.components.iter().find(|c| c.id == id).map(|c| c.name.clone()))
+                && let Some(d) = app.dialog.as_mut()
+                && let crate::dialogs::Kind::Appearance(k) = &mut d.kind
+            {
+                if let Some(id) = id_of(p, "component")
+                    && let Some(look) = app.session.doc.appearances.components.get(&id)
+                {
+                    k.color = look.color;
+                    k.opacity = look.opacity;
+                    k.pbr = look.pbr;
+                    k.emissive = look.emissive;
+                    k.look = Some(look.name.clone());
+                }
+                k.component = Some(name);
             }
         }
         "ui.material" => {
@@ -399,9 +403,24 @@ pub(crate) fn run(app: &mut SolveApp, item: &Item, p: &Value, bodies: &[String],
             app.start("material.assign");
         }
         "ui.saveMesh" | "ui.sendToSlicer" => {
+            // The row's bodies, never what was selected or picked before. A selection holds only so
+            // many (`select.set` refuses more, here no error to report), so the window is given
+            // them itself.
             let items: Vec<Value> = bodies.iter().map(|b| json!({"type": "body", "name": b})).collect();
-            let _ = app.run("select.set", json!({ "items": items }));
+            if app.session.execute("select.set", &json!({ "items": items })).is_err() {
+                let _ = app.session.execute("select.clear", &json!({}));
+            }
             app.start(if item.id == "ui.saveMesh" { "file.save_mesh" } else { "file.send_to_slicer" });
+            match app.dialog.as_mut().filter(|d| matches!(d.kind, crate::dialogs::Kind::SaveMesh(_))) {
+                Some(dialog) => {
+                    if let Some(input) = dialog.inputs.first_mut() {
+                        input.items = bodies.iter().map(|name| Sel::Body { name: name.clone() }).collect();
+                    }
+                    dialog.opened_on = p.get("name").and_then(Value::as_str).map(|name| (name.to_owned(), bodies.to_vec()));
+                }
+                // It opens later, from the selection: an editor was still being prepared.
+                None => app.tree.picked_components.clear(),
+            }
         }
         "ui.exportDxf" => {
             if let Some(id) = id_of(p, "sketch") {

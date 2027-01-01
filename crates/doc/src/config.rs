@@ -649,7 +649,6 @@ impl Document {
                             look,
                             name: Some(target.name.clone()),
                             strict_name: true,
-                            name_only: false,
                             certificate: target.certificate.clone(),
                         });
                     }

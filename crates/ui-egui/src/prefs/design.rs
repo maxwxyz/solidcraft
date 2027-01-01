@@ -3,25 +3,6 @@ use super::*;
 use solidcraft_engine::doc::{display_units, expr};
 use solidcraft_ui_kit::BackingTooltipExt as _;
 
-fn arrow_setting(app: &mut SolveApp, ui: &mut egui::Ui) -> egui::Response {
-    let wheel = app.preferences.wheel_steps_values();
-    let response = setting::step_values(app, ui);
-    if response.changed() {
-        // Keep the inherited wheel choice when the buttons change for the first time.
-        app.preferences.step_values_wheel = Some(wheel);
-    }
-    response
-}
-
-fn wheel_setting(app: &mut SolveApp, ui: &mut egui::Ui) -> egui::Response {
-    let mut wheel = app.preferences.wheel_steps_values();
-    let response = ui_kit::checkbox(ui, tr!(app, "prefs.step_wheel"), &mut wheel);
-    if response.changed() {
-        app.preferences.step_values_wheel = Some(wheel);
-    }
-    response
-}
-
 pub(super) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
     let t = Tokens::get();
     let label_width = [
@@ -135,8 +116,12 @@ pub(super) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
                     "default_units_for_imports",
                     "Open STEP and other files in the units of new designs",
                 ),
-                (arrow_setting, "prefs.step_arrows_tip", "step_values", "Step values with the arrow keys and the wheel"),
-                (wheel_setting, "prefs.step_wheel_tip", "step_values_wheel", "Change values with the mouse wheel"),
+                (
+                    setting::step_values as fn(&mut SolveApp, &mut egui::Ui) -> egui::Response,
+                    "ui.step_values_tip",
+                    "step_values",
+                    "Step values with the arrow keys and the wheel",
+                ),
                 (
                     setting::value_boxes_in_view,
                     "prefs.value_boxes_in_view_tip",
@@ -146,15 +131,15 @@ pub(super) fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
             ] {
                 ui.horizontal_wrapped(|ui| {
                     let response = setting(app, ui);
-                    let wheel_steps = target == "step_values_wheel" && app.preferences.wheel_steps_values();
-                    let help = if wheel_steps && app.preferences.wheel_focused_only { "prefs.wheel_focused_only_tip" } else { help };
+                    let show_wheel = target == "step_values" && app.preferences.step_values;
+                    let help = if show_wheel && app.preferences.wheel_focused_only { "prefs.wheel_focused_only_tip" } else { help };
                     let response = response.backing_on_hover_text(app.tr_by_id(help));
                     crate::scenario::publish_target(&format!("prefs:{target}"), response.rect);
                     crate::scenario::publish_target(&format!("dialog:{legacy}"), response.rect);
                     if !crate::ui_kit::settings_search::suppress_chrome(ui) {
                         ui_kit::help_icon(ui, app.tr_by_id(help));
                     }
-                    if wheel_steps {
+                    if show_wheel {
                         let mut choice = usize::from(app.preferences.wheel_focused_only);
                         let options = [tr!(app, "prefs.wheel_on_hover"), tr!(app, "prefs.wheel_focused_only")];
                         let segments = ui_kit::Segments {

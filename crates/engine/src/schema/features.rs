@@ -124,9 +124,6 @@ pub struct FingerJointParams {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct ExtrudeParams {
-    /// Copy the source appearance onto new faces with an unambiguous history (default true).
-    #[serde(default)]
-    pub transfer_appearance: Option<bool>,
     /// How far: the length one way; with `direction: symmetric`, the total thickness (per side
     /// with `convention: legacy_per_side`); with `distance2`, the first side's length. Required
     /// unless `through_all`, `to` or `to_next` is given.
@@ -338,9 +335,6 @@ pub struct ExtrudeParams {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct RevolveParams {
-    /// Copy the source appearance onto new faces with an unambiguous history (default true).
-    #[serde(default)]
-    pub transfer_appearance: Option<bool>,
     /// The axis to turn about.
     pub axis: RevolveAxis,
     /// How far to turn: its size is more than 0 and at most 360 degrees. A positive angle turns
@@ -826,9 +820,6 @@ pub struct PipeParams {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct SweepParams {
-    /// Copy the source appearance onto new faces with an unambiguous history (default true).
-    #[serde(default)]
-    pub transfer_appearance: Option<bool>,
     /// The sketch holding the profiles, by id or name. Default: the active sketch, else the last
     /// one.
     #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
@@ -937,16 +928,6 @@ pub struct SurfaceSweepParams {
     #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
     #[schemars(with = "ProfilesParam")]
     pub profiles: Option<ProfilesParam>,
-    /// Points on a body's edges to sweep instead of a sketch's curves, 1 to 1000: edges that all lie
-    /// round one flat face. They come into a sketch on that face as linked curves, so the sweep
-    /// follows them when the body changes.
-    #[serde(default, deserialize_with = "profile_edges_opt", skip_serializing_if = "Option::is_none")]
-    #[schemars(with = "PathEdgePoints")]
-    pub profile_edges: Option<PathEdgePoints>,
-    /// The name of the body `profile_edges` are on. Needed only where edges of several bodies meet
-    /// at the first point.
-    #[serde(default, deserialize_with = "profile_body_opt", skip_serializing_if = "Option::is_none")]
-    pub profile_body: Option<String>,
     /// Each index or point pick is exactly the region it names. Without it, a pick on a drawn
     /// profile that reference geometry (a face's projected outline) cuts into regions takes the
     /// whole drawn profile. The dialogs send `true`: they highlight the regions they pick.
@@ -1167,8 +1148,6 @@ fn feature_refs_non_empty<'de, D: Deserializer<'de>>(d: D) -> Result<Option<supe
 
 #[derive(Debug, Deserialize)]
 struct CombineParamsRaw {
-    #[serde(default)]
-    transfer_appearance: Option<bool>,
     #[serde(deserialize_with = "target_body")]
     target: String,
     #[serde(default, deserialize_with = "tool_bodies_opt")]
@@ -1204,9 +1183,6 @@ struct CombineParamsRaw {
 #[derive(Debug, JsonSchema)]
 #[schemars(deny_unknown_fields, transform = tools_or_features_required)]
 pub struct CombineParams {
-    /// Copy the source appearance onto new faces with an unambiguous history (default true).
-    #[serde(default)]
-    pub transfer_appearance: Option<bool>,
     /// The body the tools combine with, by name.
     #[schemars(with = "String")]
     pub target: String,
@@ -1265,7 +1241,6 @@ impl<'de> Deserialize<'de> for CombineParams {
             return Err(D::Error::custom(whole(NO_TOOLS)));
         }
         Ok(CombineParams {
-            transfer_appearance: r.transfer_appearance,
             target: r.target,
             tools: r.tools,
             tool_features: r.tool_features,
@@ -1300,26 +1275,6 @@ fn path_body_opt<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::E
         Value::Null => Ok(None),
         Value::String(name) => Ok(Some(name)),
         _ => Err(D::Error::custom(whole("`path_body` must be a body name"))),
-    }
-}
-
-/// `profile_edges`: the points of [`PathEdgePoints`], refused in the handler's words.
-fn profile_edges_opt<'de, D: Deserializer<'de>>(d: D) -> Result<Option<PathEdgePoints>, D::Error> {
-    let v = Value::deserialize(d)?;
-    if v.is_null() {
-        return Ok(None);
-    }
-    PathEdgePoints::deserialize(v)
-        .map(Some)
-        .map_err(|_| D::Error::custom(whole("`profile_edges` must list 1 to 1000 points [x, y, z] on a body's edges")))
-}
-
-/// `profile_body`: a name; `null` is none.
-fn profile_body_opt<'de, D: Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
-    match Value::deserialize(d)? {
-        Value::Null => Ok(None),
-        Value::String(name) => Ok(Some(name)),
-        _ => Err(D::Error::custom(whole("`profile_body` must be a body name"))),
     }
 }
 
@@ -1530,9 +1485,6 @@ fn fillet_selection(schema: &mut Schema) {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[schemars(deny_unknown_fields, transform = fillet_selection)]
 pub struct FilletParams {
-    /// Copy the source appearance onto new faces with an unambiguous history (default true).
-    #[serde(default)]
-    pub transfer_appearance: Option<bool>,
     /// With `type: full_round`, pick three flat faces of one prism in order. Pick a side,
     /// the end to round and the parallel side. Other types round each face's eligible boundary
     /// edges, found again on replay.
@@ -1671,9 +1623,6 @@ fn face_or_edges(schema: &mut Schema) {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[schemars(deny_unknown_fields, transform = face_or_edges)]
 pub struct PressPullParams {
-    /// Copy the source appearance onto new faces with an unambiguous history (default true).
-    #[serde(default)]
-    pub transfer_appearance: Option<bool>,
     /// A point on the face to move.
     #[serde(default)]
     pub face: Option<Point3>,
@@ -1737,9 +1686,6 @@ pub struct SetbackParam {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct ChamferParams {
-    /// Copy the source appearance onto new faces with an unambiguous history (default true).
-    #[serde(default)]
-    pub transfer_appearance: Option<bool>,
     /// The edges to bevel: a point on each, or `{body, index}`.
     pub edges: EdgeRefs,
     /// How far the bevel cuts back from the edge: along both faces, or along the first face when
@@ -1949,9 +1895,6 @@ pub enum MoveMatrix {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct MoveParams {
-    /// Copy unambiguous source face appearances to body copies. Defaults to true on creation.
-    #[serde(default)]
-    pub transfer_appearance: Option<bool>,
     /// Bodies to move or copy. May be omitted when copying only components.
     #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
     #[schemars(with = "StringList")]
@@ -2135,9 +2078,6 @@ fn skipped_pattern_members_schema(_: &mut SchemaGenerator) -> Schema {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[schemars(deny_unknown_fields, transform = rectangular_required)]
 pub struct PatternRectangularParams {
-    /// Copy unambiguous source face appearances to separate body instances. Defaults to true on creation.
-    #[serde(default)]
-    pub transfer_appearance: Option<bool>,
     /// Copy name template: {i} is the copy index, {j} the body within a feature copy.
     /// Multiple new bodies per feature copy require {j}. Originals keep their names.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2583,9 +2523,6 @@ fn faces_required(schema: &mut Schema) {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[schemars(deny_unknown_fields, transform = faces_required)]
 pub struct ShellParams {
-    /// Copy the source appearance onto new faces with an unambiguous history (default true).
-    #[serde(default)]
-    pub transfer_appearance: Option<bool>,
     // Optional in the type, required in the schema: left out, the handler refuses the call with
     // its own message; a `null` goes to `ShellFaces` (`present`), which refuses it the same way.
     #[serde(default, deserialize_with = "present")]

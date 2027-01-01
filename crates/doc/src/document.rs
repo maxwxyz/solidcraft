@@ -8153,10 +8153,6 @@ pub struct Feature {
     /// (#20633).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub geometry_face_names: bool,
-    /// Preserve source face identities on Stitch and paint newly added rectangular pattern
-    /// instances. Older features keep their original names and copy behaviour.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub transfer_appearance: bool,
     /// Read closed-shell `SHELL_BASED_SURFACE_MODEL` entities in an `Import` feature as closed
     /// surface bodies rather than solids (`format/pending/import-closed-surface-models.rs`,
     /// #35269). Set on new STEP imports; absent (`false`) in designs saved before it, which keep
@@ -9210,11 +9206,6 @@ pub struct Document {
     /// differs; nothing reads it to build.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kernel: Option<crate::kernel_stamp::DesignKernel>,
-    /// The kernel designs run on can't build this one, which runs on solidcore
-    /// ([`crate::kernel_stamp::KeptOnSolidcore`], `format/pending/kept-on-solidcore.rs`): left out
-    /// otherwise.
-    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "crate::kernel_stamp::KeptOnSolidcore::if_readable")]
-    pub kept_on_solidcore: Option<crate::kernel_stamp::KeptOnSolidcore>,
     /// The kernel this open design runs on ([`crate::kernel_stamp::RunsOn`]): the program's unless
     /// it was given its own. Never saved.
     #[serde(skip)]
@@ -10099,7 +10090,6 @@ impl Document {
             units: default_units(),
             certify_geometry: false,
             kernel: None,
-            kept_on_solidcore: None,
             runs_on: Default::default(),
             metadata: Default::default(),
             params: Vec::new(),
@@ -10655,7 +10645,6 @@ impl Document {
             units,
             certify_geometry,
             kernel,
-            kept_on_solidcore,
             runs_on,
             metadata,
             params,
@@ -10771,7 +10760,6 @@ impl Document {
             && *certify_geometry == other.certify_geometry
             && *threads_as_symbols == other.threads_as_symbols
             && *kernel == other.kernel
-            && *kept_on_solidcore == other.kept_on_solidcore
             && *runs_on == other.runs_on
             && *reserved_body_names == other.reserved_body_names
             && *first_box_picks == other.first_box_picks
@@ -11972,7 +11960,6 @@ impl Document {
             plate_face_history: false,
             network_face_history: false,
             geometry_face_names: false,
-            transfer_appearance: false,
             closed_surface_models: reads_step,
             complex_unit_factors: reads_step,
             pattern_names_in_order: false,
@@ -12195,7 +12182,6 @@ impl Document {
         // A deleted plane's size goes with it: a plane added later under its id is not drawn at it.
         self.plane_extents.retain(|id, _| !gone.contains(id));
         self.identification.features.retain(|id, _| !gone.contains(id));
-        self.appearances.features.retain(|id, _| !gone.contains(id));
         // Configuration columns of deleted features go with them.
         let keep: Vec<bool> = self
             .configs

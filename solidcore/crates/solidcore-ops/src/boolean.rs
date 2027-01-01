@@ -20,8 +20,8 @@ use solidcore::boolean::apart::{same_volume, union_if_apart, Apart};
 use solidcore::boolean::api_brep::{self as sm, Boolean2dOutcome};
 use solidcore::boolean::merge::MergeOptions;
 use solidcore::boolean::operand_tolerances::{
-    has_sunk_cylinder as kernel_has_sunk_cylinder, matched_tolerances,
-    matched_tolerances_or_without_gap, sized_tolerances, CoarserTolerance, WithoutGap,
+    matched_tolerances, matched_tolerances_or_without_gap, sized_tolerances, CoarserTolerance,
+    WithoutGap,
 };
 use solidcore::error::boolean::BooleanFailure;
 use solidcore::error::topology::TopologyFailure;
@@ -207,14 +207,13 @@ fn finished(k: &mut Kernel, r: Brep, expect: Expect, contract: Contract) -> Kern
 /// sound result for a sub-micron gap. Either can itself fail with the kernel's error, which
 /// then comes back in place of the [`Error::NotSolidBecause`] the check would have given.
 /// Last, a tolerance the `coarser` operand's allows is made one the result's own allows
-/// ([`CoarserTolerance::cover`]), and a zone made finer for the boolean alone is given back
-/// ([`CoarserTolerance::give_back`]).
+/// ([`CoarserTolerance::cover`]).
 fn after_boolean(k: &mut Kernel, r: &mut Brep, coarser: CoarserTolerance) -> KernelResult<()> {
     shrink_folded_faces(k, r)?;
     update_tolerances_after_boolean(k, r)?;
     coarser.cover(k, r)?;
     collapse_proved_coincident_two_edge_faces(k, r)?;
-    coarser.give_back(k, r)
+    Ok(())
 }
 
 /// What the operands make a boolean's result: a solid when every operand is one under
@@ -491,21 +490,6 @@ const fn material_at(location: PointLocation) -> Option<bool> {
     }
 }
 
-/// Whether a cylinder of one of `a` and `b` lies along a flat face of the other, sunk into it by a
-/// hair that a boolean of the two reads as no depth at all
-/// ([`has_sunk_cylinder`](kernel_has_sunk_cylinder)). Where that boolean is refused, it may build
-/// with the two told apart ([`telling_sunk_cylinders`](crate::session::telling_sunk_cylinders)).
-///
-/// # Errors
-/// The kernel's error; [`Error::Cancelled`].
-pub fn has_sunk_cylinder(a: &Body, b: &Body) -> Result<bool> {
-    run_on("has_sunk_cylinder", &[("a", a), ("b", b)], |k| {
-        // (a copy: the two are never locked at once, and may be one body)
-        let a = read_locked(a, |a| brep_copy(k, a))?;
-        read_locked(b, |b| kernel_has_sunk_cylinder(k, &a, b))
-    })
-}
-
 fn result(d: Done, empty: Result<Option<Body>>) -> Result<Option<Body>> {
     match d {
         Done::Body(b, outward) => Ok(Some(Body::held(*b, outward))),
@@ -554,7 +538,7 @@ fn boolean_as_one(a: Body, b: Body, op: BooleanOp, contract: Contract) -> Result
             read_balls(&mut cb, balls)?;
         }
         sized_tolerances(k, &mut ca, &mut cb)?;
-        let (came, mut without_gap) = matched_tolerances_or_without_gap(k, &mut ca, &mut cb)?;
+        let mut without_gap = matched_tolerances_or_without_gap(k, &mut ca, &mut cb)?;
         let done = pair_past_leaning_walls(k, ca, cb, |k, ca, cb| {
             // (#39711) The operands for a second try, where the user combines a ball or a ring. Not
             // inside a later try of another kind, or the tries would multiply; nor where the call's
@@ -569,12 +553,11 @@ fn boolean_as_one(a: Body, b: Body, op: BooleanOp, contract: Contract) -> Result
                     ca.clone_standing_for_self_keeping_definitions()?,
                     cb.clone_standing_for_self_keeping_definitions()?,
                 );
-                let (first, left) = k.with_side_pieces(false, |k| {
-                    matched_pair(k, ca, cb, op, expect, contract, came)
-                });
+                let (first, left) =
+                    k.with_side_pieces(false, |k| matched_pair(k, ca, cb, op, expect, contract));
                 (first, left.then_some(copies))
             } else {
-                (matched_pair(k, ca, cb, op, expect, contract, came), None)
+                (matched_pair(k, ca, cb, op, expect, contract), None)
             };
             // (#37439, #7549) The gap of two planes or two rims tightened both bodies and that
             // boolean is refused, or its body is not sound: once more without it. Only a sound body
@@ -590,7 +573,7 @@ fn boolean_as_one(a: Body, b: Body, op: BooleanOp, contract: Contract) -> Result
                 }
             }
             match again {
-                Some(again) => with_pieces_joined(k, done, again, op, expect, contract, came),
+                Some(again) => with_pieces_joined(k, done, again, op, expect, contract),
                 None => done,
             }
         });
@@ -695,9 +678,9 @@ fn without_the_gap(
     op: BooleanOp,
     expect: Expect,
 ) -> KernelResult<Option<Done>> {
-    let (a, b, came) = operands.matched(k)?;
+    let (a, b) = operands.matched(k)?;
     let (first, second) = (brep_copy(k, &a)?, brep_copy(k, &b)?);
-    let mut done = matched_pair(k, a, b, op, expect, Contract::Proved, came);
+    let mut done = matched_pair(k, a, b, op, expect, Contract::Proved);
     if refused_or_unsound(k, &mut done)? {
         return Ok(None);
     }
@@ -830,7 +813,7 @@ fn lacks_no_piece_either_way(
 }
 
 /// `a` op `b` of operands whose tolerances are matched, with [`boolean_with`]'s checks of the
-/// result, which goes back to the zone the operands `came` with ([`CoarserTolerance::back_to`]).
+/// result.
 fn matched_pair(
     k: &mut Kernel,
     a: Brep,
@@ -838,7 +821,6 @@ fn matched_pair(
     op: BooleanOp,
     expect: Expect,
     contract: Contract,
-    came: Option<f64>,
 ) -> KernelResult<Done> {
     let primary_orig_slots = a
         .faces()
@@ -846,7 +828,7 @@ fn matched_pair(
         .next_back()
         .map_or(0, |f| f.index().saturating_add(1));
     let witnesses = Witnesses::of(k, &a, &b, op, expect)?;
-    let coarser = CoarserTolerance::of([&a, &b]).back_to(came);
+    let coarser = CoarserTolerance::of([&a, &b]);
     let held = if op == BooleanOp::Union {
         Held::of(k, &[&a, &b], expect)?
     } else {
@@ -898,7 +880,6 @@ fn with_pieces_joined(
     op: BooleanOp,
     expect: Expect,
     contract: Contract,
-    came: Option<f64>,
 ) -> KernelResult<Done> {
     let is_valid = |k: &mut Kernel, b: &Brep| -> KernelResult<bool> {
         let mut copy = b.clone_standing_for_self_keeping_definitions()?;
@@ -937,7 +918,7 @@ fn with_pieces_joined(
     let (all_a, all_b) = (brep_copy(k, &ca)?, brep_copy(k, &cb)?);
     let skin = skin_of(k, &all_a, &all_b);
     let (second, _) = k.with_side_pieces(true, |k| {
-        matched_pair(k, again_a, again_b, op, expect, contract, came)
+        matched_pair(k, again_a, again_b, op, expect, contract)
     });
     let is_right = |k: &mut Kernel, b: &Brep| -> KernelResult<bool> {
         let again = is_whole(k, b)?;
@@ -1244,9 +1225,9 @@ fn union_in_either_order(
     expect: Expect,
 ) -> KernelResult<Done> {
     sized_tolerances(k, &mut ca, &mut cb)?;
-    let came = matched_tolerances(k, &mut ca, &mut cb)?;
+    matched_tolerances(k, &mut ca, &mut cb)?;
     pair_past_leaning_walls(k, ca, cb, |k, ca, cb| {
-        let first = united(k, ca, cb, expect, Contract::Closed, came).map(|(_, done)| done);
+        let first = united(k, ca, cb, expect, Contract::Closed).map(|(_, done)| done);
         let leaks = first
             .as_ref()
             .is_err_and(|e| matches!(e.boolean_failure(), Some(BooleanFailure::SolidLeaks { .. })));
@@ -1279,9 +1260,9 @@ fn union_pair(
     contract: Contract,
 ) -> KernelResult<Done> {
     sized_tolerances(k, &mut a, &mut b)?;
-    let came = matched_tolerances(k, &mut a, &mut b)?;
+    matched_tolerances(k, &mut a, &mut b)?;
     pair_past_leaning_walls(k, a, b, |k, a, b| {
-        united(k, a, b, expect, contract, came).map(|(_, done)| done)
+        united(k, a, b, expect, contract).map(|(_, done)| done)
     })
 }
 
@@ -1295,23 +1276,21 @@ fn union_pair_held(
     contract: Contract,
 ) -> KernelResult<(Held, Done)> {
     sized_tolerances(k, &mut a, &mut b)?;
-    let came = matched_tolerances(k, &mut a, &mut b)?;
-    united(k, a, b, expect, contract, came)
+    matched_tolerances(k, &mut a, &mut b)?;
+    united(k, a, b, expect, contract)
 }
 
 /// One union of operands whose tolerances are matched, with the result's own tests, and what was
-/// held of the operands for them. The result goes back to the zone the operands `came` with
-/// ([`CoarserTolerance::back_to`]).
+/// held of the operands for them.
 fn united(
     k: &mut Kernel,
     a: Brep,
     b: Brep,
     expect: Expect,
     contract: Contract,
-    came: Option<f64>,
 ) -> KernelResult<(Held, Done)> {
     let held = Held::of(k, &[&a, &b], expect)?;
-    let coarser = CoarserTolerance::of([&a, &b]).back_to(came);
+    let coarser = CoarserTolerance::of([&a, &b]);
     let done = sm::boolean_union(k, a, b).and_then(|mut r| {
         after_boolean(k, &mut r, coarser)?;
         finished(k, r, expect, contract)
@@ -1329,9 +1308,9 @@ fn union_pair_constrained(
     contract: Contract,
 ) -> KernelResult<Done> {
     sized_tolerances(k, &mut a, &mut b)?;
-    let came = matched_tolerances(k, &mut a, &mut b)?;
+    matched_tolerances(k, &mut a, &mut b)?;
     pair_past_leaning_walls(k, a, b, |k, a, b| {
-        united_constrained(k, a, b, expect, contract, came)
+        united_constrained(k, a, b, expect, contract)
     })
 }
 
@@ -1342,10 +1321,9 @@ fn united_constrained(
     b: Brep,
     expect: Expect,
     contract: Contract,
-    came: Option<f64>,
 ) -> KernelResult<Done> {
     let held = Held::of(k, &[&a, &b], expect)?;
-    let coarser = CoarserTolerance::of([&a, &b]).back_to(came);
+    let coarser = CoarserTolerance::of([&a, &b]);
     let done = sm::boolean_union_constrained(k, a, b).and_then(|mut r| {
         after_boolean(k, &mut r, coarser)?;
         finished(k, r, expect, contract)
@@ -1360,8 +1338,8 @@ fn united_copies(k: &mut Kernel, a: &Brep, b: &Brep, expect: Expect) -> KernelRe
     let mut ca = brep_copy(k, a)?;
     let mut cb = brep_copy(k, b)?;
     sized_tolerances(k, &mut ca, &mut cb)?;
-    let came = matched_tolerances(k, &mut ca, &mut cb)?;
-    united_constrained(k, ca, cb, expect, Contract::Proved, came)
+    matched_tolerances(k, &mut ca, &mut cb)?;
+    united_constrained(k, ca, cb, expect, Contract::Proved)
 }
 
 /// Whether a union was refused as one that lost an operand's material: one of its vertices, or a
@@ -1525,7 +1503,7 @@ fn intersect_pair(
     contract: Contract,
 ) -> KernelResult<Done> {
     sized_tolerances(k, &mut a, &mut b)?;
-    let came = matched_tolerances(k, &mut a, &mut b)?;
+    matched_tolerances(k, &mut a, &mut b)?;
     pair_past_leaning_walls(k, a, b, |k, a, b| {
         let primary_orig_slots = a
             .faces()
@@ -1533,7 +1511,7 @@ fn intersect_pair(
             .next_back()
             .map_or(0, |f| f.index().saturating_add(1));
         let witnesses = Witnesses::of(k, &a, &b, BooleanOp::Intersect, expect)?;
-        let coarser = CoarserTolerance::of([&a, &b]).back_to(came);
+        let coarser = CoarserTolerance::of([&a, &b]);
         let res =
             sm::boolean_with_empty_crossing_diagnostic(k, a, b, operation(BooleanOp::Intersect));
         finish_or_refute_empty(
@@ -2416,8 +2394,8 @@ fn union_step(
     booleans: &AtomicBool,
 ) -> KernelResult<Brep> {
     sized_tolerances(k, &mut a, &mut b)?;
-    let came = matched_tolerances(k, &mut a, &mut b)?;
-    let coarser = CoarserTolerance::of([&a, &b]).back_to(came);
+    matched_tolerances(k, &mut a, &mut b)?;
+    let coarser = CoarserTolerance::of([&a, &b]);
     let mut r = match union_if_apart(k, a, b)? {
         Apart::United(r) => *r,
         Apart::NotProved(a, b) => {

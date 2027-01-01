@@ -6,7 +6,6 @@ pub(crate) use notices::{RETURNED_SECONDS, STATUS_MS};
 
 #[derive(Default)]
 pub(crate) struct NoticeFrame {
-    pub(crate) driving: Option<crate::dim_view::DrivingOffer>,
     pub(crate) status_revision: u64,
     /// Whose history the status message is about ([`SolveApp::offers_undo`]).
     pub(crate) status_history: (u64, Option<u64>),

@@ -4336,8 +4336,7 @@ fn inherit_faces(
         }
     }
     s.doc_mut().appearances.faces = local;
-    // A look the link's feature has here is under those of the linked design's faces.
-    blocked.extend(s.doc.own_face_colors(body).into_iter().map(|(index, _)| index));
+    blocked.extend(s.doc.authored_face_colors(body).into_iter().map(|(index, _)| index));
     let spots = if source.faces.is_empty() { Vec::new() } else { solidcraft_doc::naming::face_spots(body) };
     let mut assignments = Vec::new();
     for (index, look) in &source.faces {
@@ -4363,7 +4362,6 @@ fn inherit_faces(
             look: look.clone(),
             name: Some(face_name.clone()),
             strict_name: false,
-            name_only: false,
             certificate: None,
         };
         assignments.push(face.clone());

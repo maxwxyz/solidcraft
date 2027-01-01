@@ -3456,11 +3456,10 @@ impl Sketch {
 
     /// Points held together only through points about to go stay together: two rectangles'
     /// corners made coincident with one arc end are tied to each other when a trim takes that
-    /// end away, instead of coming apart where they still meet. Whether every tie was kept: a
-    /// full sketch refuses one more, and the points then come apart as before.
-    pub(crate) fn keep_ties_through(&mut self, gone: &[usize]) -> bool {
+    /// end away, instead of coming apart where they still meet.
+    pub(crate) fn keep_ties_through(&mut self, gone: &[usize]) {
         if gone.is_empty() {
-            return true;
+            return;
         }
         let gone: std::collections::BTreeSet<usize> = gone.iter().copied().collect();
         let n = self.points.len();
@@ -3489,12 +3488,10 @@ impl Sketch {
                 Some(_) => {}
             }
         }
-        let mut kept_all = true;
         for (p, q) in ties {
             // Only a full sketch refuses one more; the points then come apart as before.
-            kept_all &= self.add_constraint(ConstraintKind::Coincident { p, q }, None).is_ok();
+            let _ = self.add_constraint(ConstraintKind::Coincident { p, q }, None);
         }
-        kept_all
     }
 
     pub(crate) fn point_used_by_curve(&self, p: usize) -> bool {

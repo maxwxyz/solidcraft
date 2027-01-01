@@ -3697,6 +3697,476 @@ fn export_from_a_selected_browser_body_includes_all_selected_bodies() {
     assert_eq!(export.params.as_ref().unwrap()["bodies"], json!(["Two", "One"]), "viewport export also respects selection order");
 }
 
+/// What the export rows of the Browser write (#45414), read back from the files.
+mod export_rows {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    use serde_json::{Value, json};
+    use solidcraft_engine::doc::ids::ObjectId;
+    use solidcraft_engine::{Sel, Session};
+
+    use crate::context_menu::{self, Target};
+    use crate::scenario::Harness;
+    use crate::ui_kit::Item;
+
+    /// The design `Assembly`: the boxes Base, Lid and Pin of its own, and the component Bracket
+    /// (Plate and Rib) placed at x = 0 and x = 200. Every box is 10 mm; each stands on an x of its
+    /// own, which tells it in a file. The groups: Loose (Base, and inside it Inner with Lid), Ribs
+    /// (Bracket's Rib) and Copies (the second placement).
+    struct Design {
+        h: Harness,
+        /// The names the save dialog was offered.
+        offered: Rc<RefCell<Vec<String>>>,
+        bracket: u64,
+        placed: [Vec<u64>; 2],
+    }
+
+    /// A body in a file: the name it was given and the x it starts at.
+    type Written = (String, i64);
+
+    fn design() -> Design {
+        let mut h = Harness::new();
+        h.app.home.open = false;
+        let offered = Rc::new(RefCell::new(Vec::new()));
+        let (seen, dir) = (offered.clone(), h.dir.clone());
+        h.app.services.pick_save = Some(Box::new(move |name, _| {
+            seen.borrow_mut().push(name.to_string());
+            Box::pin(std::future::ready(Some(dir.join(name).to_string_lossy().into_owned())))
+        }));
+        h.app.services.pick_program = Some(Box::new(|_| Box::pin(async { None })));
+        h.app.session.doc_mut().name = "Assembly".into();
+        let cube = |h: &mut Harness, name: &str, x: i64| {
+            let p = json!({"length": 10, "width": 10, "height": 10, "corner": [x, 0, 0], "operation": "new_body", "body_name": name});
+            h.app.run("solid.box", p).unwrap();
+        };
+        for (name, x) in [("Base", 0), ("Lid", 20), ("Pin", 40)] {
+            cube(&mut h, name, x);
+        }
+        let made = h.app.run("component.create", json!({"name": "Bracket"})).unwrap();
+        let (bracket, first) = (made["component"].as_u64().unwrap(), made["occurrence"].as_u64().unwrap());
+        for (name, x) in [("Plate", 60), ("Rib", 80)] {
+            cube(&mut h, name, x);
+        }
+        let ribs = json!({"component": bracket, "folder": "bodies", "name": "Ribs", "items": ["Rib"]});
+        h.app.run("browser.group", ribs).unwrap();
+        h.app.run("component.activate", json!({"component": 0})).unwrap();
+        h.app.run("occurrence.copy", json!({"occurrence": first, "translate": [200, 0, 0]})).unwrap();
+        let second = h.app.session.doc.occurrences.iter().find(|o| o.component == bracket && o.id != first).unwrap().id;
+        let loose = h.app.run("browser.group", json!({"folder": "bodies", "name": "Loose", "items": ["Base"]})).unwrap()["group"].clone();
+        h.app.run("browser.group", json!({"folder": "bodies", "name": "Inner", "items": ["Lid"], "parent": loose})).unwrap();
+        h.app.run("browser.group", json!({"folder": "components", "name": "Copies", "items": [second.to_string()]})).unwrap();
+        h.frames(3);
+        Design { h, offered, bracket, placed: [vec![first], vec![second]] }
+    }
+
+    impl Design {
+        fn group(&self, name: &str) -> ObjectId {
+            self.h.app.session.doc.browser_groups.iter().find(|g| g.name == name).unwrap().id
+        }
+
+        fn select(&mut self, items: &[Sel]) {
+            self.h.app.run("select.set", json!({ "items": items })).unwrap();
+        }
+
+        /// Pick Export… in the menu of `target` and read the STEP file back into a new design: the
+        /// name it was offered under and its bodies, by x.
+        fn export(&mut self, target: &Target) -> (String, Vec<Written>) {
+            let item = row(self, target, "ui.export");
+            assert!(item.enabled, "{target:?}");
+            self.offered.borrow_mut().clear();
+            context_menu::run_item(&mut self.h.app, &item, egui::Pos2::ZERO);
+            self.h.frames(3);
+            self.h.settle();
+            let offered = self.offered.borrow().clone();
+            let [name] = offered.as_slice() else { panic!("{target:?} asked for {offered:?}") };
+            let file = self.h.dir.join(name);
+            let written = read(&file);
+            std::fs::remove_file(&file).unwrap();
+            (name.clone(), written)
+        }
+    }
+
+    /// The bodies of the STEP file `file`, by x.
+    fn read(file: &std::path::Path) -> Vec<Written> {
+        let mut s = Session::default();
+        s.execute("file.insert_step", &json!({"path": file.to_string_lossy()})).unwrap();
+        let names: Vec<_> = s.world_state().unwrap().bodies.iter().map(|b| (b.name.clone(), b.definition_name().to_string())).collect();
+        let mut bodies: Vec<Written> = names
+            .into_iter()
+            .map(|(placed, name)| {
+                let measured = s.execute("inspect.measure", &json!({ "bodies": [placed] })).unwrap();
+                (name, measured["bodies"][0]["bbox"]["min"][0].as_f64().unwrap().round() as i64)
+            })
+            .collect();
+        bodies.sort_by_key(|(_, x)| *x);
+        bodies
+    }
+
+    fn row(d: &Design, target: &Target, id: &str) -> Item {
+        let rows = context_menu::entries(&d.h.app, target);
+        rows.into_iter().find(|i| i.id == id).unwrap_or_else(|| panic!("no {id} for {target:?}"))
+    }
+
+    fn written(bodies: &[(&str, i64)]) -> Vec<Written> {
+        bodies.iter().map(|(name, x)| (name.to_string(), *x)).collect()
+    }
+
+    fn body(name: &str) -> Sel {
+        Sel::Body { name: name.into() }
+    }
+
+    fn folder(component: u64, scope: &str) -> Target {
+        Target::Folder { component, folder: "bodies".into(), scope: scope.into() }
+    }
+
+    const PLACED: [(&str, i64); 4] = [("Plate", 60), ("Rib", 80), ("Plate", 260), ("Rib", 280)];
+
+    /// Each kind of row on its own writes the bodies it stands for, in the placement it is shown
+    /// under, and names the file: a body, a component and the design as before, a group and a saved
+    /// selection after themselves, a folder after the design or the component it belongs to.
+    #[test]
+    fn every_row_that_stands_for_bodies_writes_them() {
+        let mut d = design();
+        let [first, second] = d.placed.clone();
+        let saved = |d: &mut Design, name: &str, items: &[Sel]| {
+            d.h.app.run("named_selection.save", json!({"name": name, "items": items})).unwrap();
+            Target::NamedSelection { name: name.into() }
+        };
+        let picked = saved(&mut d, "Picked", &[body("Pin"), Sel::Occurrence { path: second.clone() }]);
+        // Hidden or not makes no difference to what a row takes.
+        d.h.app.run("browser.visibility", json!({"items": ["Lid"], "visible": false})).unwrap();
+        let under = |path: &[u64]| format!("o:{}", path[0]);
+        let own = [("Base", 0), ("Lid", 20), ("Pin", 40)];
+        let cases: Vec<(Target, &str, Vec<Written>)> = vec![
+            (Target::Body { name: "Pin".into() }, "Pin.step", written(&own[2..])),
+            (Target::Occurrence { path: first.clone() }, "Plate.step", written(&PLACED[..2])),
+            (Target::Component { id: 0 }, "Assembly.step", written(&[&own[..], &PLACED[..]].concat())),
+            (folder(0, "c0"), "Assembly.step", written(&own)),
+            (folder(d.bracket, &under(&first)), "Bracket.step", written(&PLACED[..2])),
+            (folder(d.bracket, &under(&second)), "Bracket.step", written(&PLACED[2..])),
+            (Target::Group { id: d.group("Loose"), scope: "c0".into() }, "Loose.step", written(&own[..2])),
+            (Target::Group { id: d.group("Inner"), scope: "c0".into() }, "Inner.step", written(&own[1..2])),
+            (Target::Group { id: d.group("Ribs"), scope: under(&first) }, "Ribs.step", written(&PLACED[1..2])),
+            (Target::Group { id: d.group("Ribs"), scope: under(&second) }, "Ribs.step", written(&PLACED[3..])),
+            (Target::Group { id: d.group("Copies"), scope: "c0".into() }, "Copies.step", written(&PLACED[2..])),
+            (picked, "Picked.step", written(&[&own[2..], &PLACED[2..]].concat())),
+        ];
+        for (target, name, bodies) in cases {
+            assert_eq!(d.export(&target), (name.to_string(), bodies), "{target:?}");
+        }
+    }
+
+    /// Bodies and placements selected together: every selected row writes all of them, each body
+    /// once although Rib is also part of the selected placement, and the component is still one in
+    /// the file. A row outside the selection writes itself.
+    #[test]
+    fn a_mixed_selection_is_written_whole_from_each_of_its_rows() {
+        let mut d = design();
+        let [first, second] = d.placed.clone();
+        d.select(&[body("Pin"), Sel::Occurrence { path: first.clone() }, body("Rib")]);
+        let all = written(&[("Pin", 40), ("Plate", 60), ("Rib", 80)]);
+        let selected = [
+            Target::Body { name: "Pin".into() },
+            Target::Occurrence { path: first.clone() },
+            Target::Body { name: "Rib".into() },
+            // The same selection, right-clicked in the view.
+            Target::Viewport,
+        ];
+        for target in &selected {
+            assert_eq!(d.export(target), ("Assembly.step".to_string(), all.clone()), "{target:?}");
+        }
+        assert_eq!(d.export(&Target::Occurrence { path: second.clone() }).1, written(&PLACED[2..]), "a placement outside the selection");
+        assert_eq!(d.export(&Target::Body { name: "Base".into() }).1, written(&[("Base", 0)]), "a body outside the selection");
+
+        // Both placements, and the design's own body.
+        d.select(&[Sel::Occurrence { path: first }, body("Base"), Sel::Occurrence { path: second.clone() }]);
+        let all = written(&[&[("Base", 0)], &PLACED[..]].concat());
+        assert_eq!(d.export(&Target::Occurrence { path: second }).1, all);
+
+        // Components stay components: one product for Bracket, placed twice.
+        let item = row(&d, &Target::Body { name: "Base".into() }, "ui.export");
+        let file = d.h.dir.join("kept.step");
+        let bodies = item.params.unwrap()["bodies"].clone();
+        d.h.app.run("file.export", json!({"path": file.to_string_lossy(), "bodies": bodies})).unwrap();
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert_eq!(text.matches("PRODUCT('','Bracket'").count(), 1);
+        assert_eq!(text.matches("MANIFOLD_SOLID_BREP('Plate'").count(), 1, "one definition");
+        assert!(text.matches("NEXT_ASSEMBLY_USAGE_OCCURRENCE(").count() >= 2, "in two places");
+    }
+
+    /// A component picked in the Browser counts like a placement, and the design's own row stands
+    /// for everything, also when a body is selected with it.
+    #[test]
+    fn a_component_picked_with_a_body_is_written_too() {
+        let mut d = design();
+        let (pin, lid) = (Target::Body { name: "Pin".into() }, Target::Body { name: "Lid".into() });
+        d.select(&[body("Pin")]);
+        for (picked, bodies) in [(d.bracket, &[("Pin", 40)][..]), (0, &[("Base", 0), ("Lid", 20), ("Pin", 40)])] {
+            d.h.app.tree.picked_components = vec![picked];
+            let all = written(&[bodies, &PLACED[..]].concat());
+            for target in [&pin, &Target::Component { id: picked }] {
+                assert_eq!(d.export(target), ("Assembly.step".to_string(), all.clone()), "{target:?} with {picked}");
+            }
+            assert_eq!(d.export(&lid).1, written(&[("Lid", 20)]), "outside the selection");
+        }
+    }
+
+    /// The view from above with whole bodies picked in it, for [`right_click_pin`].
+    fn from_above() -> Design {
+        let mut d = design();
+        d.h.app.ui.show_browser = true;
+        d.h.app.ui.pick_mode = solidcraft_engine::PickMode::Bodies;
+        d.h.call("ui.view", json!({"view": "top"}));
+        d.h.call("ui.view", json!({"view": "fit"}));
+        d.h.settle();
+        d
+    }
+
+    /// Right-click the body Pin in the view, which opens the view's menu.
+    fn right_click_pin(d: &mut Design) {
+        d.h.step(&json!({"click": {"world": [45, 5, 10]}, "button": "right"})).unwrap();
+        d.h.frames(3);
+        let open = d.h.app.viewport.context_menu.is_some();
+        assert!(open && d.h.app.menu.target == Target::Viewport, "{:?}", d.h.app.menu.target);
+        assert_eq!(d.h.app.session.selection, [body("Pin")]);
+    }
+
+    /// A right-click in the view on a body that isn't selected is about that body alone, as a click
+    /// on it is: the design or a component picked in the Browser before lets go.
+    #[test]
+    fn a_right_click_in_the_view_writes_only_the_body_it_is_on() {
+        let mut d = from_above();
+        for picked in [0, d.bracket] {
+            d.h.app.run("select.clear", json!({})).unwrap();
+            if picked == 0 {
+                d.h.step(&json!({"click": {"handle": "row:Assembly"}})).unwrap();
+                d.h.frames(2);
+            } else {
+                d.h.app.tree.picked_components = vec![picked];
+            }
+            assert_eq!((d.h.app.session.selection.len(), d.h.app.tree.picked_components.as_slice()), (0, &[picked][..]));
+            right_click_pin(&mut d);
+            for id in ["ui.saveMesh", "ui.sendToSlicer"] {
+                assert_eq!(row(&d, &Target::Viewport, id).params.unwrap()["bodies"], json!(["Pin"]), "{id} with {picked}");
+            }
+            assert_eq!(d.export(&Target::Viewport), ("Pin.step".to_string(), written(&[("Pin", 40)])), "with {picked}");
+            assert!(d.h.app.tree.picked_components.is_empty(), "{picked} let go");
+            context_menu::close(&mut d.h.app);
+            d.h.frames(2);
+        }
+    }
+
+    /// A right-click in the view on a selected body keeps the whole selection, the components
+    /// picked in the Browser with it: all of them go into the file.
+    #[test]
+    fn a_right_click_on_a_selected_body_keeps_the_component_picked_with_it() {
+        let mut d = from_above();
+        d.select(&[body("Pin")]);
+        d.h.app.tree.picked_components = vec![d.bracket];
+        right_click_pin(&mut d);
+        assert_eq!(d.h.app.tree.picked_components, [d.bracket]);
+        assert_eq!(d.export(&Target::Viewport), ("Assembly.step".to_string(), written(&[&[("Pin", 40)], &PLACED[..]].concat())));
+    }
+
+    /// Select Other picks instead of the right-click: what was selected before is back, and with it
+    /// the components picked in the Browser.
+    #[test]
+    fn select_other_picks_the_components_again_that_the_right_click_let_go() {
+        let mut d = from_above();
+        d.select(&[body("Lid")]);
+        d.h.app.tree.picked_components = vec![d.bracket];
+        right_click_pin(&mut d);
+        assert!(d.h.app.tree.picked_components.is_empty());
+        context_menu::pick(&mut d.h.app, "Select Other…").unwrap();
+        d.h.frames(2);
+        assert!(crate::select_other::is_open(&d.h.app));
+        assert_eq!((d.h.app.session.selection.as_slice(), d.h.app.tree.picked_components.as_slice()), (&[body("Lid")][..], &[d.bracket][..]));
+    }
+
+    /// Below a placement a row takes that placement only, however deep: Bracket holds the component
+    /// Clip in a group, and Clip holds one body. A group takes the groups inside it.
+    #[test]
+    fn rows_below_a_placement_take_that_placement() {
+        let mut d = design();
+        let [first, second] = d.placed.clone();
+        d.h.app.run("component.activate", json!({"component": d.bracket})).unwrap();
+        let clip = d.h.app.run("component.create", json!({"name": "Clip"})).unwrap();
+        let (component, inner) = (clip["component"].as_u64().unwrap(), clip["occurrence"].as_u64().unwrap());
+        let nut = json!({"length": 10, "width": 10, "height": 10, "corner": [100, 0, 0], "operation": "new_body", "body_name": "Nut"});
+        d.h.app.run("solid.box", nut).unwrap();
+        d.h.app.run("component.activate", json!({"component": 0})).unwrap();
+        let fixings = json!({"component": d.bracket, "folder": "components", "name": "Fixings", "items": [inner.to_string()]});
+        d.h.app.run("browser.group", fixings).unwrap();
+        let outer = d.h.app.run("browser.group", json!({"folder": "components", "name": "Outer", "items": [first[0].to_string()]})).unwrap();
+        // Out of Copies, into a group inside Outer.
+        let within = json!({"folder": "components", "name": "Within", "items": [second[0].to_string()], "parent": outer["group"]});
+        d.h.app.run("browser.group", within).unwrap();
+        d.h.frames(3);
+        let all = [("Plate", 60), ("Rib", 80), ("Nut", 100), ("Plate", 260), ("Rib", 280), ("Nut", 300)];
+        let cases = [
+            (Target::Group { id: d.group("Fixings"), scope: format!("o:{}", first[0]) }, "Fixings.step", &all[2..3]),
+            (Target::Group { id: d.group("Fixings"), scope: format!("o:{}", second[0]) }, "Fixings.step", &all[5..]),
+            (Target::Occurrence { path: vec![second[0], inner] }, "Nut (Bracket:2_Clip:1).step", &all[5..]),
+            // One body names the file itself, as in its own row.
+            (folder(component, &format!("o:{}/{inner}", second[0])), "Nut (Bracket:2_Clip:1).step", &all[5..]),
+            // The Bodies folder is the component's own bodies, without Clip's.
+            (folder(d.bracket, &format!("o:{}", second[0])), "Bracket.step", &all[3..5]),
+            (Target::Group { id: d.group("Within"), scope: "c0".into() }, "Within.step", &all[3..]),
+            (Target::Group { id: d.group("Outer"), scope: "c0".into() }, "Outer.step", &all[..]),
+        ];
+        for (target, name, bodies) in cases {
+            assert_eq!(d.export(&target), (name.to_string(), written(bodies)), "{target:?}");
+        }
+    }
+
+    /// Rows that hold no body are greyed out and never ask where to save: an empty list would
+    /// write the whole design.
+    #[test]
+    fn a_row_without_bodies_is_greyed_out() {
+        let mut d = design();
+        let empty = d.h.app.run("component.create", json!({"name": "Empty"})).unwrap();
+        let (component, occurrence) = (empty["component"].as_u64().unwrap(), empty["occurrence"].as_u64().unwrap());
+        d.h.app.run("component.activate", json!({"component": 0})).unwrap();
+        for (folder, name, items) in [("bodies", "Nothing", json!([])), ("components", "Hollow", json!([occurrence.to_string()]))] {
+            d.h.app.run("browser.group", json!({"folder": folder, "name": name, "items": items})).unwrap();
+        }
+        let edges = json!([{"type": "edge", "body": "Base", "point": [5.0, 0.0, 0.0]}]);
+        d.h.app.run("named_selection.save", json!({"name": "Edges", "items": edges})).unwrap();
+        let targets = [
+            folder(component, &format!("o:{occurrence}")),
+            Target::Occurrence { path: vec![occurrence] },
+            Target::Group { id: d.group("Nothing"), scope: "c0".into() },
+            Target::Group { id: d.group("Hollow"), scope: "c0".into() },
+            Target::NamedSelection { name: "Edges".into() },
+        ];
+        for target in targets {
+            let flyout = row(&d, &target, "ui.group.export");
+            assert!(!flyout.enabled && flyout.children.len() == 3, "{target:?}");
+            for mut item in flyout.children {
+                assert!(!item.enabled, "{} on {target:?}", item.id);
+                // Not even when it is asked for some other way.
+                item.enabled = item.id == "ui.export";
+                context_menu::run_item(&mut d.h.app, &item, egui::Pos2::ZERO);
+            }
+            d.h.frames(3);
+        }
+        assert!(d.offered.borrow().is_empty(), "{:?}", d.offered.borrow());
+        // A group for sketches has no such rows at all.
+        d.h.app.run("browser.group", json!({"folder": "sketches", "name": "Drawn", "items": []})).unwrap();
+        let sketches = Target::Group { id: d.group("Drawn"), scope: "c0".into() };
+        assert!(!context_menu::entries(&d.h.app, &sketches).iter().any(|i| i.id == "ui.export"));
+    }
+
+    /// Save As Mesh and Send to Slicer open with the bodies Export… writes, on every kind of row.
+    #[test]
+    fn the_mesh_rows_take_what_export_takes() {
+        let mut d = design();
+        let [first, second] = d.placed.clone();
+        let items = [body("Pin"), Sel::Occurrence { path: second.clone() }];
+        d.h.app.run("named_selection.save", json!({"name": "Picked", "items": items})).unwrap();
+        let names = |v: &Value| -> Vec<String> { v["bodies"].as_array().unwrap().iter().map(|b| b.as_str().unwrap().to_string()).collect() };
+        let everything: Vec<String> = d.h.app.session.world_state().unwrap().bodies.iter().map(|b| b.name.clone()).collect();
+        assert_eq!(everything.len(), 7);
+        let targets = [
+            (Target::Body { name: "Pin".into() }, 1),
+            (Target::Body { name: "Base".into() }, 1),
+            (Target::Occurrence { path: second.clone() }, 2),
+            (Target::Component { id: 0 }, 7),
+            (folder(0, "c0"), 3),
+            (folder(d.bracket, &format!("o:{}", second[0])), 2),
+            (Target::Group { id: d.group("Loose"), scope: "c0".into() }, 2),
+            (Target::Group { id: d.group("Copies"), scope: "c0".into() }, 2),
+            (Target::NamedSelection { name: "Picked".into() }, 3),
+        ];
+        let check = |d: &mut Design, target: &Target, count: usize| {
+            let export = names(row(d, target, "ui.export").params.as_ref().unwrap());
+            // The design's own row names no bodies: all of them (#31156).
+            let export = if *target == (Target::Component { id: 0 }) { everything.clone() } else { export };
+            assert_eq!(export.len(), count, "{target:?}: {export:?}");
+            for id in ["ui.saveMesh", "ui.sendToSlicer"] {
+                let item = row(d, target, id);
+                assert!(item.enabled, "{id} on {target:?}");
+                let taken = names(item.params.as_ref().unwrap());
+                assert_eq!(taken, export, "{id} on {target:?}");
+                let before = d.h.app.session.selection.clone();
+                context_menu::run_item(&mut d.h.app, &item, egui::Pos2::ZERO);
+                let dialog = d.h.app.dialog.take().unwrap_or_else(|| panic!("{id} opens its window on {target:?}"));
+                assert_eq!(dialog.inputs[0].items, export.iter().map(|b| body(b)).collect::<Vec<_>>(), "{id} on {target:?}");
+                d.select(&before);
+            }
+        };
+        for (target, count) in &targets {
+            d.h.app.run("select.clear", json!({})).unwrap();
+            check(&mut d, target, *count);
+        }
+        d.select(&[body("Pin"), Sel::Occurrence { path: first.clone() }]);
+        for target in [Target::Body { name: "Pin".into() }, Target::Occurrence { path: first }, Target::Viewport] {
+            check(&mut d, &target, 3);
+        }
+    }
+
+    /// Save As Mesh offers the row's name while the row's bodies are the ones in its window, in
+    /// whatever order they were picked there, and the first body's name once they are others.
+    #[test]
+    fn save_as_mesh_offers_the_rows_name_for_the_rows_bodies() {
+        let mut d = design();
+        let items = [body("Pin"), Sel::Occurrence { path: d.placed[1].clone() }];
+        d.h.app.run("named_selection.save", json!({"name": "Picked", "items": items})).unwrap();
+        let row = row(&d, &Target::NamedSelection { name: "Picked".into() }, "ui.saveMesh");
+        let pick: [(&str, fn(&mut Vec<Sel>)); 3] = [("Picked.", |_| {}), ("Picked.", |items| items.reverse()), ("Pin.", |items| items.truncate(2))];
+        for (name, change) in pick {
+            d.offered.borrow_mut().clear();
+            context_menu::run_item(&mut d.h.app, &row, egui::Pos2::ZERO);
+            let mut dialog = d.h.app.dialog.take().unwrap();
+            change(&mut dialog.inputs[0].items);
+            crate::dialogs::run_dialog(&mut d.h.app, &dialog).unwrap();
+            d.h.frames(3);
+            d.h.settle();
+            let offered = d.offered.borrow().concat();
+            assert!(offered.starts_with(name), "{offered} for {:?}", dialog.inputs[0].items);
+        }
+    }
+
+    /// The bodies in the window that the row `id` of `target`'s menu opens.
+    fn in_window(d: &mut Design, target: &Target, id: &str) -> Vec<Sel> {
+        let item = row(d, target, id);
+        context_menu::run_item(&mut d.h.app, &item, egui::Pos2::ZERO);
+        let dialog = d.h.app.dialog.take().unwrap_or_else(|| panic!("{id} opens its window on {target:?}"));
+        dialog.inputs[0].items.clone()
+    }
+
+    /// For more bodies than a selection can hold, Save As Mesh and Send to Slicer still open with
+    /// the row's, not with the ones selected before.
+    #[test]
+    fn the_mesh_rows_take_more_bodies_than_a_selection_holds() {
+        let mut d = design();
+        let first = d.h.app.session.doc.occurrences.iter().find(|o| o.id == d.placed[0][0]).unwrap().clone();
+        let more = (0..5_000).map(|k| solidcraft_engine::doc::Occurrence { id: 1_000_000 + k, ..first.clone() });
+        d.h.app.session.doc_mut().occurrences.extend(more);
+        let all: Vec<Sel> = d.h.app.session.world_state().unwrap().bodies.iter().map(|b| body(&b.name)).collect();
+        assert_eq!(all.len(), 10_007);
+        for id in ["ui.saveMesh", "ui.sendToSlicer"] {
+            d.select(&[body("Pin")]);
+            d.h.app.status = None;
+            let taken = in_window(&mut d, &Target::Component { id: 0 }, id);
+            assert!(taken == all, "{id}: {} bodies, first {:?}", taken.len(), taken.first());
+            assert!(d.h.app.status.is_none(), "{id}: {:?}", d.h.app.status);
+        }
+    }
+
+    /// The design's own row, still picked from before, adds nothing to a group's mesh rows.
+    #[test]
+    fn the_mesh_rows_leave_out_a_component_picked_before() {
+        let mut d = design();
+        let loose = Target::Group { id: d.group("Loose"), scope: "c0".into() };
+        for id in ["ui.saveMesh", "ui.sendToSlicer"] {
+            d.h.app.tree.picked_components = vec![0];
+            assert_eq!(in_window(&mut d, &loose, id), [body("Base"), body("Lid")], "{id}");
+        }
+    }
+}
+
 #[test]
 fn appearance_parent_click_opens_editor_after_hovering_quick_choices() {
     use crate::scenario::{Harness, rect_of};
@@ -4754,25 +5224,6 @@ fn opacity_of_a_selected_row_sets_the_selection_and_of_another_row_only_itself()
     let undo = app.session.undo.len();
     act(&mut app, &Target::Body { name: "A".into() }, "100%");
     assert_eq!((set(&app), app.session.undo.len()), ([100, 20, 100], undo + 1), "one undo step");
-}
-
-/// #42624: a key given to Toggle See-Through switches the selected bodies and Browser rows.
-#[test]
-fn toggle_see_through_switches_what_is_selected() {
-    let mut app = SolveApp::new(Session::default(), Services::default());
-    for (name, x) in [("A", 0), ("B", 20)] {
-        app.run("solid.box", json!({"length": 5, "width": 5, "height": 5, "corner": [x, 0, 0], "body_name": name})).unwrap();
-    }
-    let set = |app: &SolveApp| ["A", "B"].map(|b| app.session.visibility.opacity.body(b));
-    app.session.clear_selection();
-    app.start("browser.see_through");
-    assert_eq!(set(&app), [100, 100], "nothing selected");
-    app.run("select.set", json!({"items": [{"type": "edge", "body": "A", "point": [2, 0, 5]}]})).unwrap();
-    app.start("browser.see_through");
-    assert_eq!(set(&app), [40, 100]);
-    assert!(app.dialog.is_none() && !crate::opacity_menu::asking(&app), "it asks nothing");
-    app.start("browser.see_through");
-    assert_eq!(set(&app), [100, 100]);
 }
 
 /// The check is on the percentage's own row, or on Custom Opacity when it has none; choosing

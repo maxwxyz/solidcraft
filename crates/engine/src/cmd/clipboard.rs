@@ -584,6 +584,7 @@ fn held_planes(
     use solidcraft_sketch::{LinkSource, PlaneOf};
     let FeatureKind::Sketch { sketch, .. } = &f.kind else { return Default::default() };
     let state = s.model.state();
+    let built = state.sketch(f.id);
     // A further placement's body (`Block (Part:2)`) is in the placed model only.
     let world = std::cell::OnceCell::new();
     let placed = |name: &str| world.get_or_init(|| s.world_state().ok()).as_ref().and_then(|w| w.body(name));
@@ -623,26 +624,10 @@ fn held_planes(
         let shift = match translate.filter(|&t| !copied && t != Vec3::ZERO) {
             None => 0.0,
             Some(by) => {
-                // Where the plane is now: it may have moved since the copy.
-                let mut at = original.clone();
-                let home = s.doc.component_transform(f.component);
-                let to_home = match &at.source {
-                    LinkSource::Face { body, at: point } => {
-                        let target = placed(renames.get(body).unwrap_or(body))?;
-                        let point = solidcraft_doc::apply_point(&home, *point);
-                        let (face, _) = solidcraft_doc::naming::face_on_body(target, at.face_name.as_ref()?, point)?;
-                        at.resolved = target.body.planar_face(face);
-                        solidcraft_doc::mat_inverse(&home)?
-                    }
-                    _ => {
-                        let values = s.doc.param_values().0;
-                        solidcraft_doc::project::resolve_model_plane(&s.design_document(), &values, &state, &mut at, Some(&(f.component, home)))
-                            .ok()?;
-                        solidcraft_doc::IDENTITY
-                    }
-                };
-                let (_, normal) = PlaneOf::Model(Box::new(at)).frame()?;
-                let normal = solidcraft_doc::apply_vector(&to_home, normal);
+                // Where the plane is: as the original is built, else as it was when it was copied.
+                let live = built.and_then(|b| b.sketch.wire_constraints.iter().find(|x| x.id == c.id)).and_then(|x| x.kind.model_plane());
+                let at = live.filter(|p| *p == original && p.resolved.is_some()).unwrap_or(original);
+                let (_, normal) = PlaneOf::Model(Box::new(at.clone())).frame()?;
                 solidcraft_kernel::affine::distance_along([0.0; 3], solidcraft_doc::apply_vector(frame, normal).into(), by.into())
             }
         };
@@ -1131,7 +1116,6 @@ fn paste(s: &mut Session, p: &Value) -> Result<Value> {
             nf.link_faces = f.link_faces.clone();
             // And by the numbers an update of a linked file kept for them (#39268).
             nf.link_face_numbers = f.link_face_numbers.clone();
-            nf.transfer_appearance = f.transfer_appearance;
             // A copied Import keeps its original's closed-surface-model reading (#35269).
             nf.closed_surface_models = f.closed_surface_models;
             // And its reading of units (#33773).
@@ -1240,15 +1224,6 @@ fn paste(s: &mut Session, p: &Value) -> Result<Value> {
     }
     // A pasted Endplate Connector is a type of its own: a mark another has goes to the next free one.
     solidcraft_doc::end_plate::fresh_marks(s.doc_mut(), &made.iter().map(|m| m.id).collect::<Vec<_>>());
-    // A pasted feature has the look of the one it is a copy of, as that one had it when it was
-    // copied: it may be gone by now (a cut and paste).
-    if let Some(copied) = s.clipboard_doc.clone().filter(|doc| !doc.appearances.features.is_empty()) {
-        for (from, pasted) in &sketches {
-            if let Some(look) = copied.appearances.features.get(from) {
-                s.doc_mut().appearances.features.insert(*pasted, look.clone());
-            }
-        }
-    }
     for pasted in &made {
         let frame =
             s.doc.feature(pasted.id).and_then(|f| super::features::cross_component_profile_frame_for(s, f.component, &f.kind, &s.model.state()));
@@ -1268,16 +1243,6 @@ fn paste(s: &mut Session, p: &Value) -> Result<Value> {
     }
     for (from, pasted) in &looks {
         super::features::pasted_bodies_keep_looks(s, from, pasted);
-    }
-    // A pasted pattern has no pre-edit copy snapshot. Paint its initial outputs
-    // now, while a failed transfer can still roll back the paste.
-    for pasted in &made {
-        let id = pasted.id;
-        if s.doc.feature(id).is_some_and(|f| f.transfer_appearance && !f.suppressed && matches!(f.kind, FeatureKind::Pattern { .. }))
-            && s.model.result(id).is_some_and(|r| r.error.is_none() && !r.skipped && !r.stale)
-        {
-            super::transfer_appearance(s, id, None)?;
-        }
     }
     let errors: Vec<PasteError> = made
         .iter()
