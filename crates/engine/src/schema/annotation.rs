@@ -3,10 +3,10 @@
 //! datum's content takes the same parameters as `drawing.gdt.*` ([`super::drawing_gdt`]), with
 //! `plane` in place of `view` and a model face or edge in place of a view pick.
 
+use cad_values::Vec3;
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use solidcraft_doc::Vec3;
 use solidcraft_doc::annotations::FlatnessFilter;
 use solidcraft_geom::gdt::Standard;
 

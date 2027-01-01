@@ -189,7 +189,13 @@ fn follow(doc: &Document, anew: &dyn BuiltAnew, (body, maker, name): (&mut Strin
         match anew.place(&holder) {
             Some(place) => {
                 body.clone_from(&place.name);
-                path.extend(&place.below);
+                // No path means the first placement of the part, and the way down starts there.
+                let occurrence = |id: Option<&u64>| doc.occurrences.iter().find(|o| Some(&o.id) == id);
+                if let (true, Some(top), Some(last)) = (path.is_empty(), occurrence(place.below.first()), occurrence(place.below.last())) {
+                    *path = doc.short_path(last.component, [doc.first_path(top.parent), place.below.clone()].concat());
+                } else {
+                    path.extend(&place.below);
+                }
             }
             None => *body = holder,
         }

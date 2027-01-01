@@ -459,10 +459,10 @@ mod tests {
         let plate = plate_with_pmi();
         let mut part = plate.linked();
         part.pmi.tolerances[0].datums[0].common = vec![("D".into(), None)];
-        let datums = Difference::Datums { xml: ["A", "B", "C"].map(String::from).to_vec(), part21: ["A-D", "B", "C"].map(String::from).to_vec() };
-        assert_eq!(compare(&bore, &part), Comparison::Conflict(vec![datums.clone()]));
+        let datums = || Difference::Datums { xml: ["A", "B", "C"].map(String::from).to_vec(), part21: ["A-D", "B", "C"].map(String::from).to_vec() };
+        assert_eq!(compare(&bore, &part), Comparison::Conflict(vec![datums()]));
         part.pmi.tolerances[0].datums[0].common = vec![("D".into(), Some(solidcraft_kernel::PmiMaterial::Maximum))];
-        assert_eq!(compare(&bore, &part), Comparison::Conflict(vec![Difference::Modifiers, datums]));
+        assert_eq!(compare(&bore, &part), Comparison::Conflict(vec![Difference::Modifiers, datums()]));
     }
 
     #[cfg(feature = "solidcore")]

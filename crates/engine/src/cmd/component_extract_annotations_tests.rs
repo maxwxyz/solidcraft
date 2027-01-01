@@ -394,12 +394,14 @@ fn break_link_brings_in_the_functions_of_the_parts_inside() {
 }
 
 /// A function this design gave a face of a part inside a linked one is the part's after Break Link, which
-/// makes a component of it: there it can be changed.
+/// makes a component of it: there it can be changed. A datum on the face stays on it too.
 #[test]
 fn a_function_on_a_part_inside_a_link_is_that_parts_after_break_link() {
     let dir = crate::tests::Folder::new("break-link-role-owner");
     let (mut s, unit, _) = assembly();
     run(&mut s, "component.extract", json!({"component": unit, "path": dir.path("unit.sc")}));
+    let front = s.doc.annotations.planes.iter().find(|p| p.name == "Assembly").unwrap().id;
+    datum(&mut s, front, "D", placed(PIN_TOP, 0.0));
     let set = json!({"component": unit, "faces": [placed(PIN_TOP, 0.0)], "function": "stop"});
     let role = id(&run(&mut s, "annotation.role.set", json!({"set": set})), "role");
     run(&mut s, "component.break_link", json!({"component": unit}));
@@ -409,4 +411,7 @@ fn a_function_on_a_part_inside_a_link_is_that_parts_after_break_link() {
     assert_eq!(saved.component, pin);
     let changed = run(&mut s, "annotation.role.set", json!({"role": role, "set": {"budget_mm": 0.05}}));
     assert_eq!((&changed["component"], &changed["status"]), (&json!(pin), &json!("ok")), "{changed}");
+    let list = run(&mut s, "annotation.list", json!({"plane": front}));
+    let on_pin = list["items"].as_array().unwrap().iter().find(|i| i["letters"] == "D").unwrap();
+    assert_eq!(on_pin["status"], "ok", "{on_pin}");
 }

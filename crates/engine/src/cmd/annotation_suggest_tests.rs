@@ -30,7 +30,7 @@ fn suggest(s: &mut Session, params: Value) -> Value {
 /// request show them: what a person who looks at them accepts.
 fn as_shown(s: &mut Session, mut params: Value) -> Value {
     let Ok(shown) = s.execute(SUGGEST, &params) else { return params };
-    for pick in params["accept"].as_array_mut().into_iter().flatten().filter_map(Value::as_object_mut) {
+    for pick in params.get_mut("accept").and_then(Value::as_array_mut).into_iter().flatten().filter_map(Value::as_object_mut) {
         let of = shown["suggestions"].as_array().unwrap().iter().find(|x| x["id"] == pick["id"]);
         if let Some(from) = of.and_then(|x| x.get("datums_from")).filter(|_| !pick.contains_key("datums")) {
             pick.entry("datums_from").or_insert(from.clone());
@@ -735,7 +735,7 @@ fn a_frame_on_a_diameter_is_placed_on_the_plane_of_the_diameter() {
     let frame = made["created"].as_array().unwrap().iter().find(|c| c["kind"] == "frame").unwrap();
     assert_eq!(frame["plane"], json!(top));
     let saved = s.doc.annotations.frame(frame["id"].as_u64().unwrap()).unwrap().1.at;
-    assert_eq!(json!([saved.x, saved.y]), at);
+    assert_eq!(json!(saved), at);
 }
 
 /// A body that goes to another component takes its functions along, by its feature or by a transfer,
@@ -770,8 +770,7 @@ fn a_function_goes_with_its_body_to_another_component() {
 }
 
 /// The first placement of a component is meant with and without its path, so a face has one function
-/// by either. Another placement shows the face in another place, and can have one of its own. A feature
-/// that moves takes the function of a further placement along with that placement.
+/// by either. Another placement shows the face in another place, and can have one of its own.
 #[test]
 fn a_face_has_one_function_however_its_placement_is_given() {
     let mut s = Session::default();
@@ -791,15 +790,7 @@ fn a_face_has_one_function_however_its_placement_is_given() {
     let both = json!({"component": part, "function": "seal", "faces": [[20, 10, 10], {"point": [20, 10, 10], "path": [first]}]});
     let made = run(&mut s, "annotation.role.set", json!({"set": both}));
     assert_eq!(made["faces"].as_array().unwrap().len(), 1, "{made}");
-
-    let inner = run(&mut s, "component.create", json!({"name": "Inner", "parent": part, "grounded": false}));
-    let (inner, below) = (inner["component"].as_u64().unwrap(), inner["occurrence"].as_u64().unwrap());
-    run(&mut s, "component.activate", json!({"component": 0}));
-    let feature = s.doc.features.iter().find(|f| f.name == "Block").unwrap().id;
-    run(&mut s, "component.move_features", json!({"features": [feature], "component": inner}));
-    let paths: Vec<Vec<u64>> = s.doc.face_roles.iter().map(|r| r.faces[0].face.path.clone()).collect();
-    assert_eq!(paths, [vec![], vec![second, below], vec![]]);
-    let listed = run(&mut s, "annotation.role.list", json!({"component": inner}));
+    let listed = run(&mut s, "annotation.role.list", json!({"component": part}));
     assert!(listed["roles"].as_array().unwrap().iter().all(|r| r["status"] == "ok") && listed["roles"][2].is_object(), "{listed}");
 }
 

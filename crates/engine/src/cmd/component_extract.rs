@@ -3018,11 +3018,8 @@ fn history_brought_in(
         let d = next.doc_mut();
         d.named_selections = s.doc.named_selections.clone();
         // Beside them there are the functions copied with the subcomponents, which stay.
-        for role in &mut d.face_roles {
-            if let Some(saved) = s.doc.face_roles.iter().find(|saved| saved.id == role.id) {
-                role.clone_from(saved);
-            }
-        }
+        let copied: Vec<_> = d.face_roles.drain(..).filter(|r| s.doc.face_roles.iter().all(|saved| saved.id != r.id)).collect();
+        d.face_roles = s.doc.face_roles.iter().cloned().chain(copied).collect();
         for plane in &mut d.annotations.planes {
             if let Some(saved) = s.doc.annotations.plane(plane.id) {
                 plane.clone_from(saved);
