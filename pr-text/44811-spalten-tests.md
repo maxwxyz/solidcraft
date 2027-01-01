@@ -1,5 +1,7 @@
 # PR 44811: Prüfung der Spaltenbreiten
 
+**Neuester Stand: [Nachtest ccae48472e](#nachtest-ccae48472e) am Ende.** Der Teil bis dahin gilt für `9576f6e95c6`.
+
 Geprüft: `claude/pruefung-44811-spalten`, Kopf `9576f6e95c6e58152f4604393d24cf8f20b2b5be`, ein Commit auf `209a1fcca0`. Der Commit ändert nur `crates/ui-egui/src/params_dialog.rs` und `crates/ui-egui/src/params_dialog/variants.rs`.
 
 ## Urteil: nein, so noch nicht
@@ -87,3 +89,68 @@ Beide angesehen, Einheiten und Bezeichnungen sind vollständig. Sie zeigen die O
 ## Nicht gelaufen
 
 Die übrigen Tests von `ui-egui`, der wasm-Bau und `cargo xtask ci`. Die Abhilfe zu Punkt 2 lief nur mit den Zusatzfällen, nicht mit der ganzen Testreihe.
+
+# Nachtest ccae48472e
+
+Geprüft: `claude/pruefung-44811-spalten`, Kopf `ccae48472e9ee37054e0b8ff989725e31ba4c8ad`, direkt auf `9576f6e95c6`. Geändert sind wieder nur `params_dialog.rs` und `params_dialog/variants.rs`.
+
+## Urteil: nein, wegen einer Zeile im neuen Test
+
+Beide Befunde von oben sind behoben. Der Testcode übersetzt aber nicht, damit baut kein einziger Unit-Test von `solidcraft-ui-egui`. Mit der einen korrigierten Zeile ist alles Verlangte grün, **dann ja**.
+
+## Baufehler
+
+`crates/ui-egui/src/params_dialog.rs:3601`, im Test `variants_keep_row_labels_when_scrolling_to_the_eighth_trial`:
+
+```text
+error[E0277]: cannot add `&std::string::String` to `std::string::String`
+3601 |  let name = "part_description_".to_owned() + &"x".repeat(46);
+```
+
+Die zwei weiteren Fehler (Zeilen 3601 und 3617) folgen daraus. Ursache: Das Paket `smartstring` 1.0.1 bringt eine zweite Umsetzung von `Add` für `String` mit. Der Compiler wandelt `&String` dann nicht mehr selbst in `&str` um.
+
+Korrektur, mit der ich weitergeprüft habe (nur im eigenen worktree, der Prüfzweig ist unverändert):
+
+```rust
+let name = format!("part_description_{}", "x".repeat(46));
+```
+
+## Läufe
+
+| Lauf | unverändert | mit korrigierter Zeile |
+|---|---|---|
+| alle Tests mit Filter `params_dialog` | übersetzt nicht | 122 grün, 0 rot |
+| davon `variants_` | übersetzt nicht | 6 grün, 0 rot |
+| Clippy `-p solidcraft-ui-egui --all-targets -- -D warnings` | bricht mit E0277 ab | sauber |
+| `cargo fmt --check` | sauber | sauber |
+| `cargo xtask lists`, `ui-containers` | sauber | nicht wiederholt |
+
+- `variants_apply_one_checked_column_then_undo` ist grün. Der Test scrollt jetzt vor „Apply“, seine bisherigen Erwartungen sind unverändert. Neu ist nur die Prüfung, dass der Knopf danach im sichtbaren Bereich liegt.
+- `variants_keep_row_labels_when_scrolling_to_the_eighth_trial` ist grün.
+
+**Gegenprobe:** Mit `variants.rs` aus `9576f6e95c6` (und der korrigierten Zeile) scheitert nur der neue Test: 121 grün, 1 rot. Er findet „Volume (mm³)“ nicht mehr vollständig sichtbar (`params_dialog.rs:3614`).
+
+## Zusatzfälle
+
+Bei 900 x 600 und 1280 x 720, acht Versuche, ganz nach rechts gescrollt:
+
+| Fall | bleibt stehen |
+|---|---|
+| Name 63 Zeichen, langer Textwert | Name und Bezeichnungen, „Current“ scrollt mit |
+| kurzer Name, kurzer Wert | beide Spalten |
+| Name 63 Zeichen, kurzer Wert | beide Spalten |
+| Deutsch, Name 63 Zeichen, kurzer Wert | beide Spalten |
+| Russisch (eigene lange Bezeichnungen), Name 63 Zeichen, kurzer Wert | beide Spalten |
+
+Deutsch ist wie zuvor lesbar: „Volumen (mm³)“, „Masse (g)“ und „24.0000 mm“ ohne Kürzung. Der achte Versuch ist immer ganz erreichbar, die Versuchsspalten bleiben 98 Punkt breit.
+
+Weil die neue Grenze je nach Breite umschaltet, habe ich zusätzlich 75 Kombinationen je Fenstergröße gemessen (Namen mit 4, 20, 24, 28 und 63 Zeichen, Werte mit 4 bis 90 Zeichen). In allen 150 Fällen bleiben Name und Bezeichnungen stehen. „Current“ löst sich bei langen Namen ab 18 Zeichen im Wert, bei 24 Zeichen im Namen ab 22 und bei 20 Zeichen im Namen ab 26. Bei sehr kurzen Namen bleibt es immer stehen.
+
+Bilder des Falls mit langem Namen und langem Wert, ganz nach rechts gescrollt, beide angesehen (Testaufbau, nicht die laufende App):
+
+- [1280 x 720](44811-bilder/44811-nachtest-1280x720.png)
+- [900 x 600](44811-bilder/44811-nachtest-900x600.png)
+
+## Nicht gelaufen
+
+`layers` und `app-geometry` (diesmal nicht verlangt), die übrigen Tests von `ui-egui`, der wasm-Bau und `cargo xtask ci`.
