@@ -1268,6 +1268,7 @@ pub(crate) fn try_detach_for_cache(b: &ModelBody) -> Option<NameCell> {
         origin: None,
         cached_construction,
         lineage: None,
+        unnamed: None,
         names: b.names.names.clone(),
         edge_names: b.names.edge_names.clone(),
         vertex_names: b.names.vertex_names.clone(),
