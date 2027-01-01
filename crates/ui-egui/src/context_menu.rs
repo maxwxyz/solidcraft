@@ -7397,16 +7397,20 @@ mod tests {
             h.step(&json!({"click": {"handle": "timeline:Second"}, "ctrl": true})).unwrap();
             assert_eq!(params(&h, &second), json!({"features": ids}), "left: {left}");
 
-            // The component picked first and a feature added to it are both selected.
-            h.app.run("select.clear", json!({})).unwrap();
-            crate::browser::let_go_of_picks(&mut h.app);
-            h.app.tree.picked_components.clear();
-            h.frames(3);
-            let handle = format!("row:occurrence:{}", h.app.session.doc.occurrence_of(leg).unwrap().id);
-            h.step(&json!({"click": {"handle": handle}})).unwrap();
-            h.frames(3);
-            h.step(&json!({"click": {"handle": "timeline:First"}, "ctrl": true})).unwrap();
-            assert_eq!(params(&h, &first), json!({"features": [ids[0]], "components": [leg]}), "left: {left}");
+            // The same with clicks alone, on the design's row and on a placed component's: a plain
+            // click replaces what was picked, Ctrl adds to it.
+            let placed = format!("row:occurrence:{}", h.app.session.doc.occurrence_of(leg).unwrap().id);
+            for (row, component) in [("row:Untitled", 0), (placed.as_str(), leg)] {
+                for (ctrl, expected) in [(false, json!({"feature": ids[0]})), (true, json!({"features": [ids[0]], "components": [component]}))] {
+                    h.step(&json!({"click": {"handle": "timeline:Second"}})).unwrap();
+                    h.app.tree.picked_components.clear();
+                    h.frames(3);
+                    h.step(&json!({"click": {"handle": row}})).unwrap();
+                    h.frames(3);
+                    h.step(&json!({"click": {"handle": "timeline:First"}, "ctrl": ctrl})).unwrap();
+                    assert_eq!(params(&h, &first), expected, "{row}, Ctrl: {ctrl}, left: {left}");
+                }
+            }
 
             // A body clicked in the view replaces what is selected as well.
             h.app.run("select.clear", json!({})).unwrap();
