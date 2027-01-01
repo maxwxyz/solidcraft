@@ -161,9 +161,9 @@ fn the_camera_and_aspect_schemas_take_what_the_handlers_take() {
     }
 }
 
-/// #12288: the four commands reply as their output schemas say, in Warn without warnings:
+/// #12288: the commands reply as their output schemas say, in Warn without warnings:
 /// Inspect before and after a camera is set, Frame with nothing to frame and then a box (wide
-/// and tall), Set, and Apply of a saved setup's camera. The handlers already refuse an unknown
+/// and tall), Set, Apply of a saved setup's camera, and Align and Focus (#45622). The handlers already refuse an unknown
 /// key, so a misspelt one fails in every mode; strict says so in the check's words.
 #[test]
 fn render_camera_commands_reply_with_their_schemas() {
@@ -195,7 +195,7 @@ fn render_camera_commands_reply_with_their_schemas() {
     let mut applied = saved.clone();
     applied["frame"] = Value::Null;
     assert_eq!((&r["name"], &r["camera"]), (&json!("Studio"), &applied), "{r}");
-    s.execute("render.camera.set", &json!({"camera": camera_with("up", None)})).unwrap_or_else(|e| panic!("{e}"));
+    s.execute("render.camera.set", &json!({"camera": camera_with("fov", Some(json!(0.6)))})).unwrap_or_else(|e| panic!("{e}"));
     let plane = json!({"type": "plane", "name": "XY"});
     let r = run(&mut s, "render.camera.align", json!({"mode": "face", "items": [plane]}), output_schema_for::<CameraAligned>());
     assert_eq!(r["reference"], Value::Null, "{r}");

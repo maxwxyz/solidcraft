@@ -2220,13 +2220,13 @@ fn every_renderer_moves_a_shifted_picture_alike() {
     let Some(executor) = executor() else { return };
     let scene = sphere_grid(white(), 24, 48);
     // The silhouette's box and its area, in pixels.
-    let outline = |host: &ImageHost, integrator: Integrator, fov: f64, shift: [f64; 2]| {
+    let outline = |(host, integrator, progressive): (&ImageHost, Integrator, bool), fov: f64, shift: [f64; 2]| {
         let mut image = request(80);
         image.camera = Camera { target: Vec3::new(0.4, 0.3, 0.0), fov, shift, distance: 6.0, ..image.camera };
         image.transparent_background = true;
         image.integrator = integrator;
         image.raytrace = (integrator == Integrator::Raytrace).then(RaytraceOptions::default);
-        let options = JobOptions { samples: 16, max_depth: 2, seed: 7, ..Default::default() };
+        let options = if progressive { JobOptions { samples: 16, max_depth: 2, seed: 7, ..Default::default() } } else { JobOptions::default() };
         let job = host.submit_with_options(JobId { session: 1, serial: 1, generation: 1 }, 1, scene.clone(), image, options).unwrap();
         let status = job.wait_timeout(Duration::from_secs(120)).unwrap();
         let frame = job.frame().unwrap().unwrap_or_else(|| panic!("{integrator:?}: {:?}", status.error));
@@ -2241,16 +2241,16 @@ fn every_renderer_moves_a_shifted_picture_alike() {
     let wavefront = crate::wavefront::host().unwrap();
     for fov in [0.0, 0.7] {
         let mut seen = Vec::new();
-        for (name, host, integrator) in [
-            ("raster", &cpu, Integrator::Raster),
-            ("CPU rays", &cpu, Integrator::Raytrace),
-            ("path tracer", &path, Integrator::Raster),
-            ("wavefront", &wavefront, Integrator::Raster),
+        for (name, renderer) in [
+            ("raster", (&cpu, Integrator::Raster, false)),
+            ("CPU rays", (&cpu, Integrator::Raytrace, false)),
+            ("path tracer", (&path, Integrator::Raster, true)),
+            ("wavefront", (&wavefront, Integrator::Raster, true)),
         ] {
-            let (at, area) = outline(host, integrator, fov, [0.0; 2]);
+            let (at, area) = outline(renderer, fov, [0.0; 2]);
             // 0.1 of 80 pixels to the right, 0.15 up, and the other way round.
             for (shift, pixels) in [([0.1, 0.15], [8.0, -12.0]), ([-0.1, -0.05], [-8.0, 4.0])] {
-                let (moved, moved_area) = outline(host, integrator, fov, shift);
+                let (moved, moved_area) = outline(renderer, fov, shift);
                 assert!((area - moved_area).abs() <= 0.02 * area, "{name}, fov {fov}: {area} became {moved_area} pixels");
                 for axis in [0, 1] {
                     let by = moved[axis] - at[axis];

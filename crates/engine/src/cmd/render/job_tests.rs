@@ -2,6 +2,7 @@ use super::*;
 use crate::Sel;
 use cad_values::Vec3;
 use solidcraft_derive::json;
+use solidcraft_geom::Vec3Geom as _;
 use solidcraft_render::job::{CpuHost, JobId};
 use solidcraft_viewport::Camera;
 

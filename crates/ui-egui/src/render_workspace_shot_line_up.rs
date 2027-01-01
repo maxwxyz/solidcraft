@@ -126,8 +126,16 @@ fn reference(app: &SolveApp) -> Option<ShotReference> {
     (!picks.is_empty()).then(|| shot_reference(&app.session, picks)).flatten()
 }
 
-fn align(app: &mut SolveApp, shot: &str, params: Value) -> Result<(), String> {
+/// Give the engine the camera the picture is drawn with, which navigation may have moved. The
+/// view is there already, so nothing glides.
+fn hand_over_camera(app: &mut SolveApp) -> Result<(), String> {
     app.run("render.camera.set", json!({"camera":app.cam}))?;
+    app.follow_view_request(false);
+    Ok(())
+}
+
+fn align(app: &mut SolveApp, shot: &str, params: Value) -> Result<(), String> {
+    hand_over_camera(app)?;
     let reply = match app.run("render.camera.align", params) {
         Ok(reply) => reply,
         // A reference that fills its box can only fail by pointing straight at the camera.
@@ -161,7 +169,7 @@ pub(crate) fn flip(app: &mut SolveApp) -> Result<(), String> {
 
 /// Set the lens's focus to the picked point's depth. The camera stays where it is.
 fn focus_on(app: &mut SolveApp, shot: &str, sel: &Sel) -> Result<(), String> {
-    app.run("render.camera.set", json!({"camera":app.cam}))?;
+    hand_over_camera(app)?;
     let reply = app.run("render.camera.focus", json!({"items":[sel]})).map_err(|_| tr!(app, "render.line_up_behind").to_string())?;
     let focus_distance_mm = reply["focus_distance_mm"].as_f64().ok_or_else(|| tr!(app, "render.line_up_behind").to_string())?;
     let lens = lens_state(app, shot).and_then(|state| state.lens).unwrap_or(app.render_workspace.view.studio.lens);
