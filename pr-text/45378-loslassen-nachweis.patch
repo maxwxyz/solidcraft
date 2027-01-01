@@ -1,0 +1,347 @@
+diff --git a/crates/ui-egui/src/dialogs_helix_tests.rs b/crates/ui-egui/src/dialogs_helix_tests.rs
+index 8ae278d895..0847dfd7e2 100644
+--- a/crates/ui-egui/src/dialogs_helix_tests.rs
++++ b/crates/ui-egui/src/dialogs_helix_tests.rs
+@@ -506,3 +506,284 @@ fn helix_turn_stages_one_shared_angle_only_once_and_preserves_a_difference() {
+     assert_eq!(h.app.session.doc.param("phase").unwrap().expr, "30 deg");
+     assert!(links(&h).is_empty());
+ }
++
++/// The bar with the parameter `phase` and, where given, a second one, and the Helix dialog open on
++/// its wall with the two angles, seen from the top.
++fn angled(second: Option<&str>, start: &str, end: &str) -> Harness {
++    let mut h = Harness::new();
++    h.app.run("parameters.add", json!({"name":"phase","expression":"30 deg"})).unwrap();
++    if let Some(e) = second {
++        h.app.run("parameters.add", json!({"name":"lead","expression":e})).unwrap();
++    }
++    h.app.run("solid.cylinder", json!({"radius":10,"height":40,"body_name":"Bar"})).unwrap();
++    h.app.run("sketch.create", json!({"plane":"XY","name":"Path"})).unwrap();
++    h.app.start("sketch.helix");
++    h.settle();
++    let f = face(&h, Vec3::new(10.0, 0.0, 20.0));
++    set_pick(&mut h, FACE, f);
++    let o = opts_mut(&mut h);
++    (o.start_angle, o.end_angle) = (start.into(), end.into());
++    h.call("ui.view", json!({"view":"top"}));
++    h.settle();
++    h
++}
++
++fn press(h: &mut Harness, at: [f64; 2], pressed: bool) {
++    let pos = egui::pos2(at[0] as f32, at[1] as f32);
++    h.frame_with(vec![egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE }]);
++}
++
++/// The pointer on the wall at `degrees`, seen from the top, and what the end angle then reads.
++fn lead_to(h: &mut Harness, degrees: f64) {
++    let (sin, cos) = degrees.to_radians().sin_cos();
++    let at = h.at(&json!({"world":[10.0 * cos, 10.0 * sin, 30.0]})).unwrap();
++    h.frame_with(vec![egui::Event::PointerMoved(egui::pos2(at[0] as f32, at[1] as f32))]);
++    h.frames(3);
++}
++
++/// 40 mm at 60 mm a turn is two thirds of a turn: from 0, angles up to 240 degrees are on the wall.
++#[test]
++fn proof_past_the_face_and_back_in_one_pull() {
++    let mut h = angled(None, "0 deg", "180 deg");
++    opts_mut(&mut h).input = 1;
++    opts_mut(&mut h).pitch = "60 mm".into();
++    h.settle();
++    let from = h.at(&json!({"handle":"helix_end"})).unwrap();
++    h.frame_with(vec![egui::Event::PointerMoved(egui::pos2(from[0] as f32, from[1] as f32))]);
++    press(&mut h, from, true);
++    for angle in [200.0, 235.0, 270.0, 300.0, 330.0, 300.0, 250.0, 210.0, 180.0] {
++        lead_to(&mut h, angle);
++        assert_eq!(opts(&h).end_angle, format!("{angle} deg"));
++        assert!(h.at(&json!({"handle":"helix_end"})).is_ok(), "held at {angle}");
++        let commands = apply_commands(&h.app, h.app.dialog.as_ref().unwrap()).unwrap();
++        assert_eq!(h.app.session.preview(&commands).is_ok(), angle <= 240.0, "{angle}");
++    }
++    let back = h.at(&json!({"world":[-10, 0, 30]})).unwrap();
++    press(&mut h, back, false);
++    h.settle();
++    assert_eq!((opts(&h).start_angle.as_str(), opts(&h).end_angle.as_str()), ("0 deg", "180 deg"));
++    for name in ["helix_start", "helix_end", "helix_both"] {
++        assert!(h.at(&json!({"handle":name})).is_ok(), "{name}");
++    }
++    h.step(&json!({"click":{"handle":"dialog:ok"}})).unwrap();
++    h.settle();
++    let LinkSource::Helix { helix, .. } = &links(&h)[0].1 else { panic!("helix") };
++    assert_eq!((helix.start, helix.end, helix.pitch), (HelixEnd::Angle(0.0), HelixEnd::Angle(180.0), 60.0));
++}
++
++/// What is left to pull when the pointer is let go past the face.
++#[test]
++fn proof_let_go_past_the_face() {
++    let mut h = angled(None, "0 deg", "180 deg");
++    opts_mut(&mut h).input = 1;
++    opts_mut(&mut h).pitch = "60 mm".into();
++    h.settle();
++    turn(&mut h, "helix_end", [0.0, -10.0, 30.0]);
++    assert_eq!(opts(&h).end_angle, "270 deg");
++    let shown = ["helix_start", "helix_end", "helix_both"].map(|name| h.at(&json!({"handle":name})).is_ok());
++    eprintln!("PROOF let go past the face, handles shown: {shown:?}");
++    assert_eq!(shown, [true; 3]);
++    off_by(&mut h, "helix_start", 0.0, "let go past the face");
++    // Pulled in small steps, the last place that fits is just short of 40 / 60 of a turn, 240 degrees.
++    let end = degrees_of(&mut h, "helix_end");
++    assert!((225.0..=240.5).contains(&end), "{end}");
++    opts_mut(&mut h).end_angle = "180 deg".into();
++    h.settle();
++    assert!(h.at(&json!({"handle":"helix_end"})).is_ok(), "typed back, it is there again");
++}
++
++/// The end hangs on the start's parameter, by a formula and by a second parameter: it goes along in
++/// every frame of the pull, in the preview and after OK, and one Undo takes all of it back.
++#[test]
++fn proof_a_linked_end_goes_along_while_the_start_is_pulled() {
++    for (second, end, shift) in [(None, "phase + 90 deg", 90.0), (Some("phase + 45 deg"), "lead", 45.0)] {
++        let mut h = angled(second, "phase", end);
++        let undo = h.app.session.undo.len();
++        let from = h.at(&json!({"handle":"helix_start"})).unwrap();
++        assert!(h.at(&json!({"handle":"helix_end"})).is_err() && h.at(&json!({"handle":"helix_both"})).is_err(), "a formula is not pulled");
++        h.frame_with(vec![egui::Event::PointerMoved(egui::pos2(from[0] as f32, from[1] as f32))]);
++        press(&mut h, from, true);
++        let mut last = [0.0; 2];
++        for angle in [60.0, 100.0, 150.0, 75.0] {
++            lead_to(&mut h, angle);
++            let d = h.app.dialog.as_ref().unwrap();
++            let commands = apply_commands(&h.app, d).unwrap();
++            assert_eq!(crate::dialogs::preview_commands(&h.app, d).unwrap(), commands);
++            assert_eq!(commands.len(), 2, "{commands:?}");
++            assert_eq!(commands[0], ("parameters.change".to_owned(), json!({"name":"phase","expression":format!("{angle} deg")})));
++            let of = |key: &str| commands[1].1[key]["angle"].as_f64().unwrap();
++            assert!((of("start") - angle).abs() < 1e-9 && (of("end") - angle - shift).abs() < 1e-9, "{commands:?}");
++            assert_eq!(opts(&h).end_angle, end);
++            h.app.session.preview(&commands).unwrap();
++            let (sin, cos) = angle.to_radians().sin_cos();
++            last = h.at(&json!({"world":[10.0 * cos, 10.0 * sin, 30.0]})).unwrap();
++        }
++        assert_eq!(h.app.session.doc.param("phase").unwrap().expr, "30 deg", "nothing is changed before OK");
++        press(&mut h, last, false);
++        h.settle();
++        h.step(&json!({"click":{"handle":"dialog:ok"}})).unwrap();
++        h.settle();
++        assert_eq!(h.app.session.doc.param("phase").unwrap().expr, "75 deg");
++        let LinkSource::Helix { helix, .. } = &links(&h)[0].1 else { panic!("helix") };
++        let (HelixEnd::Angle(a), HelixEnd::Angle(b)) = (helix.start, helix.end) else { panic!("angles") };
++        assert!((a - 75.0).abs() < 1e-9 && (b - 75.0 - shift).abs() < 1e-9, "{a} {b}");
++        assert_eq!(h.app.session.undo.len(), undo + 1);
++        h.app.run("edit.undo", json!({})).unwrap();
++        assert_eq!(h.app.session.doc.param("phase").unwrap().expr, "30 deg");
++        assert!(links(&h).is_empty());
++    }
++}
++
++/// The other way round: the start hangs on the end's parameter, at twice its angle.
++#[test]
++fn proof_a_linked_start_goes_along_while_the_end_is_pulled() {
++    let mut h = angled(None, "phase * 2", "phase");
++    turn(&mut h, "helix_end", [0.0, 10.0, 40.0]);
++    let commands = apply_commands(&h.app, h.app.dialog.as_ref().unwrap()).unwrap();
++    assert_eq!(commands[0].1["expression"], "90 deg");
++    assert!((commands[1].1["start"]["angle"].as_f64().unwrap() - 180.0).abs() < 1e-9, "{commands:?}");
++    assert_eq!(commands[1].1["end"]["angle"], 90.0);
++    assert_eq!(opts(&h).start_angle, "phase * 2");
++}
++
++/// Where the handle `name` stands round the axis, seen from the top.
++fn degrees_of(h: &mut Harness, name: &str) -> f64 {
++    let [cx, cy] = h.at(&json!({"world":[0, 0, 0]})).unwrap();
++    let [x, y] = h.at(&json!({"handle":name})).unwrap_or_else(|e| panic!("{name}: {e}"));
++    (cy - y).atan2(x - cx).to_degrees().rem_euclid(360.0)
++}
++
++fn off_by(h: &mut Harness, name: &str, degrees: f64, when: &str) {
++    let off = (degrees_of(h, name) - degrees + 540.0).rem_euclid(360.0) - 180.0;
++    assert!(off.abs() < 1.0, "{when}: {name} is {off} degrees off {degrees}");
++}
++
++fn none_shown(h: &mut Harness, when: &str) {
++    for name in ["helix_start", "helix_end", "helix_both"] {
++        assert!(h.at(&json!({"handle":name})).is_err(), "{when}: {name} is shown");
++    }
++}
++
++/// The bar as tall as `tall`, the helix from 0 to `end` at 60 mm a turn, its end let go at 270.
++fn let_go_at_270(end: &str) -> Harness {
++    let mut h = Harness::new();
++    h.app.run("parameters.add", json!({"name":"phase","expression":"180 deg"})).unwrap();
++    h.app.run("parameters.add", json!({"name":"tall","expression":"40 mm"})).unwrap();
++    h.app.run("solid.cylinder", json!({"radius":10,"height":"tall","body_name":"Bar"})).unwrap();
++    h.app.run("sketch.create", json!({"plane":"XY","name":"Path"})).unwrap();
++    reopen(&mut h, "60 mm", end);
++    off_by(&mut h, "helix_end", 180.0, "at first");
++    // In one move, so that 180 is the last place that fitted.
++    let from = h.at(&json!({"handle":"helix_end"})).unwrap();
++    let past = h.at(&json!({"world":[0, -10, 30]})).unwrap();
++    h.frame_with(vec![egui::Event::PointerMoved(egui::pos2(from[0] as f32, from[1] as f32))]);
++    press(&mut h, from, true);
++    h.frame_with(vec![egui::Event::PointerMoved(egui::pos2(past[0] as f32, past[1] as f32))]);
++    h.frames(3);
++    press(&mut h, past, false);
++    h.settle();
++    off_by(&mut h, "helix_end", 180.0, "let go");
++    let commands = apply_commands(&h.app, h.app.dialog.as_ref().unwrap()).unwrap();
++    assert!(h.app.session.preview(&commands).is_err());
++    h
++}
++
++fn reopen(h: &mut Harness, pitch: &str, end: &str) {
++    h.app.start("sketch.helix");
++    h.settle();
++    let f = face(h, Vec3::new(10.0, 0.0, 10.0));
++    set_pick(h, FACE, f);
++    let o = opts_mut(h);
++    (o.input, o.pitch, o.start_angle, o.end_angle) = (1, pitch.into(), "0 deg".into(), end.into());
++    h.call("ui.view", json!({"view":"top"}));
++    h.settle();
++}
++
++#[test]
++fn proof_release_then_undo_in_the_dialog() {
++    for (end, past) in [("180 deg", "270 deg"), ("phase", "phase = 270 deg")] {
++        let mut h = let_go_at_270(end);
++        assert_eq!(opts(&h).end_angle, past);
++        h.step(&json!({"key":"Z","ctrl":true})).unwrap();
++        h.settle();
++        assert_eq!(opts(&h).end_angle, end);
++        off_by(&mut h, "helix_end", 180.0, "undone");
++        // Pulled to another place first, the undo of a pull past the face goes back there.
++        turn(&mut h, "helix_end", [0.0, 10.0, 30.0]);
++        off_by(&mut h, "helix_end", 90.0, "pulled to 90");
++        turn(&mut h, "helix_end", [0.0, -10.0, 30.0]);
++        h.step(&json!({"key":"Z","ctrl":true})).unwrap();
++        h.settle();
++        off_by(&mut h, "helix_end", 90.0, "undone to 90");
++        assert_eq!(h.app.session.doc.param("phase").unwrap().expr, "180 deg");
++    }
++}
++
++#[test]
++fn proof_release_then_cancel_and_a_new_dialog() {
++    let mut h = let_go_at_270("180 deg");
++    h.step(&json!({"widget":"Cancel"})).unwrap();
++    h.settle();
++    none_shown(&mut h, "cancelled");
++    assert!(links(&h).is_empty());
++    reopen(&mut h, "60 mm", "45 deg");
++    off_by(&mut h, "helix_end", 45.0, "a new dialog");
++    h.step(&json!({"widget":"Cancel"})).unwrap();
++    h.settle();
++    reopen(&mut h, "60 mm", "270 deg");
++    none_shown(&mut h, "a new dialog that never fitted");
++}
++
++#[test]
++fn proof_release_then_another_pitch() {
++    let mut h = let_go_at_270("180 deg");
++    // 270 degrees at 80 mm are 60 mm: still too long, and 180 is no longer a place that fitted.
++    opts_mut(&mut h).pitch = "80 mm".into();
++    h.settle();
++    none_shown(&mut h, "80 mm");
++    // At 40 mm they are 30 mm.
++    opts_mut(&mut h).pitch = "40 mm".into();
++    h.settle();
++    off_by(&mut h, "helix_end", 270.0, "40 mm");
++    turn(&mut h, "helix_end", [0.0, 10.0, 30.0]);
++    assert_eq!(opts(&h).end_angle, "90 deg");
++}
++
++#[test]
++fn proof_release_then_another_height() {
++    let mut h = let_go_at_270("180 deg");
++    // 180 degrees are 30 mm: on a bar of 20 mm the end must not stay there.
++    h.app.run("parameters.change", json!({"name":"tall","expression":"20 mm"})).unwrap();
++    h.settle();
++    none_shown(&mut h, "20 mm tall");
++    // 270 degrees are 45 mm.
++    h.app.run("parameters.change", json!({"name":"tall","expression":"50 mm"})).unwrap();
++    h.settle();
++    off_by(&mut h, "helix_end", 270.0, "50 mm tall");
++    h.app.run("parameters.change", json!({"name":"tall","expression":"20 mm"})).unwrap();
++    h.settle();
++    none_shown(&mut h, "20 mm tall again");
++}
++
++/// The start is pulled while the end still reads 270: it must not write the end's shown place.
++#[test]
++fn proof_release_then_pull_the_others() {
++    let mut h = let_go_at_270("180 deg");
++    // Taking hold of a handle without pulling it changes nothing.
++    for name in ["helix_start", "helix_end", "helix_both"] {
++        let at = h.at(&json!({"handle":name})).unwrap();
++        press(&mut h, at, true);
++        press(&mut h, at, false);
++        h.settle();
++        assert_eq!((opts(&h).start_angle.as_str(), opts(&h).end_angle.as_str()), ("0 deg", "270 deg"), "{name}");
++    }
++    turn(&mut h, "helix_start", [0.0, 10.0, 0.0]);
++    assert_eq!((opts(&h).start_angle.as_str(), opts(&h).end_angle.as_str()), ("90 deg", "270 deg"));
++    off_by(&mut h, "helix_start", 90.0, "90 to 270 fits");
++    off_by(&mut h, "helix_end", 270.0, "90 to 270 fits");
++    let mut h = let_go_at_270("180 deg");
++    turn(&mut h, "helix_both", [0.0, 10.0, 20.0]);
++    assert_eq!((opts(&h).start_angle.as_str(), opts(&h).end_angle.as_str()), ("90 deg", "360 deg"));
++    off_by(&mut h, "helix_start", 0.0, "three quarters still do not fit");
++    off_by(&mut h, "helix_end", 180.0, "three quarters still do not fit");
++}
+diff --git a/crates/ui-egui/src/place_gizmo/primitive_tests.rs b/crates/ui-egui/src/place_gizmo/primitive_tests.rs
+index 3c92e95be4..06ac9c4c18 100644
+--- a/crates/ui-egui/src/place_gizmo/primitive_tests.rs
++++ b/crates/ui-egui/src/place_gizmo/primitive_tests.rs
+@@ -3,7 +3,7 @@
+ 
+ use cad_geom::det::DetMath;
+ use cad_values::Vec3;
+-use serde_json::json;
++use serde_json::{Value, json};
+ use solidcraft_engine::Sel;
+ use solidcraft_engine::doc::FeatureKind;
+ use solidcraft_engine::geom::prelude::*;
+@@ -1875,3 +1875,44 @@ fn coil_turn_in_a_placed_part_starts_on_its_own_x_and_keeps_formulas() {
+     h.frames(3);
+     assert!(h.at(&json!({"handle":"coil_start"})).is_err());
+ }
++
++/// The Coil has no face to run past: its handle is where the field says, after a pull past a whole
++/// turn, an undo, another size or another dialog.
++#[test]
++fn proof_coil_turn_handle_is_where_the_field_says() {
++    let mut h = Harness::new();
++    let open = |h: &mut Harness| {
++        start(h, "solid.coil");
++        for (key, value) in [("diameter", "20"), ("pitch", "8"), ("revolutions", "3"), ("section_size", "2")] {
++            set_size(h, key, value);
++        }
++        h.step(&json!({"call":"ui.view","params":{"view":"top"}})).unwrap();
++        h.settle();
++    };
++    let angle = |h: &Harness| h.app.dialog.as_ref().unwrap().extra.get("start_angle").and_then(Value::as_str).unwrap_or("0 deg").to_owned();
++    let stands = |h: &mut Harness, x: f64, y: f64, when: &str| {
++        let (a, b) = (h.at(&json!({"handle":"coil_start"})).unwrap(), h.at(&json!({"world":[x, y, 0]})).unwrap());
++        assert!((a[0] - b[0]).abs() < 2.0 && (a[1] - b[1]).abs() < 2.0, "{when}: {a:?} {b:?}");
++    };
++    open(&mut h);
++    stands(&mut h, 10.0, 0.0, "at first");
++    for (x, y, reads) in [(0, 10, "90 deg"), (-10, 0, "180 deg"), (0, -10, "270 deg")] {
++        h.step(&json!({"drag":[{"handle":"coil_start"},{"world":[x,y,0]}],"steps":12})).unwrap();
++        h.settle();
++        assert_eq!(angle(&h), reads);
++        stands(&mut h, f64::from(x), f64::from(y), reads);
++    }
++    h.step(&json!({"key":"Z","ctrl":true})).unwrap();
++    h.settle();
++    assert_eq!(angle(&h), "180 deg");
++    stands(&mut h, -10.0, 0.0, "undone");
++    set_size(&mut h, "pitch", "12");
++    set_size(&mut h, "diameter", "30");
++    h.settle();
++    stands(&mut h, -15.0, 0.0, "another size");
++    h.step(&json!({"widget":"Cancel"})).unwrap();
++    h.settle();
++    assert!(h.at(&json!({"handle":"coil_start"})).is_err());
++    open(&mut h);
++    stands(&mut h, 10.0, 0.0, "a new dialog");
++}
