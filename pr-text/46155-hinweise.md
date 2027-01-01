@@ -88,4 +88,4 @@ Statt der Tabelle unter "Time":
 > | two see-through balls, 32,768 triangles, overlapping | 383 | 662 | crossing corrected |
 > | 40 see-through balls into each other, 92,160 triangles | 5,397 | 17,446 | crossing corrected |
 >
-> The runs of a scene differ by up to 40 percent. The fastest runs are 280 and 277 ms for the solid scene and 192 and 204 ms for the second one.
+> The runs of a scene differ by up to about 50 percent (single slow runs). The fastest runs are 280 and 277 ms for the solid scene and 192 and 204 ms for the second one.
