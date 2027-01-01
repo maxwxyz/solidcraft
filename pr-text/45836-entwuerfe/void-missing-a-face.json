@@ -1,0 +1,8 @@
+[
+  {"command": "solid.box", "params": {"length": 20, "width": 20, "height": 10, "corner": [0, 0, 0], "body_name": "H"}},
+  {"command": "solid.box", "params": {"length": 10, "width": 10, "height": 6, "corner": [5, 5, 2], "body_name": "V"}},
+  {"command": "solid.combine", "params": {"target": "H", "tools": ["V"], "operation": "cut"}},
+  {"command": "surface.unstitch", "params": {"body": "H", "faces": [[10, 10, 8]]}},
+  {"command": "solid.remove", "params": {"bodies": ["Body1"]}},
+  {"command": "body.repair", "params": {"body": "H", "patch_holes": true}}
+]
