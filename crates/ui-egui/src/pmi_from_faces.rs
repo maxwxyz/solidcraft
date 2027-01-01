@@ -395,9 +395,10 @@ impl Panel {
         self.answer = Some(Answer { doc: Arc::downgrade(&session.doc), model: Arc::downgrade(&state), asked, reply, preview });
     }
 
-    /// The person chose the datum order: the frames take the datums they have in it.
+    /// The person chose the datum order: the frames take the datums they have in it, which the answer
+    /// there is doesn't know yet.
     fn set_order(&mut self, order: Option<Vec<Vec<String>>>) {
-        self.order = order;
+        (self.order, self.answer) = (order, None);
         self.picks.values_mut().for_each(|pick| pick.from = Value::Null);
     }
 }
@@ -792,7 +793,7 @@ fn suggestion_rows(app: &SolveApp, host: &mut impl ToolBody, k: &mut Panel, repl
         }
         if !pick.on {
             pick.from = Value::Null;
-        } else if let (true, Some(from)) = (pick.from.is_null(), x.get("datums_from")) {
+        } else if let (true, Some(from)) = (k.answer.is_some() && pick.from.is_null(), x.get("datums_from")) {
             pick.from = from.clone();
         }
         let line = format!("pmi_{id}_reason");

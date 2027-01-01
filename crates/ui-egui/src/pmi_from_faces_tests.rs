@@ -280,7 +280,7 @@ fn a_face_of_a_further_placement_is_taken_there() {
     let world = h.app.session.world_state().unwrap();
     let shown = world.bodies.iter().find(|b| b.name != "Block").unwrap().name.clone();
     let first = exact(&h, Sel::Face { body: "Block".into(), index: 0, point: Vec3::new(20.0, 10.0, 10.0) });
-    let Sel::Face { index, .. } = first else { unreachable!() };
+    let Sel::Face { index, .. } = first else { panic!("a face") };
     h.app.start(ACCEPT);
     h.frames(2);
     h.app.dialog.as_mut().unwrap().inputs[0].items = vec![Sel::Face { body: shown, index, point: Vec3::new(20.0, 70.0, 10.0) }];
@@ -361,8 +361,9 @@ fn a_ticked_frame_keeps_the_datums_it_was_ticked_with() {
     assert!(!ready(panel_mut(&mut h)));
     press_by_keyboard(&mut h, "Use Datums A, B");
     assert!(ready(panel_mut(&mut h)), "{:?}", codes(&mut h));
-    open_panel(&mut h).set_order(Some(vec![vec!["f2".into()], vec!["f1".into()]]));
-    h.frames(2);
+    h.step(&json!({"widget": "Move A One Later"})).unwrap();
+    let from = &list(&reply(&mut h), "suggestions").iter().find(|x| text(x, "id") == "position:f4").unwrap()["datums_from"].clone();
+    assert_eq!(from, &json!([["f2"], ["f1"]]));
     assert!(codes(&mut h).is_empty() && ready(panel_mut(&mut h)), "{:?}", codes(&mut h));
 }
 

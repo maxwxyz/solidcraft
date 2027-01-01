@@ -411,7 +411,8 @@ fn a_function_on_a_part_inside_a_link_is_that_parts_after_break_link() {
     assert_eq!(saved.component, pin);
     let changed = run(&mut s, "annotation.role.set", json!({"role": role, "set": {"budget_mm": 0.05}}));
     assert_eq!((&changed["component"], &changed["status"]), (&json!(pin), &json!("ok")), "{changed}");
-    let list = run(&mut s, "annotation.list", json!({"plane": front}));
-    let on_pin = list["items"].as_array().unwrap().iter().find(|i| i["letters"] == "D").unwrap();
+    let on_pin = s.doc.annotations.plane(front).unwrap().datums.iter().find(|d| d.letters == "D").unwrap().id;
+    let list = run(&mut s, "annotation.list", json!({}));
+    let on_pin = list["items"].as_array().unwrap().iter().find(|i| i["id"] == on_pin).unwrap();
     assert_eq!(on_pin["status"], "ok", "{on_pin}");
 }
