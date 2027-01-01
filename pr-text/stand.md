@@ -28,6 +28,7 @@
   8. `f9002e98e4ae4959a59eca1bf4fe3a86a5bda75f` Inspect: take a null offset and list the groove check's length fields
 
   Text `pr-text/45010.md`, sechs Bilder `pr-text/bilder/45010-*.png`, alle angesehen. Was nicht gelaufen ist, steht im PR-Text.
+- **45818 (zwölf Bot-Hinweise zu 45010):** alle zwölf trafen zu und sind behoben, ein Commit `b410fd9d7dc9ae3951e054c3e38569a8eec9d0ca` direkt auf `f9002e98e4ae4959a59eca1bf4fe3a86a5bda75f`. Antworten je Hinweis und Testzahlen in `pr-text/45818-hinweise.md`, `pr-text/45010.md` angepasst, neues Bild `pr-text/bilder/45010-way-blocked-1280x720.png`. Nicht gelaufen: Unit-Tests der Engine, volle Testsuite, Windows, macOS, Browser.
 - **Fremder Fehler, aufgefallen bei 45010:** `pr-text/issue-chinese-drawing-mixed-fonts.md`. Auf Basis und Release nicht gegengeprüft, Ursache im Code nicht bestätigt.
 - **PMI-Entwürfe:** nicht angefangen.
 
