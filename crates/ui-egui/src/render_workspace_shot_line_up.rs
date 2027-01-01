@@ -200,8 +200,20 @@ fn pick_box(app: &mut SolveApp, ui: &mut egui::Ui, slot: Slot, [label, help]: [&
     out.clear
 }
 
-fn names(app: &SolveApp, picks: &[Sel]) -> Option<String> {
-    let names: Vec<String> = picks.iter().map(|pick| super::super::assign::selection_name(app, pick)).collect();
+/// A pick as its box shows it, in the words the dialogs use.
+fn pick_name(pick: &Sel) -> Option<String> {
+    Some(match pick {
+        Sel::Face { body, index, .. } => {
+            tr!("ui.surface_types_face", index = &solidcraft_engine::doc::face_numbers::number(*index).to_string(), body = body).to_string()
+        }
+        Sel::Edge { body, index, .. } => format!("{body} · {} {}", tr!("Edge"), index.saturating_add(1)),
+        Sel::Vertex { body, point } => format!("{body} · {}", crate::snap_wake::label(*point)),
+        _ => return None,
+    })
+}
+
+fn names(picks: &[Sel]) -> Option<String> {
+    let names: Vec<String> = picks.iter().filter_map(pick_name).collect();
     (!names.is_empty()).then(|| names.join(", "))
 }
 
@@ -246,11 +258,11 @@ pub(super) fn camera_rows(app: &mut SolveApp, ui: &mut egui::Ui, shot: &str) {
         let state = &app.render_workspace.view.frame.line_up;
         (state.face.clone(), state.reference.clone())
     };
-    let text = names(app, face.as_slice());
+    let text = names(face.as_slice());
     if pick_box(app, ui, Slot::Face, ["render.line_up_face", "render.line_up_face_hint"], text.as_deref(), true) {
         app.render_workspace.view.frame.line_up.face = None;
     }
-    let text = names(app, &picks);
+    let text = names(&picks);
     if pick_box(app, ui, Slot::Reference, ["render.line_up_reference", "render.line_up_reference_hint"], text.as_deref(), true) {
         app.render_workspace.view.frame.line_up.reference.clear();
     }
@@ -339,12 +351,19 @@ pub(super) fn overlay(app: &mut SolveApp, ui: &mut egui::Ui, frame: Rect, focus_
     if !from.is_finite() || !to.is_finite() {
         return;
     }
-    painter.arrow(from, to - from, Stroke::new(2.0, t.sel_edge));
-    if !frame.contains(to) {
+    let stroke = Stroke::new(2.0, t.sel_edge);
+    let way = (to - from).normalized();
+    painter.line_segment([from, to], stroke);
+    // The head is a quarter of the arrow it ends.
+    let head = way * (t.space_12 * 4.0);
+    painter.arrow(to - head, head, stroke);
+    // The button sits beyond the tip, clear of it.
+    let at = to + way * (t.space_12 * 2.0);
+    if !frame.contains(at) {
         return;
     }
     let mut turn = false;
-    ui_kit::Container::navigation_card(ui.ctx(), egui::Id::unique("render_shot_flip"), to, egui::Align2::CENTER_CENTER, |ui| {
+    ui_kit::Container::navigation_card(ui.ctx(), egui::Id::unique("render_shot_flip"), at, egui::Align2::CENTER_CENTER, |ui| {
         let response = ui_kit::icon_action(ui, tr!(app, "render.line_up_flip"), "turn_around", true, false);
         crate::scenario::publish_target("render:shot:flip", response.rect);
         turn = response.clicked();

@@ -1,5 +1,6 @@
 use super::*;
 use crate::Sel;
+use cad_geom::det::DetMath as _;
 use cad_values::Vec3;
 use solidcraft_derive::json;
 use solidcraft_geom::Vec3Geom as _;
@@ -1699,7 +1700,7 @@ fn uprights_stay_parallel_while_the_picture_shifts() {
             assert!(across.abs() < 1e-9 && up.abs() > 0.05, "upright at {x} {y}: {across} {up}");
         }
         let (near, far) = (slope([0.0, 0.0, 30.0], [80.0, 0.0, 30.0]), slope([0.0, 48.0, 30.0], [80.0, 48.0, 30.0]));
-        let turn = (near[0] * far[1] - near[1] * far[0]) / (near[0].hypot(near[1]) * far[0].hypot(far[1]));
+        let turn = (near[0] * far[1] - near[1] * far[0]) / (near[0].det_hypot(near[1]) * far[0].det_hypot(far[1]));
         assert!(turn.abs() > 1e-3, "the level edges converge: {turn}");
         heights.push(in_picture(&moved, moved.target)[1]);
     }
@@ -1730,7 +1731,7 @@ fn a_shot_focuses_by_the_depth_along_its_line_of_sight() {
     for pick in [picked(&s, at([40.0, 0.0, 30.0]), false), picked(&s, at([40.0, 24.0, 30.0]), true)] {
         let on = match &pick {
             Sel::Edge { point, .. } | Sel::Face { point, .. } => *point,
-            _ => unreachable!(),
+            other => panic!("{other:?}"),
         };
         let found = s.execute("render.camera.focus", &json!({"items":[pick]})).unwrap();
         assert!((found["focus_distance_mm"].as_f64().unwrap() - (camera.eye() - on).dot(back)).abs() < 1e-9, "{found}");

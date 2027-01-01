@@ -2218,8 +2218,15 @@ fn gpu_thin_lens_focus_and_defocus_match_geometric_oracle() {
 fn every_renderer_moves_a_shifted_picture_alike() {
     use solidcraft_render::job::{CpuHost, Integrator, JobId, RaytraceOptions};
     let Some(executor) = executor() else { return };
-    let scene = sphere_grid(white(), 24, 48);
-    // The silhouette's box and its area, in pixels.
+    let mut scene = sphere_grid(white(), 24, 48);
+    // The wavefront tracer takes no flat triangles, and every second one at the poles is.
+    let mesh = Arc::make_mut(&mut scene.meshes[0].mesh);
+    mesh.triangles.retain(|corners| {
+        let [a, b, c] = corners.map(|corner| mesh.positions[corner as usize]);
+        a.dist(b).min(b.dist(c)).min(c.dist(a)) > 1e-6
+    });
+    mesh.tri_face.truncate(mesh.triangles.len());
+    // The middle of the silhouette and its area, in pixels.
     let outline = |(host, integrator, progressive): (&ImageHost, Integrator, bool), fov: f64, shift: [f64; 2]| {
         let mut image = request(80);
         image.camera = Camera { target: Vec3::new(0.4, 0.3, 0.0), fov, shift, distance: 6.0, ..image.camera };
