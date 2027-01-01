@@ -27,7 +27,6 @@ fn schemas_and_the_key_check_agree() {
             "tolerance",
             "type",
             "value",
-            "views",
         ],
     );
     assert_keys(input_schema_for::<DimensionToleranceParams>(), &["count", "dimension", "role", "sketch", "tolerance"]);

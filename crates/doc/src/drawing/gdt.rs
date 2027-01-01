@@ -178,6 +178,9 @@ pub struct FeatureFrame {
     pub at: [f64; 2],
     pub characteristic: Characteristic,
     pub zone: Zone,
+    /// Words or a mark beside the tolerance value ([`gdt::check_tolerance_text`]); empty for none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub tolerance_text: String,
     /// Primary, secondary and tertiary, as many as it has.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub datums: Vec<DatumReference>,
@@ -213,6 +216,7 @@ impl FeatureFrame {
             characteristic: self.characteristic,
             feature: self.controls.feature(),
             zone: self.zone.clone(),
+            tolerance_text: self.tolerance_text.clone(),
             datums: self.datums.clone(),
         }
     }
@@ -260,6 +264,15 @@ pub fn next_letter<'a>(taken: impl IntoIterator<Item = &'a str>) -> Option<Strin
 /// Whether `letters` is a datum feature's letters: one or two capitals without I, O and Q.
 pub fn check_letters(letters: &str) -> Result<()> {
     gdt::DatumIdentifier { standard: Standard::AsmeY14_5_2018, letters: letters.into() }.validate().map_err(|e| crate::DocError::Invalid(e.0.into()))
+}
+
+/// Whether each compartment of `datums` names at most [`gdt::MAX_COMMON`] datum features, all with a
+/// datum feature's letters.
+pub(crate) fn check_datums(datums: &[DatumReference]) -> Result<()> {
+    require(datums.iter().all(|d| d.members().count() <= gdt::MAX_COMMON), || {
+        format!("a common datum names at most {} datum features", gdt::MAX_COMMON)
+    })?;
+    datums.iter().flat_map(DatumReference::letters).try_for_each(check_letters)
 }
 
 impl Drawing {
@@ -310,7 +323,7 @@ impl Drawing {
 
     /// The frames that name datum `letters`, by id.
     pub fn frames_naming(&self, letters: &str) -> Vec<u64> {
-        self.feature_frames.iter().filter(|f| f.datums.iter().any(|d| d.identifier == letters)).map(|f| f.id).collect()
+        self.feature_frames.iter().filter(|f| f.datums.iter().any(|d| d.letters().any(|l| l == letters))).map(|f| f.id).collect()
     }
 
     /// What `controls` is to a frame's grammar: a surface, a diameter dimension, or another size (an
@@ -336,9 +349,9 @@ impl Drawing {
             if let Err(why) = self.check_frame(frame) {
                 out.push(Attention::InvalidFrame { frame: frame.id, why });
             }
-            for datum in &frame.datums {
-                if self.datum_lettered(&datum.identifier).is_none() {
-                    out.push(Attention::MissingDatum { frame: frame.id, letters: datum.identifier.clone() });
+            for letters in frame.datums.iter().flat_map(DatumReference::letters) {
+                if self.datum_lettered(letters).is_none() {
+                    out.push(Attention::MissingDatum { frame: frame.id, letters: letters.to_owned() });
                 }
             }
         }
@@ -356,9 +369,8 @@ impl Drawing {
             self.check_controls(f.view, &f.controls)?;
             check_at(f.at)?;
             require(f.datums.len() <= 3, || "a frame names at most three datums".into())?;
-            for datum in &f.datums {
-                check_letters(&datum.identifier)?;
-            }
+            check_datums(&f.datums)?;
+            gdt::check_tolerance_text(&f.tolerance_text).map_err(|e| crate::DocError::Invalid(e.0.into()))?;
             require(f.zone.value_mm.is_finite() && f.zone.projected_height_mm.is_none_or(f64::is_finite), || {
                 "its tolerance is a finite number".into()
             })
@@ -463,8 +475,8 @@ pub struct Choices {
 /// [`Choices`] for a frame of `characteristic` on a pick of `feature` in `standard`.
 pub fn choices(standard: Standard, feature: Feature, characteristic: Characteristic) -> Choices {
     let probe = |characteristic: Characteristic, zone: Zone, datums: bool| {
-        let datums = if datums { vec![DatumReference { identifier: "A".into(), material: None }] } else { Vec::new() };
-        gdt::Frame { standard, characteristic, feature, zone, datums }.validate().err().map(|e| e.0.to_string())
+        let datums = if datums { vec![DatumReference { identifier: "A".into(), material: None, common: Vec::new() }] } else { Vec::new() };
+        gdt::Frame { standard, characteristic, feature, zone, tolerance_text: String::new(), datums }.validate().err().map(|e| e.0.to_string())
     };
     let plain = Zone { value_mm: 0.1, shape: gdt::ZoneShape::Width, material: None, projected_height_mm: None };
     let round = Zone { shape: gdt::ZoneShape::Diameter, ..plain.clone() };

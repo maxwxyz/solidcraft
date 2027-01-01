@@ -917,7 +917,7 @@ fn component_menu_activates_grounds_and_pastes() {
     assert_eq!(ids.get(movement + 1), Some(&"ui.group.placement"), "Placement follows Move/Copy");
     assert!(find(&rows, "Placement").children.iter().any(|i| i.id == "occurrence.ground"), "Ground sits in the Placement flyout");
     let own: Vec<_> = find(&rows, "Component").children.iter().map(|i| i.id.clone()).collect();
-    for id in ["ui.rename", "ui.appearance", "ui.material", "component.cycle_color", "component.create", "ui.properties"] {
+    for id in ["ui.rename", "ui.appearance", "ui.material", "component.cycle_color", "component.create", "ui.properties", "ui.partProperties"] {
         assert!(own.iter().any(|o| o == id) && !ids.contains(&id), "{id} sits in the Component flyout only");
     }
     assert!(find(&rows, "Organize").children.iter().any(|i| i.id == "ui.newGroup"), "New Group sits with the browser tree's entries");
@@ -2298,122 +2298,6 @@ fn named_views_save_restore_rename_and_delete() {
     assert!(app.cam_anim.is_some());
 }
 
-/// #36554: Show in View in the menu of a PMI item and of an annotation plane ticks the views that show
-/// it. Taking it out of a view keeps it in the design; what no view shows is listed after the views.
-#[test]
-fn show_in_view_ticks_the_views_that_show_an_item() {
-    let mut app = sample_app();
-    app.run("solid.box", json!({"length": 20, "width": 10, "height": 10, "corner": [200, 200, 0], "body_name": "Block"})).unwrap();
-    let plane = app.run("annotation.plane.add", json!({"on": {"view": "front"}})).unwrap()["plane"].as_u64().unwrap();
-    let mut datum = |x: i32| {
-        let params = json!({"plane": plane, "controls": {"face": [x, 205, 5]}, "at": [x, -10]});
-        app.run("annotation.datum.add", params).unwrap()["id"].as_u64().unwrap()
-    };
-    let (a, b) = (datum(200), datum(220));
-    let (on_a, on_b, on_plane) = (Target::Annotation { id: a }, Target::Annotation { id: b }, Target::AnnotationPlane { id: plane });
-    let ticks = |app: &SolveApp, target: &Target| -> Vec<(String, Option<bool>)> {
-        let menu = find(&context_menu::items(app, target), "Show in View");
-        menu.children.iter().filter(|i| !i.is_sep()).map(|i| (i.label.clone(), i.checked)).collect()
-    };
-    let tick = |app: &mut SolveApp, target: &Target, view: &str| {
-        let entry = find(&find(&context_menu::items(app, target), "Show in View").children, view);
-        context_menu::run_item(app, &entry, pos2(0.0, 0.0));
-        app.status.as_ref().map(|(text, ..)| text.clone()).unwrap_or_default()
-    };
-    let kept = |app: &SolveApp, view: usize| app.session.doc.named_views[view].pmi.as_ref().map(Vec::len);
-
-    // A design without views still has the entry: it makes one that shows just this item.
-    assert_eq!(ticks(&app, &on_a), [("New Named View".to_string(), None)]);
-    assert!(crate::named_view_pmi::in_no_view(&app).is_empty(), "nothing is left out while no view keeps PMI");
-    let steps = app.session.undo.len();
-    tick(&mut app, &on_a, "New Named View");
-    assert_eq!((kept(&app, 0), app.session.undo.len()), (Some(1), steps + 1));
-    assert_eq!(crate::named_view_pmi::in_no_view(&app).len(), 1, "the other datum is in no view");
-
-    // A camera-only view says what a tick does, then shows only what it is given.
-    act(&mut app, &Target::NamedViews, "New Named View");
-    let entry = find(&find(&context_menu::items(&app, &on_b), "Show in View").children, "Named View2");
-    assert!(entry.tip.is_some() && entry.keep_open, "several views can be ticked in one go");
-    assert!(tick(&mut app, &on_b, "Named View2").contains("now shows only"));
-    assert_eq!(kept(&app, 1), Some(1));
-    assert_eq!(tick(&mut app, &on_b, "Named View1"), "Added to view Named View1");
-    assert_eq!(ticks(&app, &on_plane)[..2], [("Named View1".to_string(), Some(true)), ("Named View2".to_string(), Some(false))]);
-    assert_eq!(ticks(&app, &on_b)[1].1, Some(true));
-    tick(&mut app, &on_plane, "Named View2");
-    assert_eq!(kept(&app, 1), Some(2), "the plane's tick adds what is missing");
-    assert!(crate::named_view_pmi::in_no_view(&app).is_empty());
-
-    // Out of one view, still in the other and in the design.
-    assert!(tick(&mut app, &on_a, "Named View1").contains("It stays in the design"));
-    assert_eq!((kept(&app, 0), kept(&app, 1)), (Some(1), Some(2)));
-    assert!(app.session.doc.annotations.datum(a).is_some());
-    // The row under a view: Remove from View, also once the item is deleted.
-    let row = Target::ViewPmi { view: "Named View2".into(), item: solidcraft_engine::doc::annotations::PmiRef::Datum { id: a } };
-    find(&context_menu::items(&app, &row), "Show in View");
-    app.run("annotation.datum.delete", json!({"datum": a})).unwrap();
-    assert_eq!(context_menu::items(&app, &row).len(), 1, "a deleted item can only be taken out");
-    act(&mut app, &row, "Remove from View");
-    assert_eq!(kept(&app, 1), Some(1));
-}
-
-/// #36554: a saved view's menu makes it keep the PMI that shows. Restoring it shows that PMI again and
-/// says what is deleted by now; Update to Current View takes what shows then.
-#[test]
-fn a_named_view_includes_the_pmi_that_shows() {
-    let mut app = sample_app();
-    act(&mut app, &Target::NamedViews, "New Named View");
-    let view = Target::NamedView { name: "Named View1".into() };
-    let has_entry = |app: &SolveApp| context_menu::items(app, &view).iter().any(|i| i.label == "Include PMI");
-    assert!(!has_entry(&app), "a design without PMI has nothing to include");
-
-    app.run("solid.box", json!({"length": 20, "width": 10, "height": 10, "corner": [200, 200, 0], "body_name": "Block"})).unwrap();
-    let plane = app.run("annotation.plane.add", json!({"on": {"view": "front"}})).unwrap()["plane"].clone();
-    let mut datum = |x: i32| {
-        let params = json!({"plane": plane, "controls": {"face": [x, 205, 5]}, "at": [x, -10]});
-        app.run("annotation.datum.add", params).unwrap()["id"].as_u64().unwrap()
-    };
-    let (a, b) = (datum(200), datum(220));
-    let shows = |app: &SolveApp| -> Vec<u64> {
-        let shown = |id: u64| app.session.pmi_item_shown(0, &solidcraft_engine::doc::annotations::PmiRef::Datum { id });
-        if app.session.doc.annotations.planes[0].hidden { Vec::new() } else { [a, b].into_iter().filter(|id| shown(*id)).collect() }
-    };
-    let hide = |app: &mut SolveApp, id: u64| crate::browser::toggle_folder(app, &format!("c0/annotations/datums/{id}"));
-
-    let camera = app.session.doc.named_views[0].clone();
-    hide(&mut app, b);
-    app.cam.set_view(solidcraft_viewport::StandardView::Top);
-    act(&mut app, &view, "Include PMI");
-    assert_eq!(find(&context_menu::items(&app, &view), "Include PMI").checked, Some(true));
-    let kept = app.session.doc.named_views[0].clone();
-    assert_eq!(kept.pmi.as_ref().map(Vec::len), Some(1));
-    assert_eq!(solidcraft_engine::doc::NamedView { pmi: None, ..kept }, camera, "the view's camera stays");
-
-    // Both ways to restore it show its PMI, in one undo step.
-    for (id, params) in [("ui.restoreView", json!({"view": "Named View1"})), ("ui.restoreView", json!({"view": "Named View1", "saved": true}))] {
-        hide(&mut app, a);
-        hide(&mut app, b);
-        assert_eq!(shows(&app), [b]);
-        let steps = app.session.undo.len();
-        context_menu::run_item(&mut app, &crate::ui_kit::Item::action(id, "Restore", "home").with(params), pos2(0.0, 0.0));
-        assert_eq!((shows(&app), app.session.undo.len()), (vec![a], steps + 1));
-    }
-    // Show Datums in the folder's menu brings back the one hidden on its own.
-    let folder = crate::model_annotations::folder_items(&app, 0);
-    context_menu::run_item(&mut app, &find(&folder, "Show Datums"), pos2(0.0, 0.0));
-    assert_eq!(shows(&app), [a, b]);
-    act(&mut app, &view, "Update to Current View");
-    assert_eq!(app.session.doc.named_views[0].pmi.as_ref().map(Vec::len), Some(2));
-
-    hide(&mut app, a);
-    app.run("annotation.datum.delete", json!({"datum": a})).unwrap();
-    find(&crate::model_annotations::folder_items(&app, 0), "Hide Datums");
-    act(&mut app, &view, "Restore");
-    let said = app.status.as_ref().map(|(text, ..)| text.clone()).unwrap_or_default();
-    assert!(said.contains("no longer in the design: 1"), "{said}");
-    act(&mut app, &view, "Include PMI");
-    assert!(app.session.doc.named_views[0].pmi.is_none(), "off, it keeps the camera only");
-}
-
 #[test]
 fn units_menu_changes_the_design_units_and_new_designs_take_the_preference() {
     let mut app = sample_app();
@@ -3168,7 +3052,7 @@ fn a_body_transfer_names_what_it_moves_and_leads_back_to_where_it_was_built() {
     // The tooltip line both Histories and the Browser row show.
     let tip = crate::timeline::transfer_tip(&app.session.doc, &kind).unwrap();
     assert_eq!(tip, format!("Moves {cap} from Housing to Cap"));
-    let shown = crate::timeline::feature_tooltip("BodyTransfer1", "BodyTransferFeature", None, false, None, Some(tip.clone()));
+    let shown = crate::timeline::feature_tooltip("BodyTransfer1", "Body transfer", None, false, None, Some(tip.clone()));
     assert!(shown.tail.lines().any(|line| line == tip), "{:?}", shown.tail);
     // Any other feature has none.
     assert_eq!(crate::timeline::transfer_tip(&app.session.doc, &app.session.doc.feature(disc).unwrap().kind), None);
@@ -3823,6 +3707,8 @@ fn appearance_parent_click_opens_editor_after_hovering_quick_choices() {
     context_menu::open_for(&mut h.app, pos2(400.0, 180.0), Target::Body { name: name.clone() });
     h.frames(2);
     h.step(&json!({"move":[10, 10]})).unwrap();
+    h.step(&json!({"move":{"handle":"menu:ui.menu.modify"}})).unwrap();
+    h.frames(2);
     h.step(&json!({"move":{"handle":"menu:ui.appearance"}})).unwrap();
     h.frames(2);
     assert!(rect_of("menu:appearance.assign:Aluminum - Satin").is_some(), "hover opens quick choices");
@@ -3832,6 +3718,11 @@ fn appearance_parent_click_opens_editor_after_hovering_quick_choices() {
     let dialog = h.app.dialog.as_ref().expect("parent click opens the full editor");
     assert!(matches!(dialog.kind, crate::dialogs::Kind::Appearance(_)));
     assert_eq!(dialog.inputs[0].items, vec![solidcraft_engine::Sel::Body { name }]);
+}
+
+/// The rows of a body menu's Modify submenu, where Appearance is.
+fn modify_rows(app: &SolveApp, target: &Target) -> Vec<Item> {
+    context_menu::shown(app, target).into_iter().find(|item| item.id == "ui.menu.modify").expect("the menu has Modify").children
 }
 
 #[test]
@@ -3847,6 +3738,8 @@ fn appearance_hovered_quick_choice_applies_without_opening_editor() {
     context_menu::open_for(&mut h.app, pos2(400.0, 180.0), Target::Body { name: name.clone() });
     h.frames(2);
     h.step(&json!({"move":[10, 10]})).unwrap();
+    h.step(&json!({"move":{"handle":"menu:ui.menu.modify"}})).unwrap();
+    h.frames(2);
     h.step(&json!({"move":{"handle":"menu:ui.appearance"}})).unwrap();
     h.frames(2);
     h.step(&json!({"click":{"handle":format!("menu:{}:{}", swatch.id, swatch.label)}})).unwrap();
@@ -3862,10 +3755,14 @@ fn appearance_submenu_keyboard_opens_beside_parent_and_left_returns_to_it() {
     *h.app = sample_app();
     h.frames(3);
     let target = Target::Body { name: body(&h.app) };
-    let rows = context_menu::items(&h.app, &target);
+    let rows = context_menu::shown(&h.app, &target);
     context_menu::open_for(&mut h.app, pos2(400.0, 180.0), target);
-    let index = rows.iter().position(|i| i.id == "ui.appearance").unwrap();
-    crate::ui_kit::Menu::set_cursor(&h.ctx, egui::Id::unique("sc_context_menu"), 0, Some(index));
+    let modify = rows.iter().position(|i| i.id == "ui.menu.modify").unwrap();
+    let index = rows[modify].children.iter().position(|i| i.id == "ui.appearance").unwrap();
+    crate::ui_kit::Menu::set_cursor(&h.ctx, egui::Id::unique("sc_context_menu"), 0, Some(modify));
+    h.frames(2);
+    h.step(&json!({"key":"ArrowRight"})).unwrap();
+    crate::ui_kit::Menu::set_cursor(&h.ctx, egui::Id::unique("sc_context_menu"), 1, Some(index));
     h.frames(2);
     h.step(&json!({"key":"ArrowRight"})).unwrap();
     let parent = rect_of("menu:ui.appearance").unwrap();
@@ -3888,11 +3785,13 @@ fn appearance_submenu_closes_when_the_pointer_moves_to_another_row() {
     *h.app = sample_app();
     h.frames(3);
     let target = Target::Body { name: body(&h.app) };
-    let rows = context_menu::items(&h.app, &target);
+    let rows = modify_rows(&h.app, &target);
     context_menu::open_for(&mut h.app, pos2(400.0, 180.0), target);
     h.frames(2);
     let flyout = "menu:appearance.assign:Aluminum - Satin";
     h.step(&json!({"move":[10, 10]})).unwrap();
+    h.step(&json!({"move":{"handle":"menu:ui.menu.modify"}})).unwrap();
+    h.frames(2);
     h.step(&json!({"move":{"handle":"menu:ui.appearance"}})).unwrap();
     h.frames(2);
     assert!(rect_of(flyout).is_some(), "hovering Appearance opens its flyout");
@@ -3937,10 +3836,12 @@ fn only_one_row_is_lit_while_a_flyout_is_closing() {
     *h.app = sample_app();
     h.frames(3);
     let target = Target::Body { name: body(&h.app) };
-    let rows = context_menu::items(&h.app, &target);
+    let rows = modify_rows(&h.app, &target);
     context_menu::open_for(&mut h.app, pos2(400.0, 180.0), target);
     h.frames(2);
     h.step(&json!({"move":[10, 10]})).unwrap();
+    h.step(&json!({"move":{"handle":"menu:ui.menu.modify"}})).unwrap();
+    h.frames(2);
     h.step(&json!({"move":{"handle":"menu:ui.appearance"}})).unwrap();
     h.frames(2);
     assert_eq!(lit_rows(&h, &rows), vec!["Appearance".to_string()], "the hovered parent of the open flyout is lit");
@@ -4096,8 +3997,8 @@ fn a_flyout_opened_after_a_shorter_one_shows_all_its_entries() {
     h.frames(2);
     h.step(&json!({"move":{"handle":"menu:ui.group.component"}})).unwrap();
     h.frames(3);
-    h.step(&json!({"click":{"handle":"menu:ui.properties:Properties"}})).unwrap();
-    assert!(h.app.menu.props.is_some(), "the last entry of the Component flyout is reachable");
+    h.step(&json!({"click":{"handle":"menu:ui.partProperties:ui.part_properties"}})).unwrap();
+    assert!(h.app.design_properties.as_ref().is_some_and(|d| d.edits_component()), "the last entry of the Component flyout is reachable");
 }
 
 /// A flyout taller than egui's default area size (the quick choices) is measured whole, so it
@@ -4853,6 +4754,25 @@ fn opacity_of_a_selected_row_sets_the_selection_and_of_another_row_only_itself()
     let undo = app.session.undo.len();
     act(&mut app, &Target::Body { name: "A".into() }, "100%");
     assert_eq!((set(&app), app.session.undo.len()), ([100, 20, 100], undo + 1), "one undo step");
+}
+
+/// #42624: a key given to Toggle See-Through switches the selected bodies and Browser rows.
+#[test]
+fn toggle_see_through_switches_what_is_selected() {
+    let mut app = SolveApp::new(Session::default(), Services::default());
+    for (name, x) in [("A", 0), ("B", 20)] {
+        app.run("solid.box", json!({"length": 5, "width": 5, "height": 5, "corner": [x, 0, 0], "body_name": name})).unwrap();
+    }
+    let set = |app: &SolveApp| ["A", "B"].map(|b| app.session.visibility.opacity.body(b));
+    app.session.clear_selection();
+    app.start("browser.see_through");
+    assert_eq!(set(&app), [100, 100], "nothing selected");
+    app.run("select.set", json!({"items": [{"type": "edge", "body": "A", "point": [2, 0, 5]}]})).unwrap();
+    app.start("browser.see_through");
+    assert_eq!(set(&app), [40, 100]);
+    assert!(app.dialog.is_none() && !crate::opacity_menu::asking(&app), "it asks nothing");
+    app.start("browser.see_through");
+    assert_eq!(set(&app), [100, 100]);
 }
 
 /// The check is on the percentage's own row, or on Custom Opacity when it has none; choosing

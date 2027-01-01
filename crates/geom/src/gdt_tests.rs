@@ -11,7 +11,8 @@ fn position() -> Frame {
         characteristic: Characteristic::Position,
         feature: Feature::DerivedFeatureOfSize,
         zone: Zone { value_mm: 0.1, shape: ZoneShape::Diameter, material: Some(MaterialModifier::Maximum), projected_height_mm: None },
-        datums: ["A", "B", "C"].into_iter().map(|s| DatumReference { identifier: s.into(), material: None }).collect(),
+        tolerance_text: String::new(),
+        datums: ["A", "B", "C"].into_iter().map(|s| DatumReference { identifier: s.into(), material: None, common: Vec::new() }).collect(),
     }
 }
 
@@ -111,19 +112,19 @@ fn datum_count_rules_follow_characteristics() {
         f.datums.clear();
         assert_eq!(f.validate().is_ok(), !characteristic.requires_datums());
         if characteristic.is_form() {
-            f.datums.push(DatumReference { identifier: "A".into(), material: None });
+            f.datums.push(DatumReference { identifier: "A".into(), material: None, common: Vec::new() });
             assert_bad(&f);
         }
     }
     let mut f = position();
-    f.datums.push(DatumReference { identifier: "D".into(), material: None });
+    f.datums.push(DatumReference { identifier: "D".into(), material: None, common: Vec::new() });
     assert_bad(&f);
-    f.datums = vec![DatumReference { identifier: "A".into(), material: None }; 100_000];
+    f.datums = vec![DatumReference { identifier: "A".into(), material: None, common: Vec::new() }; 100_000];
     assert_bad(&f);
 }
 
 #[test]
-fn repeated_datums_and_unsupported_common_datums_are_rejected() {
+fn repeated_datums_and_letters_that_are_not_one_datum_are_rejected() {
     let mut f = position();
     f.datums[2].identifier = "A".into();
     assert_bad(&f);
@@ -131,6 +132,52 @@ fn repeated_datums_and_unsupported_common_datums_are_rejected() {
         f.datums[2].identifier = s.into();
         assert_bad(&f);
     }
+}
+
+/// `A-B` in one compartment: each datum keeps its own modifier, and it is another request than A
+/// and then B.
+#[test]
+fn a_common_datum_is_one_compartment_and_differs_from_two_datums() {
+    let member = |s: &str, material| CommonDatum { identifier: s.into(), material };
+    let single = |s: &str| DatumReference { identifier: s.into(), material: None, common: Vec::new() };
+    let mut f = valid_characteristic(Characteristic::CircularRunout);
+    f.datums = vec![DatumReference { common: vec![member("B", None)], ..single("A") }, single("C")];
+    assert_eq!(f.validate(), Ok(()));
+    let compartments = f.compartments().unwrap();
+    assert_eq!(compartments[2..], ["A-B", "C"]);
+    assert_paper(f.layout(Style::default(), diagnostic_number).unwrap());
+    let mut two = f.clone();
+    two.datums = vec![single("A"), single("B"), single("C")];
+    assert_eq!(two.compartments().unwrap()[2..], ["A", "B", "C"]);
+    assert_ne!(f, two);
+
+    let mut f = position();
+    f.datums = vec![DatumReference { material: Some(MaterialModifier::Maximum), common: vec![member("B", None)], ..single("A") }];
+    assert_eq!(f.compartments().unwrap()[2], "AⓂ-B");
+    f.datums[0].common[0].material = Some(MaterialModifier::Least);
+    assert_eq!(f.compartments().unwrap()[2], "AⓂ-BⓁ");
+
+    // A letter once in the whole frame, letters a datum can have, and at most four together.
+    for bad in ["A", "I", "", "b", "A-C"] {
+        f.datums[0].common = vec![member(bad, None)];
+        assert_bad(&f);
+    }
+    f.datums = vec![DatumReference { common: vec![member("B", None)], ..single("A") }, single("B")];
+    assert_bad(&f);
+    f.datums = vec![DatumReference { common: ["B", "C", "D"].map(|s| member(s, None)).to_vec(), ..single("A") }];
+    assert_eq!(f.compartments().unwrap()[2], "A-B-C-D");
+    f.datums[0].common.push(member("E", None));
+    assert_bad(&f);
+}
+
+/// A frame without a common datum saves as it did; one with it reads back whole.
+#[test]
+fn a_common_datum_is_saved_only_when_there_is_one() {
+    let mut f = position();
+    assert!(!serde_json::to_string(&f).unwrap().contains("common"));
+    f.datums[0].common = vec![CommonDatum { identifier: "D".into(), material: Some(MaterialModifier::Least) }];
+    let saved = serde_json::to_string(&f).unwrap();
+    assert_eq!(serde_json::from_str::<Frame>(&saved).unwrap(), f);
 }
 
 #[test]
@@ -679,4 +726,39 @@ fn a_symbol_or_a_sign_alone_draws_in_its_square() {
     }
     assert!(sign('X', Standard::AsmeY14_5_2018, style).is_err());
     assert!(symbol(Characteristic::Flatness, Style { text_height_mm: 0.1 }).is_err());
+}
+
+/// #30321: words or a mark stand right after the value, before its modifiers, in one compartment.
+/// A frame without them writes, saves and draws as it did.
+#[test]
+fn a_text_beside_the_tolerance_stands_after_its_value() {
+    let plain = position();
+    let drawn = |f: &Frame| f.layout(Style::default(), |v| Ok((v.to_string(), v)));
+    assert!(!serde_json::to_string(&plain).unwrap().contains("tolerance_text"));
+    let worded = Frame { tolerance_text: "TBD".into(), ..plain.clone() };
+    assert_eq!(worded.text().unwrap(), "⌖ | ⌀0.1 TBDⓂ | A | B | C");
+    assert_eq!(serde_json::from_value::<Frame>(serde_json::to_value(&worded).unwrap()).unwrap(), worded);
+    let (before, after) = (drawn(&plain).unwrap(), drawn(&worded).unwrap());
+    assert_eq!(before.compartments[0], after.compartments[0]);
+    assert_eq!(before.compartments.len(), after.compartments.len());
+    assert!(after.size_mm.x > before.size_mm.x + 3.0 * 0.6 * 3.5, "three letters wider: {after:?}");
+
+    // Every character it takes is drawn, all but the space, and the frame can go on a sheet.
+    let strokes = |text: &str| drawn(&Frame { tolerance_text: text.into(), ..plain.clone() }).unwrap().items.len();
+    let without = strokes("AZ");
+    for c in ('A'..='Z').chain('0'..='9').chain(" .,-/()*".chars()) {
+        let f = Frame { tolerance_text: format!("A{c}Z"), ..plain.clone() };
+        let layout = drawn(&f).unwrap_or_else(|e| panic!("{c:?}: {e}"));
+        assert_eq!(layout.items.len() > without, c != ' ', "{c:?}");
+        assert!(
+            Scene::new(Vec2::new(400.0, 50.0), vec![Group { object: 1, kind: ObjectKind::FeatureFrame, items: layout.items }]).validate().is_ok()
+        );
+    }
+    // The first character can't read as part of the number, and only what is drawn is taken.
+    for text in ["(TBC)", "* 2", "CZ", "MAX 0.2/100", &"A".repeat(24)] {
+        assert!(check_tolerance_text(text).is_ok(), "{text}");
+    }
+    for text in ["5", ".5", ",1", "-1", "/2", " A", "A ", "tbd", "É", "Ⓜ", "A|B", "A\n", "🦀", &"A".repeat(25)] {
+        assert_eq!(Frame { tolerance_text: text.into(), ..plain.clone() }.validate(), Err(Invalid(TOLERANCE_TEXT_RULE)), "{text:?}");
+    }
 }

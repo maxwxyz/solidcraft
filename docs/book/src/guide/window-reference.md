@@ -145,41 +145,21 @@ or Canvases folder to show every body, sketch or canvas in it, or to hide them a
 show; **Show All Bodies** / **Hide All Bodies**, **Show All Sketches** / **Hide All Sketches** and
 **Show All Canvases** / **Hide All Canvases** in the folder's menu do the same.
 
-### Named views
+### Visual styles for individual bodies
 
-**New Named View**, in the menu of the Named Views folder, keeps the camera under a name. Double-click a
-view to go back to it.
+To see a shaft inside a housing, right-click the housing in the Browser and choose
+**Visual style** → **Wireframe**. The shaft stays shaded and you can pick its faces
+through the housing. To set several bodies at once, select them before opening the menu.
+All placements of the same body share its style.
 
-A view can also keep which PMI it shows: the dimensions, feature control frames and datums on the
-model's annotation planes. First show and hide them as you want to see them. In the Annotations folder,
-each plane, frame and datum has its own eye. Dimensions have no rows there: they show and hide with
-their plane, or all together with **Hide Dimensions** in the folder's menu. Then right-click the view and
-tick **Include PMI**. Restoring the view shows these items again and hides the other PMI, in one undo
-step. **Update to Current View** takes the camera and the PMI that show now.
+The design remembers these choices. Choose **Use view style** to clear a body's
+assignment. To compare the whole design in one style, turn off **Use body styles**
+in the navigation bar's **Visual Style** menu. Turn it back on to restore the mix.
+This switch starts on. Bodies without a saved choice always follow the view.
 
-The arrow beside a view opens the list of the PMI it shows, and the number is how many items that are.
-To change it item by item, right-click a dimension, frame or datum on the model or in the Browser, or a
-whole annotation plane, and choose **Show in View**: a tick stands beside each view that shows it, and a
-click adds it or takes it out. **New Named View** in the same list keeps the camera as a view that shows
-only this. **Remove from View** or Delete on a row under a view takes it out of that view. It never
-deletes the item. A view that keeps only its camera has no number; the first item you give it makes it
-show that item alone.
-
-The view you restored last is marked. A dimension, frame or datum you add now joins it, if it keeps PMI,
-also after you turned the model or saved a view that keeps only its camera. Restore a view without PMI or a
-standard one to add an item to no view.
-PMI that no view shows is listed under **Not in a View**, below the views.
-
-To set an annotation plane back or lay it on another plane or face, right-click it in the Annotations folder
-and choose **Edit Plane**. Everything on it goes with it. A dimension reads what its plane sees, so a place
-where one would change its value is refused, and the message names the dimension. While the geometry of a
-dimension is missing, as when its hole is suppressed, you can change the plane's offset, but not turn it. To put one datum or frame on
-another plane, right-click it and choose **Move to Plane**.
-
-A view only points at its PMI. Two views can show the same dimension, a change to it shows in both,
-and deleting a view deletes no PMI. Notes, weld symbols and sections are not part of it and stay as they
-are. To show again what a view left out, use **Show Dimensions**, **Show Frames** or **Show Datums** in the
-menu of the Annotations folder. A plane you hid with its own eye stays hidden until you show it there.
+Versions without body styles keep the saved choices by name. Use a version with
+body styles to rename, remove or replace a styled body. Otherwise a choice can
+lose its body or apply to a different body that reuses the name.
 
 ### Opening and closing rows
 
@@ -195,7 +175,7 @@ tree are also in the Browser panel's **⋯** menu and can be rebound in **Prefer
 Shortcuts**. Browser search (`Ctrl+F`) matches group names too.
 
 Components start closed, so a large assembly opens as a
-short list; open one with its fold arrow, or use **Find in Browser** on a body to open the rows
+short list; open one with its fold arrow, or use **Find in › Find in Browser** on a body to open the rows
 down to it (**Preferences › Interface › Components start open** opens every component from the
 start, as before). **Preferences › Layout › Browser rows start closed** (off by default) starts
 folders closed too, and components whatever **Components start open** says: they open with
@@ -234,6 +214,14 @@ with Select Other** in Preferences › Sketch & selection to restore the origina
 list under the pointer. Picking a hidden object leaves its
 visibility unchanged, so an Extrude profile can be chosen through a covering body.
 
+On a drawing sheet, right-click and choose **Select Other…** in the menu for the same list: every
+object under the pointer, by its name in the browser, and the automatic center marks and center
+lines there. The row the pointer is on lights its object on the sheet, and a click selects it in
+place of the topmost. Shift or Ctrl/Cmd, held at the right-click or at the click on the row, adds it
+to the selection or takes it out, as a click on the sheet does; an automatic center mark or center
+line always replaces the selection. While the one you chose stays selected, the next right-click on
+the same things is about it.
+
 Hold over a closed cavity to list the faces the pointer crosses inside the solid, nearest first
 within that body. Hover a face row to see its shape through the wall. With Extrude open, click
 the row for a flat end of the cavity to use it as the profile.
@@ -258,6 +246,16 @@ menu for whatever is under it. Near the window's bottom or right edge a menu ope
 to the left of the cursor, so it stays in view.
 
 ### Edges on shaded views
+
+On the navigation bar, open **Visual style** and choose **Shaded with edges**.
+Open the menu again and use **Tangent edges** to choose how the lines where a
+fillet meets its neighbours appear. **Visible** draws them normally, **Faint**
+draws light continuous lines and **Hidden** leaves them out. Sharp edges, hole
+rims and outlines stay visible. You can still select a hidden tangent edge.
+
+**Show hidden edges** reveals edges behind faces and restores normal tangent
+lines. Choosing **Faint** or **Hidden** switches off hidden edges. The style
+carries over to the next session and leaves drawing views unchanged.
 
 Shaded views omit certified smooth joins between spline spans on extruded
 walls. Real creases, cap outlines and authored face splits remain visible.
@@ -325,6 +323,11 @@ where the centre is too far away for your zoom. Other planar edges face you at t
 A finished sketch curve uses its sketch plane, even for an open line. In its right-click menu, **Normal to Selection** keeps your zoom and **Look At**
 frames the whole sketch. A spatial curve without a known plane has no single viewing direction.
 Repeat to flip sides while keeping scale and projection.
+
+To choose which side is at the top of the screen, pick a flat face or a straight edge second:
+click the face to look at, then **Ctrl**-click the one for the top. The second face's outside
+points up, or the edge runs upwards, also after the view flips. A second pick that points
+straight at you or away from you changes nothing, and neither do further picks.
 
 With **SolidWorks (Middle orbit, Shift zoom)**, right-click a planar face, supported
 edge or finished sketch curve and choose **Normal to Selection** to use Look At.
@@ -460,7 +463,17 @@ different folders, the sketch keeps a row of its own. The timeline along the bot
 features in creation order, so picking **Under their feature** while the History is only at the
 bottom also turns on **Show History in the Browser**.
 
-Feature Folders can contain joints as well as features; closing a folder hides both behind one tile.
+**Folders** keep the features of a long History together. Right-click a feature, or one of several
+selected features, in the History or in the Browser's Features folder:
+
+- **New Folder** puts them in a new folder and asks for its name. The features must be next to each
+  other in the History.
+- **Move to Folder** lists the design's folders. Features that are not next to the folder move there;
+  SolidCraft refuses the move when a feature would fail in its new place.
+- **Move out of Folder** takes them out again.
+
+The same entries are in a folder's own menu, and **New Folder** and **Move to Folder** are in the
+command search. A folder can hold joints as well as features; closing it hides both.
 
 Click the view button in the History's header, with History placed at the **Bottom**, for a multi-track
 component matrix view that maps features across their owning components, visualizes cross-component actions

@@ -5,13 +5,13 @@ use super::{
     BodyRenameParams, BodyRenamed, BrowserFoldParams, BrowserFoldResult, BrowserGroupMade, BrowserGroupParams, BrowserGroupRenamed,
     BrowserMoveParams, BrowserMoved, BrowserOrderParams, BrowserOrdered, BrowserRenameGroupParams, BrowserUngroupParams, BrowserUngrouped,
     BrowserVisibilityParams, BrowserVisibilityResult, DocumentUnitsParams, DocumentUnitsResult, FindParams, FindResult, RedefineSketchParams,
-    RedefineSketchResult, RepairParams, RepairResult, ViewApplied, ViewApplyParams, ViewDeleteParams, ViewDeleted, ViewFrameParams, ViewFrameResult,
-    ViewHome, ViewListParams, ViewListResult, ViewPmiAddParams, ViewPmiChanged, ViewRenameParams, ViewRenamed, ViewSaveParams, ViewSaved,
-    VisibilityState,
+    RedefineSketchResult, RepairParams, RepairResult, ViewApplyParams, ViewDeleteParams, ViewDeleted, ViewFrameParams, ViewFrameResult, ViewHome,
+    ViewListParams, ViewListResult, ViewRenameParams, ViewRenamed, ViewSaveParams, ViewSaved, VisibilityState,
 };
 use crate::Session;
 use crate::browser_find::MAX_PATTERN_CHARS;
 use crate::schema::tests::{assert_keys, assert_strict_keeps_todays_errors, conforms, sketch_rectangle};
+use crate::schema::view_navigation::CameraReply;
 use crate::schema::{ParamCheck, input_schema_for, output_schema_for};
 
 #[test]
@@ -178,6 +178,7 @@ fn browser_schemas_and_the_key_check_agree() {
     assert_keys(input_schema_for::<BrowserUngroupParams>(), &["group"]);
     assert_keys(input_schema_for::<BrowserRenameGroupParams>(), &["group", "name"]);
     assert_keys(input_schema_for::<BrowserMoveParams>(), &["before", "component", "folder", "group", "items"]);
+    assert_keys(input_schema_for::<super::BrowserNameOrderParams>(), &["direction", "path"]);
     assert_keys(input_schema_for::<BrowserOrderParams>(), &["component", "folder", "order"]);
     assert_keys(
         input_schema_for::<BrowserVisibilityParams>(),
@@ -227,6 +228,8 @@ fn browser_strict_keeps_todays_errors() {
         ("browser.move", json!({"folder": "bodies", "items": ["A"], "group": "g"})),
         ("browser.move", json!({"folder": "bodies", "items": ["A"], "before": true})),
         ("browser.move", json!({"folder": "origin", "items": ["A"]})),
+        ("browser.name_order", json!({"path": deep, "direction":"ascending"})),
+        ("browser.name_order", json!({"path": [], "direction":"unknown"})),
         ("browser.order", json!({})),
         ("browser.order", json!({"folder": "origin"})),
         ("browser.order", json!({"folder": "bodies", "order": null})),
@@ -351,6 +354,7 @@ fn the_visibility_reply_type_matches_the_design_s() {
         hidden_origin: vec!["X".into()],
         hidden_sketches: vec![4],
         hidden_sketch_copies: [(5, [vec![3, 4]].into())].into(),
+        placement_orders: Default::default(),
         shown_sketches: vec![5],
         hidden_joints: vec![6],
         hidden_weld_symbols: vec![10],
@@ -369,7 +373,8 @@ fn the_visibility_reply_type_matches_the_design_s() {
             opacity.into()
         },
         disabled_occurrences: vec![vec![1, 9]],
-        // Never saved, so the reply leaves it out too.
+        // Neither the swap cue nor the isolation history is saved or part of the reply.
+        swapped: true,
         before_isolate: Some(solidcraft_doc::BeforeIsolate::default()),
     };
     assert_eq!(serde_json::to_value(VisibilityState::from(&v)).unwrap(), serde_json::to_value(&v).unwrap());
@@ -416,9 +421,16 @@ fn browser_commands_reply_with_their_schemas() {
     let top = run("browser.move", json!({"folder": "bodies", "items": ["C"], "group": null}), output_schema_for::<BrowserMoved>());
     assert_eq!(top["group"], Value::Null, "{top}");
     run("browser.order", json!({"folder": "bodies", "order": ["C", outer]}), output_schema_for::<BrowserOrdered>());
+    run("browser.name_order", json!({"path": [], "direction":"ascending"}), output_schema_for::<BrowserOrdered>());
+    run("browser.name_order", json!({"path": [], "direction":"manual"}), output_schema_for::<BrowserOrdered>());
     let cleared = run("browser.order", json!({"folder": "bodies"}), output_schema_for::<BrowserOrdered>());
     assert_eq!(cleared, json!({}), "{cleared}");
     run("browser.ungroup", json!({"group": inner["group"]}), output_schema_for::<BrowserUngrouped>());
+
+    let any = || schemars::json_schema!(true);
+    run("sketch.create", json!({"plane": "XY", "name": "Drawn"}), any());
+    run("sketch.finish", json!({}), any());
+    run("construct.plane.offset", json!({"base": "XY", "offset": 5, "name": "Level"}), any());
 
     let visibility = output_schema_for::<BrowserVisibilityResult>;
     for p in [
@@ -432,6 +444,8 @@ fn browser_commands_reply_with_their_schemas() {
         json!({"visible": false, "paths": [[occ]]}),
         json!({"visible": true, "paths": [[occ]], "isolate": true}),
         json!({"visible": true, "items": ["B"], "isolate": true}),
+        json!({"visible": true, "items": ["Drawn"], "isolate": true}),
+        json!({"visible": true, "items": ["Level"], "isolate": true}),
     ] {
         let r = run("browser.visibility", p.clone(), visibility());
         assert!(r["visibility"].is_object(), "{p}: {r}");
@@ -493,12 +507,12 @@ const CAMERA: fn() -> Value = || json!({"target": [1, 2, 3], "yaw": 0.5, "pitch"
 
 #[test]
 fn view_schemas_and_the_key_check_agree() {
-    assert_keys(input_schema_for::<ViewSaveParams>(), &["camera", "name", "pmi"]);
+    assert_keys(input_schema_for::<ViewSaveParams>(), &["camera", "name"]);
     assert_keys(input_schema_for::<ViewRenameParams>(), &["name", "view"]);
     assert_keys(input_schema_for::<ViewDeleteParams>(), &["view"]);
     assert_keys(input_schema_for::<ViewListParams>(), &[]);
-    assert_keys(input_schema_for::<ViewApplyParams>(), &["camera", "pmi", "saved", "view"]);
-    assert_keys(input_schema_for::<RedefineSketchParams>(), &["author_path", "flip", "frame", "offset", "plane", "sketch"]);
+    assert_keys(input_schema_for::<ViewApplyParams>(), &["camera", "view"]);
+    assert_keys(input_schema_for::<RedefineSketchParams>(), &["attachment", "author_path", "flip", "frame", "offset", "plane", "sketch"]);
 }
 
 /// Each call has one problem the handler already refuses: strict gives its message. The session
@@ -810,7 +824,7 @@ fn view_and_redefine_replies_match_the_output_schema() {
     let empty = run("view.list", json!({}), output_schema_for::<ViewListResult>());
     assert_eq!(empty["views"].as_array().map(Vec::len), Some(2), "{empty}");
 
-    let camera = output_schema_for::<ViewApplied>;
+    let camera = output_schema_for::<CameraReply>;
     for view in ["front", "back", "top", "iso", "home"] {
         run("view.apply", json!({"view": view}), camera());
     }
@@ -846,43 +860,6 @@ fn view_and_redefine_replies_match_the_output_schema() {
     assert_eq!(r, json!({"sketch": sk, "attachment": "fixed", "frame": "world"}));
     let r = run("sketch.redefine", json!({"sketch": sk, "plane": explicit, "frame": "component"}));
     assert_eq!(r, json!({"sketch": sk, "attachment": "fixed", "frame": "component"}));
-}
-
-/// The replies that carry a view's PMI, a deleted item among it, are what the schemas describe, and the
-/// strict check gives the handler's own message for a `pmi` it refuses.
-#[test]
-fn the_pmi_of_a_view_matches_the_schemas() {
-    let mut s = crate::schema::tests::session_at(ParamCheck::Strict);
-    let mut run = |id: &str, p: Value| s.execute(id, &p).unwrap_or_else(|e| panic!("{id} {p}: {e}"));
-    run("solid.box", json!({"length": 10, "width": 10, "height": 10, "body_name": "Box"}));
-    let plane = run("annotation.plane.add", json!({"on": {"view": "front"}}))["plane"].clone();
-    let mut datum = |x: i32| {
-        let id = run("annotation.datum.add", json!({"plane": plane, "controls": {"face": [x, 5, 5]}, "at": [x, -5]}))["id"].clone();
-        json!({"kind": "datum", "id": id})
-    };
-    let (a, b) = (datum(0), datum(10));
-    let matches = |schema: schemars::Schema, reply: &Value| assert!(conforms(schema.as_value(), schema.as_value(), reply), "{reply}");
-    for pmi in [json!("shown"), json!([a, b])] {
-        let saved = run("view.save", json!({"name": "Datums", "camera": CAMERA(), "pmi": pmi}));
-        assert_eq!(saved, json!({"view": "Datums", "pmi": [a, b]}));
-        matches(output_schema_for::<ViewSaved>(), &saved);
-    }
-    matches(output_schema_for::<ViewListResult>(), &run("view.list", json!({})));
-    let input = input_schema_for::<ViewPmiAddParams>();
-    for (command, items) in
-        [("view.pmi.remove", json!([a])), ("view.pmi.add", json!([{"plane": plane}])), ("view.pmi.remove", json!([{"kind": "datum"}]))]
-    {
-        let params = json!({"views": ["Datums"], "items": items});
-        assert!(conforms(input.as_value(), input.as_value(), &params), "{params}");
-        matches(output_schema_for::<ViewPmiChanged>(), &run(command, params));
-    }
-    run("view.pmi.add", json!({"views": ["Datums"], "items": [a, b]}));
-    run("annotation.datum.delete", json!({"datum": a["id"]}));
-    let applied = run("view.apply", json!({"view": "Datums", "saved": true, "pmi": true}));
-    assert_eq!(applied["pmi"], json!({"shown": 1, "missing": [a]}));
-    matches(output_schema_for::<ViewApplied>(), &applied);
-    let refused = s.execute("view.save", &json!({"camera": CAMERA(), "pmi": "all"})).unwrap_err().to_string();
-    assert!(refused.contains("`pmi` must be \"shown\""), "{refused}");
 }
 
 /// A named view or Home saved in a design frame keeps that frame, and `view.list`'s and
@@ -954,7 +931,7 @@ fn a_misspelt_key_is_reported_for_each_view_command() {
     let sk = s.execute("sketch.create", &json!({"plane": "XY"})).unwrap_or_else(|e| panic!("{e}"))["sketch"].clone();
     s.param_check = ParamCheck::Warn;
     let cases: Vec<(&str, Value, &str, schemars::Schema)> = vec![
-        ("view.apply", json!({"view": "top", "camra": 1}), "camra", output_schema_for::<ViewApplied>()),
+        ("view.apply", json!({"view": "top", "camra": 1}), "camra", output_schema_for::<CameraReply>()),
         ("view.list", json!({"view": "V"}), "view", output_schema_for::<ViewListResult>()),
         ("view.rename", json!({"view": "V", "name": "W", "nmae": 1}), "nmae", output_schema_for::<ViewRenamed>()),
         ("view.save", json!({"camera": CAMERA(), "name": "X", "nmae": 1}), "nmae", output_schema_for::<ViewSaved>()),

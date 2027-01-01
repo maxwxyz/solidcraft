@@ -20,7 +20,7 @@ use cad_geom::vector::direction_between;
 use solidcraft_doc::annotations::{AnnotationPlane, ModelControls};
 use solidcraft_doc::drawing::dimension::{EdgePick, EdgePoints, ModelEdge, ModelFace, Reference, ReferencePart, ReferenceShape};
 use solidcraft_doc::{Document, Mat};
-use solidcraft_geom::gdt::{Characteristic, Standard, ZoneShape};
+use solidcraft_geom::gdt::{Characteristic, DatumReference, Standard, ZoneShape};
 use solidcraft_geom::{PlaneGeom, Vec2Geom};
 use solidcraft_kernel::api::record::{Plane, Vec2, Vec3};
 use solidcraft_sketch::{ConstraintKind, CurveKind, DimFrame, Link, LinkKind, LinkSource, Sketch};
@@ -35,6 +35,8 @@ use crate::schema::annotation::{CheckKind, ShapeWord};
 #[derive(Clone, Copy)]
 pub(crate) struct Rule {
     pub kind: CheckKind,
+    /// Bump when this rule changes what it judges or how it decides.
+    pub revision: u32,
     pub standards: &'static [Standard],
     answer: fn(&Asked) -> Option<Answer>,
 }
@@ -45,11 +47,11 @@ const ISO_AND_ASME: &[Standard] = &[Standard::Iso1101_2017Iso5459_2024, Standard
 /// no clause of a standard. A standard a rule doesn't list gets "unchecked" where the rule would
 /// have answered, so a new one starts with no findings and is added here rule by rule.
 pub(crate) const RULES: &[Rule] = &[
-    Rule { kind: CheckKind::ShapeMismatch, standards: ISO_AND_ASME, answer: form_fits_shape },
-    Rule { kind: CheckKind::SelfDatum, standards: ISO_AND_ASME, answer: datum_is_another },
-    Rule { kind: CheckKind::AngleMismatch, standards: ISO_AND_ASME, answer: datum_is_at_the_angle },
-    Rule { kind: CheckKind::NoDatumAxis, standards: ISO_AND_ASME, answer: datum_has_an_axis },
-    Rule { kind: CheckKind::ZoneShape, standards: ISO_AND_ASME, answer: round_zone_has_an_axis },
+    Rule { kind: CheckKind::ShapeMismatch, revision: 1, standards: ISO_AND_ASME, answer: form_fits_shape },
+    Rule { kind: CheckKind::SelfDatum, revision: 1, standards: ISO_AND_ASME, answer: datum_is_another },
+    Rule { kind: CheckKind::AngleMismatch, revision: 1, standards: ISO_AND_ASME, answer: datum_is_at_the_angle },
+    Rule { kind: CheckKind::NoDatumAxis, revision: 1, standards: ISO_AND_ASME, answer: datum_has_an_axis },
+    Rule { kind: CheckKind::ZoneShape, revision: 1, standards: ISO_AND_ASME, answer: round_zone_has_an_axis },
 ];
 
 /// Two directions within this angle, in degrees, are at the same angle: the kernel's own measure of
@@ -58,7 +60,7 @@ const SAME_ANGLE: f64 = PARALLEL_ANGLE.to_degrees();
 /// The most datums a reason names.
 const MAX_NAMED: usize = 3;
 
-enum Answer {
+pub(super) enum Answer {
     Fits,
     Mismatch(String),
     Unchecked(String),
@@ -93,6 +95,8 @@ enum Place {
         /// What it measures on the model ([`measured`]), empty where that isn't told.
         measured: Vec<ReferencePart>,
     },
+    /// Several datum features together ([`Element::common`]).
+    Common,
 }
 
 /// A datum feature a frame names, or could name.
@@ -131,13 +135,22 @@ impl Verdict {
 
 /// What `rules` say about `asked` in `standard`.
 pub(crate) fn judge(rules: &[Rule], standard: Standard, asked: &Asked) -> Verdict {
+    judge_recording(rules, standard, asked, |_, _| {})
+}
+
+/// Observe even a successful check and a rule with no application, without judging twice.
+pub(super) fn judge_recording(rules: &[Rule], standard: Standard, asked: &Asked, mut record: impl FnMut(CheckKind, Option<&Answer>)) -> Verdict {
     let mut verdict = Verdict::default();
     for rule in rules {
-        match (rule.answer)(asked) {
-            None => {}
+        let answer = match (rule.answer)(asked) {
             Some(_) if !rule.standards.contains(&standard) => {
-                verdict.unchecked.push((rule.kind, format!("the rule for {} isn't checked for this standard yet", about(rule.kind))));
+                Some(Answer::Unchecked(format!("the rule for {} isn't checked for this standard yet", about(rule.kind))))
             }
+            answer => answer,
+        };
+        record(rule.kind, answer.as_ref());
+        match answer {
+            None => {}
             Some(Answer::Fits) => {}
             Some(Answer::Mismatch(why)) => verdict.mismatches.push((rule.kind, why)),
             Some(Answer::Unchecked(why)) => verdict.unchecked.push((rule.kind, why)),
@@ -194,6 +207,23 @@ impl Element {
             _ => false,
         }
     }
+    /// What `members` give together as a common datum: one axis or one normal when each has it the
+    /// same way, else an unknown shape. It is none of its members, so a tolerance on one of them can
+    /// name it: a bearing seat's runout about the axis of both seats.
+    fn common(members: &[Element]) -> Element {
+        let mut directions = members.iter().map(Element::datum_direction);
+        let first = directions.next().flatten();
+        let shared = first.filter(|(way, flat)| {
+            directions.all(|d| d.is_some_and(|(w, f)| f == *flat && directions_parallel((*way).into(), w.into(), PARALLEL_ANGLE)))
+        });
+        let shape = match shared {
+            Some((normal, true)) => Shape::Model(ReferenceShape::FlatFace(normal)),
+            Some((axis, false)) => Shape::Diameter(Some(axis)),
+            None => Shape::Unknown,
+        };
+        Element { shape, place: members.iter().all(|m| m.place.is_some()).then_some(Place::Common) }
+    }
+
 
     /// The one direction it has: a flat element's normal (`true`), a straight or round one's axis
     /// (`false`).
@@ -268,6 +298,14 @@ impl Element {
 fn is_form(characteristic: Characteristic) -> bool {
     use Characteristic::*;
     matches!(characteristic, Straightness | Flatness | Roundness | Cylindricity)
+}
+
+/// The shape advice from `annotation.choices` for a face the editor has already resolved.
+/// A new frame may not have an annotation plane yet. An unchecked shape is not a mismatch.
+pub fn annotation_shape_mismatch(standard: Standard, characteristic: Characteristic, shape: ReferenceShape) -> bool {
+    let on = Element { shape: Shape::Model(shape), place: None };
+    let asked = Asked { characteristic, zone: ZoneShape::Width, on: &on, datums: &[], named: false };
+    judge(RULES, standard, &asked).mismatches.iter().any(|(kind, _)| *kind == CheckKind::ShapeMismatch)
 }
 
 /// `shape_mismatch`: a form tolerance needs the shape it is the form of.
@@ -451,9 +489,16 @@ pub(crate) fn datums_of(s: &Session, component: u64) -> Vec<Datum> {
     out
 }
 
-/// The datums `letters` names out of `known`, unknown where there is none.
-pub(crate) fn named<'a>(known: &[Datum], letters: impl Iterator<Item = &'a str>) -> Vec<Datum> {
-    letters.map(|l| known.iter().find(|d| d.letters == l).cloned().unwrap_or(Datum { letters: l.to_owned(), element: Element::UNKNOWN })).collect()
+/// The datums that the compartments `references` name out of `known`, unknown where there is none.
+/// A common datum (`A-B`) is one, with the direction its datum features share.
+pub(crate) fn named(known: &[Datum], references: &[DatumReference]) -> Vec<Datum> {
+    let one = |letters: &str| known.iter().find(|d| d.letters == letters).map_or(Element::UNKNOWN, |d| d.element.clone());
+    let compartment = |r: &DatumReference| {
+        let members: Vec<Element> = r.letters().map(one).collect();
+        let element = if r.common.is_empty() { one(&r.identifier) } else { Element::common(&members) };
+        Datum { letters: r.letters().collect::<Vec<_>>().join("-"), element }
+    };
+    references.iter().map(compartment).collect()
 }
 
 /// The datums of `known` that `on` could name: all but itself.
@@ -523,11 +568,11 @@ fn faces_apart(s: &Session, (along, ends): (Vec3, [(End<'_>, Vec<usize>); 2]), a
 }
 
 /// The design with each part where it is shown, also after a move that isn't captured yet, and
-/// `plane`'s own plane there: what the plane's sketch is found again on
+/// the plane of `plane`'s sketch, in its part's frame: what the sketch is found again on
 /// ([`super::sketch_project::refresh_detail`]).
 pub(super) fn shown_on<'a>(s: &'a Session, plane: &AnnotationPlane) -> Option<(Cow<'a, Document>, Plane)> {
     let shown = super::sketch_project::placed_candidate(s, &s.doc);
-    let frame = shown.annotation_plane_frame(&shown.evaluation_values(), &s.model.state(), plane).ok()?;
+    let frame = shown.annotation_sketch_plane(&shown.evaluation_values(), &s.model.state(), plane).ok()?;
     Some((shown, frame))
 }
 

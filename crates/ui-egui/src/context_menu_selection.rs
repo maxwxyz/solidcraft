@@ -2,8 +2,8 @@
 
 use crate::SolveApp;
 use crate::context_menu::{
-    COPY_TO_SHEET, HIDE_AUTO_MARK, MOVE_TO_SHEET, SHOW_HIDDEN_AUTO_MARKS, TITLE_LOGO, TITLE_LOGO_REMOVE, id_of, restore_picked, strs, title_logo,
-    to_sheet,
+    ALIGN_MARKS, COPY_TO_SHEET, HIDE_AUTO_MARK, MOVE_TO_SHEET, SHOW_HIDDEN_AUTO_MARKS, TITLE_LOGO, TITLE_LOGO_REMOVE, id_of, restore_picked, strs,
+    title_logo, to_sheet,
 };
 use crate::ui_kit::Item;
 use egui::Pos2;
@@ -45,21 +45,9 @@ pub(crate) fn run(app: &mut SolveApp, item: &Item, p: &Value, _bodies: &[String]
                 crate::model_gdt::delete(app, id);
             }
         }
-        "ui.showInView" => crate::named_view_pmi::set(app, p),
-        "ui.showInNewView" => crate::named_view_pmi::new_view(app, p),
         "ui.annotateOnPlane" => {
             if let Some(plane) = id_of(p, "plane") {
                 crate::model_gdt::annotate_on(app, plane);
-            }
-        }
-        "ui.moveToPlane" => {
-            if let Err(why) = app.run("annotation.move", p.clone()) {
-                app.set_status(why, true);
-            }
-        }
-        "ui.editAnnotationPlane" => {
-            if let Some(plane) = id_of(p, "plane") {
-                crate::model_gdt::edit_plane(app, plane);
             }
         }
         "ui.deleteAnnotationPlane" => {
@@ -144,6 +132,10 @@ pub(crate) fn run(app: &mut SolveApp, item: &Item, p: &Value, _bodies: &[String]
             {
                 app.set_status(error, true);
             }
+        }
+        ALIGN_MARKS => {
+            let marks = strs(p, "marks").iter().filter_map(|mark| solidcraft_engine::doc::ids::decode(mark)).collect();
+            crate::drawing_workspace::start_aligning_marks(app, marks);
         }
         HIDE_AUTO_MARK => {
             if let Some(view) = p.get("view").and_then(Value::as_str).and_then(solidcraft_engine::doc::ids::decode) {

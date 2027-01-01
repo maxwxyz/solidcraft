@@ -8,14 +8,12 @@ use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Value, json};
 
 use solidcraft_doc::BrowserEntry;
-use solidcraft_doc::annotations::PmiRef;
 use solidcraft_doc::ids::ObjectId;
 
 use super::canvas::CanvasPlane;
 use super::check::{located, whole};
 use super::types::{CameraParam, FeatureCommon, LengthExpr, feature_common, present};
 use crate::browser_find::{Kind, MAX_PATTERN_CHARS, Pattern, Search};
-use crate::view_pmi::{KeptPmi, PmiPick};
 
 /// Repair a part the modelling kernel refuses, or an open part that should be a solid: faces
 /// SMLib refuses on their own are rebuilt on their own surfaces (geometry unchanged), free edges
@@ -270,6 +268,11 @@ pub struct DocumentUnitsResult {
     /// The unit-less parameters now written with the old unit, so the lengths that read them
     /// stay where they were. Empty when nothing needed it, or the units didn't change.
     pub kept: Vec<String>,
+    /// The lengths of features, each with its feature's name, that read otherwise in the new unit and that the old one
+    /// could not be written into (`round(w)`), so their size may have changed; and the sketches with an equation curve
+    /// whose plain numbers follow the unit. Absent when there is none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub warning: Option<String>,
     /// In the warn parameter-check mode: what the call's parameters got wrong.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub param_warnings: Vec<String>,
@@ -829,7 +832,22 @@ pub struct BrowserOrderParams {
     pub order: Option<OrderEntries>,
 }
 
-/// What `browser.order` returns: nothing but the warnings.
+/// Set the display order under one assembly, keeping placements in their folders.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[schemars(deny_unknown_fields)]
+pub struct BrowserNameOrderParams {
+    /// Occurrence ids from the design down. The empty path means the design.
+    pub path: PlacementPath,
+    /// Manual keeps the existing order, including any drag-and-drop changes.
+    #[schemars(schema_with = "name_order_schema")]
+    pub direction: solidcraft_doc::placement_order::Order,
+}
+
+fn name_order_schema(_: &mut SchemaGenerator) -> Schema {
+    json_schema!({"type":"string", "enum":["manual","ascending","descending"]})
+}
+
+/// What `browser.order` and `browser.name_order` return: nothing but the warnings.
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct BrowserOrdered {
     /// In the warn parameter-check mode: what the call's parameters got wrong.
@@ -1088,7 +1106,7 @@ impl JsonSchema for TreeFolderKeys {
     }
     fn json_schema(_: &mut SchemaGenerator) -> Schema {
         json_schema!({
-            "description": "Browser folder or group keys: `c0` (the design) or `o:` and the placement's occurrence ids joined by `/`, then `/bodies`, `/sketches`, `/construction`, `/joints`, `/routes`, `/canvases`, `/point_clouds` or `/g` and a group id. Or `c`, a component's id and `/annotations`; one kind in it, `/annotations/datums`, `/frames`, `/dimensions`, `/notes` or `/welds`; or one item of a kind, `/annotations/datums/<id>`, `/frames/<id>`, `/welds/<id>` or `/dimensions/<annotation plane id>/<dimension id>`.",
+            "description": "Browser folder or group keys: `c0` (the design) or `o:` and the placement's occurrence ids joined by `/`, then `/bodies`, `/sketches`, `/construction`, `/joints`, `/routes`, `/canvases`, `/point_clouds` or `/g` and a group id.",
             "type": "array",
             "items": {"type": "string", "maxLength": 2048},
             "minItems": 1,
@@ -1169,7 +1187,7 @@ pub struct BrowserSwapParams {
     pub origin_shown: Option<bool>,
 }
 
-/// `browser.toggle_planes`, `browser.toggle_reference` and `browser.unisolate` take no
+/// `browser.toggle_bodies`, `browser.toggle_planes`, `browser.toggle_reference` and `browser.unisolate` take no
 /// parameters: an empty object.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[schemars(deny_unknown_fields)]
@@ -1186,7 +1204,7 @@ pub struct BrowserVisibilityParams {
     #[schemars(with = "Visible")]
     pub visible: Option<Visible>,
     /// Sketches, bodies, construction items, joints, joint origins or origin items, by key. With `isolate` and
-    /// `visible: true`: the bodies to keep.
+    /// `visible: true`: the bodies, sketches or construction items to keep, all of one kind.
     #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
     #[schemars(with = "ShownItems")]
     pub items: Option<ShownItems>,
@@ -1207,24 +1225,28 @@ pub struct BrowserVisibilityParams {
     #[serde(default)]
     pub path: Option<PlacementPath>,
     /// All of a kind: bodies, sketches, construction, origin, joints, routes or all. Showing also shows
-    /// the browser folders and groups that hold it, and `all` takes in the occurrence hides.
+    /// the browser folders and groups that hold it, and `all` takes in the occurrence hides. With `paths` and
+    /// `visible: true`, `bodies` shows every body in those placements and leaves the rest as it is.
     #[serde(default)]
     pub folder: Option<VisibilityFolder>,
     /// The folders or groups themselves, by tree key; their items keep their own state.
     #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
     #[schemars(with = "TreeFolderKeys")]
     pub tree_folders: Option<TreeFolderKeys>,
-    /// With `tree_folders` of groups, Bodies folders, Sketches folders, the Canvases folder or one
-    /// kind of PMI only: also the groups inside them and every item in them, in one step.
-    /// Default: false.
+    /// With `tree_folders` of groups, Bodies folders, Sketches folders or the Canvases folder only:
+    /// also the groups inside them and every item in them, in one step. Default: false.
     #[serde(default)]
     pub contents: Option<bool>,
-    /// Exact placements and their descendants, each by its occurrence ids.
+    /// Exact placements and their descendants, each by its occurrence ids. Hiding one and showing
+    /// it again leaves the bodies hidden one by one below it hidden. Showing one that is not
+    /// hidden itself, or whose bodies are all hidden, shows them too.
     #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
     #[schemars(with = "PlacementPaths")]
     pub paths: Option<PlacementPaths>,
-    /// With `paths`, or `items` of bodies, and `visible: true`: show only those and hide
-    /// everything else, other placements as placements. Default: false.
+    /// With `visible: true`. With `paths`, or `items` of bodies: show only those and hide
+    /// everything else, other placements as placements. With `items` that are all sketches or all
+    /// construction items: hide the others in that Browser folder of their component, and nothing
+    /// else. Default: false.
     #[serde(default)]
     pub isolate: Option<bool>,
     /// With `visible: true` and no target: put back what the Isolates since the last Unisolate
@@ -1432,7 +1454,21 @@ pub struct BrowserOpacityParams {
     pub paths: Option<PlacementPaths>,
 }
 
-/// What `browser.opacity` returns.
+/// Draw bodies and placements see-through, or as opaque as their appearances say once all of them
+/// are see-through: the ones given, or the selection. The percentages are `browser.opacity`'s.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[schemars(deny_unknown_fields)]
+pub struct BrowserSeeThroughParams {
+    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "OpacityBodies")]
+    pub bodies: Option<OpacityBodies>,
+    /// Exact placements, each by its occurrence ids: each with everything in it.
+    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "PlacementPaths")]
+    pub paths: Option<PlacementPaths>,
+}
+
+/// What `browser.opacity` and `browser.see_through` return.
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct BrowserOpacityResult {
     /// What was asked for.
@@ -1450,8 +1486,10 @@ pub struct BrowserOpacityResult {
 #[derive(Debug, Serialize, JsonSchema)]
 #[serde(untagged)]
 pub enum Isolated {
-    /// The bodies kept, by name (`items`).
-    Bodies(Vec<String>),
+    /// The bodies or construction items kept, by name (`items`).
+    Named(Vec<String>),
+    /// The sketches kept, by id (`items`).
+    Sketches(Vec<u64>),
     /// The placements kept, by occurrence path (`paths`).
     Paths(Vec<Vec<u64>>),
 }
@@ -1712,8 +1750,15 @@ fn camera_required(schema: &mut Schema) {
     require(schema, &["camera"]);
 }
 
-fn sketch_and_plane_required(schema: &mut Schema) {
-    require(schema, &["sketch", "plane"]);
+fn sketch_and_support_or_attachment_required(schema: &mut Schema) {
+    require(schema, &["sketch"]);
+    schema.insert(
+        "anyOf".into(),
+        serde_json::json!([
+            {"required":["plane"]},
+            {"required":["attachment"],"not":{"anyOf":[{"required":["offset"]},{"required":["flip"]},{"required":["frame"]}]}}
+        ]),
+    );
 }
 
 /// A named view, as `view.rename` and `view.delete` read `view`: text.
@@ -1811,59 +1856,8 @@ impl JsonSchema for ViewCamera {
     }
 }
 
-/// One PMI item, as `annotation.list` names it. Only its schema is described here: the commands
-/// read and give [`PmiRef`] values.
-#[derive(Debug, Serialize, JsonSchema)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-#[schemars(deny_unknown_fields)]
-pub enum PmiItem {
-    /// A datum feature.
-    Datum {
-        /// The datum's id.
-        id: u64,
-    },
-    /// A feature control frame.
-    Frame {
-        /// The frame's id.
-        id: u64,
-    },
-    /// A dimension on an annotation plane.
-    Dimension {
-        /// The annotation plane's id.
-        plane: u64,
-        /// The dimension's id on that plane.
-        id: String,
-    },
-}
-
-/// The PMI `view.save` keeps with the camera, as the handler reads it.
-#[derive(Clone, Debug, PartialEq)]
-pub struct ViewPmi(pub KeptPmi);
-
-impl<'de> Deserialize<'de> for ViewPmi {
-    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        crate::view_pmi::kept_pmi_form(&Value::deserialize(d)?).map(ViewPmi).map_err(|why| D::Error::custom(whole(why)))
-    }
-}
-
-impl JsonSchema for ViewPmi {
-    fn schema_name() -> Cow<'static, str> {
-        "ViewPmi".into()
-    }
-    fn json_schema(generator: &mut SchemaGenerator) -> Schema {
-        json_schema!({
-            "description": "\"shown\": the datums, feature control frames and dimensions that show now. A list: these items. null: the camera only.",
-            "anyOf": [
-                {"const": "shown"},
-                {"type": "array", "items": generator.subschema_for::<PmiItem>(), "maxItems": crate::view_pmi::MAX_ITEMS},
-                {"type": "null"}
-            ]
-        })
-    }
-}
-
-/// Keep the camera as a named view of the design, and which PMI it shows when `pmi` asks for it. One
-/// undo step. A view of the same name is replaced.
+/// Keep the camera as a named view of the design. One undo step. A view of the same name is
+/// replaced.
 #[derive(Debug, Deserialize, JsonSchema)]
 #[schemars(deny_unknown_fields, transform = camera_required)]
 pub struct ViewSaveParams {
@@ -1879,12 +1873,6 @@ pub struct ViewSaveParams {
     /// handler would read it as left out.
     #[serde(default)]
     pub name: Option<SavedViewName>,
-    /// The PMI the view shows: `view.apply` shows these items and hides the design's other PMI. The
-    /// view only refers to them, so several views can keep the same item. Default: a new view
-    /// keeps the camera only, a replaced one the PMI it kept.
-    #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
-    #[schemars(with = "ViewPmi")]
-    pub pmi: Option<ViewPmi>,
 }
 
 /// What `view.save` returns.
@@ -1892,10 +1880,6 @@ pub struct ViewSaveParams {
 pub struct ViewSaved {
     /// The name the view was kept under.
     pub view: String,
-    /// The PMI the view keeps; left out when it keeps the camera only.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schemars(with = "Option<Vec<PmiItem>>")]
-    pub pmi: Option<Vec<PmiRef>>,
     /// A warning when `view.apply` turns to a standard view or the Home view first for the name,
     /// so this saved view cannot be restored by its name (#30302); left out when the name is the
     /// view's own.
@@ -1988,101 +1972,6 @@ pub struct ViewDeleted {
     pub param_warnings: Vec<String>,
 }
 
-/// Which PMI `view.pmi.add` and `view.pmi.remove` take, as the handler reads it.
-#[derive(Clone, Debug, PartialEq)]
-struct PmiPicks;
-
-impl PmiPicks {
-    fn read<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<PmiPick>, D::Error> {
-        let items = Vec::<Value>::deserialize(d)?;
-        if items.is_empty() || items.len() > crate::view_pmi::MAX_ITEMS {
-            return Err(D::Error::custom(whole(format!("`items` must list 1 to {} items", crate::view_pmi::MAX_ITEMS))));
-        }
-        let read = |(i, item)| PmiPick::read(item).map_err(|why| D::Error::custom(whole(format!("`items[{i}]` {why}"))));
-        items.into_iter().enumerate().map(read).collect()
-    }
-}
-
-impl JsonSchema for PmiPicks {
-    fn schema_name() -> Cow<'static, str> {
-        "PmiPicks".into()
-    }
-    fn json_schema(generator: &mut SchemaGenerator) -> Schema {
-        json_schema!({
-            "description": "PMI items as annotation.list gives them, {plane: id} for all PMI on an annotation plane, or {kind} for all of a kind.",
-            "type": "array",
-            "items": {"anyOf": [
-                generator.subschema_for::<PmiItem>(),
-                {"type": "object", "properties": {"plane": {"type": "integer", "minimum": 0}}, "required": ["plane"], "additionalProperties": false},
-                {"type": "object", "properties": {"kind": {"enum": ["datum", "frame", "dimension"]}}, "required": ["kind"], "additionalProperties": false}
-            ]},
-            "minItems": 1,
-            "maxItems": crate::view_pmi::MAX_ITEMS
-        })
-    }
-}
-
-/// The names of the design's own named views, one or more.
-fn view_names<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<String>, D::Error> {
-    let names = Vec::<String>::deserialize(d)?;
-    if names.is_empty() {
-        return Err(D::Error::custom(whole("`views` must name at least one view")));
-    }
-    Ok(names)
-}
-
-/// Show PMI in named views too. One undo step.
-#[derive(Debug, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-#[schemars(deny_unknown_fields)]
-pub struct ViewPmiAddParams {
-    /// The design's named views, by name.
-    #[serde(deserialize_with = "view_names")]
-    #[schemars(length(min = 1))]
-    pub views: Vec<String>,
-    /// What they show from now on, beside what they have.
-    #[serde(deserialize_with = "PmiPicks::read")]
-    #[schemars(with = "PmiPicks")]
-    pub items: Vec<PmiPick>,
-}
-
-/// Take PMI out of named views. The items stay in the design. One undo step.
-#[derive(Debug, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-#[schemars(deny_unknown_fields)]
-pub struct ViewPmiRemoveParams {
-    /// The design's named views, by name; each keeps PMI.
-    #[serde(deserialize_with = "view_names")]
-    #[schemars(length(min = 1))]
-    pub views: Vec<String>,
-    /// What they no longer show, also items the design no longer has.
-    #[serde(deserialize_with = "PmiPicks::read")]
-    #[schemars(with = "PmiPicks")]
-    pub items: Vec<PmiPick>,
-}
-
-/// What `view.pmi.add` and `view.pmi.remove` return.
-#[derive(Debug, Serialize, JsonSchema)]
-pub struct ViewPmiChanged {
-    /// How many entries were added or taken out, over all the views; 0 when nothing changed.
-    pub changed: usize,
-    /// The views named, with the PMI each keeps now.
-    pub views: Vec<ViewPmiKept>,
-    /// In the warn parameter-check mode: what the call's parameters got wrong.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub param_warnings: Vec<String>,
-}
-
-/// A named view and the PMI it keeps.
-#[derive(Debug, Serialize, JsonSchema)]
-pub struct ViewPmiKept {
-    /// The view's name.
-    pub view: String,
-    /// The items, deleted ones included.
-    #[schemars(with = "Vec<PmiItem>")]
-    pub pmi: Vec<PmiRef>,
-}
-
 /// Set the size a construction plane is drawn at. Display only: the plane itself does not
 /// change.
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -2137,10 +2026,6 @@ pub struct ViewEntry {
     /// saved, or the frame its camera named. Left out: the up axis.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub frame: Option<ViewEntryFrame>,
-    /// The PMI the view shows, deleted items included. Left out: the view keeps the camera only.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[schemars(with = "Option<Vec<PmiItem>>")]
-    pub pmi: Option<Vec<PmiRef>>,
 }
 
 /// The design frame a named view's angles are in: two world axes at right angles.
@@ -2212,8 +2097,6 @@ pub fn apply_camera_schema() -> Value {
 
 /// Move the viewport (and the MCP screenshot) to a standard view, a named view or a camera. View
 /// state only: not saved with the design and not an undo step. Give `view` or `camera`, not both.
-/// With `pmi`, a named view that keeps PMI also shows those items and hides the design's other PMI:
-/// that is saved with the design, and one undo step when it changes anything.
 /// (A `view` that is not text is read as absent when a `camera` is given, as the handler does.)
 #[derive(Debug, Deserialize, JsonSchema)]
 #[schemars(deny_unknown_fields)]
@@ -2222,44 +2105,10 @@ pub struct ViewApplyKeys {
     /// from there), or a named view's name. Not with `camera`.
     #[serde(default)]
     pub view: Option<String>,
-    /// Take the design's named view called `view`, also when a standard view has that name.
-    /// Default: false.
-    #[serde(default)]
-    pub saved: Option<bool>,
-    /// Also show the PMI the named view called `view` keeps, and hide the design's other PMI.
-    /// Default: false, the camera only.
-    #[serde(default)]
-    pub pmi: Option<bool>,
     /// A camera to turn to. Not with `view`.
     #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
     #[schemars(with = "ApplyCamera")]
     pub camera: Option<ApplyCamera>,
-}
-
-/// What `view.apply` returns: the camera after the turn, which the session keeps as its view.
-#[derive(Debug, Serialize, JsonSchema)]
-pub struct ViewApplied {
-    /// The camera now.
-    #[schemars(with = "CameraParam")]
-    #[serde(serialize_with = "solidcraft_viewport::serialize_captured")]
-    pub camera: solidcraft_viewport::Camera,
-    /// The PMI the named view showed; left out when it keeps none, or `pmi` did not ask for it.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub pmi: Option<ViewPmiShown>,
-    /// In the warn parameter-check mode: what the call's parameters got wrong.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub param_warnings: Vec<String>,
-}
-
-/// The PMI a named view showed when it was restored.
-#[derive(Debug, Serialize, JsonSchema)]
-pub struct ViewPmiShown {
-    /// How many of its items show now.
-    pub shown: usize,
-    /// Items it keeps that the design no longer has.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    #[schemars(with = "Vec<PmiItem>")]
-    pub missing: Vec<PmiRef>,
 }
 
 /// `view.apply`'s parameters: [`ViewApplyKeys`] with the two forms told apart.
@@ -2280,7 +2129,7 @@ impl<'de> Deserialize<'de> for ViewApplyParams {
         } else if let Some(keys) = value.as_object_mut() {
             keys.remove("view");
         }
-        serde_path_to_error::deserialize(&value).map(ViewApplyParams).map_err(|e| D::Error::custom(located(&e)))
+        super::path_de::deserialize_value(&value).map(ViewApplyParams).map_err(|e| D::Error::custom(located(&e)))
     }
 }
 
@@ -2486,15 +2335,18 @@ impl JsonSchema for AuthorPath {
 /// construction plane, an explicit plane, or a planar face of the model. A face it follows is
 /// refused where the sketch's own geometry would depend on later features. One undo step.
 #[derive(Debug, Deserialize, JsonSchema)]
-#[schemars(deny_unknown_fields, transform = sketch_and_plane_required)]
+#[schemars(deny_unknown_fields, transform = sketch_and_support_or_attachment_required)]
 pub struct RedefineSketchParams {
-    // Optional in the type and required in the schema (`sketch_and_plane_required`): left out,
+    /// Optional local origin, axis alignment, offsets and rotations on the support.
+    #[serde(default)]
+    pub attachment: Option<super::construct::AttachmentParams>,
+    // Optional in the type and required in the schema (`sketch_and_support_or_attachment_required`): left out,
     // the handler refuses it with its own message.
     /// The sketch to move, by feature id or name.
     #[serde(default, deserialize_with = "some_sketch", skip_serializing_if = "Option::is_none")]
     #[schemars(with = "SketchKey")]
     pub sketch: Option<SketchKey>,
-    /// The new plane, as `sketch.create` takes it. A picked face is read as it reads one.
+    /// The new plane, as `sketch.create` takes it. Omit to edit just the attachment on the current support.
     #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
     #[schemars(with = "CanvasPlane")]
     pub plane: Option<CanvasPlane>,
@@ -2560,6 +2412,10 @@ pub struct RedefineSketchResult {
     /// For a world plane put into a component that is moved or turned: how it was stored.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub note: Option<String>,
+    /// Features that worked before and fail with the sketch on its new plane. Absent when there are
+    /// none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub failing: Vec<super::edit::FailingFeature>,
     /// What the session reports for every sketch command: the ids of the points, curves,
     /// constraints and dimensions the sketch gained, `{points, curves, constraints, dimensions}`.
     /// The handler leaves it out; the session adds it.
