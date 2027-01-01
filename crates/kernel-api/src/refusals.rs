@@ -109,6 +109,14 @@ pub enum RepairRefusal {
     /// tell.
     #[error("Patch holes would double a loose sheet{}. It encloses no volume. The part is unchanged.", loose_face_numbers(.faces))]
     LooseFaces { faces: Vec<usize> },
+    /// Whether these closed faces inside the part bound a void of it or a solid can't be told, and
+    /// the part given doesn't say: its volume could be wrong by twice theirs. They are numbered as
+    /// [`RepairRefusal::LooseFaces`] numbers them.
+    #[error(
+        "The repair could not tell whether closed faces inside the part{} bound a void or a solid, so the volume could be wrong. The part is unchanged. Take those faces out of the part with Unstitch and repair it again.",
+        loose_face_numbers(.faces)
+    )]
+    MaybeVoid { faces: Vec<usize> },
     /// The check passes: the part needs no repair.
     #[error("nothing to repair: SMLib takes the part, its check passes and it has no gaps or holes")]
     NothingToRepair,

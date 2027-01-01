@@ -101,6 +101,11 @@ pub struct RepairDone {
     /// `warning` names them too.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub loose_faces: Vec<RepairLoose>,
+    /// Closed shells inside the part, each by its faces before the repair, where it could not be told
+    /// whether they bound a void: they are kept as solids, and the `warning` names them. Present only
+    /// when there are any.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub maybe_voids: Vec<Vec<usize>>,
     /// Faces before and after.
     pub faces: [usize; 2],
     /// The largest edge tolerance before and after, mm.
@@ -155,7 +160,7 @@ pub struct RepairResult {
     pub changed_bodies: Vec<String>,
     /// Bodies that are gone.
     pub removed_bodies: Vec<String>,
-    /// A warning from the evaluation (loose faces left out, a hole left open, refused faces, or remaining SMLib check failures), or `null`.
+    /// A warning from the evaluation (loose faces left out, a void that could not be told from a solid, a hole left open, refused faces, or remaining SMLib check failures), or `null`.
     pub warning: Option<String>,
     /// How long the feature took to evaluate, in milliseconds.
     pub ms: Option<f64>,

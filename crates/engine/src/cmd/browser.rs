@@ -83,7 +83,7 @@ pub static COMMANDS: &[CommandSpec] = &[
         .contract(&REPAIR_CONTRACT)
         .output(output_schema_for::<RepairResult>)
         .params(
-            "body: its name (a part the modelling kernel refuses, or an open part that should be a solid); gap?: expr (default 0.2 mm, at most 1 mm: free edges that pair up within it are sewn, each sewn edge carrying its own gap as its tolerance); patch_holes?: bool (default false: loops of free edges left are patched, in the plane of the faces around them where those are that plane, else tangent to them, and sewn in; a loose sheet of faces that encloses no volume with its patches is left out and named; otherwise the reply offers the patches); name? → the feature, and repair: what changed face by face (rebuilt and refused faces, sewn gaps, holes with their surface.patch, loose_faces left out with a point and the nearest gap), faces and largest edge tolerance before and after, closed, modelling, volume. Refused with why when nothing applies",
+            "body: its name (a part the modelling kernel refuses, or an open part that should be a solid); gap?: expr (default 0.2 mm, at most 1 mm: free edges that pair up within it are sewn, each sewn edge carrying its own gap as its tolerance); patch_holes?: bool (default false: loops of free edges left are patched, in the plane of the faces around them where those are that plane, else tangent to them, and sewn in; a loose sheet of faces that encloses no volume with its patches is left out and named; otherwise the reply offers the patches); name? → the feature, and repair: what changed face by face (rebuilt and refused faces, sewn gaps, holes with their surface.patch, loose_faces left out with a point and the nearest gap, maybe_voids: closed faces inside the part kept as a solid where it could not be told whether they bound a void), faces and largest edge tolerance before and after, closed, modelling, volume. Refused with why when nothing applies",
         ),
     CommandSpec::new("sketch.redefine", "Redefine Sketch Plane", crate::checked!("sketch.redefine", redefine_sketch))
         .icon("plane")
@@ -3689,6 +3689,7 @@ fn repair_body(s: &mut Session, p: &Value) -> Result<Value> {
             .iter()
             .map(|l| RepairLoose { faces: l.faces.clone(), at: [l.at.x, l.at.y, l.at.z], nearest_gap: l.nearest_gap })
             .collect(),
+        maybe_voids: report.maybe_voids.clone(),
         faces: report.faces,
         largest_edge_tolerance: report.largest_edge_tolerance,
         closed: report.closed,

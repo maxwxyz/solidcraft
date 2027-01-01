@@ -47463,7 +47463,11 @@ fn repair_outcome_notes(
             .filter(|h| !h.patched)
             .map(|h| h.why.clone().unwrap_or_else(|| format!("a hole of {} edges is left open", h.edges.len()))),
     );
-    let said: Vec<String> = loose_faces_note(doc, &report.loose_faces, gap).into_iter().chain((!left.is_empty()).then(|| left.join("; "))).collect();
+    let said: Vec<String> = loose_faces_note(doc, &report.loose_faces, gap)
+        .into_iter()
+        .chain(maybe_voids_note(&report.maybe_voids))
+        .chain((!left.is_empty()).then(|| left.join("; ")))
+        .collect();
     ((!said.is_empty()).then(|| said.join(" ")), issue)
 }
 
@@ -47484,6 +47488,18 @@ fn loose_faces_note(doc: &Document, loose: &[kernel::LooseFaces], gap: f64) -> O
         "but no edge there lies along an open edge of the part".to_string()
     };
     Some(format!("{left_out} {how_far} {} away from the part, {why}.", shown(nearest)))
+}
+
+/// The closed shells in the part a repair kept as solids without knowing whether they are voids, by
+/// their faces before it.
+fn maybe_voids_note(shells: &[Vec<usize>]) -> Option<String> {
+    let faces = shells.concat();
+    let which = match faces.len() {
+        0 => "closed faces inside the part".to_string(),
+        _ => format!("{} of the part before the repair", crate::face_numbers::faces(&faces)),
+    };
+    (!shells.is_empty())
+        .then(|| format!("The repair could not tell whether {which} bound a void. They are kept as a solid of their own: check the volume."))
 }
 
 /// An import's warning on its feature: every solid it refused first (`solid '…': not imported:
@@ -53402,6 +53418,26 @@ mod blend_failing_edge_diagnostic_tests {
         assert_eq!(
             note(&doc, &[loose(&[5], 25.4)]),
             said("1 loose face was left out. It is 1 in away from the part, more than the gap of 0.00787402 in.")
+        );
+    }
+
+    /// Faces that may bound a void are a warning of the repair, with the loose faces' if there are any.
+    #[test]
+    fn a_repair_warns_of_closed_faces_that_may_bound_a_void() {
+        let doc = Document::default();
+        let part = kernel::box_solid(Vec3::ZERO, Vec3::new(10.0, 10.0, 10.0)).unwrap();
+        let said = |maybe_voids: Vec<Vec<usize>>| {
+            let report = kernel::RepairReport { maybe_voids, closed: true, modelling: true, ..kernel::RepairReport::default() };
+            super::repair_outcome_notes(&doc, "P", &part, &report, 0.2).0
+        };
+        assert_eq!(said(Vec::new()), None);
+        assert_eq!(
+            said(vec![vec![6, 7]]).unwrap(),
+            "The repair could not tell whether faces 7, 8 (indices 6, 7) of the part before the repair bound a void. They are kept as a solid of their own: check the volume."
+        );
+        assert_eq!(
+            said(vec![Vec::new()]).unwrap(),
+            "The repair could not tell whether closed faces inside the part bound a void. They are kept as a solid of their own: check the volume."
         );
     }
 
