@@ -1210,28 +1210,28 @@ pub fn joining_tolerance(context: &units::Context) -> f64 {
     2.0 * tolerance(&context.joining_faces())
 }
 
-/// Whether `item` is a surface of open shells whose faces another system wrote apart: every face of
-/// it, or some of them, with edges of its own where it meets the others, so that nothing in the
-/// file says which faces meet. Its faces fall into more than one group by the EDGE_CURVEs they
-/// share, and an edge is used once. A sheet whose faces share their edges is one group, open or
-/// not, and shells that are each closed have no edge used once. In a file SolidCraft wrote the
-/// faces of a surface body are apart because they are so in the design. Only entities are
-/// followed: nothing is evaluated, and the work is the file's own length.
-pub fn faces_written_apart(ex: &Exchange, item: u64) -> bool {
+/// How many groups the faces of `item` fall into by the EDGE_CURVEs they share, where it is a
+/// surface of open shells whose faces another system wrote apart: every face of it, or some of
+/// them, with edges of its own where it meets the others, so that nothing in the file says which
+/// faces meet. `None` where no two groups have an edge used once, to meet at: a sheet whose faces
+/// share their edges is one group, open or not, and a closed shell has no such edge. In a file
+/// SolidCraft wrote the faces of a surface body are apart because they are so in the design. Only
+/// entities are followed: nothing is evaluated, and the work is the file's own length.
+pub fn faces_written_apart(ex: &Exchange, item: u64) -> Option<usize> {
     let surface = ex.get(item).is_some_and(|e| matches!(e.name(), "SHELL_BASED_SURFACE_MODEL" | "OPEN_SHELL" | "ORIENTED_OPEN_SHELL"));
     if !surface || own_file(ex) {
-        return false;
+        return None;
     }
-    let Ok(shells) = shells_to_join(ex, item) else { return false };
+    let shells = shells_to_join(ex, item).ok()?;
     if !model_shells(ex, &shells).0.is_empty() {
-        return false;
+        return None;
     }
     let (mut faces, mut listed) = (HashSet::new(), 0usize);
     for shell in shells {
-        let Ok((of_shell, _)) = shell_faces(ex, shell) else { return false };
+        let (of_shell, _) = shell_faces(ex, shell).ok()?;
         listed = listed.saturating_add(of_shell.len());
         if listed > MAX_FILE_FACES {
-            return false;
+            return None;
         }
         faces.extend(of_shell.into_iter().filter_map(|f| face_entity(ex, f, 0).ok()));
     }
@@ -1263,7 +1263,8 @@ pub fn faces_written_apart(ex: &Exchange, item: u64) -> bool {
             }
         }
     }
-    groups > 1 && edges.values().any(|(uses, _)| *uses == 1)
+    let open: HashSet<usize> = edges.values().filter(|(uses, _)| *uses == 1).map(|(_, face)| root(&mut parent, *face)).collect();
+    (open.len() > 1).then_some(groups)
 }
 
 /// The edges face entity `face` uses, as often as it uses them: an EDGE_LOOP's EDGE_CURVEs, each

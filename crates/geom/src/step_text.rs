@@ -389,6 +389,17 @@ fn is_iso_datetime(bytes: &[u8]) -> bool {
 mod tests {
     use super::*;
 
+    /// #46163: an open shell is found by either of its names, in either case; a closed one is none.
+    #[test]
+    fn open_shells_are_found_by_either_name() {
+        for yes in ["#1=OPEN_SHELL('',(#2));", "#1 = open_shell ('',(#2));", "#1=OPNSHL('',(#2));", "#1=(OPEN_SHELL((#2))SHELL())"] {
+            assert!(open_shells(yes), "{yes}");
+        }
+        for no in ["", "#1=CLOSED_SHELL('',(#2));", "#1=ORIENTED_OPEN_SHELL('',*,#2,.T.);", "#1=MY_OPEN_SHELL();", "#1=OPEN_SHELLS();"] {
+            assert!(!open_shells(no), "{no}");
+        }
+    }
+
     const PREFIX: &[u8] = b"ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION(('demo'),'2;1');\nFILE_NAME('part.step','";
     const SUFFIX: &[u8] = b"',('author'),('org'),'pre','sys','none');\nFILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));\nENDSEC;\nDATA;\n#1=CARTESIAN_POINT('P',(0.,0.,0.));\nENDSEC;\nEND-ISO-10303-21;\n";
 

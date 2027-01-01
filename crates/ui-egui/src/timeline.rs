@@ -4375,6 +4375,30 @@ mod tests {
         assert_eq!(super::picked_feature(&app), Some(imported));
     }
 
+    /// #46163: a part that came in open says so with the place of its first gap, in the design's
+    /// unit, and what closes it; one that came in closed says nothing of the kind.
+    #[test]
+    fn an_import_that_came_in_open_says_where() {
+        let tip = |file: &str, units: &str| {
+            let mut h = Harness::new();
+            h.app.run("document.units", json!({"units": units})).unwrap();
+            let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/step-regressions").join(file);
+            h.app.run("file.insert_step", json!({"path": path})).unwrap();
+            let id = h.app.session.doc.features.iter().find(|f| matches!(f.kind, FeatureKind::Import { .. })).unwrap().id;
+            let report = h.app.session.model.result(id).unwrap().import_report.clone();
+            report.map(|report| super::import_summary_of(&h.app, id, &report)).unwrap_or_default()
+        };
+        let open = tip("faces_apart_block_side_missing.step", "mm");
+        assert!(open.contains("open") && open.contains("60") && open.contains("Stitch") && open.contains("Repair Part"), "{open}");
+        // The missing side is at x = 60 mm.
+        let inches = tip("faces_apart_block_side_missing.step", "in");
+        assert!(inches.contains("2.362"), "{inches}");
+        for closed in ["faces_apart_block.step", "faces_apart_channel.step"] {
+            let said = tip(closed, "mm");
+            assert!(!said.contains("Repair Part"), "{closed}: {said}");
+        }
+    }
+
     #[test]
     fn the_feature_menu_edits_its_profile_sketch_in_both_timelines() {
         for left in [false, true] {

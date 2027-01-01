@@ -32,50 +32,59 @@ pub(crate) struct Sewn {
 /// ([`solidcore_step::topology::faces_written_apart`]) and each of them reads; `None` where the item
 /// is to be read as the file has it, without more to say.
 pub(super) fn part(ex: &Exchange, item: u64, units: Units) -> Option<Sewn> {
-    if !solidcore_step::topology::faces_written_apart(ex, item) {
-        return None;
-    }
+    let groups = solidcore_step::topology::faces_written_apart(ex, item)?;
     let _span = solidcraft_profile::span("import", "step.faces_apart").arg("item", format_args!("#{item}"));
     let faces = solidcore_step::topology::read_faces_written_apart(ex, item, units, &solidcraft_smlib::pcurves::SmlibImportTrims).ok()?;
     let alone = |f: &solidcore_step::topology::FaceRead| (f.again == 0).then(|| Body::from_record(f.record.clone().ok()?).ok()).flatten();
     let pieces: Vec<(u64, Body)> = faces.iter().map(|f| Some((f.face, alone(f)?))).collect::<Option<_>>()?;
-    let mut sewn = sewn(&pieces, solidcore_step::topology::joining_tolerance(&units))?;
+    let mut sewn = sewn(&pieces, groups, solidcore_step::topology::joining_tolerance(&units))?;
     if let Some(part) = &sewn.part {
         sewn.notes.extend(repaired_alone(&faces, &part.face_origin));
     }
     Some(sewn)
 }
 
-/// The one-face surface bodies `pieces` (each with its file face) sewn within `tolerance`; `None`
-/// where the kernel sews nothing of them, as of one piece alone.
-pub(crate) fn sewn(pieces: &[(u64, Body)], tolerance: f64) -> Option<Sewn> {
+/// The one-face surface bodies `pieces` (each with its file face) sewn within `tolerance`, which
+/// the file joins into `groups` already; `None` where there is nothing to sew, as of one piece
+/// alone.
+pub(crate) fn sewn(pieces: &[(u64, Body)], groups: usize, tolerance: f64) -> Option<Sewn> {
     let apart = |why: Option<String>| Some(Sewn { part: None, notes: why.map(Note::Open).into_iter().collect() });
     if pieces.len() < 2 {
         return None;
     }
     let count = pieces.len();
     let nearly = || {
-        matches!(joined(pieces, NEARLY * tolerance), Some((part, None, _)) if part.closed)
+        matches!(joined(pieces, NEARLY * tolerance), Ok((part, None, _)) if part.closed)
             .then(|| format!("imported as an open body: its {count} faces do not meet within {tolerance} mm, as the file says they do"))
     };
     // More faces apart than a body may have shells: joined is the one way to have them at all.
     let only_joined = count > MAX_SHELLS;
-    let Some((part, crowded, fails)) = joined(pieces, tolerance) else { return apart(nearly()) };
+    let (part, crowded, fails) = match joined(pieces, tolerance) {
+        Ok(joined) => joined,
+        Err(why) => return apart(nearly().or_else(|| Some(format!("imported as an open body: its {count} faces could not be joined: {why}")))),
+    };
     if let Some(crowded) = crowded.filter(|_| !only_joined) {
         // Bodies that touch, with no other edge open: the file's faces are no surface. A sheet that
         // branches is one.
-        let why = (part.body.open_edge_count().is_ok_and(|open| open == crowded)).then(|| format!("imported as an open body: more than two of its {count} faces meet at one edge, so they were left apart"));
-        return apart(why);
+        let touching = part.body.open_edge_count().is_ok_and(|open| open <= crowded);
+        return apart(touching.then(|| format!("imported as an open body: more than two of its {count} faces meet at one edge, so they were left apart")));
     }
     if part.closed {
         return Some(Sewn { part: Some(part), notes: fails.into_iter().collect() });
     }
-    let why = if open_sheets(part.body.record()).iter().any(OpenSheet::is_unfinished) {
-        Some(format!("imported as an open body: its {count} faces leave an opening"))
-    } else {
-        nearly()
+    let sheets = open_sheets(part.body.record());
+    if sheets.len() >= groups && !only_joined {
+        // No two of the file's groups meet: it is as good as the file has it, in the file's order.
+        return apart(nearly());
+    }
+    let unfinished = sheets.iter().any(OpenSheet::is_unfinished);
+    let (why, nearly) = match unfinished.then(|| format!("imported as an open body: its {count} faces leave an opening")) {
+        None => (nearly(), true),
+        why => (why, false),
     };
-    if fails.is_some() && !only_joined {
+    // Faces that miss each other by more than the file says are joined in some places only, which
+    // is no better than apart: what joins them all is for the person to say.
+    if (fails.is_some() || (nearly && why.is_some())) && !only_joined {
         return apart(why);
     }
     Some(Sewn { part: Some(part), notes: why.map(Note::Open).into_iter().chain(fails).collect() })
@@ -84,27 +93,26 @@ pub(crate) fn sewn(pieces: &[(u64, Body)], tolerance: f64) -> Option<Sewn> {
 /// `pieces` sewn within `tolerance` with each of them in the result, how many of its edges lie where
 /// two others of them meet already (`None` for none), and the note of SMLib's check where that fails
 /// the result.
-fn joined(pieces: &[(u64, Body)], tolerance: f64) -> Option<(Part, Option<usize>, Option<Note>)> {
-    let (part, fails) = stitched_at(pieces, pieces.len(), None, tolerance)
-        .map_err(|e| log::debug!(target: "step", "{} faces written apart are not sewn: {e}", pieces.len()))
-        .ok()?;
+fn joined(pieces: &[(u64, Body)], tolerance: f64) -> Result<(Part, Option<usize>, Option<Note>), String> {
+    let (part, fails) = stitched_at(pieces, pieces.len(), None, tolerance).map_err(|e| e.to_string())?;
     let kept: HashSet<u64> = part.face_origin.iter().copied().collect();
     if part.face_origin.len() != pieces.len() || pieces.iter().any(|(face, _)| !kept.contains(face)) {
-        return None;
+        return Err("joining them would lose some".into());
     }
-    let crowded = part.body.edges_on_shared_edges(tolerance).ok()?.len();
-    Some((part, (crowded > 0).then_some(crowded), fails))
+    let crowded = part.body.edges_on_shared_edges(tolerance).map_err(|e| e.to_string())?.len();
+    Ok((part, (crowded > 0).then_some(crowded), fails))
+}
+
+/// How many groups the faces of `record` fall into by the edges two of them share.
+pub(crate) fn groups(record: &Brep) -> usize {
+    let mut faces = Groups::by_edges(record);
+    (0..record.faces.len()).filter(|f| faces.of(*f) == *f).count()
 }
 
 /// The sheets of `record`, each the faces joined by edges two of them share, with the openings in
 /// each: its edges of one use, chained at their vertices.
 fn open_sheets(record: &Brep) -> Vec<OpenSheet> {
-    let mut faces = Groups::new(record.faces.len());
-    for edge in &record.edges {
-        if let Some((first, rest)) = edge.uses.split_first() {
-            rest.iter().for_each(|u| faces.join(first.face as usize, u.face as usize));
-        }
-    }
+    let mut faces = Groups::by_edges(record);
     let mut corners = Groups::new(record.vertices.len());
     let (mut edges, mut open): (BTreeMap<usize, Vec<usize>>, BTreeMap<(usize, usize), Vec<usize>>) = Default::default();
     for (e, edge) in record.edges.iter().enumerate() {
@@ -156,6 +164,17 @@ struct Groups(Vec<usize>);
 impl Groups {
     fn new(count: usize) -> Self {
         Groups((0..count).collect())
+    }
+
+    /// The faces of `record`, those that share an edge in one group.
+    fn by_edges(record: &Brep) -> Self {
+        let mut faces = Groups::new(record.faces.len());
+        for edge in &record.edges {
+            if let Some((first, rest)) = edge.uses.split_first() {
+                rest.iter().for_each(|u| faces.join(first.face as usize, u.face as usize));
+            }
+        }
+        faces
     }
 
     /// The group `at` is in, by its lowest number. Each step points a number one further up, so the

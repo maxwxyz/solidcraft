@@ -524,3 +524,25 @@ pub trait ImportStore: Send + Sync {
     /// Keep `bytes` under `key`; a failure is only an import read again next time.
     fn write(&self, key: &str, bytes: &[u8]);
 }
+
+#[cfg(test)]
+mod open_sheet_tests {
+    use super::*;
+
+    fn sheet(faces: usize, flat: bool, size: [f64; 3], openings: &[(bool, [f64; 3])]) -> OpenSheet {
+        OpenSheet { faces, flat, size, openings: openings.iter().map(|&(flat, size)| Opening { flat, size }).collect() }
+    }
+
+    /// #46163: an import says that a body with a face missing is open, and nothing of a surface.
+    #[test]
+    fn a_body_with_a_face_missing_is_told_from_a_surface() {
+        let block = [60.0, 40.0, 20.0];
+        assert!(sheet(5, false, block, &[(true, [60.0, 40.0, 0.0])]).is_unfinished(), "no lid");
+        assert!(sheet(20, false, block, &[(false, [6.0, 6.0, 3.0])]).is_unfinished(), "a small gap in a curved side");
+        assert!(!sheet(3, false, block, &[(false, block)]).is_unfinished(), "a channel: its outline runs round all of it");
+        assert!(!sheet(4, false, block, &[(false, block), (true, [6.0, 6.0, 0.0])]).is_unfinished(), "a channel with a hole");
+        assert!(!sheet(4, true, [60.0, 40.0, 0.0], &[(true, [60.0, 40.0, 0.0])]).is_unfinished(), "a flat sheet in pieces");
+        assert!(!sheet(1, false, block, &[(true, [60.0, 40.0, 0.0])]).is_unfinished(), "one face");
+        assert!(!sheet(6, false, block, &[]).is_unfinished(), "closed");
+    }
+}

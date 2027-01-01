@@ -374,6 +374,43 @@ pub fn reads_angle(ex: &Exchange, items: &[u64], seen: &mut HashSet<u64>) -> boo
 mod tests {
     use super::*;
 
+    /// #46163: the accuracy faces are joined at is read from its own measure, and is never taken for
+    /// the context's distance uncertainty, whichever of them is listed first.
+    #[test]
+    fn a_joining_accuracy_is_told_from_the_uncertainty() {
+        let file = |order: &str| {
+            format!(
+                "ISO-10303-21;HEADER;FILE_SCHEMA(('AUTOMOTIVE_DESIGN'));ENDSEC;DATA;
+                 #1=(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.));
+                 #2=(NAMED_UNIT(*)PLANE_ANGLE_UNIT()SI_UNIT($,.RADIAN.));
+                 #3=(NAMED_UNIT(*)SI_UNIT($,.STERADIAN.)SOLID_ANGLE_UNIT());
+                 #4=UNCERTAINTY_MEASURE_WITH_UNIT(LENGTH_MEASURE(1.E-04),#1,'distance','');
+                 #5=(GEOMETRIC_REPRESENTATION_CONTEXT(3)GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT(({order}))GLOBAL_UNIT_ASSIGNED_CONTEXT((#1,#2,#3))REPRESENTATION_CONTEXT('',''));
+                 ENDSEC;END-ISO-10303-21;"
+            )
+        };
+        let read = |text: &str| {
+            let c = context(&crate::p21::parse(text).unwrap(), 5);
+            (c.uncertainty, c.joining, c.joining_faces().uncertainty)
+        };
+        let plain = file("#4");
+        assert_eq!(read(&plain), (Some(1e-4), None, Some(1e-4)));
+        let stated = state_joining_accuracy(plain.clone(), 0.005);
+        assert_eq!(read(&stated), (Some(1e-4), Some(0.005), Some(0.005)));
+        let turned = stated.replace("((#7,#4))", "((#4,#7))");
+        assert_ne!(turned, stated);
+        assert_eq!(read(&turned), (Some(1e-4), Some(0.005), Some(0.005)));
+        // Finer than the file itself: the file's own stands.
+        assert_eq!(read(&state_joining_accuracy(plain.clone(), 1e-6)), (Some(1e-4), Some(1e-6), Some(1e-4)));
+        // No distance, and no context to state it in.
+        for no in [0.0, -1.0, f64::NAN, f64::INFINITY] {
+            assert_eq!(state_joining_accuracy(plain.clone(), no), plain);
+        }
+        let none = plain.replace("GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#4))", "");
+        assert_eq!(state_joining_accuracy(none.clone(), 0.005), none);
+        assert_eq!(state_joining_accuracy("not STEP".into(), 0.005), "not STEP");
+    }
+
     fn read_context(uncertainties: &str) -> Context {
         let data = format!(
             "ISO-10303-21;HEADER;FILE_SCHEMA(('AUTOMOTIVE_DESIGN'));ENDSEC;DATA;

@@ -580,7 +580,8 @@ pub fn record_faces_joined(record: &mut RecordBody, accuracy: f64) -> Vec<(Issue
         let piece = |(k, face): (usize, &u64)| Some((*face, crate::surfaces::face_sheet(&part.body, k).ok()?));
         part.face_origin.iter().enumerate().map(piece).collect::<Option<Vec<(u64, Body)>>>()
     });
-    let Some(sewn) = pieces.and_then(|pieces| super::apart::sewn(&pieces, tolerance)) else { return Vec::new() };
+    let groups = super::apart::groups(&brep);
+    let Some(sewn) = pieces.and_then(|pieces| super::apart::sewn(&pieces, groups, tolerance)) else { return Vec::new() };
     if let Some(part) = sewn.part {
         record.brep = Some(part.body.record().clone());
         record.sheet = !part.closed;
