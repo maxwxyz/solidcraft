@@ -1,4 +1,4 @@
 [
   {"command": "file.insert_step", "params": {"path": "box-loose-cap.step"}},
-  {"command": "body.repair", "params": {"body": "Body1", "patch_holes": true}}
+  {"command": "body.repair", "params": {"body": "Part", "patch_holes": true}}
 ]
