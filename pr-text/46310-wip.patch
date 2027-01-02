@@ -1,0 +1,556 @@
+diff --git a/assets/locales/ar.json b/assets/locales/ar.json
+index e0a8359b62e..8ad73732dbb 100644
+--- a/assets/locales/ar.json
++++ b/assets/locales/ar.json
+@@ -4778,7 +4778,7 @@
+   "import_options.names_instance": "النسخة في التجميع",
+   "import_options.names_product": "الجزء الذي يحتويه",
+   "import_options.names_solid": "اسم الجسم الصلب نفسه",
+-  "import_options.pmi_help": "يستورد المراجع والتفاوتات الهندسية من الملف كتعليقات توضيحية على النموذج، بقارئ SolidCraft الخاص. لا يمكن استيراد الأبعاد بعد: يُدرج كل بُعد متروك في «الرسائل».",
++  "import_options.pmi_help": "يستورد المراجع والتفاوتات الهندسية وأقطار الأسطوانات وأنصاف أقطارها من الملف كتعليقات توضيحية على النموذج، بقارئ SolidCraft الخاص. لا يمكن استيراد الأبعاد الأخرى بعد: يُدرج كل بُعد متروك في «الرسائل».",
+   "import_options.pmi_split": "غير متاح مع «حفظ كملفات منفصلة».",
+   "import_options.save_as_separate_files": "حفظ كملفات منفصلة",
+   "import_options.split_folder_hint": "نفس مجلد ملف STEP",
+@@ -11678,7 +11678,7 @@
+   "ui.image_use_fixed_plane_explained": "يضع «استخدام مستوى ثابت» الصورة على المستوى الحالي لهذا الوجه. ولن تتبع التعديلات اللاحقة على الوجه.",
+   "ui.import_ellipsis": "استيراد…",
+   "ui.import_warning_status": "تم الاستيراد مع {count} تحذير: {warning}",
+-  "ui.imported_pmi": "استُورد GD&T: المراجع {datums}، التفاوتات {tolerances}.",
++  "ui.imported_pmi": "استُوردت بيانات PMI: المراجع {datums}، التفاوتات {tolerances}، الأبعاد {dimensions}.",
+   "ui.infinite": "لا نهائي",
+   "ui.insert": "إدراج",
+   "ui.insert_as_group": "إدراج كمجموعة",
+@@ -12736,7 +12736,7 @@
+   "ui.plugins_skipped": "تعذّرت قراءة {count} مجلد(ات).",
+   "ui.plugins_version": "{version}",
+   "ui.pmi_left_out": "المتروك: {count}، مُدرج في «الرسائل».",
+-  "ui.pmi_not_read": "لم يُستورد GD&T: {item}",
++  "ui.pmi_not_read": "لم يُستورد PMI: {item}",
+   "ui.pmi_not_written": "لم يُكتب GD&T: {item}",
+   "ui.point": "نقطة",
+   "ui.point_cloud_add_filter": "إضافة مرشح…",
+diff --git a/assets/locales/de.json b/assets/locales/de.json
+index 86a700633b4..f19cce0cce7 100644
+--- a/assets/locales/de.json
++++ b/assets/locales/de.json
+@@ -4773,7 +4773,7 @@
+   "import_options.names_instance": "Das Vorkommen in der Baugruppe",
+   "import_options.names_product": "Das Teil, das ihn enthält",
+   "import_options.names_solid": "Der eigene Name des Volumenkörpers",
+-  "import_options.pmi_help": "Übernimmt die Bezüge und die Form- und Lagetoleranzen der Datei als Anmerkungen am Modell. SolidCraft liest sie selbst ein. Maße können noch nicht eingelesen werden: Jedes ausgelassene Maß steht unter „Meldungen“.",
++  "import_options.pmi_help": "Übernimmt die Bezüge, die Form- und Lagetoleranzen und die Durchmesser und Radien von Zylindern aus der Datei als Anmerkungen am Modell. SolidCraft liest sie selbst ein. Andere Maße können noch nicht eingelesen werden: Jedes ausgelassene Maß steht unter „Meldungen“.",
+   "import_options.pmi_split": "Nicht verfügbar mit „Als separate Dateien speichern“.",
+   "import_options.save_as_separate_files": "Als separate Dateien speichern",
+   "import_options.split_folder_hint": "Gleicher Ordner wie die STEP-Datei",
+@@ -11671,7 +11671,7 @@
+   "ui.image_use_fixed_plane_explained": "„Feste Ebene verwenden“ legt das Bild auf die aktuelle Ebene dieser Fläche. Es folgt späteren Änderungen der Fläche nicht.",
+   "ui.import_ellipsis": "Importieren…",
+   "ui.import_warning_status": "mit {count} Warnung(en) importiert: {warning}",
+-  "ui.imported_pmi": "Form- und Lagetoleranzen eingelesen: Bezüge {datums}, Toleranzen {tolerances}.",
++  "ui.imported_pmi": "PMI eingelesen: Bezüge {datums}, Toleranzen {tolerances}, Maße {dimensions}.",
+   "ui.infinite": "Unendlich",
+   "ui.insert": "Einfügen",
+   "ui.insert_as_group": "Als Gruppe einfügen",
+diff --git a/assets/locales/el.json b/assets/locales/el.json
+index 76a395da0aa..022a975f5a1 100644
+--- a/assets/locales/el.json
++++ b/assets/locales/el.json
+@@ -4496,7 +4496,7 @@
+   "import_options.names_instance": "Το στιγμιότυπο στη συναρμολόγηση",
+   "import_options.names_product": "Το τεμάχιο που το περιέχει",
+   "import_options.names_solid": "Το όνομα του ίδιου του στερεού",
+-  "import_options.pmi_help": "Φέρνει τα στοιχεία αναφοράς και τις γεωμετρικές ανοχές του αρχείου ως σχολιασμούς στο μοντέλο, με ανάγνωση από το ίδιο το SolidCraft. Οι διαστάσεις δεν μπορούν ακόμη να διαβαστούν: κάθε διάσταση που παραλείπεται αναφέρεται στα Μηνύματα.",
++  "import_options.pmi_help": "Φέρνει τα στοιχεία αναφοράς, τις γεωμετρικές ανοχές και τις διαμέτρους και ακτίνες των κυλίνδρων του αρχείου ως σχολιασμούς στο μοντέλο, με ανάγνωση από το ίδιο το SolidCraft. Οι άλλες διαστάσεις δεν μπορούν ακόμη να διαβαστούν: κάθε διάσταση που παραλείπεται αναφέρεται στα Μηνύματα.",
+   "import_options.pmi_split": "Δεν είναι διαθέσιμο με την επιλογή «Αποθήκευση ως ξεχωριστά αρχεία».",
+   "import_options.save_as_separate_files": "Αποθήκευση ως ξεχωριστά αρχεία",
+   "import_options.split_folder_hint": "Ίδιος φάκελος με το αρχείο STEP",
+@@ -10936,7 +10936,7 @@
+   "ui.image_use_fixed_plane_explained": "Η «Χρήση σταθερού επιπέδου» τοποθετεί την εικόνα στο επίπεδο αυτής της έδρας όπως είναι τώρα. Δεν θα ακολουθεί μεταγενέστερες αλλαγές της έδρας.",
+   "ui.import_ellipsis": "Εισαγωγή…",
+   "ui.import_warning_status": "εισήχθη με προειδοποιήσεις ({count}): {warning}",
+-  "ui.imported_pmi": "Διαβάστηκαν GD&T: αναφορές {datums}, ανοχές {tolerances}.",
++  "ui.imported_pmi": "Διαβάστηκαν PMI: αναφορές {datums}, ανοχές {tolerances}, διαστάσεις {dimensions}.",
+   "ui.infinite": "Άπειρο",
+   "ui.insert": "Εισαγωγή",
+   "ui.insert_as_group": "Εισαγωγή ως ομάδας",
+@@ -11698,7 +11698,7 @@
+   "ui.plugins_skipped": "Φάκελοι που δεν ήταν δυνατό να διαβαστούν: {count}.",
+   "ui.plugins_version": "{version}",
+   "ui.pmi_left_out": "Παραλείφθηκαν: {count}, αναφέρονται στα Μηνύματα.",
+-  "ui.pmi_not_read": "GD&T που δεν διαβάστηκε: {item}",
++  "ui.pmi_not_read": "PMI που δεν διαβάστηκε: {item}",
+   "ui.pmi_not_written": "GD&T που δεν γράφτηκε: {item}",
+   "ui.point": "Σημείο",
+   "ui.point_cloud_add_filter": "Προσθήκη φίλτρου…",
+diff --git a/assets/locales/en.json b/assets/locales/en.json
+index 952c7170cb0..2b99fa978cf 100644
+--- a/assets/locales/en.json
++++ b/assets/locales/en.json
+@@ -4776,7 +4776,7 @@
+   "import_options.names_instance": "The assembly occurrence",
+   "import_options.names_product": "The part that holds it",
+   "import_options.names_solid": "The solid's own name",
+-  "import_options.pmi_help": "Brings the file's datums and geometric tolerances in as annotations on the model, read by SolidCraft's own reader. Dimensions can't be read in yet: each one left out is listed in Messages.",
++  "import_options.pmi_help": "Brings the file's datums, its geometric tolerances and the diameters and radii of its cylinders in as annotations on the model, read by SolidCraft's own reader. Other dimensions can't be read in yet: each one left out is listed in Messages.",
+   "import_options.pmi_split": "Not available with Save as separate files.",
+   "import_options.save_as_separate_files": "Save as separate files",
+   "import_options.split_folder_hint": "Same folder as the STEP file",
+@@ -11673,7 +11673,7 @@
+   "ui.image_use_fixed_plane_explained": "Use fixed plane places the image on this face's plane as it is now. It won't follow later changes to the face.",
+   "ui.import_ellipsis": "Import…",
+   "ui.import_warning_status": "imported with {count} warning(s): {warning}",
+-  "ui.imported_pmi": "GD&T read in: datums {datums}, tolerances {tolerances}.",
++  "ui.imported_pmi": "PMI read in: datums {datums}, tolerances {tolerances}, dimensions {dimensions}.",
+   "ui.infinite": "Infinite",
+   "ui.insert": "Insert",
+   "ui.insert_as_group": "Insert as group",
+@@ -12731,7 +12731,7 @@
+   "ui.plugins_skipped": "{count} folder(s) could not be read.",
+   "ui.plugins_version": "{version}",
+   "ui.pmi_left_out": "Left out: {count}, listed in Messages.",
+-  "ui.pmi_not_read": "GD&T not read in: {item}",
++  "ui.pmi_not_read": "PMI not read in: {item}",
+   "ui.pmi_not_written": "GD&T not written: {item}",
+   "ui.point": "Point",
+   "ui.point_cloud_add_filter": "Add filter…",
+diff --git a/assets/locales/es.json b/assets/locales/es.json
+index 00f2b2e103f..07e7225a745 100644
+--- a/assets/locales/es.json
++++ b/assets/locales/es.json
+@@ -4645,7 +4645,7 @@
+   "import_options.names_instance": "La instancia del ensamblaje",
+   "import_options.names_product": "La pieza que la contiene",
+   "import_options.names_solid": "El nombre del propio sólido",
+-  "import_options.pmi_help": "Incorpora las referencias y las tolerancias geométricas del archivo como anotaciones en el modelo, leídas por el lector propio de SolidCraft. Las cotas todavía no se pueden leer: cada una que se omite aparece en Mensajes.",
++  "import_options.pmi_help": "Incorpora las referencias, las tolerancias geométricas y los diámetros y radios de los cilindros del archivo como anotaciones en el modelo, leídos por el lector propio de SolidCraft. Las demás cotas todavía no se pueden leer: cada una que se omite aparece en Mensajes.",
+   "import_options.pmi_split": "No disponible con Guardar en archivos separados.",
+   "import_options.save_as_separate_files": "Guardar en archivos separados",
+   "import_options.split_folder_hint": "Misma carpeta que el archivo STEP",
+@@ -11419,7 +11419,7 @@
+   "ui.image_use_fixed_plane_explained": "Usar plano fijo coloca la imagen en el plano actual de esta cara. No seguirá los cambios posteriores de la cara.",
+   "ui.import_ellipsis": "Importar…",
+   "ui.import_warning_status": "importado con {count} aviso(s): {warning}",
+-  "ui.imported_pmi": "GD&T leído: referencias {datums}, tolerancias {tolerances}.",
++  "ui.imported_pmi": "PMI leído: referencias {datums}, tolerancias {tolerances}, cotas {dimensions}.",
+   "ui.infinite": "Infinito",
+   "ui.insert": "Insertar",
+   "ui.insert_as_group": "Insertar como grupo",
+@@ -12240,7 +12240,7 @@
+   "ui.plugins_skipped": "No se pudieron leer {count} carpeta(s).",
+   "ui.plugins_version": "{version}",
+   "ui.pmi_left_out": "Omitidos: {count}, listados en Mensajes.",
+-  "ui.pmi_not_read": "GD&T no leído: {item}",
++  "ui.pmi_not_read": "PMI no leído: {item}",
+   "ui.pmi_not_written": "GD&T no escrito: {item}",
+   "ui.point": "Punto",
+   "ui.point_cloud_add_filter": "Añadir filtro…",
+diff --git a/assets/locales/eu.json b/assets/locales/eu.json
+index 7d51a262510..db2469abb00 100644
+--- a/assets/locales/eu.json
++++ b/assets/locales/eu.json
+@@ -4647,7 +4647,7 @@
+   "import_options.names_instance": "Muntaketako agerpena",
+   "import_options.names_product": "Hura daukan pieza",
+   "import_options.names_solid": "Solidoaren izena bera",
+-  "import_options.pmi_help": "Fitxategiko erreferentziak eta tolerantzia geometrikoak oharpen gisa ekartzen ditu eredura, SolidCraft-en irakurgailu propioarekin. Kotak ezin dira oraindik irakurri: kanpoan uzten den bakoitza Mezuak atalean zerrendatzen da.",
++  "import_options.pmi_help": "Fitxategiko erreferentziak, tolerantzia geometrikoak eta zilindroen diametroak eta erradioak oharpen gisa ekartzen ditu eredura, SolidCraft-en irakurgailu propioarekin. Beste kotak ezin dira oraindik irakurri: kanpoan uzten den bakoitza Mezuak atalean zerrendatzen da.",
+   "import_options.pmi_split": "Ez dago erabilgarri Gorde fitxategi bereizi gisa aukerarekin.",
+   "import_options.save_as_separate_files": "Gorde fitxategi bereizi gisa",
+   "import_options.split_folder_hint": "STEP fitxategiaren karpeta bera",
+@@ -11420,7 +11420,7 @@
+   "ui.image_use_fixed_plane_explained": "Plano finkoa erabili aukerak irudia aurpegi honen oraingo planoan jartzen du. Ez ditu jarraituko aurpegiaren geroko aldaketak.",
+   "ui.import_ellipsis": "Inportatu…",
+   "ui.import_warning_status": "{count} abisurekin inportatuta: {warning}",
+-  "ui.imported_pmi": "GD&T irakurrita: erreferentziak {datums}, tolerantziak {tolerances}.",
++  "ui.imported_pmi": "PMI irakurrita: erreferentziak {datums}, tolerantziak {tolerances}, kotak {dimensions}.",
+   "ui.infinite": "Infinitua",
+   "ui.insert": "Txertatu",
+   "ui.insert_as_group": "Txertatu talde gisa",
+@@ -12241,7 +12241,7 @@
+   "ui.plugins_skipped": "Ezin izan dira {count} karpeta irakurri.",
+   "ui.plugins_version": "{version}",
+   "ui.pmi_left_out": "Kanpoan utzita: {count}, Mezuak atalean zerrendatuta.",
+-  "ui.pmi_not_read": "GD&T ez da irakurri: {item}",
++  "ui.pmi_not_read": "PMI ez da irakurri: {item}",
+   "ui.pmi_not_written": "GD&T ez da idatzi: {item}",
+   "ui.point": "Puntua",
+   "ui.point_cloud_add_filter": "Gehitu iragazkia…",
+diff --git a/assets/locales/fr.json b/assets/locales/fr.json
+index 4b57b8036ff..933626faa6c 100644
+--- a/assets/locales/fr.json
++++ b/assets/locales/fr.json
+@@ -4584,7 +4584,7 @@
+   "import_options.names_instance": "Occurrence de l’assemblage",
+   "import_options.names_product": "Pièce qui le contient",
+   "import_options.names_solid": "Nom propre du solide",
+-  "import_options.pmi_help": "Le lecteur de SolidCraft importe les références et les tolérances géométriques du fichier sous forme d’annotations sur le modèle. Il ne peut pas encore lire les cotes. Chaque cote omise figure dans « Messages ».",
++  "import_options.pmi_help": "Le lecteur de SolidCraft importe les références, les tolérances géométriques et les diamètres et rayons des cylindres du fichier sous forme d’annotations sur le modèle. Il ne peut pas encore lire les autres cotes. Chaque cote omise figure dans « Messages ».",
+   "import_options.pmi_split": "Indisponible avec l’option « Enregistrer en fichiers séparés ».",
+   "import_options.save_as_separate_files": "Enregistrer en fichiers séparés",
+   "import_options.split_folder_hint": "Même dossier que le fichier STEP",
+@@ -11264,7 +11264,7 @@
+   "ui.image_use_fixed_plane_explained": "L’option Utiliser un plan fixe place l’image sur le plan actuel de cette face. Elle ne suivra pas les modifications ultérieures de la face.",
+   "ui.import_ellipsis": "Importer…",
+   "ui.import_warning_status": "Importation terminée avec {count} avertissement(s) : {warning}",
+-  "ui.imported_pmi": "Import GD&T — références : {datums}, tolérances : {tolerances}.",
++  "ui.imported_pmi": "Import PMI — références : {datums}, tolérances : {tolerances}, cotes : {dimensions}.",
+   "ui.infinite": "Infinie",
+   "ui.insert": "Insérer",
+   "ui.insert_as_group": "Insérer comme groupe",
+@@ -12066,7 +12066,7 @@
+   "ui.plugins_skipped": "{count} dossier(s) illisible(s).",
+   "ui.plugins_version": "{version}",
+   "ui.pmi_left_out": "Éléments omis : {count}. Consultez la liste dans « Messages ».",
+-  "ui.pmi_not_read": "Annotation GD&T non importée : {item}",
++  "ui.pmi_not_read": "Annotation PMI non importée : {item}",
+   "ui.pmi_not_written": "Annotation GD&T non exportée : {item}",
+   "ui.point": "Point",
+   "ui.point_cloud_add_filter": "Ajouter un filtre…",
+diff --git a/assets/locales/he.json b/assets/locales/he.json
+index 6682d2ccf51..ed9f4731d86 100644
+--- a/assets/locales/he.json
++++ b/assets/locales/he.json
+@@ -4778,7 +4778,7 @@
+   "import_options.names_instance": "המופע במכלול",
+   "import_options.names_product": "החלק שמכיל אותו",
+   "import_options.names_solid": "השם של הגוף המוצק עצמו",
+-  "import_options.pmi_help": "מייבא את הייחוסים והטולרנסים הגאומטריים מהקובץ כהערות על המודל, בעזרת הקורא של SolidCraft עצמו. עדיין אי אפשר לייבא מידות: כל מידה שהושמטה מופיעה ב„הודעות”.",
++  "import_options.pmi_help": "מייבא את הייחוסים, הטולרנסים הגאומטריים והקטרים והרדיוסים של הגלילים מהקובץ כהערות על המודל, בעזרת הקורא של SolidCraft עצמו. עדיין אי אפשר לייבא מידות אחרות: כל מידה שהושמטה מופיעה ב„הודעות”.",
+   "import_options.pmi_split": "לא זמין יחד עם „שמירה כקבצים נפרדים”.",
+   "import_options.save_as_separate_files": "שמירה כקבצים נפרדים",
+   "import_options.split_folder_hint": "אותה תיקייה כמו קובץ ה-STEP",
+@@ -11678,7 +11678,7 @@
+   "ui.image_use_fixed_plane_explained": "„שימוש במישור קבוע” ממקם את התמונה על המישור הנוכחי של המשטח. היא לא תעקוב אחר שינויים מאוחרים במשטח.",
+   "ui.import_ellipsis": "ייבוא…",
+   "ui.import_warning_status": "יובא עם {count} אזהרות: {warning}",
+-  "ui.imported_pmi": "יובא GD&T: ייחוסים {datums}, טולרנסים {tolerances}.",
++  "ui.imported_pmi": "יובא PMI: ייחוסים {datums}, טולרנסים {tolerances}, מידות {dimensions}.",
+   "ui.infinite": "אינסופי",
+   "ui.insert": "הוספה",
+   "ui.insert_as_group": "הוספה כקבוצה",
+@@ -12736,7 +12736,7 @@
+   "ui.plugins_skipped": "לא ניתן היה לקרוא {count} תיקיות.",
+   "ui.plugins_version": "{version}",
+   "ui.pmi_left_out": "הושמטו: {count}, מפורטים ב„הודעות”.",
+-  "ui.pmi_not_read": "GD&T שלא יובא: {item}",
++  "ui.pmi_not_read": "PMI שלא יובא: {item}",
+   "ui.pmi_not_written": "GD&T שלא נכתב: {item}",
+   "ui.point": "נקודה",
+   "ui.point_cloud_add_filter": "הוספת מסנן…",
+diff --git a/assets/locales/ja.json b/assets/locales/ja.json
+index b0bd5f3e44d..29e68c70f8b 100644
+--- a/assets/locales/ja.json
++++ b/assets/locales/ja.json
+@@ -4778,7 +4778,7 @@
+   "import_options.names_instance": "アセンブリ内のオカレンス",
+   "import_options.names_product": "それを含む部品",
+   "import_options.names_solid": "ソリッド自体の名前",
+-  "import_options.pmi_help": "ファイルのデータムと幾何公差を、SolidCraft 独自のリーダーでモデルの注記として読み込みます。寸法はまだ読み込めません。省かれた寸法はそれぞれ「メッセージ」に表示されます。",
++  "import_options.pmi_help": "ファイルのデータム、幾何公差、円筒の直径と半径を、SolidCraft 独自のリーダーでモデルの注記として読み込みます。その他の寸法はまだ読み込めません。省かれた寸法はそれぞれ「メッセージ」に表示されます。",
+   "import_options.pmi_split": "「個別ファイルとして保存」とは併用できません。",
+   "import_options.save_as_separate_files": "個別ファイルとして保存",
+   "import_options.split_folder_hint": "STEPファイルと同じフォルダー",
+@@ -11678,7 +11678,7 @@
+   "ui.image_use_fixed_plane_explained": "「固定平面を使用」は、この面の現在の平面に画像を配置します。後からの面の変更には追従しません。",
+   "ui.import_ellipsis": "インポート…",
+   "ui.import_warning_status": "{count} 件の警告とともに読み込みました: {warning}",
+-  "ui.imported_pmi": "GD&T を読み込みました: データム {datums}、公差 {tolerances}。",
++  "ui.imported_pmi": "PMI を読み込みました: データム {datums}、公差 {tolerances}、寸法 {dimensions}。",
+   "ui.infinite": "無限",
+   "ui.insert": "挿入",
+   "ui.insert_as_group": "グループとして挿入",
+@@ -12736,7 +12736,7 @@
+   "ui.plugins_skipped": "{count} 個のフォルダを読めませんでした。",
+   "ui.plugins_version": "{version}",
+   "ui.pmi_left_out": "省かれたもの: {count} 件（「メッセージ」に表示）。",
+-  "ui.pmi_not_read": "読み込まれなかった GD&T: {item}",
++  "ui.pmi_not_read": "読み込まれなかった PMI: {item}",
+   "ui.pmi_not_written": "書き出されなかった GD&T: {item}",
+   "ui.point": "点",
+   "ui.point_cloud_add_filter": "フィルターを追加…",
+diff --git a/assets/locales/pl.json b/assets/locales/pl.json
+index 6d8b4774de1..8d008250eeb 100644
+--- a/assets/locales/pl.json
++++ b/assets/locales/pl.json
+@@ -4364,7 +4364,7 @@
+   "import_options.names_instance": "Wystąpienie w złożeniu",
+   "import_options.names_product": "Część, która ją zawiera",
+   "import_options.names_solid": "Własna nazwa bryły",
+-  "import_options.pmi_help": "Wprowadza bazy i tolerancje geometryczne z pliku jako adnotacje na modelu, odczytane przez własny czytnik SolidCraft. Wymiarów nie można jeszcze odczytać: każdy pominięty jest wymieniony w Komunikatach.",
++  "import_options.pmi_help": "Wprowadza bazy, tolerancje geometryczne oraz średnice i promienie walców z pliku jako adnotacje na modelu, odczytane przez własny czytnik SolidCraft. Innych wymiarów nie można jeszcze odczytać: każdy pominięty jest wymieniony w Komunikatach.",
+   "import_options.pmi_split": "Niedostępne z opcją Zapisz jako osobne pliki.",
+   "import_options.save_as_separate_files": "Zapisz jako osobne pliki",
+   "import_options.split_folder_hint": "Ten sam folder co plik STEP",
+@@ -10680,7 +10680,7 @@
+   "ui.horizontal_vertical": "Poziomo/pionowo",
+   "ui.import_ellipsis": "Importuj…",
+   "ui.import_warning_status": "zaimportowano, ostrzeżenia: {count}: {warning}",
+-  "ui.imported_pmi": "Odczytano GD&T: bazy {datums}, tolerancje {tolerances}.",
++  "ui.imported_pmi": "Odczytano PMI: bazy {datums}, tolerancje {tolerances}, wymiary {dimensions}.",
+   "ui.infinite": "Nieskończona",
+   "ui.insert": "Wstaw",
+   "ui.insert_as_group": "Wstaw jako grupę",
+@@ -11423,7 +11423,7 @@
+   "ui.plugins_skipped": "Nie udało się odczytać folderów: {count}.",
+   "ui.plugins_version": "{version}",
+   "ui.pmi_left_out": "Pominięto: {count}, wymienione w Komunikatach.",
+-  "ui.pmi_not_read": "Nie odczytano GD&T: {item}",
++  "ui.pmi_not_read": "Nie odczytano PMI: {item}",
+   "ui.pmi_not_written": "Nie zapisano GD&T: {item}",
+   "ui.point": "Punkt",
+   "ui.point_cloud_add_filter": "Dodaj filtr…",
+diff --git a/assets/locales/sk.json b/assets/locales/sk.json
+index 54e1ea24c23..2fccd366f45 100644
+--- a/assets/locales/sk.json
++++ b/assets/locales/sk.json
+@@ -4551,7 +4551,7 @@
+   "import_options.names_instance": "Výskyt v zostave",
+   "import_options.names_product": "Súčiastka, ktorej teleso patrí",
+   "import_options.names_solid": "Vlastný názov objemového telesa",
+-  "import_options.pmi_help": "Vstavaná čítačka SolidCraftu načíta základne a geometrické tolerancie zo súboru ako poznámky k modelu. Kóty zatiaľ nemožno načítať. Každú vynechanú kótu nájdete v správach.",
++  "import_options.pmi_help": "Vstavaná čítačka SolidCraftu načíta základne, geometrické tolerancie a priemery a polomery valcov zo súboru ako poznámky k modelu. Ostatné kóty zatiaľ nemožno načítať. Každú vynechanú kótu nájdete v správach.",
+   "import_options.pmi_split": "Nedostupné pri voľbe Uložiť ako samostatné súbory.",
+   "import_options.save_as_separate_files": "Uložiť ako samostatné súbory",
+   "import_options.split_folder_hint": "Rovnaký priečinok ako súbor STEP",
+@@ -11093,7 +11093,7 @@
+   "ui.image_use_fixed_plane_explained": "Možnosť Použiť pevnú rovinu umiestni obrázok do aktuálnej roviny tejto steny. Obrázok nebude sledovať neskoršie zmeny steny.",
+   "ui.import_ellipsis": "Importovať…",
+   "ui.import_warning_status": "importované s upozorneniami (počet: {count}): {warning}",
+-  "ui.imported_pmi": "Načítané údaje GD&T: základne {datums}, tolerancie {tolerances}.",
++  "ui.imported_pmi": "Načítané údaje PMI: základne {datums}, tolerancie {tolerances}, kóty {dimensions}.",
+   "ui.infinite": "Nekonečné",
+   "ui.insert": "Vložiť",
+   "ui.insert_as_group": "Vložiť ako skupinu",
+@@ -11876,7 +11876,7 @@
+   "ui.plugins_skipped": "Počet priečinkov, ktoré sa nepodarilo načítať: {count}.",
+   "ui.plugins_version": "{version}",
+   "ui.pmi_left_out": "Vynechané: {count}. Zoznam nájdete v správach.",
+-  "ui.pmi_not_read": "Nenačítané údaje GD&T: {item}",
++  "ui.pmi_not_read": "Nenačítané údaje PMI: {item}",
+   "ui.pmi_not_written": "Nezapísané údaje GD&T: {item}",
+   "ui.point": "Bod",
+   "ui.point_cloud_add_filter": "Pridať filter…",
+diff --git a/assets/locales/sr.json b/assets/locales/sr.json
+index 738371a1c3a..1a34caa4453 100644
+--- a/assets/locales/sr.json
++++ b/assets/locales/sr.json
+@@ -4610,7 +4610,7 @@
+   "import_options.names_instance": "Појава у склопу",
+   "import_options.names_product": "Део који га садржи",
+   "import_options.names_solid": "Сопствени назив тела",
+-  "import_options.pmi_help": "Уноси базе и геометријске толеранције из датотеке као ознаке на моделу, које чита SolidCraft-ов читач. Коте још не могу да се учитају: свака изостављена наводи се у Порукама.",
++  "import_options.pmi_help": "Уноси базе, геометријске толеранције и пречнике и полупречнике цилиндара из датотеке као ознаке на моделу, које чита SolidCraft-ов читач. Остале коте још не могу да се учитају: свака изостављена наводи се у Порукама.",
+   "import_options.pmi_split": "Није доступно са Сачувај као засебне датотеке.",
+   "import_options.save_as_separate_files": "Сачувај као засебне датотеке",
+   "import_options.split_folder_hint": "Иста фасцикла као STEP датотека",
+@@ -11339,7 +11339,7 @@
+   "ui.image_use_fixed_plane_explained": "Користи фиксну раван поставља слику на раван овог лица какво је сада. Неће пратити касније промене лица.",
+   "ui.import_ellipsis": "Увези…",
+   "ui.import_warning_status": "увезено са упозорењима ({count}): {warning}",
+-  "ui.imported_pmi": "GD&T учитан: базе {datums}, толеранције {tolerances}.",
++  "ui.imported_pmi": "PMI учитан: базе {datums}, толеранције {tolerances}, коте {dimensions}.",
+   "ui.infinite": "Бесконачно",
+   "ui.insert": "Уметни",
+   "ui.insert_as_group": "Уметни као групу",
+@@ -12151,7 +12151,7 @@
+   "ui.plugins_skipped": "Фасцикле није било могуће прочитати: {count}.",
+   "ui.plugins_version": "{version}",
+   "ui.pmi_left_out": "Изостављено: {count}, наведено у Порукама.",
+-  "ui.pmi_not_read": "GD&T није учитан: {item}",
++  "ui.pmi_not_read": "PMI није учитан: {item}",
+   "ui.pmi_not_written": "GD&T није уписан: {item}",
+   "ui.point": "Тачка",
+   "ui.point_cloud_add_filter": "Додај филтер…",
+diff --git a/assets/locales/vi.json b/assets/locales/vi.json
+index 7baa31a13be..0b1c031bbbb 100644
+--- a/assets/locales/vi.json
++++ b/assets/locales/vi.json
+@@ -4778,7 +4778,7 @@
+   "import_options.names_instance": "Lần xuất hiện trong cụm lắp",
+   "import_options.names_product": "Chi tiết chứa nó",
+   "import_options.names_solid": "Tên riêng của khối đặc",
+-  "import_options.pmi_help": "Đưa các chuẩn và dung sai hình học trong tệp vào mô hình dưới dạng chú thích, bằng bộ đọc riêng của SolidCraft. Chưa thể đọc kích thước: mỗi kích thước bị bỏ lại được liệt kê trong Thông báo.",
++  "import_options.pmi_help": "Đưa các chuẩn, dung sai hình học cùng đường kính và bán kính hình trụ trong tệp vào mô hình dưới dạng chú thích, bằng bộ đọc riêng của SolidCraft. Chưa thể đọc các kích thước khác: mỗi kích thước bị bỏ lại được liệt kê trong Thông báo.",
+   "import_options.pmi_split": "Không dùng được cùng với Lưu thành các tệp riêng.",
+   "import_options.save_as_separate_files": "Lưu thành các tệp riêng",
+   "import_options.split_folder_hint": "Cùng thư mục với tệp STEP",
+@@ -11678,7 +11678,7 @@
+   "ui.image_use_fixed_plane_explained": "\"Sử dụng mặt phẳng cố định\" đặt hình ảnh trên mặt phẳng hiện tại của mặt này. Hình ảnh sẽ không theo các thay đổi sau này của mặt.",
+   "ui.import_ellipsis": "Nhập tệp…",
+   "ui.import_warning_status": "đã nhập với {count} cảnh báo: {warning}",
+-  "ui.imported_pmi": "Đã đọc GD&T: chuẩn {datums}, dung sai {tolerances}.",
++  "ui.imported_pmi": "Đã đọc PMI: chuẩn {datums}, dung sai {tolerances}, kích thước {dimensions}.",
+   "ui.infinite": "Vô hạn",
+   "ui.insert": "Chèn",
+   "ui.insert_as_group": "Chèn dưới dạng nhóm",
+@@ -12736,7 +12736,7 @@
+   "ui.plugins_skipped": "Không thể đọc {count} thư mục.",
+   "ui.plugins_version": "{version}",
+   "ui.pmi_left_out": "Bị bỏ lại: {count}, được liệt kê trong Thông báo.",
+-  "ui.pmi_not_read": "GD&T không được đọc: {item}",
++  "ui.pmi_not_read": "PMI không được đọc: {item}",
+   "ui.pmi_not_written": "GD&T không được ghi: {item}",
+   "ui.point": "Điểm",
+   "ui.point_cloud_add_filter": "Thêm bộ lọc…",
+diff --git a/assets/locales/zh.json b/assets/locales/zh.json
+index 867fba91115..0e8e52a793d 100644
+--- a/assets/locales/zh.json
++++ b/assets/locales/zh.json
+@@ -4778,7 +4778,7 @@
+   "import_options.names_instance": "装配中的实例",
+   "import_options.names_product": "包含它的零件",
+   "import_options.names_solid": "实体自身的名称",
+-  "import_options.pmi_help": "用 SolidCraft 自带的读取器将文件中的基准和几何公差读入为模型上的标注。目前还不能读入尺寸：每个未读入的尺寸都会列在“消息”中。",
++  "import_options.pmi_help": "用 SolidCraft 自带的读取器将文件中的基准、几何公差以及圆柱的直径和半径读入为模型上的标注。目前还不能读入其他尺寸：每个未读入的尺寸都会列在“消息”中。",
+   "import_options.pmi_split": "不能与“保存为单独文件”同时使用。",
+   "import_options.save_as_separate_files": "保存为单独文件",
+   "import_options.split_folder_hint": "与 STEP 文件相同的文件夹",
+@@ -11678,7 +11678,7 @@
+   "ui.image_use_fixed_plane_explained": "“使用固定平面”会将图像放置在此面的当前平面上，不会跟随该面之后的更改。",
+   "ui.import_ellipsis": "导入…",
+   "ui.import_warning_status": "导入完成，有 {count} 条警告：{warning}",
+-  "ui.imported_pmi": "已读入 GD&T：基准 {datums}，公差 {tolerances}。",
++  "ui.imported_pmi": "已读入 PMI：基准 {datums}，公差 {tolerances}，尺寸 {dimensions}。",
+   "ui.infinite": "无限",
+   "ui.insert": "插入",
+   "ui.insert_as_group": "作为组插入",
+@@ -12736,7 +12736,7 @@
+   "ui.plugins_skipped": "有 {count} 个文件夹无法读取。",
+   "ui.plugins_version": "{version}",
+   "ui.pmi_left_out": "未包含：{count} 项，已列在“消息”中。",
+-  "ui.pmi_not_read": "未读入的 GD&T：{item}",
++  "ui.pmi_not_read": "未读入的 PMI：{item}",
+   "ui.pmi_not_written": "未写入的 GD&T：{item}",
+   "ui.point": "点",
+   "ui.point_cloud_add_filter": "添加筛选…",
+diff --git a/crates/engine/src/cmd/drawing_gdt_tests.rs b/crates/engine/src/cmd/drawing_gdt_tests.rs
+index a0a3963d696..e2e75b670a4 100644
+--- a/crates/engine/src/cmd/drawing_gdt_tests.rs
++++ b/crates/engine/src/cmd/drawing_gdt_tests.rs
+@@ -3870,7 +3870,7 @@ fn a_distance_on_a_part_turned_without_a_capture_is_judged_by_the_faces_it_runs_
+         assert!(checked.get("unchecked").is_none(), "{reads}: {checked}");
+     };
+     finds(&mut s, "30", &square);
+-    let turned = json!({"occurrence": part["occurrence"], "axis": [1, 0, 0], "angle": "90 deg", "origin": [0, 0, 0], "space": "world", "move_grounded": true, "capture": false});
++    let turned = json!([[0, 0, -1, 5], [0, 1, 0, 6], [1, 0, 0, 7]]);
+     run(&mut s, "occurrence.move", turned);
+     assert_eq!(s.pending_moves.len(), 1);
+     finds(&mut s, "50", &parallel);
+@@ -7694,6 +7694,79 @@ fn step_diameter_opens_a_fit_and_lists_unresolved_sizes() {
+     }
+ }
+ 
++/// A part placed twice has its bodies built once, and its size comes in once, as its datums do.
++/// The size stays on the bore where the first placement is turned and where the import is turned.
++#[test]
++fn step_diameter_of_a_part_placed_twice_comes_in_once_on_its_turned_component() {
++    use solidcraft_kernel::api::record::step::p21;
++
++    let dir = tempfile::tempdir().unwrap();
++    let path = dir.path().join("Rings.step");
++    let mut a = Session::default();
++    run(&mut a, "component.create", json!({"name": "Ring"}));
++    run(&mut a, "component.activate", json!({"component": "Ring"}));
++    run(&mut a, "solid.box", json!({"length": 30, "width": 30, "height": 10, "body_name": "Ring"}));
++    run(&mut a, "solid.cylinder", json!({"radius": 6, "height": 12, "base": [15, 15, -1], "operation": "cut", "targets": ["Ring"]}));
++    run(&mut a, "component.activate", json!({"component": 0}));
++    run(&mut a, "occurrence.move", json!({"occurrence": "Ring:1", "rotate_axis": [1, 0, 0], "angle": "90 deg"}));
++    run(&mut a, "occurrence.copy", json!({"component": "Ring", "translate": [0, 0, 50]}));
++    run(&mut a, "file.export_step", json!({"path": path}));
++    let mut text = std::fs::read_to_string(&path).unwrap();
++    let ex = p21::parse(&text).unwrap();
++    let wall = ex
++        .entities
++        .iter()
++        .find(|(_, e)| {
++            e.name() == "ADVANCED_FACE" && e.params()[2].as_ref_id().and_then(|id| ex.get(id)).is_some_and(|s| s.name() == "CYLINDRICAL_SURFACE")
++        })
++        .map(|(id, _)| *id)
++        .unwrap();
++    let rep = ex.entities.iter().find(|(_, e)| e.name() == "ADVANCED_BREP_SHAPE_REPRESENTATION").unwrap();
++    let context = rep.1.params()[2].as_ref_id().unwrap();
++    let shape = ex
++        .entities
++        .values()
++        .find(|e| e.name() == "SHAPE_DEFINITION_REPRESENTATION" && e.params()[1].as_ref_id() == Some(*rep.0))
++        .and_then(|e| e.params()[0].as_ref_id())
++        .unwrap();
++    let end = text.rfind("ENDSEC;").unwrap();
++    text.insert_str(
++        end,
++        &format!(
++            "#90000=SHAPE_ASPECT('','',#{shape},.T.);
++#90001=GEOMETRIC_ITEM_SPECIFIC_USAGE('','',#90000,#{},#{wall});
++#90002=DIMENSIONAL_SIZE(#90000,'diameter');
++#90003=DIMENSIONAL_CHARACTERISTIC_REPRESENTATION(#90002,#90004);
++#90004=SHAPE_DIMENSION_REPRESENTATION('',(#90005),#{context});
++#90005=(LENGTH_MEASURE_WITH_UNIT()MEASURE_REPRESENTATION_ITEM()MEASURE_WITH_UNIT(LENGTH_MEASURE(12.),#90006)REPRESENTATION_ITEM('nominal value'));
++#90006=(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.));
++",
++            rep.0
++        ),
++    );
++    std::fs::write(&path, text).unwrap();
++    let turned = json!([[0, 0, -1, 5], [0, 1, 0, 6], [1, 0, 0, 7]]);
++    for placed in [json!({}), json!({"translate": [5, 6, 7]}), json!({"matrix": turned})] {
++        let mut params = json!({"path": path, "pmi": true});
++        params.as_object_mut().unwrap().extend(placed.as_object().unwrap().clone());
++        let mut s = Session::default();
++        let reply = run(&mut s, "file.insert_step", params);
++        assert_eq!(reply["pmi"]["dimensions"], 1, "{placed}: {reply}");
++        assert!(reply["pmi"].get("not_read").is_none(), "{placed}: {reply}");
++        let check = |s: &mut Session| {
++            let q = run(s, "annotation.query", json!({"kind": "dimension"}));
++            assert_eq!(q["total"], 1, "{placed}: {q}");
++            let d = &q["items"][0];
++            assert_eq!(json!([d["measures"], d["nominal"], d["status"]]), json!(["diameter", 12.0, "ok"]), "{placed}: {q}");
++            let plane = &s.doc.annotations.planes[0];
++            assert!(plane.component != 0, "on the ring's own component");
++        };
++        check(&mut s);
++        run(&mut s, "occurrence.move", json!({"occurrence": "Ring:1", "rotate_axis": [0, 1, 0], "angle": "30 deg"}));
++        check(&mut s);
++    }
++}
++
+ /// A datum feature that is itself a size stays on that dimension. The frame
+ /// must refer to the same datum, including after the STEP file goes away.
+ #[test]
+diff --git a/crates/ui-egui/src/toolbar.rs b/crates/ui-egui/src/toolbar.rs
+index e8ffc5ad678..2e2acae182b 100644
+--- a/crates/ui-egui/src/toolbar.rs
++++ b/crates/ui-egui/src/toolbar.rs
+@@ -1641,7 +1641,7 @@ pub(crate) fn say_pmi_read(app: &mut SolveApp, reply: &Value, joins: bool) {
+     let Some(pmi) = reply.get("pmi").filter(|pmi| pmi.is_object()) else { return };
+     let language = solidcraft_ui_text::Locale::for_language(&app.preferences.language);
+     let count = |key: &str| pmi.get(key).and_then(Value::as_u64).unwrap_or(0).to_string();
+-    let mut line = tr!(language, "ui.imported_pmi", datums = &count("datums"), tolerances = &count("tolerances"));
++    let mut line = tr!(language, "ui.imported_pmi", datums = &count("datums"), tolerances = &count("tolerances"), dimensions = &count("dimensions"));
+     say_pmi_left_out(app, language, pmi.get("not_read"), &mut line, "ui.pmi_not_read");
+     match app.status.as_mut().filter(|_| joins) {
+         Some((text, ..)) => {
+@@ -5078,8 +5078,8 @@ mod header_report_tests {
+         h.settle();
+         assert!(h.app.session.doc.annotations.has_pmi() && !h.app.session.doc.occurrences.is_empty());
+         let line = status(&h);
+-        assert!(line.contains("GD&T read in: datums 1, tolerances 1.") && line.contains("Left out: 1"), "{line}");
+-        assert!(said(&h, "GD&T not read in:"), "the dimension is listed with why");
++        assert!(line.contains("PMI read in: datums 1, tolerances 1, dimensions 0.") && line.contains("Left out: 1"), "{line}");
++        assert!(said(&h, "PMI not read in: dimension #"), "the dimension is listed with why");
+         let text = export(&mut h, "again.step");
+         assert_eq!((text.matches("DATUM_FEATURE(").count(), text.matches("PARALLELISM_TOLERANCE(").count()), (1, 1), "a flat file: {text}");
+     }
+@@ -5237,11 +5237,11 @@ mod header_report_tests {
+     #[test]
+     fn the_gdt_counts_keep_what_the_status_line_says_and_offers() {
+         let mut app = SolveApp::new(solidcraft_engine::Session::default(), Default::default());
+-        let reply = json!({"pmi": {"datums": 2, "tolerances": 3}});
++        let reply = json!({"pmi": {"datums": 2, "tolerances": 3, "dimensions": 4}});
+         app.set_status("1 body could not be read", true);
+         app.status_undo = true;
+         say_pmi_read(&mut app, &reply, true);
+-        let counts = "GD&T read in: datums 2, tolerances 3.";
++        let counts = "PMI read in: datums 2, tolerances 3, dimensions 4.";
+         assert_eq!(app.status.as_ref().map(|s| (s.0.clone(), s.2)), Some((format!("1 body could not be read · {counts}"), true)));
+         assert!(app.status_undo);
+         say_pmi_read(&mut app, &reply, false);
