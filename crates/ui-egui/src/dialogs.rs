@@ -11885,7 +11885,7 @@ pub(crate) fn followed_pick(app: &SolveApp, sel: Sel) -> Sel {
     });
     if object
         && body.is_empty()
-        && let Some((Sel::ExternalSketchCurve { sketch, id: curve }, snap)) = crate::snap_wake::snapped(app, *point)
+        && let Some((Sel::ExternalSketchCurve { sketch, id: curve }, snap)) = crate::snap_wake::snapped(app, body, *point)
         && matches!(snap.kind, SnapKind::End | SnapKind::Vertex)
         && let Some(id) = curve_point_at(app, *sketch, curve, *point)
     {
@@ -17358,7 +17358,7 @@ pub(crate) fn construct_ref(app: &SolveApp, sel: &Sel) -> Result<Value, String> 
         Sel::Edge { point, .. } => json!({"edge": pt(*point)}),
         Sel::Vertex { body, point } if is_mesh_body(&app.session, body) => json!({"point": pt(*point)}),
         Sel::PointCloudPoint { point, .. } => json!({"point": pt(*point)}),
-        Sel::Vertex { body, point } => match crate::snap_wake::snapped(app, *point) {
+        Sel::Vertex { body, point } => match crate::snap_wake::snapped(app, body, *point) {
             Some((item, snap)) => snap_ref(app, item, snap)?,
             // The origin (the Browser's O, or the viewport's origin point) is the origin, as
             // Scale sends it: as a vertex it read as the nearest body corner (#31991). A snap
