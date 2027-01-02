@@ -11,8 +11,8 @@ impl Exchange for Solidcore {
         solidcore_step::write::string(text)
     }
 
-    fn step_with_joining_accuracy(&self, step: String, mm: f64) -> String {
-        solidcore_step::units::state_joining_accuracy(step, mm)
+    fn step_with_joining_accuracies(&self, step: String, items: &[(u64, f64)]) -> String {
+        solidcore_step::units::state_joining_accuracies(step, items)
     }
 
     fn step_brep_with_forms(&self, record: &Brep, name: &str, use_form: fn(&Surface) -> bool) -> Result<String, StepRefused> {

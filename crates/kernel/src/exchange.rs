@@ -31,17 +31,17 @@ pub fn step_string(text: &str) -> Option<String> {
     }
 }
 
-/// STEP text `step` saying too that faces written apart meet within `mm` millimetres, for a file
-/// of another format that gives its edges and vertices tolerances; the text as it was in a build
-/// with no kernel to read STEP.
+/// STEP text `step` saying too how closely, in millimetres, the faces of each surface model of
+/// `items` (by entity id) meet, for a file of another format that gives its edges and vertices
+/// tolerances; the text as it was in a build with no kernel to read STEP.
 #[must_use]
-pub fn step_with_joining_accuracy(step: String, mm: f64) -> String {
+pub fn step_with_joining_accuracies(step: String, items: &[(u64, f64)]) -> String {
     match which(OpKind::Exchange) {
         #[cfg(feature = "solidcore")]
-        Which::Solidcore => Solidcore.step_with_joining_accuracy(step, mm),
+        Which::Solidcore => Solidcore.step_with_joining_accuracies(step, items),
         #[cfg(not(feature = "solidcore"))]
         Which::Stub => {
-            let _ = mm;
+            let _ = items;
             step
         }
     }

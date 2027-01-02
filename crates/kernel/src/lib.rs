@@ -198,7 +198,7 @@ pub mod evaluate;
 mod exchange;
 pub mod failure;
 pub use exchange::decode_native_body;
-pub use exchange::{step_brep_with_forms, step_string, step_with_joining_accuracy};
+pub use exchange::{step_brep_with_forms, step_string, step_with_joining_accuracies};
 /// An import's limits, which every reader of an assembly applies alike, in every build: the
 /// deepest nesting followed, the most bodies, and the most occurrences visited.
 pub use solidcraft_kernel_api::import_records::{
