@@ -1,6 +1,6 @@
 # Bericht zu 46163 und 46170
 
-Grundlage: `750fa5b4cef9de0045a53551fa8eba758a5943dc`. Commit mit der Lösung: @@SHA@@.
+Grundlage: `750fa5b4cef9de0045a53551fa8eba758a5943dc`. Commit mit der Lösung: `22c383dfa85ee5cfa014661fc0896905530c5201`.
 
 ## Regel in Worten (auch für scx)
 
@@ -46,7 +46,24 @@ Mit leerem Zwischenspeicher, je drei Läufe, Entwicklungs-Build: Gehäuse 0,8 au
 
 ## Tests
 
-@@TESTS@@
+Auf dem Endstand, sofern nichts anderes dasteht:
+
+| Lauf | Ergebnis |
+|---|---|
+| solidcore-step, alle | 627 bestanden, 3 ignoriert |
+| solidcore-cadir, alle | 72 bestanden |
+| cadmpeg, alle | 107 bestanden |
+| kernel-solidcore, Import, Stitch, Repair | 521 bestanden, 7 ignoriert |
+| kernel-solidcore, alle (vor den letzten zwei kleinen Änderungen) | 3470 bestanden, 21 ignoriert, 3 fehlgeschlagen; dieselben 3 scheitern ohne die Änderung |
+| io, STEP und FCStd | 230 bestanden, 2 ignoriert |
+| doc, Format und Import | 352 bestanden, 1 ignoriert |
+| engine, STEP-Optionen und FCStd-Import | 66 bestanden |
+| engine, Datei, Export, gespeicherte Designs, Platzierung, Verlauf (vor den letzten zwei kleinen Änderungen) | 1202 bestanden, 8 ignoriert |
+| ui-egui, Timeline und Import | 323 bestanden, 1 ignoriert |
+
+Nicht gelaufen sind die vollen Testreihen von engine und ui-egui und Clippy über alle Engine-Tests: Der Speicher (15 GB) reicht dafür nicht. Clippy lief dort nur für die Bibliothek und die geänderten Testdateien. Alles andere aus der Vorgabe ist sauber.
+
+Die zwei letzten Änderungen: Die Größe einer Öffnung kommt jetzt aus einer vorhandenen solidcore-Funktion (`app-geometry` hatte die eigene Rechnung beanstandet), und die Meldung nennt zusätzlich Patch. Patch ist nötig, weil Stitch und Repair Part eine ganz fehlende Seite nicht schließen. Mit Patch und danach Stitch wird der Testblock ein Körper mit 47 547,61 mm³.
 
 ## Nebenbei gefunden
 
