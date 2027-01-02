@@ -7,7 +7,7 @@
 
 use cad_values::{Plane, Vec2, Vec3};
 
-use crate::label_place::segments_meet;
+use crate::label_place::{segment_meets_box, segments_meet};
 use crate::plane_geom::PlaneGeom as _;
 use crate::polyline::point_segment_distance;
 use crate::vec_geom::{Vec2Geom as _, Vec3Geom as _};
@@ -104,53 +104,108 @@ impl FaceMark {
     }
 }
 
-/// The way of a leader from the box with corners `min` and `max` to the apex of a triangle with the
-/// base `base`, all on screen: points from the box's border to `apex`. Its last piece comes from
-/// outside, never through the triangle's side or base: straight from a box in front of the apex (up to
-/// 45 degrees off the way it points), else with a bend `step` in front of it, and round the triangle
-/// from a box behind it. Straight too when the triangle has no height or the box covers the bend.
+/// The middle of the side of the box with corners `min` and `max` that faces `to`: of the side `to` is
+/// farthest out from. A line from it to a `to` outside the box doesn't run through the box.
 #[must_use]
-pub fn leader_to_apex([min, max]: [Vec2; 2], apex: Vec2, base: [Vec2; 2], step: f64) -> Vec<Vec2> {
-    let border = |to: Vec2| Vec2::new(to.x.max(min.x).min(max.x), to.y.max(min.y).min(max.y));
-    let straight = vec![border(apex), apex];
+pub fn facing_side([min, max]: [Vec2; 2], to: Vec2) -> Vec2 {
+    let middle = min.lerp(max, 0.5);
+    let sides = [
+        (min.x - to.x, Vec2::new(min.x, middle.y)),
+        (to.x - max.x, Vec2::new(max.x, middle.y)),
+        (min.y - to.y, Vec2::new(middle.x, min.y)),
+        (to.y - max.y, Vec2::new(middle.x, max.y)),
+    ];
+    let [first, rest @ ..] = sides;
+    let farthest = |best: (f64, Vec2), side: (f64, Vec2)| if side.0 > best.0 { side } else { best };
+    rest.into_iter().fold(first, farthest).1
+}
+
+/// How many times its usual distance off the apex a leader's bend may stand, to pass the triangle.
+const MOST_STEPS: f64 = 4.0;
+
+/// The way of a leader from the box with corners `min` and `max` to the apex of a triangle with the
+/// base `base`, all on screen. It starts in the middle of the box's side that faces it
+/// ([`facing_side`]), and its last piece runs in the triangle's axis, from outside. So it is straight
+/// when the box stands in that axis, else it has one bend, `step` in front of the apex, or farther when
+/// a box behind the triangle needs that to pass it. From a box right behind the triangle it goes round
+/// it, with a second bend. With a triangle of no height, or a box over the apex, it goes straight there.
+#[must_use]
+pub fn leader_to_apex(bounds: [Vec2; 2], apex: Vec2, base: [Vec2; 2], step: f64) -> Vec<Vec2> {
+    let [min, max] = bounds;
+    let straight = vec![facing_side(bounds, apex), apex];
     let middle = base[0].lerp(base[1], 0.5);
+    let covers = |p: Vec2| p.x >= min.x && p.x <= max.x && p.y >= min.y && p.y <= max.y;
     let (Some(out), Some(side)) = (
         (apex - middle).unit_above(1e-9),
         (base[1] - base[0]).unit_above(1e-9),
     ) else {
         return straight;
     };
-    let from = border(apex) - apex;
-    if from.dot(out) >= from.len() * std::f64::consts::FRAC_1_SQRT_2 {
+    // Seen at an angle, the axis need not be square to the base on screen.
+    let square = side.cross(out);
+    if square.abs() < 1e-3 || covers(apex) {
         return straight;
     }
-    let bend = apex + out * step;
-    if border(bend) == bend {
+    // How far `p` is beside the axis, along the base, and in front of the base, along the axis.
+    let in_axis = |p: Vec2| {
+        let p = p - middle;
+        [p.cross(out) / square, side.cross(p) / square]
+    };
+    let height = apex.dist(middle);
+    let [beside, front] = in_axis(straight[0]);
+    if beside.abs() <= 0.01 * step && front > height {
         return straight;
     }
+    // A box nearer than the bend: half way to it.
+    let meets_box = |t: f64| segment_meets_box(apex, apex + out * t, min, max);
+    let mut near = step;
+    if meets_box(step) {
+        let mut free = 0.0;
+        for _ in 0..24 {
+            let half = 0.5 * (free + near);
+            if meets_box(half) {
+                near = half;
+            } else {
+                free = half;
+            }
+        }
+        near *= 0.5;
+    }
+    let half = 0.5 * base[0].dist(base[1]);
+    let pass = half + 0.4 * step;
     let clear = |a: Vec2, b: Vec2| {
         let sides = [(apex, base[0]), (base[0], base[1]), (base[1], apex)];
-        sides.into_iter().all(|(c, d)| {
-            let ends = [(a, c, d), (b, c, d), (c, a, b), (d, a, b)];
-            !segments_meet(a, b, c, d)
-                && ends
-                    .into_iter()
-                    .all(|(p, q, r)| point_segment_distance(p, q, r) > step * 0.3)
-        })
+        sides.into_iter().all(|(c, d)| !segments_meet(a, b, c, d))
+            && base
+                .into_iter()
+                .all(|corner| point_segment_distance(corner, a, b) > 0.2 * step)
     };
-    if clear(border(bend), bend) {
-        return vec![border(bend), bend, apex];
+    let bend = apex + out * near;
+    let from = facing_side(bounds, bend);
+    let [beside, front] = in_axis(from);
+    // Where the line from `from` has to meet the axis to pass the base's corner.
+    let past_corner = if front < 0.0 && beside.abs() > pass {
+        pass * -front / (beside.abs() - pass) - height
+    } else {
+        near
+    };
+    if past_corner <= MOST_STEPS * step {
+        let bend = apex + out * past_corner.max(near);
+        let from = facing_side(bounds, bend);
+        if !covers(bend) && clear(from, bend) {
+            return vec![from, bend, apex];
+        }
     }
     // Round the end of the base nearer the box.
-    let to_box = (min.lerp(max, 0.5) - middle).dot(side);
-    let way = side * if to_box < 0.0 { -1.0 } else { 1.0 };
-    let past = way * (base[0].dist(base[1]) * 0.5 + step);
+    let [beside, _] = in_axis(min.lerp(max, 0.5));
+    let past = side * ((half + step) * if beside < 0.0 { -1.0 } else { 1.0 });
     let round = bend + past;
-    if clear(border(round), round) {
-        return vec![border(round), round, bend, apex];
+    let from = facing_side(bounds, round);
+    if covers(round) || clear(from, round) {
+        return vec![from, round, bend, apex];
     }
-    let beside = middle + past;
-    vec![border(beside), beside, round, bend, apex]
+    let level = middle + past;
+    vec![facing_side(bounds, level), level, round, bend, apex]
 }
 
 #[cfg(test)]
@@ -247,61 +302,95 @@ mod tests {
         assert!(close(moved.at, [40.0, 10.0, 4.0]) && moved.on == mark.on);
     }
 
-    /// From a box anywhere round the triangle the leader starts on the box's border, ends at the apex,
-    /// comes there from outside and goes through no side of the triangle.
+    /// A triangle that points to the right, its apex at (7, 0), and the way to it from a box 24 x 18 with
+    /// its middle at (`x`, `y`).
+    fn way_from(x: f64, y: f64) -> Vec<Vec2> {
+        let (middle, half) = (Vec2::new(x, y), Vec2::new(12.0, 9.0));
+        let base = [Vec2::new(0.0, -6.0), Vec2::new(0.0, 6.0)];
+        leader_to_apex(
+            [middle - half, middle + half],
+            Vec2::new(7.0, 0.0),
+            base,
+            8.0,
+        )
+    }
+
+    /// In the axis the leader is straight, beside it there is one bend, and it starts in the middle of the
+    /// side that faces the bend. Right behind the triangle it goes round it.
     #[test]
-    fn a_leader_comes_to_the_apex_from_outside() {
+    fn a_leader_bends_once_beside_the_axis() {
+        let points = |points: &[[f64; 2]]| {
+            points
+                .iter()
+                .map(|[x, y]| Vec2::new(*x, *y))
+                .collect::<Vec<_>>()
+        };
+        for (x, y, way) in [
+            (60.0, 0.0, &[[48.0, 0.0], [7.0, 0.0]][..]),
+            (60.0, 20.0, &[[48.0, 20.0], [15.0, 0.0], [7.0, 0.0]]),
+            (15.0, -60.0, &[[15.0, -51.0], [15.0, 0.0], [7.0, 0.0]]),
+            (-20.0, 60.0, &[[-20.0, 51.0], [15.0, 0.0], [7.0, 0.0]]),
+            (
+                -60.0,
+                0.0,
+                &[[-48.0, 0.0], [15.0, 14.0], [15.0, 0.0], [7.0, 0.0]],
+            ),
+        ] {
+            assert_eq!(way_from(x, y), points(way), "from ({x}, {y})");
+        }
+        // Behind and to the side: the bend is farther out, so that the line passes the base's corner by
+        // 3.2. From (-48, 30), 48 behind the base, it meets the axis 9.2 * 48 / (30 - 9.2) in front of it.
+        let way = way_from(-60.0, 30.0);
+        assert!(way.len() == 3 && way[1].dist(Vec2::new(9.2 * 48.0 / 20.8, 0.0)) < 1e-9);
+    }
+
+    /// From a box anywhere round the triangle the leader starts in the middle of a side, doesn't cross the
+    /// box, comes to the apex along the axis from outside, and goes through no side of the triangle. Once
+    /// round, it changes sides or bends at a few places only, not to and fro.
+    #[test]
+    fn a_leader_comes_to_the_apex_in_its_axis() {
         let (apex, base) = (
             Vec2::new(7.0, 0.0),
             [Vec2::new(0.0, -6.0), Vec2::new(0.0, 6.0)],
         );
-        let path = |x: f64, y: f64| {
-            let middle = Vec2::new(x, y);
-            let half = Vec2::new(12.0, 9.0);
-            leader_to_apex([middle - half, middle + half], apex, base, 8.0)
-        };
-        assert_eq!(path(60.0, 0.0), [Vec2::new(48.0, 0.0), apex]);
-        // Straight above: one bend, 8 in front of the apex.
-        assert_eq!(
-            path(7.0, -60.0),
-            [Vec2::new(15.0, -51.0), Vec2::new(15.0, 0.0), apex]
-        );
-        // Behind: round the lower end of the base, level with it or nearer.
-        assert_eq!(
-            path(-60.0, 0.0),
-            [
-                Vec2::new(-48.0, 9.0),
-                Vec2::new(15.0, 14.0),
-                Vec2::new(15.0, 0.0),
-                apex
-            ]
-        );
-        for turn in 0..72 {
-            for away in [32.0, 60.0, 300.0] {
-                let (sin, cos) = f64::to_radians(f64::from(turn) * 5.0).sin_cos();
+        for away in [32.0, 60.0, 300.0] {
+            let mut changes = 0;
+            let mut before = (2, Vec2::new(-12.0, 0.0));
+            for turn in 1..=720 {
+                let (sin, cos) = f64::to_radians(f64::from(turn) * 0.5).sin_cos();
                 let (x, y) = (3.0 + away * cos, away * sin);
-                let path = path(x, y);
-                let (start, last) = (path[0], path[path.len() - 2]);
-                assert_eq!(path.last(), Some(&apex));
-                let on_border = ((start.x - x).abs() - 12.0)
-                    .abs()
-                    .min(((start.y - y).abs() - 9.0).abs());
-                assert!(on_border < 1e-9, "{turn} {away}: {path:?}");
-                let off = last - apex;
-                assert!(off.x >= off.len() * 0.7, "{turn} {away}: {path:?}");
-                for piece in path.windows(2) {
-                    for corner in base {
-                        assert!(
-                            point_segment_distance(corner, piece[0], piece[1]) > 1.0,
-                            "{turn} {away}: {path:?}"
-                        );
-                    }
+                let way = way_from(x, y);
+                let (start, last) = (way[0] - Vec2::new(x, y), way[way.len() - 2]);
+                let middle = [[12.0, 0.0], [0.0, 9.0]];
+                assert!(
+                    middle.iter().any(|m| (start.x.abs() - m[0]).abs() < 1e-9
+                        && (start.y.abs() - m[1]).abs() < 1e-9)
+                );
+                assert!(
+                    way.last() == Some(&apex) && last.x > apex.x && last.y.abs() <= 0.08,
+                    "{way:?}"
+                );
+                for piece in way.windows(2) {
+                    let (a, b) = (piece[0], piece[1]);
+                    assert!(!segments_meet(a, b, base[0], base[1]), "{way:?}");
                     assert!(
-                        !segments_meet(piece[0], piece[1], base[0], base[1]),
-                        "{turn} {away}: {path:?}"
+                        base.iter()
+                            .all(|corner| point_segment_distance(*corner, a, b) > 1.0),
+                        "{way:?}"
+                    );
+                    let inner = Vec2::new(11.99, 8.99);
+                    let centre = Vec2::new(x, y);
+                    assert!(
+                        !segment_meets_box(a, b, centre - inner, centre + inner),
+                        "{way:?}"
                     );
                 }
+                let key = (way.len(), start);
+                let same = key.0 == before.0 && key.1.dist(before.1) < 1e-6;
+                changes += usize::from(!same);
+                before = key;
             }
+            assert!(changes <= 10, "{changes} changes of way at {away}");
         }
     }
 }

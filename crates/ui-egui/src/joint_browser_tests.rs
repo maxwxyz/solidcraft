@@ -2546,6 +2546,155 @@ fn a_datum_on_a_diameter_has_its_triangle_on_the_dimension_line() {
     assert_eq!([foot(&h), centre].map(|at| leader_sign(&h, ink, at)), [None, Some("arrowhead")], "without the dimension");
 }
 
+/// What a datum on a face ends with on screen in `ink`, its triangle's base with its middle at `foot` on the
+/// model: the triangle's apex and its base's corners, and the pieces of lines drawn in that ink as leaders are.
+fn seated(h: &Harness, ink: egui::Color32, foot: [f64; 3]) -> ([egui::Pos2; 3], Vec<[egui::Pos2; 2]>) {
+    let triangle = datum_triangle(h, ink, foot.into()).unwrap_or_else(|| panic!("no triangle at {foot:?}"));
+    let pieces = h.shapes.iter().filter_map(|s| match &s.shape {
+        egui::Shape::LineSegment { points, stroke } if stroke.color == ink => Some(*points),
+        _ => None,
+    });
+    (triangle, pieces.collect())
+}
+
+/// Checks that the datum triangle with its base's middle at `foot` stands on the face line along `along`, both
+/// directions of the model of unit length: both corners on that line, the apex `out` of the face by 7 parts to the base's 12, and the leader's last piece coming to the
+/// apex along the triangle's axis, its first one from the middle of a side of datum `id`'s box. Returns the triangle.
+fn stands_on(h: &Harness, id: u64, ink: egui::Color32, foot: [f64; 3], along: [f64; 3], out: [f64; 3]) -> [egui::Pos2; 3] {
+    let proj = crate::viewport::projection(&h.app, h.app.viewport.rect.unwrap());
+    let ([apex, a, b], pieces) = seated(h, ink, foot);
+    let way = |d: [f64; 3]| proj.to_screen(Vec3::from(foot) + Vec3::from(d)).unwrap() - proj.to_screen(foot.into()).unwrap();
+    let (along, out) = (way(along), way(out));
+    let middle = a.lerp(b, 0.5);
+    let grow = crate::model_annotations::pixels_per_mm(proj.rect, h.app.preferences.ui_scale) * 3.5 / 16.0;
+    let off = |v: egui::Vec2, line: egui::Vec2| (v.x * line.y - v.y * line.x).abs() / line.length();
+    assert!(off(a - middle, along) < 0.05 && off(b - middle, along) < 0.05, "{a:?} and {b:?} on a line along {along:?}");
+    assert!((a.distance(b) - 12.0 * grow * along.length() / per_mm(&proj, foot)).abs() < 0.1, "{a:?} to {b:?}");
+    let apex_off = (apex - middle) - out * (7.0 * grow / per_mm(&proj, foot));
+    assert!(apex_off.length() < 0.1, "the apex {apex:?} is {apex_off:?} off");
+    let last = pieces.iter().find(|p| p[1].distance(apex) < 0.05).unwrap_or_else(|| panic!("no leader to {apex:?} in {pieces:?}"));
+    let axis = (apex - middle).normalized();
+    assert!((last[0] - apex).dot(axis) > 0.0 && off(last[0] - apex, axis) < 0.1, "{last:?} comes to {apex:?} along the axis");
+    let placed = crate::model_annotations::placed(&h.app);
+    let rect = placed.iter().find(|p| p.id == id).and_then(|p| crate::model_annotations::screen_rect(&h.app, p, &proj)).unwrap();
+    let sides = [rect.left_center(), rect.right_center(), rect.center_top(), rect.center_bottom()];
+    assert!(pieces.iter().any(|p| sides.iter().any(|side| side.distance(p[0]) < 0.05)), "from the middle of a side of {rect:?}: {pieces:?}");
+    [apex, a, b]
+}
+
+/// How many points a millimetre square to the line of sight is at `at`.
+fn per_mm(proj: &crate::viewport::Proj, at: [f64; 3]) -> f32 {
+    (1.0 / crate::gizmo::mm_per_px(proj, at.into()).unwrap()) as f32
+}
+
+/// #46778: a datum on a flat face has its triangle's whole base on the face's line in the annotation plane, apex
+/// out of the material, wherever its box is. Datum A is on the right face of a 40 x 20 x 10 mm box, picked at
+/// (40, 10, 5): the front view's plane touches the face at its front edge, x = 40, y = 0. A second plate stands
+/// 1 mm beside that face, and nothing goes to it. Placed, edited and picked again it is the same, from the
+/// front, from behind and from a corner, and it stays so when the plate gets shorter, by undo and when opened again.
+#[test]
+fn a_datum_on_a_face_stands_on_the_line_of_that_face() {
+    let mut h = no_timeline();
+    h.app.run("parameters.add", json!({"name": "length", "expression": "40", "unit": "mm"})).unwrap();
+    h.app.run("solid.box", json!({"length": "length", "width": 20, "height": 10, "body_name": "Plate"})).unwrap();
+    h.app.run("solid.box", json!({"corner": [41, 0, 0], "length": 3, "width": 20, "height": 10, "body_name": "Beside"})).unwrap();
+    let plane = h.app.run("annotation.plane.add", json!({"on": {"view": "front"}})).unwrap()["plane"].as_u64().unwrap();
+    let datum = json!({"plane": plane, "controls": {"face": {"point": [40, 10, 5], "body": "Plate"}}, "at": [60, 15]});
+    let datum = h.app.run("annotation.datum.add", datum).unwrap()["id"].as_u64().unwrap();
+    let (ink, accent) = (solidcraft_theme::Tokens::get().text, solidcraft_theme::Tokens::get().accent);
+    let (foot, up, right) = ([40.0, 0.0, 5.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    for view in ["front", "back", "iso"] {
+        look(&mut h, view);
+        let mut first = None;
+        // Above to the right, beside, straight above, below, and behind it over the plate.
+        for at in [[60, 15], [60, 4], [40, 30], [45, -20], [10, 4], [15, 25]] {
+            h.app.run("annotation.datum.edit", json!({"datum": datum, "set": {"at": at}})).unwrap();
+            h.frames(3);
+            let placed = stands_on(&h, datum, ink, foot, up, right);
+            let first = first.get_or_insert(placed);
+            assert!(placed.iter().zip(first.iter()).all(|(p, q)| p.distance(*q) < 0.01), "{view}, box at {at:?}: {placed:?}, not {first:?}");
+            crate::model_gdt::edit(&mut h.app, datum);
+            h.frames(3);
+            assert_eq!(stands_on(&h, datum, accent, foot, up, right), placed, "{view}: the one being edited");
+            h.app.dialog.as_mut().unwrap().inputs[0].items = vec![flat_face(&h, "Plate", right, [40.0, 10.0, 5.0])];
+            h.frames(3);
+            let again = stands_on(&h, datum, accent, foot, up, right);
+            assert!(again.iter().zip(&placed).all(|(p, q)| p.distance(*q) < 0.01), "{view}: picked again {again:?}, not {placed:?}");
+            h.app.dialog = None;
+        }
+    }
+    look(&mut h, "front");
+    h.app.run("parameters.change", json!({"name": "length", "expression": "38"})).unwrap();
+    h.frames(3);
+    stands_on(&h, datum, ink, [38.0, 0.0, 5.0], up, right);
+    h.app.run("edit.undo", json!({})).unwrap();
+    h.frames(3);
+    let before = stands_on(&h, datum, ink, foot, up, right);
+    let saved = h.app.session.doc.to_json();
+    h.app.session = solidcraft_engine::Session::new(solidcraft_engine::doc::Document::from_json(&saved).unwrap());
+    h.frames(3);
+    assert_eq!(stands_on(&h, datum, ink, foot, up, right), before, "opened again");
+}
+
+/// #46778: a face too narrow for the triangle is extended by a line on both sides, and one as wide as it isn't. A
+/// face parallel to the annotation plane has no line in it: its triangle points along its leader as before.
+#[test]
+fn a_narrow_face_is_extended_under_its_datum() {
+    let mut h = no_timeline();
+    h.app.run("solid.box", json!({"length": 40, "width": 20, "height": 0.5, "body_name": "Sheet"})).unwrap();
+    let plane = h.app.run("annotation.plane.add", json!({"on": {"view": "front"}})).unwrap()["plane"].as_u64().unwrap();
+    let mut datum = |face: [f64; 3], at: [f64; 2]| {
+        h.app.run("annotation.datum.add", json!({"plane": plane, "controls": {"face": face}, "at": at})).unwrap()["id"].as_u64().unwrap()
+    };
+    let narrow = datum([40.0, 10.0, 0.25], [55.0, 8.0]);
+    let wide = datum([20.0, 10.0, 0.5], [30.0, 12.0]);
+    datum([10.0, 0.0, 0.25], [0.0, 20.0]);
+    look(&mut h, "front");
+    let ink = solidcraft_theme::Tokens::get().text;
+    let proj = crate::viewport::projection(&h.app, h.app.viewport.rect.unwrap());
+    let [_, a, b] = stands_on(&h, narrow, ink, [40.0, 0.0, 0.25], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let (_, pieces) = seated(&h, ink, [40.0, 0.0, 0.25]);
+    let [low, high] = [0.0, 0.5].map(|z| proj.to_screen(Vec3::new(40.0, 0.0, z)).unwrap());
+    assert!(a.distance(b) > 2.0 * low.distance(high), "the face is narrower than the triangle");
+    let extended =
+        |from: egui::Pos2| pieces.iter().find(|p| p[0].distance(from) < 0.1).unwrap_or_else(|| panic!("none from {from:?}: {pieces:?}"))[1];
+    let (down, up) = (extended(low), extended(high));
+    assert!(down.y > a.y.max(b.y) + 1.0 && up.y < a.y.min(b.y) - 1.0, "{down:?} and {up:?} are past {a:?} and {b:?}");
+    assert!((down.x - low.x).abs() < 0.05 && (up.x - low.x).abs() < 0.05);
+    stands_on(&h, wide, ink, [20.0, 0.0, 0.5], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]);
+    // Two leaders with a bend each, the front face's without one, and the two extensions.
+    assert_eq!(pieces.len(), 7, "{pieces:?}");
+    let ([apex, c, d], pieces) = seated(&h, ink, [10.0, 0.0, 0.25]);
+    let end = proj.to_screen(Vec3::new(10.0, 0.0, 0.25)).unwrap();
+    let leader = pieces.iter().find(|p| p[1].distance(end) < 0.05).expect("its leader goes to the point picked");
+    let way = (leader[0] - leader[1]).normalized();
+    assert!((apex - end).normalized().dot(way) > 0.9999 && (c - d).normalized().dot(way).abs() < 1e-3);
+}
+
+/// #46778: on a placement of the part that is moved and turned, the triangle stands on the face as it lies there.
+/// Turned 30 degrees about the vertical through the origin and moved by (0, 60, 5), the face x = 40 meets the
+/// plane y = 0 nowhere: of its points from (40, 0) to (40, 20) the first is nearest it, at (34.64, 80).
+#[test]
+fn a_datum_on_a_moved_and_turned_placement_stands_on_its_face() {
+    let mut h = no_timeline();
+    let part = h.app.run("component.create", json!({"name": "Part"})).unwrap();
+    h.app.run("solid.box", json!({"length": 40, "width": 20, "height": 10, "body_name": "Block"})).unwrap();
+    h.app.run("component.activate", json!({"component": 0})).unwrap();
+    let second = h.app.run("occurrence.copy", json!({"occurrence": part["occurrence"]})).unwrap()["occurrence"].as_u64().unwrap();
+    let (sin, cos) = cad_geom::det::sin_cos(30f64.to_radians());
+    let to = [[cos, sin, 0.0, 0.0], [-sin, cos, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 60.0, 5.0, 1.0]];
+    h.app.run("occurrence.move", json!({"occurrence": second, "to": to})).unwrap();
+    let plane = json!({"component": part["component"], "on": {"view": "front"}});
+    let plane = h.app.run("annotation.plane.add", plane).unwrap()["plane"].as_u64().unwrap();
+    let at = |x: f64, y: f64, z: f64| [x * cos - y * sin, x * sin + y * cos + 60.0, z + 5.0];
+    let on_second = json!({"plane": plane, "controls": {"face": {"point": at(40.0, 10.0, 5.0), "path": [second]}}, "at": [70, 30]});
+    let datum = h.app.run("annotation.datum.add", on_second).unwrap()["id"].as_u64().unwrap();
+    for view in ["front", "iso"] {
+        look(&mut h, view);
+        stands_on(&h, datum, solidcraft_theme::Tokens::get().text, at(40.0, 0.0, 5.0), [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    }
+}
+
 /// RFC 0025 §5.3 (#39544): an annotation whose leader ends behind the model is drawn dimmed, however thin
 /// the part, and one on a face the view sees, or sees edge-on, is not. Wireframe hides nothing.
 #[test]
@@ -2895,14 +3044,16 @@ fn an_annotation_is_dimmed_behind_another_placement_of_its_part() {
 /// apex; on a level line that is the triangle the leader pointed at the box anyway. On screen, y down.
 #[test]
 fn a_datum_triangle_stands_square_on_its_dimension_line() {
-    use crate::model_annotations::{Kind, ScreenEnd, leader};
+    use crate::model_annotations::{Kind, ScreenEnd, Seat, leader};
     use egui::{Rect, vec2};
     let ink = solidcraft_theme::Tokens::get().text;
     let drawn = |centre: egui::Pos2, square: Option<egui::Vec2>| {
         let rect = Rect::from_center_size(centre, vec2(50.0, 22.0));
-        let (line, sign) = leader(rect, ScreenEnd { at: pos2(0.0, 0.0), square }, Kind::Datum, false, ink, 1.0)?;
+        let at = pos2(0.0, 0.0);
+        let end = ScreenEnd { at, seat: square.map(|way| Seat::square(at, way, 1.0)) };
+        let (line, sign) = leader(rect, end, Kind::Datum, false, ink, 1.0)?;
         let egui::Shape::Path(triangle) = sign else { panic!("a triangle") };
-        Some([line.to_vec(), triangle.points].concat())
+        Some([line, triangle.points].concat())
     };
     let near = |points: Option<Vec<egui::Pos2>>, expected: [(f32, f32); 5]| {
         let points = points.expect("a leader");

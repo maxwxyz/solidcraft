@@ -22,7 +22,7 @@
 //! Where everything stands is worked out when the design or the model changes, not every frame.
 
 use cad_geom::det::DetMath;
-use cad_geom::face_mark::{FaceMark, leader_to_apex};
+use cad_geom::face_mark::{FaceMark, facing_side, leader_to_apex};
 use cad_geom::vec_geom::seat_on_polylines;
 use std::cell::RefCell;
 use std::collections::BTreeSet;
@@ -125,7 +125,7 @@ pub(crate) struct Seat {
     /// On a face: for each end of the base that stands past the face, the line drawn from the face to
     /// it and a little on.
     extensions: [Option<[Pos2; 2]>; 2],
-    /// On a face: its leader bends where it would come to the apex from behind.
+    /// On a face: its leader's last piece runs in the triangle's axis, after a bend when its box is beside it.
     bends: bool,
 }
 
@@ -742,10 +742,10 @@ const FADE_FULL_DEG: f64 = 25.0;
 /// turned camera's angles are rounded to.
 const EDGE_ON_DEG: f64 = 1.0;
 
-/// A leader from the box's nearest side to `end`, finished as the standards finish one
+/// A leader from the box's side to `end`, finished as the standards finish one
 /// ([`leader_tip`]): the points of its line, and the sign it ends with. None when the box covers its end.
 /// `grow`: how many times its smallest size the box is drawn. To a datum's triangle on a line
-/// ([`Seat`]) it comes at the apex, not in through a side.
+/// ([`Seat`]) it comes at the apex, and on a face along its axis ([`leader_to_apex`]).
 pub(crate) fn leader(
     rect: Rect,
     ScreenEnd { at: end, seat }: ScreenEnd,
@@ -769,6 +769,11 @@ pub(crate) fn leader(
     );
     let start = if end.x > rect.right() && end.y >= rect.top() && end.y <= rect.bottom() { pos2(rect.right(), rect.center().y) } else { start };
     let start = if end.x < rect.left() && end.y >= rect.top() && end.y <= rect.bottom() { pos2(rect.left(), rect.center().y) } else { start };
+    let exact = |p: Pos2| Vec2::new(p.x.into(), p.y.into());
+    let on_screen = |p: Vec2| pos2(p.x as f32, p.y as f32);
+    let bounds = [exact(rect.min), exact(rect.max)];
+    // A datum's leaves the middle of its box's side.
+    let start = if kind == Kind::Datum && seat.is_none() { on_screen(facing_side(bounds, exact(end))) } else { start };
     let along = end - start;
     let len = along.length();
     if len < 1.0 {
@@ -778,9 +783,7 @@ pub(crate) fn leader(
         return Some((vec![start, end], leader_tip(end, along / len, kind, on_face, ink, grow)));
     };
     let line = if bends {
-        let exact = |p: Pos2| Vec2::new(p.x.into(), p.y.into());
-        let path = leader_to_apex([exact(rect.min), exact(rect.max)], exact(apex), [exact(left), exact(right)], BEND_PT * f64::from(grow));
-        path.into_iter().map(|p| pos2(p.x as f32, p.y as f32)).collect()
+        leader_to_apex(bounds, exact(apex), [exact(left), exact(right)], BEND_PT * f64::from(grow)).into_iter().map(on_screen).collect()
     } else {
         vec![start, apex]
     };

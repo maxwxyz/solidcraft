@@ -28,6 +28,9 @@
 
 mod zone;
 
+use std::sync::Arc;
+
+use cad_geom::face_mark::FaceMark;
 use cad_values::{Plane, Vec2, Vec3};
 use egui::Pos2;
 use serde_json::{Value, json};
