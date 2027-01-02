@@ -33,8 +33,9 @@ use crate::params::bad;
 use crate::schema::annotation::{
     ChangeResult, CheckApplicability, CheckKind, ChoicesParams, ChoicesResult, CommonMember, DatumAddParams, DatumEditParams, DatumLink, DatumMember,
     DatumParams, DatumSystem, DatumSystemListParams, DatumSystemListResult, FlatnessInspection, FrameAddParams, FrameEditParams, FrameParams,
-    ItemResult, KindParam, ListParams, ListResult, ModelChoiceResult, ModelControlsParam, ModelPickKind, PlaneAddParams, PlaneEditParams,
-    PlaneListParams, PlaneListResult, PlaneOnParam, PlaneParams, PlaneResult, ReferenceResult, StandardParams, StandardResult, UnresolvedFrame,
+    ItemResult, KindParam, LedFaceParam, ListParams, ListResult, ModelChoiceResult, ModelControlsParam, ModelPickKind, PlaneAddParams,
+    PlaneEditParams, PlaneListParams, PlaneListResult, PlaneOnParam, PlaneParams, PlaneResult, ReferenceResult, StandardParams, StandardResult,
+    UnresolvedFrame,
 };
 use crate::schema::drawing_gdt::{DatumRefParam, MaterialParam, standard_word};
 use crate::schema::{TypedContract, output_schema_for};
@@ -305,14 +306,14 @@ fn plane_list(s: &mut Session, p: &Value) -> Result<Value> {
 /// where `placed`, the design or the design as it is shown, has them.
 fn read_controls(s: &Session, placed: &Document, plane: &AnnotationPlane, controls: &ModelControlsParam, cmd: &str) -> Result<ModelControls> {
     let controls = match controls {
-        ModelControlsParam::Face(face) => {
+        ModelControlsParam::Face(LedFaceParam { face, leader }) => {
             let named = placed.face_reference(&s.model, &face.pick, &face.path).map_err(|e| bad(cmd, e.to_string()))?;
-            let at = match &face.pick {
-                EdgePick::Point(at) => *at,
-                EdgePick::Index { .. } => placed
+            let at = match (&face.pick, leader) {
+                (EdgePick::Point(at), _) | (_, Some(at)) => *at,
+                _ => placed
                     .face_plane(&s.model, &face.pick, &face.path)
                     .map(|(at, _)| at)
-                    .map_err(|_| bad(cmd, "pick a curved face by a point on it, where its leader ends"))?,
+                    .map_err(|_| bad(cmd, "give a curved face a `point` on it, where its leader ends"))?,
             };
             ModelControls::Face { face: named, at }
         }

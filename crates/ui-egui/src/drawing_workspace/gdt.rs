@@ -231,6 +231,19 @@ fn compartment(letters: &str, materials: &[Option<MaterialModifier>]) -> DatumRe
     DatumReference { identifier: first.identifier, material: first.material, common: members.collect() }
 }
 
+/// The modifiers of a compartment whose datums change from `was` to `now`: each stays with its letter,
+/// and a datum that comes in has none. One datum chosen in place of one keeps the compartment's.
+fn kept_materials(was: &str, materials: &[Option<MaterialModifier>], now: &str) -> Vec<Option<MaterialModifier>> {
+    if was.is_empty() || now.is_empty() {
+        return Vec::new();
+    }
+    if !was.contains(COMMON) && !now.contains(COMMON) {
+        return materials.to_vec();
+    }
+    let of = |letter: &str| was.split(COMMON).position(|l| l == letter).and_then(|i| materials.get(i).copied().flatten());
+    now.split(COMMON).map(of).collect()
+}
+
 /// Why the rules refuse a choice, in the user's words: #7362's sentence for the common refusals,
 /// else its own words through the diagnostics catalogue.
 fn reason(why: &str) -> String {
@@ -935,11 +948,13 @@ fn frame_fields(ui: &mut egui::Ui, draft: &mut Draft, given: &Given<'_>) {
             .inner
         });
         if let Some(ui_kit::Picked::Listed(value)) = picked {
+            draft.datum_materials[i] = kept_materials(&draft.datums[i], &draft.datum_materials[i], &value);
             draft.datums[i] = value;
             if draft.datums[i].is_empty() {
                 // A gap would move the later ones up a place: they go with it.
-                for later in draft.datums.iter_mut().skip(i + 1) {
+                for (later, materials) in draft.datums.iter_mut().zip(&mut draft.datum_materials).skip(i + 1) {
                     later.clear();
+                    materials.clear();
                 }
             }
             draft.refused = None;
@@ -1189,6 +1204,21 @@ mod tests {
             frame_values(&frame)["datums"],
             json!([{"letters": "A", "material": "maximum", "common": [{"letters": "B", "material": "none"}]}, {"letters": "C", "material": "none"}])
         );
+        // Another choice in the list: a modifier stays with its letter and never goes to another one.
+        let b = None;
+        for (was, materials, now, kept) in [
+            ("A-B", vec![maximum, b], "B", vec![b]),
+            ("A-B", vec![maximum, b], "B-A", vec![b, maximum]),
+            ("A-B", vec![maximum, b], "A", vec![maximum]),
+            ("A", vec![maximum], "C-A", vec![None, maximum]),
+            ("A-B", vec![maximum, b], "C-D", vec![None, None]),
+            ("A-B", vec![maximum, b], "", vec![]),
+            ("", vec![maximum], "B", vec![]),
+            // One datum for another, as it was before common datums.
+            ("A", vec![maximum], "B", vec![maximum]),
+        ] {
+            assert_eq!(kept_materials(was, &materials, now), kept, "{was} to {now:?}");
+        }
         draft.datums = ["A".into(), "B".into(), String::new()];
         let two = draft.frame(Standard::AsmeY14_5_2018).unwrap();
         assert!(two.datums.len() == 2 && two.datums.iter().all(|d| d.common.is_empty()), "{two:?}");

@@ -21,7 +21,7 @@ use egui::Pos2;
 use serde_json::{Value, json};
 use solidcraft_engine::annotation_free_words;
 use solidcraft_engine::doc::drawing::dimension::{EdgePick, ModelFace};
-use solidcraft_engine::doc::{Document, display_units, expr};
+use solidcraft_engine::doc::{Document, ModelState, display_units, expr};
 use solidcraft_engine::geom::gdt::Characteristic;
 use solidcraft_engine::{Sel, Session};
 use solidcraft_theme::Tokens;
@@ -83,19 +83,38 @@ const SOURCES: [&str; 3] = ["chosen", "required", "supplier"];
 #[derive(Clone, Debug)]
 struct Spot {
     face: Option<ModelFace>,
-    at: [f64; 3],
     pick: Value,
+    /// The face isn't on the model any more. What is at its place now is another face, which only the
+    /// person can choose.
+    gone: bool,
+}
+
+/// The body of the design that the world shows as `shown`, and the way down to the placement it is
+/// shown in: a part placed again has names of its own there (`Pin (Part:2)`).
+fn placed_body(session: &Session, shown: &str) -> (String, Vec<u64>) {
+    let state = session.model.state();
+    if state.body(shown).is_some() {
+        return (shown.to_owned(), Vec::new());
+    }
+    let placed = session.placed_document().body_frames_with_source(&state);
+    let found = placed.into_iter().find(|(name, ..)| name == shown).map(|(_, own, _, path, _)| (own, path));
+    found.unwrap_or_else(|| (shown.to_owned(), Vec::new()))
+}
+
+/// A face as the commands take it.
+fn indexed(body: &str, index: usize, path: &[u64]) -> Value {
+    if path.is_empty() { json!({"body": body, "index": index}) } else { json!({"body": body, "index": index, "path": path}) }
 }
 
 impl Spot {
     fn of(session: &Session, sel: &Sel) -> Option<Spot> {
         let Sel::Face { body, index, point } = sel else { return None };
-        let at = [point.x, point.y, point.z];
+        let (body, path) = placed_body(session, body);
         let pick = EdgePick::Index { body: body.clone(), index: *index };
-        let face = session.placed_document().face_reference(&session.model, &pick, &[]).ok();
+        let face = session.placed_document().face_reference(&session.model, &pick, &path).ok();
         // A face that can't be named by its index alone is picked by the point.
-        let pick = if face.is_some() { json!({"body": body, "index": index}) } else { json!(at) };
-        Some(Spot { face, at, pick })
+        let pick = if face.is_some() { indexed(&body, *index, &path) } else { json!({"point": [point.x, point.y, point.z], "path": path}) };
+        Some(Spot { face, pick, gone: false })
     }
 
     fn look_up(&mut self, session: &Session) {
@@ -108,11 +127,11 @@ impl Spot {
                 face.body.clone_from(&body.name);
             }
         }
-        self.pick = match session.placed_document().contact_face(&session.model, face) {
-            Ok(found) => json!({"body": found.body, "index": found.index}),
-            // Gone: the command says what is at its point now.
-            Err(_) => json!(self.at),
-        };
+        let found = session.placed_document().contact_face(&session.model, face);
+        self.gone = found.is_err();
+        if let Ok(found) = found {
+            self.pick = indexed(&found.body, found.index, &face.path);
+        }
     }
 }
 
@@ -144,6 +163,8 @@ struct Pick {
     source: usize,
     /// The letters it was ticked with: they never change by themselves.
     letters: String,
+    /// The functions its datums came from when it was ticked: others are a new decision.
+    from: Value,
     datums: Option<Value>,
     at: Option<[f64; 2]>,
 }
@@ -152,6 +173,8 @@ struct Pick {
 #[derive(Clone, Debug)]
 struct Answer {
     doc: Weak<Document>,
+    /// The bodies it was worked out on: they can be evaluated again for the same design.
+    model: Weak<ModelState>,
     asked: Value,
     /// The suggestions, or why there are none.
     reply: Result<Value, String>,
@@ -267,9 +290,14 @@ impl Row {
 /// A length as it is typed, in millimetres: a bare number is in the design's unit. What isn't a
 /// length gives one below 0, which the command refuses with its reason, never left out in silence.
 fn millimetres(doc: &Document, typed: &str) -> f64 {
-    let typed = ui_kit::parse_number(typed).map_or_else(|| typed.trim().to_owned(), |v| v.to_string());
+    let typed = number(typed);
     let length = length_input::no_definition(&typed, "").ok().and_then(|()| length_input::eval(doc, &typed, expr::Kind::Length).ok());
     length.filter(|mm| mm.is_finite()).unwrap_or(-1.0)
+}
+
+/// What is typed, a number in the one way the expressions read it.
+fn number(typed: &str) -> String {
+    ui_kit::parse_number(typed).map_or_else(|| typed.trim().to_owned(), |v| v.to_string())
 }
 
 /// A length for a box whose label names the design's unit: the number alone.
@@ -332,28 +360,46 @@ impl Panel {
     /// Asks the engine again when the panel, the design or its functions changed.
     fn refresh(&mut self, app: &SolveApp) {
         let session = &app.session;
-        if self.answer.as_ref().is_some_and(|a| a.doc.as_ptr() != Arc::as_ptr(&session.doc)) {
+        let state = session.model.state();
+        let same = self.answer.as_ref().is_some_and(|a| a.doc.as_ptr() == Arc::as_ptr(&session.doc) && a.model.as_ptr() == Arc::as_ptr(&state));
+        if !same {
             for row in &mut self.rows {
                 row.faces.iter_mut().chain(&mut row.mate).for_each(|spot| spot.look_up(session));
             }
         }
         if self.unit != length_input::unit(&session.doc) {
-            // A number typed before the design changed its unit keeps its size.
+            // A number or a sum typed before the design changed its unit keeps its size. One with a unit
+            // of its own has it already.
             for typed in self.rows.iter_mut().map(|r| &mut r.budget).chain(self.picks.values_mut().map(|p| &mut p.value)) {
-                if let (Some(number), Some((_, scale))) = (ui_kit::parse_number(typed), expr::unit_info(&self.unit)) {
-                    *typed = bare(&session.doc, number * scale);
+                if let Some(mm) = length_input::typed_in_another_unit(&session.doc, &self.unit, &number(typed)) {
+                    *typed = bare(&session.doc, mm);
                 }
             }
             length_input::unit(&session.doc).clone_into(&mut self.unit);
         }
         let asked = self.request(&session.doc);
-        if self.answer.as_ref().is_some_and(|a| a.doc.as_ptr() == Arc::as_ptr(&session.doc) && a.asked == asked) {
+        if same && self.answer.as_ref().is_some_and(|a| a.asked == asked) {
             return;
         }
         let mut copy = session.scratch();
-        let reply = copy.execute(SUGGEST, &asked).map_err(|e| e.to_string());
+        let reply = match self.rows.iter().find(|r| r.faces.iter().chain(&r.mate).any(|spot| spot.gone)) {
+            Some(row) => {
+                let function = function_names(app).get(row.function).copied().unwrap_or_default();
+                Err(tr!(app, "ui.pmi_faces.gone", function = function, swap = tr!(app, "ui.pmi_faces.swap")))
+            }
+            None => copy.execute(SUGGEST, &asked).map_err(|e| e.to_string()),
+        };
         let preview = Arc::new(reply.as_ref().ok().and_then(|r| preview(app, &mut copy, &asked, r)).unwrap_or_default());
-        self.answer = Some(Answer { doc: Arc::downgrade(&session.doc), asked, reply, preview });
+        // What isn't shown can't be placed: the next click picks a face again.
+        self.moving.take_if(|id| !preview.planes.contains_key(id));
+        self.answer = Some(Answer { doc: Arc::downgrade(&session.doc), model: Arc::downgrade(&state), asked, reply, preview });
+    }
+
+    /// The person chose the datum order: the frames take the datums they have in it, which the answer
+    /// there is doesn't know yet.
+    fn set_order(&mut self, order: Option<Vec<Vec<String>>>) {
+        (self.order, self.answer) = (order, None);
+        self.picks.values_mut().for_each(|pick| pick.from = Value::Null);
     }
 }
 
@@ -370,6 +416,8 @@ impl Pick {
         }
         if let Some(datums) = &self.datums {
             o.insert("datums".into(), datums.clone());
+        } else if !self.from.is_null() {
+            o.insert("datums_from".into(), self.from.clone());
         }
         if let Some(at) = self.at {
             o.insert("at".into(), json!(at));
@@ -446,11 +494,12 @@ fn datums_text(x: &Value) -> String {
 /// The panel's rows.
 pub fn rows(app: &mut SolveApp, host: &mut impl ToolBody, k: &mut Panel, inputs: &mut [SelInput], active: &mut usize) -> bool {
     let picked: Vec<Sel> = selection::items(inputs, 0).iter().filter(|sel| matches!(sel, Sel::Face { .. })).cloned().collect();
+    let mate = selection::items(inputs, 1).first().cloned();
     // The first face says which component it is about, until there is a function.
     if k.rows.is_empty()
         && k.clear.is_empty()
         && let Some(Sel::Face { body, .. }) = picked.first()
-        && let Some(component) = crate::model_gdt::body_component(app, body)
+        && let Some(component) = crate::model_gdt::body_component(app, &placed_body(&app.session, body).0)
         && component != k.component
     {
         k.component = component;
@@ -463,12 +512,15 @@ pub fn rows(app: &mut SolveApp, host: &mut impl ToolBody, k: &mut Panel, inputs:
         Some(Ok(reply)) => reply.clone(),
         Some(Err(why)) => {
             host.show([Field::error_status("pmi_refused", why)]);
-            role_rows(app, host, k, &json!({"roles": []}), &picked);
+            if role_rows(app, host, k, &json!({"roles": []}), &picked, mate.as_ref()) {
+                inputs.iter_mut().for_each(|input| input.items.clear());
+                *active = 0;
+            }
             return false;
         }
         None => return false,
     };
-    used |= role_rows(app, host, k, &reply, &picked);
+    used |= role_rows(app, host, k, &reply, &picked, mate.as_ref());
     if used {
         // The next function starts with its own faces.
         inputs.iter_mut().for_each(|input| input.items.clear());
@@ -503,13 +555,13 @@ fn new_row(app: &SolveApp, host: &mut impl ToolBody, k: &mut Panel, picked: &[Se
 }
 
 /// Each function with its faces, load, fit and budget, the saved ones first. Returns whether one
-/// took the `picked` faces.
-fn role_rows(app: &SolveApp, host: &mut impl ToolBody, k: &mut Panel, reply: &Value, picked: &[Sel]) -> bool {
+/// took the `picked` faces, and the face in Works With, `mate`, where there is one.
+fn role_rows(app: &SolveApp, host: &mut impl ToolBody, k: &mut Panel, reply: &Value, picked: &[Sel], mate: Option<&Sel>) -> bool {
     let functions = function_names(app);
     let loads = [tr!(app, "ui.pmi_faces.load_unknown"), tr!(app, "ui.pmi_faces.load_rotating"), tr!(app, "ui.pmi_faces.load_stationary")];
     let sources = source_names(app);
     // A saved one becomes a row of the panel only when it is changed.
-    let saved = app.session.doc.face_roles.iter().filter(|r| r.component == k.component && !k.clear.contains(&r.id));
+    let saved = app.session.doc.face_roles.iter().filter(|r| app.session.doc.face_role_component(r) == k.component && !k.clear.contains(&r.id));
     let mut rows: Vec<Row> = saved.filter(|r| !k.rows.iter().any(|x| x.role == Some(r.id))).map(|r| saved_row(&app.session.doc, r)).collect();
     let own = rows.len();
     rows.extend(k.rows.iter().cloned());
@@ -550,6 +602,7 @@ fn role_rows(app: &SolveApp, host: &mut impl ToolBody, k: &mut Panel, reply: &Va
         if swap {
             // Its load, fit, reason and budget go along.
             (row.faces, row.compatible, used) = (picked.iter().filter_map(|sel| Spot::of(&app.session, sel)).collect(), false, true);
+            row.mate = mate.and_then(|sel| Spot::of(&app.session, sel)).or_else(|| row.mate.take().filter(|mate| !mate.gone));
         }
         if delete {
             remove = Some(i);
@@ -626,7 +679,7 @@ fn order_rows(app: &SolveApp, host: &mut impl ToolBody, k: &mut Panel, reply: &V
     let mut chosen = 0;
     host.show([Field::choice("pmi_order", "ui.pmi_faces.order", &mut chosen, &labels)]);
     if chosen != 0 {
-        k.order = orders.get(chosen).and_then(|o| serde_json::from_value(o.clone()).ok());
+        k.set_order(orders.get(chosen).and_then(|o| serde_json::from_value(o.clone()).ok()));
     }
     let lines: Vec<(String, String)> = steps
         .iter()
@@ -664,7 +717,7 @@ fn order_rows(app: &SolveApp, host: &mut impl ToolBody, k: &mut Panel, reply: &V
         && i + 1 < order.len()
     {
         order.swap(i, i + 1);
-        k.order = Some(order);
+        k.set_order(Some(order));
     }
 }
 
@@ -682,6 +735,7 @@ fn remedy_label(app: &SolveApp, remedy: &Value) -> Option<String> {
         "restore" => tr!(app, "ui.pmi_faces.do_datum", letters = letters),
         "bind" => tr!(app, "ui.pmi_faces.do_bind", letters = letters),
         "letters" => tr!(app, "ui.pmi_faces.do_letters", letters = letters),
+        "datums" => tr!(app, "ui.pmi_faces.do_datums", letters = letters),
         "omit" => tr!(app, "ui.pmi_faces.do_omit").to_owned(),
         _ => return None,
     })
@@ -695,7 +749,10 @@ fn title(app: &SolveApp, reply: &Value, x: &Value) -> String {
 /// Why OK waits, for the line beside it: the first suggestion something stands in the way of, and
 /// what that is.
 pub(crate) fn waiting(app: &SolveApp, k: &Panel) -> Option<String> {
-    let reply = k.reply()?;
+    let reply = match &k.answer.as_ref()?.reply {
+        Ok(reply) => reply,
+        Err(why) => return Some(why.clone()),
+    };
     let issue = list(reply, "issues").iter().find(|i| i["blocks"] == true)?;
     let why = sentence(text(issue, "reason"));
     let about = list(reply, "suggestions").iter().find(|x| text(x, "id") == text(issue, "suggestion"));
@@ -733,6 +790,11 @@ fn suggestion_rows(app: &SolveApp, host: &mut impl ToolBody, k: &mut Panel, repl
         }
         if pick.on && !was && pick.letters.is_empty() {
             pick.letters = text(x, "letters").to_owned();
+        }
+        if !pick.on {
+            pick.from = Value::Null;
+        } else if let (true, Some(from)) = (k.answer.is_some() && pick.from.is_null(), x.get("datums_from")) {
+            pick.from = from.clone();
         }
         let line = format!("pmi_{id}_reason");
         host.show([Field::hint(&line, &sentence(text(x, "reason")))]);
@@ -773,7 +835,8 @@ fn suggestion_rows(app: &SolveApp, host: &mut impl ToolBody, k: &mut Panel, repl
                 }
             }
         }
-        host.show([Field::action(move_id, "ui.drawing_gdt.move", true, &mut place)]);
+        let shown = k.answer.as_ref().is_some_and(|a| a.preview.planes.contains_key(id));
+        host.show([Field::action(move_id, "ui.drawing_gdt.move", shown, &mut place)]);
         if place {
             k.moving = Some(id.to_owned());
         }
@@ -828,6 +891,7 @@ impl Panel {
             }
             "letters" => pick.letters = text(remedy, "letters").to_owned(),
             "bind" => pick.datums = remedy.get("datums").cloned(),
+            "datums" => pick.from = remedy.get("datums_from").cloned().unwrap_or_default(),
             _ => {}
         }
     }
@@ -883,7 +947,7 @@ pub(crate) fn registration() -> Result<solidcraft_ui_intent::form::registration:
             route: Route::PickGroup {
                 field: parent.child("faces").map_err(|e| e.to_string())?,
                 role: node("faces")?,
-                parameters: &["draft[].set.faces[].body", "draft[].set.faces[].index", "draft[].set.faces[][]"],
+                parameters: &["draft[].set.faces[].body", "draft[].set.faces[].index", "draft[].set.faces[].point[]", "draft[].set.faces[].path[]"],
             },
         },
         Input {
@@ -891,7 +955,12 @@ pub(crate) fn registration() -> Result<solidcraft_ui_intent::form::registration:
             route: Route::PickGroup {
                 field: parent.child("mate").map_err(|e| e.to_string())?,
                 role: node("mate")?,
-                parameters: &["draft[].set.mates_with.body", "draft[].set.mates_with.index", "draft[].set.mates_with[]"],
+                parameters: &[
+                    "draft[].set.mates_with.body",
+                    "draft[].set.mates_with.index",
+                    "draft[].set.mates_with.point[]",
+                    "draft[].set.mates_with.path[]",
+                ],
             },
         },
         panel("draft[].set.function", "function")?,
@@ -910,22 +979,15 @@ pub(crate) fn registration() -> Result<solidcraft_ui_intent::form::registration:
     inputs.extend(["draft[].key", "draft[].role", "clear[]"].map(|p| system(p, own)));
     inputs.push(system("draft[].set.with_compatible", "Add Them, the button under the function, sets it"));
     inputs.push(system("accept[].at[]", "the click after Move gives it"));
+    inputs.push(system("accept[].datums_from[][]", "the tick keeps what the suggestion showed"));
     inputs.extend(
         ["accept[].datums[].letters", "accept[].datums[].material", "accept[].datums[].common[].letters", "accept[].datums[].common[].material"]
             .map(|p| system(p, "the button that names another datum gives it")),
     );
     inputs.extend(["component", "draft[].set.component"].map(|p| system(p, "the component of the picked faces")));
     inputs.extend(
-        [
-            "roles[]",
-            "plane",
-            "dry_run",
-            "draft[].set.faces[].point[]",
-            "draft[].set.faces[].path[]",
-            "draft[].set.mates_with.point[]",
-            "draft[].set.mates_with.path[]",
-        ]
-        .map(|p| system(p, "for scripts and agents: the panel leaves it out")),
+        ["roles[]", "plane", "dry_run", "draft[].set.faces[][]", "draft[].set.mates_with[]"]
+            .map(|p| system(p, "for scripts and agents: the panel leaves it out")),
     );
     let mode = Mode::bind(node("faces")?, &parent, &fields, &inputs, None)?;
     Ok(Registration::Interactive { command: ACCEPT, boundary: parent, modes: vec![mode], inventory: None })

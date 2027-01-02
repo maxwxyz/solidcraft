@@ -198,6 +198,175 @@ fn a_typed_length_keeps_its_size_when_the_unit_changes() {
     }
 }
 
+/// A sum without a unit keeps its size too when the unit changes, and one with a unit stays as it is.
+#[test]
+fn a_typed_sum_keeps_its_size_when_the_unit_changes() {
+    let mut h = example();
+    for id in ["size:f4", "perpendicularity:f2"] {
+        tick(&mut h, id);
+    }
+    let k = open_panel(&mut h);
+    k.picks.get_mut("size:f4").unwrap().value = "0.127 + 0.127".into();
+    k.picks.get_mut("perpendicularity:f2").unwrap().value = "0.1 mm + 0.1 mm".into();
+    k.rows[3].budget = "0.5 + 0.008".into();
+    let sent = |h: &mut Harness| -> Vec<f64> {
+        h.frames(2);
+        let asked = open_panel(h).answer.as_ref().unwrap().asked.clone();
+        let value = |id: &str| list(&asked, "accept").iter().find(|a| text(a, "id") == id).unwrap()["value_mm"].as_f64().unwrap();
+        vec![value("size:f4"), value("perpendicularity:f2"), asked["draft"][3]["set"]["budget_mm"].as_f64().unwrap()]
+    };
+    let near = |got: Vec<f64>| assert!(got.iter().zip([0.254, 0.2, 0.508]).all(|(a, b)| (a - b).abs() < 1e-9), "{got:?}");
+    near(sent(&mut h));
+    for units in ["in", "cm", "mm"] {
+        h.app.run("document.units", json!({"units": units})).unwrap();
+        near(sent(&mut h));
+        assert_eq!(panel_mut(&mut h).picks["perpendicularity:f2"].value, "0.1 mm + 0.1 mm");
+    }
+}
+
+/// A face that is gone is never replaced by the one at its place now: the panel says so, OK waits, and
+/// Use Picked Faces gives the function another face. Undo brings the first one back.
+#[test]
+fn a_face_that_is_gone_waits_for_another_pick() {
+    let mut h = Harness::new();
+    h.app.run("solid.box", json!({"length": 40, "width": 20, "height": 10, "body_name": "Plate"})).unwrap();
+    h.app.start(ACCEPT);
+    h.frames(2);
+    set(&mut h, face(20.0, 10.0, 10.0), "support");
+    open_panel(&mut h).rows[0].fit = "H7".into();
+    tick(&mut h, "datum:f1");
+    assert!(ready(panel_mut(&mut h)));
+    let picked = panel_mut(&mut h).rows[0].faces[0].pick.clone();
+    // The plate is gone, and another part's face is where its top was.
+    h.app.run("solid.remove", json!({"bodies": ["Plate"]})).unwrap();
+    h.app.run("solid.box", json!({"length": 40, "width": 20, "height": 5, "body_name": "Other", "corner": [0, 0, 5]})).unwrap();
+    h.frames(2);
+    let k = open_panel(&mut h).clone();
+    assert!(!ready(&k) && k.rows[0].faces[0].pick == picked && k.rows[0].fit == "H7", "{:?}", k.rows[0]);
+    let why = waiting(&h.app, &k).unwrap();
+    assert!(why.contains("Support") && why.contains("gone") && why.contains("Use Picked Faces"), "{why}");
+    assert!(run(&mut h.app, &k).is_err() && h.app.session.doc.face_roles.is_empty());
+
+    for _ in 0..2 {
+        h.app.run("edit.undo", json!({})).unwrap();
+    }
+    h.frames(2);
+    assert!(ready(open_panel(&mut h)), "found again: {:?}", panel_mut(&mut h).answer);
+    for _ in 0..2 {
+        h.app.run("edit.redo", json!({})).unwrap();
+    }
+    h.frames(2);
+    assert!(!ready(open_panel(&mut h)));
+    let other = exact(&h, Sel::Face { body: "Other".into(), index: 0, point: Vec3::new(20.0, 10.0, 10.0) });
+    h.app.dialog.as_mut().unwrap().inputs[0].items = vec![other];
+    h.frames(2);
+    h.step(&json!({"widget": "Support · Faces: 1"})).unwrap();
+    h.frames(2);
+    h.step(&json!({"widget": "Use Picked Faces"})).unwrap();
+    h.frames(2);
+    assert_eq!(reply(&mut h)["roles"][0]["faces"][0]["body"], "Other");
+    assert!(ready(panel_mut(&mut h)) && panel_mut(&mut h).rows[0].fit == "H7");
+}
+
+/// A face clicked on a further placement of a part is that placement's: its function is saved with the
+/// way down to it, and its annotation stands there.
+#[test]
+fn a_face_of_a_further_placement_is_taken_there() {
+    let mut h = Harness::new();
+    let part = h.app.run("component.create", json!({"name": "Block", "grounded": false})).unwrap()["component"].as_u64().unwrap();
+    h.app.run("solid.box", json!({"length": 40, "width": 20, "height": 10, "body_name": "Block"})).unwrap();
+    h.app.run("component.activate", json!({"component": 0})).unwrap();
+    let second = h.app.run("occurrence.copy", json!({"component": part, "translate": [0, 60, 0]})).unwrap()["occurrence"].as_u64().unwrap();
+    let world = h.app.session.world_state().unwrap();
+    let shown = world.bodies.iter().find(|b| b.name != "Block").unwrap().name.clone();
+    let first = exact(&h, Sel::Face { body: "Block".into(), index: 0, point: Vec3::new(20.0, 10.0, 10.0) });
+    let Sel::Face { index, .. } = first else { panic!("a face") };
+    h.app.start(ACCEPT);
+    h.frames(2);
+    h.app.dialog.as_mut().unwrap().inputs[0].items = vec![Sel::Face { body: shown, index, point: Vec3::new(20.0, 70.0, 10.0) }];
+    h.frames(2);
+    h.step(&json!({"widget": "Set Function"})).unwrap();
+    let said = reply(&mut h)["roles"][0].clone();
+    assert_eq!((&said["faces"][0]["body"], &said["faces"][0]["path"]), (&json!("Block"), &json!([second])), "{said}");
+    tick(&mut h, "datum:f1");
+    let k = open_panel(&mut h).clone();
+    assert!(k.component == part && ready(&k), "{:?}", k.answer);
+    // Looked up again after a change, it is still that placement's.
+    h.app.run("body.rename", json!({"body": "Block", "name": "Foot"})).unwrap();
+    h.frames(2);
+    let k = open_panel(&mut h).clone();
+    run(&mut h.app, &k).unwrap();
+    let face = &h.app.session.doc.face_roles[0].faces[0];
+    assert!(face.face.path == [second] && face.face.body == "Foot" && (60.0..=80.0).contains(&face.at.y), "{face:?}");
+}
+
+/// The model can be evaluated again for the same design: the suggestions are then worked out again.
+#[test]
+fn a_model_evaluated_again_is_asked_again() {
+    let mut h = example();
+    tick(&mut h, "datum:f1");
+    let before = open_panel(&mut h).answer.as_ref().unwrap().preview.clone();
+    h.frames(2);
+    assert!(Arc::ptr_eq(&before, &open_panel(&mut h).answer.as_ref().unwrap().preview), "asked once as long as nothing changes");
+    let (doc, state) = (h.app.session.doc.clone(), h.app.session.model.state());
+    h.app.session.model = solidcraft_engine::doc::Model::new();
+    h.app.session.model.evaluate(&doc);
+    assert!(!Arc::ptr_eq(&state, &h.app.session.model.state()));
+    h.frames(2);
+    assert!(Arc::ptr_eq(&doc, &h.app.session.doc));
+    assert!(!Arc::ptr_eq(&before, &open_panel(&mut h).answer.as_ref().unwrap().preview));
+}
+
+/// Move needs something to move: without a value a frame isn't shown, so there is nothing to place. One
+/// that is taken away while it is placed gives the next click back to picking faces.
+#[test]
+fn only_what_is_shown_can_be_moved() {
+    let mut h = example();
+    tick(&mut h, "perpendicularity:f2");
+    tick(&mut h, "datum:f1");
+    let place = |h: &mut Harness, id: &str| {
+        open_panel(h).moving = Some(id.into());
+        // The panel looks again when something changes.
+        let pick = open_panel(h).picks.get_mut("datum:f1").unwrap();
+        pick.at = Some(pick.at.map_or([1.0, 1.0], |[x, y]| [x + 1.0, y]));
+        h.frames(2);
+        open_panel(h).moving.clone()
+    };
+    assert_eq!(place(&mut h, "perpendicularity:f2"), None, "it has no value yet");
+    open_panel(&mut h).picks.get_mut("perpendicularity:f2").unwrap().value = "0.05".into();
+    assert_eq!(place(&mut h, "perpendicularity:f2").as_deref(), Some("perpendicularity:f2"));
+    open_panel(&mut h).picks.get_mut("perpendicularity:f2").unwrap().on = false;
+    h.frames(2);
+    assert_eq!(open_panel(&mut h).moving, None);
+    let view = h.app.viewport.rect.unwrap();
+    h.step(&json!({"click": [view.center().x, view.center().y]})).unwrap();
+    h.frames(2);
+    assert_eq!(h.app.dialog.as_ref().unwrap().inputs[0].items.len(), 1, "the click picks a face again");
+}
+
+/// A frame ticked with three datums asks before it takes two: taking C's function away never shortens
+/// it by itself. Another order, chosen in the panel, is a decision and asks nothing.
+#[test]
+fn a_ticked_frame_keeps_the_datums_it_was_ticked_with() {
+    let mut h = example();
+    for id in ["datum:f1", "datum:f2", "size:f4", "position:f4"] {
+        tick(&mut h, id);
+    }
+    open_panel(&mut h).picks.get_mut("position:f4").unwrap().value = "0.2".into();
+    let codes = |h: &mut Harness| -> Vec<String> { list(&reply(h), "issues").iter().map(|i| text(i, "code").to_owned()).collect() };
+    assert_eq!(codes(&mut h), ["needs_datum"]);
+    let k = open_panel(&mut h);
+    k.rows.retain(|r| r.key != "f3");
+    assert_eq!(codes(&mut h), ["datums_changed"]);
+    assert!(!ready(panel_mut(&mut h)));
+    press_by_keyboard(&mut h, "Use Datums A, B");
+    assert!(ready(panel_mut(&mut h)), "{:?}", codes(&mut h));
+    h.step(&json!({"widget": "Move A One Later"})).unwrap();
+    let from = &list(&reply(&mut h), "suggestions").iter().find(|x| text(x, "id") == "position:f4").unwrap()["datums_from"].clone();
+    assert_eq!(from, &json!([["f2"], ["f1"]]));
+    assert!(codes(&mut h).is_empty() && ready(panel_mut(&mut h)), "{:?}", codes(&mut h));
+}
+
 /// While something stands in the way, the line beside OK names the suggestion and the reason, so
 /// nobody has to scroll for it.
 #[test]

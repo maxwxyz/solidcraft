@@ -367,6 +367,8 @@ pub(super) fn move_features(s: &mut Session, p: &Value) -> Result<Value> {
             (item.component, item.path) = (dest, path);
         }
     }
+    // What a face is for goes with the face. Its component is shown once, so there is no other placement.
+    doc.follow_face_roles(|_| None);
     let sketches: Vec<_> = doc.features.iter().filter(|f| matches!(f.kind, FeatureKind::Sketch { .. })).map(|f| f.id).collect();
     for sketch in sketches {
         solidcraft_doc::project::capture_missing_sketch_references(doc, sketch, None)?;

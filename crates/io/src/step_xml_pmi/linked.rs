@@ -3,7 +3,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use solidcraft_kernel::{ImportedBody, PmiFace, PmiFit, PmiItem, PmiMeasured, PmiQualifier, PmiSize, PmiToleranceKind, PmiZone, StepPmi};
+use solidcraft_kernel::{
+    ImportedBody, PmiDatumRef, PmiFace, PmiFit, PmiItem, PmiMeasured, PmiQualifier, PmiSize, PmiToleranceKind, PmiZone, StepPmi,
+};
 
 use super::{Bore, FaceLink, Result, file_key, invalid};
 
@@ -228,11 +230,19 @@ impl Resolution<'_> {
         } else if !same_mm(position.value_mm, bore.zone_diameter_mm) {
             differences.push(Difference::ZoneDiameterMm { xml: bore.zone_diameter_mm, part21: position.value_mm });
         }
-        if size.qualifier.is_some() || position.material.is_some() || position.datums.iter().any(|d| d.material.is_some()) {
+        if size.qualifier.is_some()
+            || position.material.is_some()
+            || position.datums.iter().any(|d| d.material.is_some() || d.common.iter().any(|(_, material)| material.is_some()))
+        {
             differences.push(Difference::Modifiers);
         }
         let xml: Vec<_> = bore.datums.iter().map(|d| d.label.clone()).collect();
-        let part21: Vec<_> = position.datums.iter().map(|d| d.label.clone()).collect();
+        // The XML read here has one datum in a compartment, so a common datum (A-D) is never the same.
+        let compartment = |d: &PmiDatumRef| {
+            let common = d.common.iter().map(|(label, _)| label.as_str());
+            std::iter::once(d.label.as_str()).chain(common).collect::<Vec<_>>().join("-")
+        };
+        let part21: Vec<_> = position.datums.iter().map(compartment).collect();
         if xml != part21 {
             differences.push(Difference::Datums { xml, part21 });
         }

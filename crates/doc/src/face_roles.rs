@@ -12,18 +12,21 @@
 //! - **Lost faces are kept.** A face that is gone makes its role lost; nothing is deleted or moved
 //!   to another face.
 //!
+//! - **Its component is the one its faces are in** ([`Document::face_role_component`]). A body that
+//!   moves to another component takes its role along, with everything said and accepted in it.
+//!
 //! The rules, beside the references' own ([`crate::drawing::dimension`]): 1 to [`MAX_FACES`] faces,
-//! each once and each in one role of its component; a fit's text and its reason are short and
+//! each once and each in one role; a fit's text and its reason are short and
 //! without control characters; a budget is a positive length; at most [`MAX_ROLES`] roles.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use cad_values::Vec3;
 use serde::{Deserialize, Serialize};
 
 use crate::drawing::dimension::check_face;
 use crate::model_ref::ModelFace;
-use crate::{DocError, Result};
+use crate::{DocError, Document, Result};
 
 /// The most roles a design keeps.
 pub const MAX_ROLES: usize = 1_000;
@@ -222,16 +225,69 @@ impl FaceRole {
 pub fn validate(roles: &[FaceRole]) -> Result<()> {
     require(roles.len() <= MAX_ROLES, || format!("a design keeps at most {MAX_ROLES} functions of faces"))?;
     let mut ids = BTreeSet::new();
-    let mut taken = std::collections::HashSet::new();
+    let mut taken = HashSet::new();
     for role in roles {
         role.validate()?;
         require(ids.insert(role.id), || format!("two functions have the id {}", role.id))?;
         for f in &role.faces {
-            let key = (role.component, &f.face.body, f.face.origin_feature, &f.face.name, &f.face.path);
-            require(taken.insert(key), || format!("face `{}` has a function already: change that one", f.face.name))?;
+            require(taken.insert(&f.face), || format!("face `{}` has a function already: change that one", f.face.name))?;
         }
     }
     Ok(())
+}
+
+/// Takes out of `roles` what a copy or a move of their faces made double: a face a role has twice is
+/// kept once, and a role with a face that an earlier one has comes back as one that can't stay.
+pub fn take_doubles(roles: &mut Vec<FaceRole>) -> Vec<FaceRole> {
+    let mut taken = HashSet::new();
+    let (kept, doubles) = std::mem::take(roles)
+        .into_iter()
+        .map(|mut role| {
+            let mut own = HashSet::new();
+            role.faces.retain(|f| own.insert(f.face.clone()));
+            role
+        })
+        .partition(|role| {
+            let free = role.faces.iter().all(|f| !taken.contains(&f.face));
+            if free {
+                taken.extend(role.faces.iter().map(|f| f.face.clone()));
+            }
+            free
+        });
+    *roles = kept;
+    doubles
+}
+
+impl Document {
+    /// The component `role` belongs to: the one its faces' bodies are in now. The saved one counts
+    /// where a face is gone with its feature, and as long as one of its faces is still there.
+    pub fn face_role_component(&self, role: &FaceRole) -> u64 {
+        let there = role.faces.iter().filter(|f| self.feature(f.face.origin_feature).is_some());
+        let mut owners = there.map(|f| self.body_component(&f.face.body, f.face.origin_feature)).peekable();
+        let first = owners.peek().copied();
+        if owners.any(|c| c == role.component) { role.component } else { first.unwrap_or(role.component) }
+    }
+
+    /// Saves each role under the component its faces are in, after bodies went to another one.
+    /// `moved` gives a face's new placement path, for one whose body took a new way down.
+    pub fn follow_face_roles(&mut self, moved: impl Fn(&ModelFace) -> Option<Vec<u64>>) {
+        let mut roles = self.face_roles.clone();
+        for role in &mut roles {
+            for face in role.references_mut() {
+                if let Some(path) = moved(face) {
+                    face.path = path;
+                }
+            }
+            role.component = self.face_role_component(role);
+        }
+        self.face_roles = roles;
+    }
+
+    /// `path` to a placement of `component`, empty for its first one: a face is saved by one path and
+    /// not by two that lead to the same place.
+    pub fn short_path(&self, component: u64, path: Vec<u64>) -> Vec<u64> {
+        if path == self.first_path(component) { Vec::new() } else { path }
+    }
 }
 
 /// Reads a design's roles and keeps their rules.
@@ -319,5 +375,20 @@ mod tests {
         roles[0].mates_with = Some(RoleFace { face: mate, at: Vec3::ZERO });
         rename_bodies(&mut roles, &HashMap::from([("Plate", "Hub"), ("Hub", "Plate")]));
         assert_eq!((roles[0].faces[0].face.body.as_str(), roles[0].mates_with.as_ref().unwrap().face.body.as_str()), ("Hub", "Plate"));
+    }
+
+    /// What a copy or a move made double goes: a face twice in one role is kept once, and of two roles
+    /// of one face the first stays. The other comes back, so that it can be named.
+    #[test]
+    fn of_two_roles_of_one_face_the_first_stays() {
+        let mut twice = role(1, "f1:a");
+        twice.faces.push(twice.faces[0].clone());
+        let mut further = role(3, "f1:a");
+        further.faces[0].face.path = vec![7];
+        let mut roles = vec![twice, role(2, "f1:a"), further];
+        let gone = take_doubles(&mut roles);
+        assert_eq!(gone.iter().map(|r| r.id).collect::<Vec<_>>(), [2]);
+        assert_eq!(roles.iter().map(|r| (r.id, r.faces.len())).collect::<Vec<_>>(), [(1, 1), (3, 1)], "another placement is another face");
+        assert!(validate(&roles).is_ok());
     }
 }

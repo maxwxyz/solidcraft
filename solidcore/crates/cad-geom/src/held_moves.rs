@@ -150,20 +150,22 @@ impl HeldMoves {
             return 0;
         };
         let other = cross(way, across);
-        let force = |at: [f64; 3], push: [f64; 3]| {
-            let arm = each(at, self.centre, |a, c| a - c);
+        // Any point of the plane or the axis says the same, so the one nearest the centre is taken:
+        // a far one would make the moment drown the rest of its row.
+        let to = each(point, self.centre, |p, c| p - c);
+        let along = scaled(way, dot(to, way));
+        let arm = match contact {
+            Contact::Flat { .. } => along,
+            Contact::Round { .. } => each(to, along, |t, a| t - a),
+        };
+        let force = |push: [f64; 3]| {
             let [x, y, z] = scaled(cross(arm, push), 1.0 / self.size);
             joined(push, [x, y, z])
         };
         let turn = |about: [f64; 3]| joined([0.0; 3], about);
         let pushes = match contact {
-            Contact::Flat { .. } => vec![force(point, way), turn(across), turn(other)],
-            Contact::Round { .. } => vec![
-                force(point, across),
-                force(point, other),
-                turn(across),
-                turn(other),
-            ],
+            Contact::Flat { .. } => vec![force(way), turn(across), turn(other)],
+            Contact::Round { .. } => vec![force(across), force(other), turn(across), turn(other)],
         };
         let before = self.rows.len();
         for push in pushes {
@@ -327,6 +329,36 @@ mod tests {
             }),
             0
         );
+    }
+
+    /// The same plane and the same axis, given by a point far along them, hold what they do given by
+    /// a near one.
+    #[test]
+    fn a_far_point_of_a_plane_or_an_axis_holds_what_a_near_one_does() {
+        let held = |contact: Contact| {
+            let mut held = HeldMoves::new([0.0; 3], 1.0).unwrap();
+            (held.add(&contact), held.free())
+        };
+        for point in [[0.0; 3], [1e4, 0.0, 0.0], [-3e4, 2e4, 0.0]] {
+            let (count, free) = held(Contact::Flat { point, normal: Z });
+            assert_eq!((count, free.slides.len(), free.turns.len()), (3, 2, 1));
+        }
+        for point in [[0.0; 3], [0.0, 0.0, 1e4], [0.0, 0.0, -3e4]] {
+            let (count, free) = held(Contact::Round { point, axis: Z });
+            assert_eq!((count, free.slides.len(), free.turns.len()), (4, 1, 1));
+            assert!(near(free.turns[0].point, [0.0; 3]), "{free:?}");
+        }
+        // Two contacts: the far point of the second adds what its near one does.
+        for x in [0.0, 1e4] {
+            let mut held = HeldMoves::new([0.0; 3], 1.0).unwrap();
+            let counts = [Z, [0.0, 1.0, 0.0]].map(|normal| {
+                held.add(&Contact::Flat {
+                    point: [x, 0.0, 0.0],
+                    normal,
+                })
+            });
+            assert_eq!(counts, [3, 2]);
+        }
     }
 
     /// Three flat faces square to each other: 3, 2 and 1, in any order.

@@ -189,7 +189,13 @@ fn follow(doc: &Document, anew: &dyn BuiltAnew, (body, maker, name): (&mut Strin
         match anew.place(&holder) {
             Some(place) => {
                 body.clone_from(&place.name);
-                path.extend(&place.below);
+                // No path means the first placement of the part, and the way down starts there.
+                let occurrence = |id: Option<&u64>| doc.occurrences.iter().find(|o| Some(&o.id) == id);
+                if let (true, Some(top), Some(last)) = (path.is_empty(), occurrence(place.below.first()), occurrence(place.below.last())) {
+                    *path = doc.short_path(last.component, [doc.first_path(top.parent), place.below.clone()].concat());
+                } else {
+                    path.extend(&place.below);
+                }
             }
             None => *body = holder,
         }
@@ -321,6 +327,8 @@ pub(in crate::cmd) fn follow_faces(s: &mut Session, anew: &dyn BuiltAnew) {
         for RoleFace { face, at } in role.faces.iter_mut().chain(role.mates_with.as_mut()) {
             follow(&s.doc, anew, (&mut face.body, &mut face.origin_feature, &mut face.name), &mut face.path, Some(*at));
         }
+        // Its faces can be in a component of their own now. The face it works with has no say.
+        role.component = s.doc.face_role_component(role);
     }
     if selections != s.doc.named_selections || annotations != s.doc.annotations || roles != s.doc.face_roles {
         let d = s.doc_mut();

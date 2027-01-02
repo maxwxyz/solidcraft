@@ -19,14 +19,29 @@ fn saved(s: &Session) -> String {
 
 /// `annotation.suggest`, which has to leave the design and the undo steps alone.
 fn suggest(s: &mut Session, params: Value) -> Value {
+    let params = as_shown(s, params);
     let before = (saved(s), s.undo.len(), s.redo.len());
     let reply = run(s, SUGGEST, params);
     assert_eq!((saved(s), s.undo.len(), s.redo.len()), before, "a suggestion changes nothing");
     reply
 }
 
+/// `params` of an accept with the functions each frame's datums come from, as the suggestions of the same
+/// request show them: what a person who looks at them accepts.
+fn as_shown(s: &mut Session, mut params: Value) -> Value {
+    let Ok(shown) = s.execute(SUGGEST, &params) else { return params };
+    for pick in params.get_mut("accept").and_then(Value::as_array_mut).into_iter().flatten().filter_map(Value::as_object_mut) {
+        let of = shown["suggestions"].as_array().unwrap().iter().find(|x| x["id"] == pick["id"]);
+        if let Some(from) = of.and_then(|x| x.get("datums_from")).filter(|_| !pick.contains_key("datums")) {
+            pick.entry("datums_from").or_insert(from.clone());
+        }
+    }
+    params
+}
+
 /// What `annotation.suggest.accept` refuses: nothing is changed, and there is no undo step.
 fn held_back(s: &mut Session, params: Value) -> Vec<Value> {
+    let params = as_shown(s, params);
     let before = (saved(s), s.undo.len(), s.redo.len());
     let reply = run(s, ACCEPT, params);
     assert_eq!(reply["applied"], false, "{reply}");
@@ -36,6 +51,7 @@ fn held_back(s: &mut Session, params: Value) -> Vec<Value> {
 }
 
 fn accepted(s: &mut Session, params: Value) -> Value {
+    let params = as_shown(s, params);
     let steps = s.undo.len();
     let reply = run(s, ACCEPT, params);
     assert_eq!(reply["applied"], true, "{reply}");
@@ -611,6 +627,171 @@ fn a_mating_face_is_kept_with_its_function() {
     assert_eq!(changed["mates_with"], made["mates_with"], "{changed}");
     assert_eq!(suggest(&mut s, json!({}))["roles"][0]["mates_with"], made["mates_with"]);
     assert_eq!(serde_json::from_str::<solidcraft_doc::Document>(&saved(&s)).unwrap().face_roles, s.doc.face_roles);
+}
+
+/// The face of `body` at `at`, by its index: for a point that is on a face of two parts.
+fn face_of(s: &Session, body: &str, at: [f64; 3]) -> Value {
+    let b = s.model.state().body(body).unwrap().clone();
+    let (index, _) = b.body.faces_within(at.into(), 1e-6).unwrap()[0];
+    json!({"body": body, "index": index})
+}
+
+/// Where two parts touch, flat or round, a point is on a face of each. What is suggested for the face
+/// of one is made on that face, also by the commands the suggestion lists.
+#[test]
+fn a_face_two_parts_touch_at_gets_its_own_annotations() {
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"length": 40, "width": 20, "height": 10, "body_name": "Base", "corner": [0, 0, 0]}));
+    let bore = json!({"radius": 4, "height": 12, "base": [30, 10, -1], "axis": "Z", "operation": "cut", "targets": ["Base"], "name": "Bore"});
+    run(&mut s, "solid.cylinder", bore);
+    run(&mut s, "solid.box", json!({"length": 20, "width": 20, "height": 10, "body_name": "Lid", "corner": [0, 0, 10]}));
+    run(&mut s, "solid.cylinder", json!({"radius": 4, "height": 10, "base": [30, 10, 0], "axis": "Z", "operation": "new", "body_name": "Pin"}));
+    let (flat, round) = ([10.0, 10.0, 10.0], [34.0, 10.0, 5.0]);
+    for at in [flat, round] {
+        refused(&mut s, "annotation.role.set", json!({"set": {"faces": [at], "function": "support"}}));
+    }
+    let (top, wall) = (face_of(&s, "Base", flat), face_of(&s, "Pin", round));
+    let support = role(&mut s, top, "support");
+    let seat = role(&mut s, wall, "press_fit");
+    let (datum, cylindricity) = (format!("datum:{support}"), format!("cylindricity:{seat}"));
+    accepted(&mut s, json!({"accept": [{"id": datum, "letters": "A"}, {"id": cylindricity, "value_mm": 0.01}]}));
+    let on = |s: &Session| -> Vec<String> {
+        let planes = &s.doc.annotations.planes;
+        let controls = planes.iter().flat_map(|p| p.datums.iter().map(|d| &d.controls).chain(p.frames.iter().map(|f| &f.controls)));
+        controls.map(|c| if let ModelControls::Face { face, .. } = c { face.body.clone() } else { panic!("{c:?}") }).collect()
+    };
+    let mut made = on(&s);
+    made.sort();
+    assert_eq!(made, ["Base", "Pin"]);
+    run(&mut s, "edit.undo", json!({}));
+
+    let reply = suggest(&mut s, json!({}));
+    let mut plane = Value::Null;
+    for command in row(&reply, &datum)["commands"].as_array().unwrap() {
+        let mut params = command["params"].clone();
+        if params["plane"] == "plane" {
+            params["plane"] = plane.clone();
+        }
+        params.as_object_mut().unwrap().entry("letters").and_modify(|l| *l = json!("A"));
+        plane = run(&mut s, command["command"].as_str().unwrap(), params)["plane"].clone();
+    }
+    assert_eq!(on(&s), ["Base"]);
+}
+
+/// A position chosen with A, B and C never becomes one with A and B by itself: after C's function is
+/// cleared, accepting it asks first. Without the functions it was chosen with, it asks too.
+#[test]
+fn a_position_chosen_with_three_datums_is_not_made_with_two() {
+    let (mut s, [support, side, stop, bore]) = four_bores();
+    accepted(&mut s, json!({"accept": [{"id": format!("datum:{stop}"), "letters": "C"}]}));
+    let position = format!("position:{bore}");
+    let pick = |from: Option<Value>| {
+        let mut frame = json!({"id": position, "value_mm": 0.2});
+        if let Some(from) = from {
+            frame["datums_from"] = from;
+        }
+        json!({"accept": [{"id": format!("size:{bore}")}, frame]})
+    };
+    let shown = row(&suggest(&mut s, json!({})), &position).clone();
+    let three = json!([[support.to_string()], [side.to_string()], [stop.to_string()]]);
+    assert_eq!((&shown["datums"], &shown["datums_from"]), (&json!([["A"], ["B"], ["C"]]), &three));
+    run(&mut s, "annotation.role.clear", json!({"role": stop}));
+    for from in [Some(three), None] {
+        let before = saved(&s);
+        let reply = run(&mut s, ACCEPT, pick(from));
+        assert_eq!((&reply["applied"], saved(&s)), (&json!(false), before), "{reply}");
+        let issue = &reply["issues"][0];
+        assert_eq!(
+            (&issue["suggestion"], &issue["code"], acts(issue)),
+            (&json!(position), &json!("datums_changed"), vec!["datums".into(), "omit".into()])
+        );
+        assert!(issue["remedies"][0]["text"] == "take it with A, B", "{issue}");
+    }
+    // The decision: with A and B then.
+    let two = json!([[support.to_string()], [side.to_string()]]);
+    let made = run(&mut s, ACCEPT, pick(Some(two)));
+    assert_eq!(made["applied"], true, "{made}");
+    let frame = made["created"][1]["id"].as_u64().unwrap();
+    assert_eq!(s.doc.annotations.frame(frame).unwrap().1.datums.len(), 2);
+}
+
+/// A frame on a diameter the model has goes on the plane of that diameter, also when another plane is
+/// asked for: the suggestion says that plane, and its place is on it.
+#[test]
+fn a_frame_on_a_diameter_is_placed_on_the_plane_of_the_diameter() {
+    let (mut s, [_, _, _, bore]) = four_bores();
+    let top = run(&mut s, "annotation.plane.add", json!({"on": {"view": "top"}}))["plane"].as_u64().unwrap();
+    let size = json!({"sketch": top, "entities": [{"edge": [84, 15, 10], "body": "Plate"}], "type": "diameter", "text_at": [120, 15]});
+    run(&mut s, "sketch.dimension", size);
+    // Seen from below, so that the same numbers are another place.
+    let other = run(&mut s, "annotation.plane.add", json!({"on": {"view": "bottom"}}))["plane"].as_u64().unwrap();
+    let position = format!("position:{bore}");
+    let reply = suggest(&mut s, json!({"plane": other}));
+    let shown = row(&reply, &position);
+    assert_eq!(shown["plane"], json!({"plane": top}), "{shown}");
+    let at = shown["at"].clone();
+    let datum = reply["suggestions"].as_array().unwrap().iter().find(|x| x["kind"] == "datum" && x["state"] == "ready").unwrap()["id"].clone();
+    let made = accepted(&mut s, json!({"plane": other, "accept": [{"id": datum, "letters": "C"}, {"id": position, "value_mm": 0.2}]}));
+    let frame = made["created"].as_array().unwrap().iter().find(|c| c["kind"] == "frame").unwrap();
+    assert_eq!(frame["plane"], json!(top));
+    let saved = s.doc.annotations.frame(frame["id"].as_u64().unwrap()).unwrap().1.at;
+    assert_eq!(json!(saved), at);
+}
+
+/// A body that goes to another component takes its functions along, by its feature or by a transfer,
+/// with what was chosen and made for them. They can be changed there, and the old component has none.
+#[test]
+fn a_function_goes_with_its_body_to_another_component() {
+    for by_feature in [true, false] {
+        let mut s = Session::default();
+        let empty = run(&mut s, "component.create", json!({"name": "Housing", "grounded": false}));
+        let (empty, occurrence) = (empty["component"].as_u64().unwrap(), empty["occurrence"].as_u64().unwrap());
+        run(&mut s, "component.activate", json!({"component": 0}));
+        run(&mut s, "solid.box", json!({"length": 40, "width": 20, "height": 10, "body_name": "Block", "name": "Block"}));
+        run(&mut s, "occurrence.move", json!({"occurrence": occurrence, "translate": [7, 0, 0]}));
+        let set = json!({"faces": [[20, 10, 0]], "function": "support", "budget_mm": 0.3, "fit": {"fit": "H7", "why": "as before"}});
+        let role = run(&mut s, "annotation.role.set", json!({"set": set}))["role"].as_u64().unwrap();
+        accepted(&mut s, json!({"accept": [{"id": format!("datum:{role}"), "letters": "A"}]}));
+        let old = s.doc.face_roles[0].clone();
+        if by_feature {
+            let feature = s.doc.features.iter().find(|f| f.name == "Block").unwrap().id;
+            run(&mut s, "component.move_features", json!({"features": [feature], "component": empty}));
+        } else {
+            run(&mut s, "component.move_bodies", json!({"bodies": ["Block"], "component": empty}));
+        }
+        let now = s.doc.face_roles[0].clone();
+        assert_eq!(now, FaceRole { component: empty, ..old }, "by feature: {by_feature}");
+        let changed = run(&mut s, "annotation.role.set", json!({"role": role, "set": {"budget_mm": 0.5}}));
+        assert_eq!((&changed["budget_mm"], &changed["component"], &changed["status"]), (&json!(0.5), &json!(empty), &json!("ok")), "{changed}");
+        let of = |s: &mut Session, c: u64| run(s, "annotation.role.list", json!({"component": c}))["roles"].as_array().unwrap().len();
+        assert_eq!((of(&mut s, 0), of(&mut s, empty)), (0, 1));
+        assert!(ids(&suggest(&mut s, json!({"component": empty}))).contains(&format!("datum:{role}")));
+    }
+}
+
+/// The first placement of a component is meant with and without its path, so a face has one function
+/// by either. Another placement shows the face in another place, and can have one of its own.
+#[test]
+fn a_face_has_one_function_however_its_placement_is_given() {
+    let mut s = Session::default();
+    let part = run(&mut s, "component.create", json!({"name": "Block", "grounded": false}));
+    let (part, first) = (part["component"].as_u64().unwrap(), part["occurrence"].as_u64().unwrap());
+    run(&mut s, "solid.box", json!({"length": 40, "width": 20, "height": 10, "body_name": "Block", "name": "Block"}));
+    run(&mut s, "component.activate", json!({"component": 0}));
+    let second = run(&mut s, "occurrence.copy", json!({"component": part, "translate": [0, 60, 0]}))["occurrence"].as_u64().unwrap();
+    let set = |path: Value, y: f64, function: &str| json!({"set": {"component": part, "faces": [{"point": [20, 10.0 + y, 0], "path": path}], "function": function}});
+    run(&mut s, "annotation.role.set", set(json!([]), 0.0, "support"));
+    let why = refused(&mut s, "annotation.role.set", set(json!([first]), 0.0, "stop"));
+    assert!(why.contains("has a function already"), "{why}");
+    run(&mut s, "annotation.role.set", set(json!([second]), 60.0, "stop"));
+    let paths: Vec<Vec<u64>> = s.doc.face_roles.iter().map(|r| r.faces[0].face.path.clone()).collect();
+    assert_eq!(paths, [vec![], vec![second]]);
+    // Twice in one function is once.
+    let both = json!({"component": part, "function": "seal", "faces": [[20, 10, 10], {"point": [20, 10, 10], "path": [first]}]});
+    let made = run(&mut s, "annotation.role.set", json!({"set": both}));
+    assert_eq!(made["faces"].as_array().unwrap().len(), 1, "{made}");
+    let listed = run(&mut s, "annotation.role.list", json!({"component": part}));
+    assert!(listed["roles"].as_array().unwrap().iter().all(|r| r["status"] == "ok") && listed["roles"][2].is_object(), "{listed}");
 }
 
 /// A function can be left out to see what changes, and is taken away with the same step that makes
