@@ -1,6 +1,6 @@
 # Answers to the review notes of 45842
 
-All 19 notes were checked against the code at c782f7bfee. The changes are in one commit on top of it, @@SHA@@.
+All 19 notes were checked against the code at c782f7bfee. The changes are in one commit on top of it, `5f7b80ea4168f6392a7297ecede822822c2940e8`.
 
 ## Major
 
@@ -72,3 +72,24 @@ All 19 notes were checked against the code at c782f7bfee. The changes are in one
 - Old: "When the design changes while the panel is open, the face is found again by its saved name."
   New: "When the design changes while the panel is open, the face is found again by its saved name. When it is gone, the panel says so and waits until you pick another one."
 - Add: "Break Link also loses no annotation or function any more that is on a part inside the linked design and was picked without a path. The functions need this, and the annotations use the same code."
+
+**Validation**
+
+- New line: "5f7b80ea41 fixes what the review found. The tests and checks named here ran again for it."
+- Engine, old: "Engine (16)". New: "Engine (21)", and add to the list: "a function that goes with its body to another component, one function per face whatever placement gives it, faces at a point where two parts touch, a position that isn't made with other datums than the ones shown, a frame on a diameter placed on the plane of that diameter". Three more tests cover Extract to File and Break Link.
+- App, old: "App (12)". New: "App (18)", and add: "a typed sum when the unit changes, a face that is gone, a face of a further placement, a model evaluated again, Move only for what is shown, and a checked frame that keeps its datums". One more test each covers the pen wheel and the reflections of a render setup, and the test of the common datum in the frame panel also covers its modifiers.
+- Geometry, STEP and the saved functions: one more test each.
+
+Runs at 5f7b80ea41:
+
+- `solidcraft-engine`: 1450 tests passed, 8 benchmarks ignored: annotations, datums and frames, schemas, Extract to File, Break Link, moving and copying components.
+- `solidcraft-ui-egui`: 352 passed: the panel, datums and frames, pen wheel, context menus, reflections, length input, texts, the command and panel lists.
+- `solidcraft-doc`: 6 passed. `solidcraft-io`: 12 tests of the STEP comparison passed. `cad-geom`: 9 tests of held movements passed.
+- `cargo clippy --all-targets -- -D warnings` for `solidcraft-doc`, `-io`, `-engine`, `-ui-egui` and `cad-geom`: no findings.
+- `cargo xtask` with `lists`, `layers`, `app-geometry`, `mesh-decisions`, `ui-containers`, `i18n`, `assets` and `skills`: passed.
+- `cargo fmt --all -- --check`: clean.
+- `cargo xtask wasm`: 64 crates build for wasm32.
+- Shortly before 5f7b80ea41, without the last change to the datum order in the panel: 3044 tests of dialogs, annotations, panels and texts of `solidcraft-ui-egui` passed.
+- Each new test failed when its fix was taken out.
+
+The pictures are still right. The fixes show only in cases that they don't have. They were not taken again.
