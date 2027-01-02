@@ -1415,7 +1415,7 @@ mod tests {
         let before = command(&mut h);
         let saved = |h: &Harness| (serde_json::to_vec(&*h.app.session.doc).unwrap(), h.app.session.undo.len());
         let original = saved(&h);
-        let picture = zone::Picture::read(&h.app, id).unwrap();
+        let zone::Picture::Planes(picture) = zone::Picture::read(&h.app, id).unwrap() else { panic!("expected planes") };
         assert_eq!(picture.zone.width_mm, 0.1);
         assert_eq!(picture.offsets(1.0), [Vec3::new(-0.05, 0., 0.), Vec3::new(0.05, 0., 0.)]);
         assert_eq!(picture.offsets(50.0), [Vec3::new(-2.5, 0., 0.), Vec3::new(2.5, 0., 0.)]);
@@ -1456,6 +1456,55 @@ mod tests {
         assert_eq!(zone::Picture::read(&h.app, id).unwrap_err(), lost["why"].as_str().unwrap());
     }
 
+    #[test]
+    fn the_position_zone_widens_only_radially_and_closes_with_the_editor() {
+        let mut h = Harness::new();
+        h.call("ui.resize", json!({"width": 1280, "height": 720}));
+        let (plane, diameter) = sized_hole(&mut h);
+        let datum = h.app.run("annotation.datum.add", json!({"plane":plane,"controls":{"face":[5,5,0]},"at":[0,-10]})).unwrap()["id"].clone();
+        let params = json!({"plane":plane, "controls":{"dimension":diameter}, "at":[35,35],
+            "characteristic":"position", "diameter":true, "tolerance_mm":0.1, "datums":[{"letters":"A"}]});
+        let id = h.app.run("annotation.frame.add", params).unwrap()["id"].as_u64().unwrap();
+        let saved = |h: &Harness| (serde_json::to_vec(&*h.app.session.doc).unwrap(), h.app.session.undo.len());
+        let original = saved(&h);
+        let command = |h: &mut Harness| h.app.run("annotation.zone", json!({"frame":id})).unwrap();
+        let before = command(&mut h);
+        let zone::Picture::Cylinder(cylinder) = zone::Picture::read(&h.app, id).unwrap() else { panic!("expected a cylinder") };
+        let length = before["axis"]["length_mm"].as_f64().unwrap();
+        for (factor, radius) in [(1, 0.05), (50, 2.5)] {
+            let sides: Vec<_> = cylinder.sides(factor).collect();
+            assert!(!sides.is_empty());
+            for [a, b] in sides {
+                assert!((a.dist(b) - length).abs() < 1e-8);
+                for p in [a, b] {
+                    assert!((p.dist(Vec3::new(20., 15., p.z)) - radius).abs() < 1e-8);
+                }
+            }
+        }
+        h.app.fit_view();
+        h.frames(3);
+        edit(&mut h.app, id);
+        h.frames(4);
+        let visible = || crate::scenario::rect_of("viewport:model_zone").is_some();
+        assert!(!visible());
+        h.step(&json!({"widget":"Show saved zone"})).unwrap();
+        h.frames(4);
+        assert!(visible());
+        assert_eq!(zone_key(&h.app).unwrap().2, 50);
+        let Some(DialogKind::ModelGdt(k)) = h.app.dialog.as_mut().map(|d| &mut d.kind) else { panic!("editor closed") };
+        k.zone.scale = 0;
+        h.frames(3);
+        assert_eq!(zone_key(&h.app).unwrap().2, 1);
+        h.step(&json!({"key":"Escape"})).unwrap();
+        h.frames(3);
+        assert!(!visible());
+        assert_eq!(command(&mut h), before);
+        assert_eq!(saved(&h), original);
+        h.app.run("annotation.datum.delete", json!({"datum":datum})).unwrap();
+        assert_eq!(command(&mut h)["status"], "lost");
+        assert_eq!(zone::Picture::read(&h.app, id).unwrap_err(), tr!(h.app, "ui.model_zone.axis_lost"));
+    }
+
     /// A face with many holes has many triangles and rims. They are built into the highlight scene
     /// once: later frames and a turned view build and paint none of them again.
     #[test]
@@ -1482,7 +1531,8 @@ mod tests {
             .unwrap();
         // In perspective the origin's planes are sized anew as the view turns.
         h.app.set_origin_shown(false);
-        let segments = zone::Picture::read(&h.app, id).unwrap().rims.iter().map(|rim| rim.len() - 1).sum::<usize>();
+        let zone::Picture::Planes(picture) = zone::Picture::read(&h.app, id).unwrap() else { panic!("expected planes") };
+        let segments = picture.rims.iter().map(|rim| rim.len() - 1).sum::<usize>();
         assert!(segments > 30 * 8, "{segments}");
         h.app.fit_view();
         edit(&mut h.app, id);
@@ -1551,7 +1601,8 @@ mod tests {
             .as_u64()
             .unwrap();
         let picture = zone::Picture::read(&h.app, id).unwrap();
-        assert_eq!(picture.zone.covers.path, vec![copy]);
+        let zone::Picture::Planes(planes) = &picture else { panic!("expected planes") };
+        assert_eq!(planes.zone.covers.path, vec![copy]);
         let apart = solidcraft_engine::doc::IDENTITY;
         h.app.session.exploded.insert(copy, apart);
         assert!(!picture.displaced(&h.app));
@@ -1563,11 +1614,11 @@ mod tests {
             h.app.session.pending_moves.insert(copy, placement);
         }
         assert!(!picture.displaced(&h.app));
-        let middle = Vec3::from(picture.zone.middle.point);
+        let middle = Vec3::from(planes.zone.middle.point);
         assert!(middle.dist(Vec3::new(105., 240., 40.)) < 1e-8);
-        for (shift, y) in picture.offsets(1.).into_iter().zip([239.95, 240.05]) {
+        for (shift, y) in planes.offsets(1.).into_iter().zip([239.95, 240.05]) {
             assert!((middle + shift).dist(Vec3::new(105., y, 40.)) < 1e-8);
-            for p in picture.rims.iter().flatten() {
+            for p in planes.rims.iter().flatten() {
                 assert!(((p.y + shift.y) - y).abs() < 1e-8);
                 assert!((p.x - 100.).abs() < 1e-8 || (p.x - 110.).abs() < 1e-8 || (p.z - 30.).abs() < 1e-8 || (p.z - 50.).abs() < 1e-8);
             }

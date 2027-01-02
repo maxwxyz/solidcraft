@@ -1,7 +1,7 @@
 //! `annotation.zone` (#36626): the tolerance zone a feature control frame on the model asks for, as
-//! data a person, a script or a picture reads. Described so far: flatness, parallelism,
-//! perpendicularity and angularity of a flat face against flat datum faces, a zone between two
-//! parallel planes. Anything else answers with a status and why, never with a guessed zone.
+//! data a person, a script or a picture reads. Two planes bound a flat face's zone. A diameter
+//! dimension can locate a nominal position cylinder along one whole hole or boss. Its length
+//! comes from the model, with no inference about datum mobility or conformance.
 //!
 //! The face and the datums are the body's exact planes ([`solidcraft_doc::Document::flat_face`]),
 //! found again by name each time, and only by the name's exact history: a face that geometry alone
@@ -20,17 +20,20 @@ use cad_geom::affine::{PARALLEL_ANGLE, directions_parallel};
 use cad_geom::least_width::square_to;
 use cad_geom::vector::dot;
 use serde_json::Value;
-use solidcraft_doc::annotations::{ModelControls, ModelFrame};
-use solidcraft_doc::drawing::dimension::{FlatFace, Status};
-use solidcraft_doc::model_ref::ModelFace;
+use solidcraft_doc::annotations::{AnnotationPlane, ModelControls, ModelFrame};
+use solidcraft_doc::drawing::dimension::{FlatFace, Reference, Status};
+use solidcraft_doc::model_ref::{ModelEdge, ModelFace};
 use solidcraft_doc::{Document, Model};
-use solidcraft_geom::gdt::{Characteristic, DatumReference};
+use solidcraft_geom::gdt::{Characteristic, DatumReference, ZoneShape};
 use solidcraft_kernel::midsurface::{OutwardPlane, planes_angle};
 
 use super::CommandSpec;
+use super::annotation::{measured_references, plane_reading, reference_status};
 use super::drawing_dimension::status_words;
 use crate::params::bad;
-use crate::schema::annotation_zone::{CoveredFace, MiddlePlane, ZoneDescription, ZoneFreedom, ZoneParams, ZoneResult, ZoneShapeWord};
+use crate::schema::annotation_zone::{
+    CoveredFace, CylinderZone, MiddlePlane, PlaneZone, ZoneAxis, ZoneDescription, ZoneFreedom, ZoneParams, ZoneResult,
+};
 use crate::schema::component::OccurrencePath;
 use crate::schema::{TypedContract, output_schema_for};
 use crate::{EngineError, Result, Session};
@@ -44,7 +47,7 @@ pub static COMMANDS: &[CommandSpec] = &[CommandSpec::new(ZONE, "Inspect Toleranc
     .read_only()
     .contract(&CONTRACT)
     .output(output_schema_for::<ZoneResult>)
-    .params("frame: id; occurrence?: [occurrence ids from the top down] a placement of the frame's component (default: where the frame's face stands) → the tolerance zone the frame asks for, read off the exact model: {frame, status, why?, datums, shape: between_two_planes, width_mm (the whole width, half on each side of the middle), middle: {point, normal} in the design's frame, angle_deg? (angularity: the model's angle between the face and the first datum), covers: {body, face, path?}, held, free}. held and free say what the datums fix: direction (which way the zone faces), angle (only its angle to the datum), turn (about the datum's normal), position (along the zone's normal). For flatness, parallelism, perpendicularity and angularity of a flat face against flat datum faces. Otherwise there is no zone, and status and why say the reason: lost|ambiguous|suppressed|failed|unmeasurable (the face or a datum isn't found as one face, or not by its name's exact history, so it may be another face), invalid (the frame can't have a zone as it is, such as perpendicularity whose first datum isn't at 90°, or a datum on another component's face, which annotation.check lists as other_component), not_yet (not described yet). Read-only.")];
+    .params("frame: id; occurrence?: [occurrence ids from the top down] a placement of the frame's component (default: where the frame's face or dimension stands) → the tolerance zone the frame asks for, read off the exact model: {frame, status, why?, datums, shape: between_two_planes, width_mm (the whole width, half on each side of the middle), middle: {point, normal} in the design's frame, angle_deg? (angularity: the model's angle between the face and the first datum), covers: {body, face, path?}, held, free}. held and free say what the datums fix: direction (which way the zone faces), angle (only its angle to the datum), turn (about the datum's normal), position (along the zone's normal). For flatness, parallelism, perpendicularity and angularity of a flat face against flat datum faces. For diametrical position on a diameter dimension of a single whole hole or boss: {frame, status, datums, shape: cylinder, diameter_mm, radius_mm, axis: {start, direction, length_mm}, covers: {body, kind, name, path?}} in the design frame. Nominal zone only, no held/free or point check. Otherwise there is no zone, and status and why say the reason: lost|ambiguous|suppressed|failed|unmeasurable (the target or a datum isn't found uniquely, or not by its name's exact history, so it may be another face), invalid (the frame can't have a zone as it is, such as perpendicularity whose first datum isn't at 90°, or a datum on another component's face, which annotation.check lists as other_component), not_yet (not described yet). Read-only.")];
 
 /// Two directions within this angle, in degrees, are at the same angle: the kernel's own measure of
 /// parallel edges.
@@ -82,6 +85,8 @@ pub(super) struct Place<'a> {
     /// The design, with the moves of its parts that aren't captured yet.
     doc: &'a Document,
     pub(super) model: &'a Model,
+    /// Holds the dimension a position frame can refer to.
+    plane: &'a AnnotationPlane,
     /// The frame's component.
     component: u64,
     /// Where that component stands, for its own faces: the placement asked for, else the one the
@@ -125,7 +130,7 @@ impl Session {
         let id = request.frame;
         let doc = self.design_document();
         let (frame, place) = Place::of_frame(ZONE, &doc, &self.model, id, request.occurrence.as_ref())?;
-        let (status, why, zone) = match place.describe(frame) {
+        let (status, why, zone) = match place.describe(self, frame) {
             Ok(zone) => ("ok", None, Some(zone)),
             Err(none) => (none.status, Some(none.why), None),
         };
@@ -166,21 +171,108 @@ impl<'a> Place<'a> {
             ModelControls::Face { face, .. } if doc.body_component(&face.body, face.origin_feature) == plane.component => Some(face.path.as_slice()),
             _ => None,
         };
-        Ok((frame, Place { doc, model, component: plane.component, path: asked.or(picked), asked: asked.is_some() }))
+        Ok((frame, Place { doc, model, plane, component: plane.component, path: asked.or(picked), asked: asked.is_some() }))
     }
 
     /// The zone `frame` asks for here.
-    fn describe(&self, frame: &ModelFrame) -> std::result::Result<ZoneDescription, NoZone> {
+    fn describe(&self, session: &Session, frame: &ModelFrame) -> std::result::Result<ZoneDescription, NoZone> {
+        if frame.characteristic == Characteristic::Position
+            && let ModelControls::Dimension { constraint } = &frame.controls
+        {
+            return self.position(session, frame, constraint).map(ZoneDescription::Cylinder);
+        }
         let ZoneParts { named, own, normal, angle, held, free, .. } = self.parts(frame)?;
-        Ok(ZoneDescription {
-            shape: ZoneShapeWord::BetweenTwoPlanes,
+        Ok(ZoneDescription::BetweenTwoPlanes(PlaneZone {
             width_mm: frame.zone.value_mm,
             middle: MiddlePlane { point: own.middle.into(), normal },
             angle_deg: angle.filter(|_| frame.characteristic == Characteristic::Angularity),
             covers: CoveredFace { body: named.body.clone(), face: named.name.clone(), path: self.path.unwrap_or(&named.path).to_vec() },
             held,
             free,
-        })
+        }))
+    }
+
+    /// Follow the saved diameter through a fresh reading of its projection. A last good circle,
+    /// a nearby edge or an equally sized hole is no substitute for the original named reference.
+    fn position(&self, session: &Session, frame: &ModelFrame, constraint: &str) -> std::result::Result<CylinderZone, NoZone> {
+        use solidcraft_sketch::ConstraintKind;
+        let standard = self.doc.annotations.standard_in_use(self.component, &self.doc.units);
+        frame.frame(standard).validate().map_err(|e| NoZone::invalid(e.0))?;
+        if frame.zone.shape != ZoneShape::Diameter {
+            return Err(NoZone::not_yet("position needs a diameter zone for this preview"));
+        }
+        if frame.zone.material.is_some() || frame.zone.projected_height_mm.is_some() {
+            return Err(NoZone::not_yet("position with a material modifier or projected height is not shown yet"));
+        }
+        let sketch = &self.plane.sketch;
+        let mut saved = sketch.constraints.iter().filter(|c| c.id == constraint);
+        let dimension = saved.next().ok_or_else(|| NoZone { status: "lost", why: format!("dimension `{constraint}` is gone") })?;
+        let ambiguous = || NoZone { status: "ambiguous", why: format!("dimension `{constraint}` has more than one possible reference") };
+        if saved.next().is_some() {
+            return Err(ambiguous());
+        }
+        if !dimension.driven || !matches!(dimension.kind, ConstraintKind::Diameter { .. }) {
+            return Err(NoZone::not_yet("position is shown only on a diameter dimension of a cylindrical hole or boss"));
+        }
+        let unavailable = |why: &str| NoZone { status: "unmeasurable", why: format!("dimension `{constraint}`: {why}") };
+        let references = measured_references(sketch, dimension);
+        let [(saved, link)] = references.as_slice() else {
+            return Err(if references.is_empty() { unavailable("no named model rim or wall") } else { ambiguous() });
+        };
+        if link.frozen || link.name_dropped {
+            return Err(unavailable("a frozen or unnamed projection cannot identify the current cylinder"));
+        }
+        if !saved.path.is_empty() && self.doc.path_placement(&saved.path).is_none() {
+            return Err(NoZone { status: "lost", why: "the occurrence used by the diameter is gone".into() });
+        }
+        let (now, warnings) = plane_reading(session, self.plane);
+        let status = reference_status(session, self.plane, || &now, &frame.controls);
+        match status {
+            Status::Ok => {}
+            Status::Ambiguous(_) => return Err(ambiguous()),
+            other => return Err(NoZone::not_found("the diameter", other)),
+        }
+        let measured = now.measured(constraint);
+        if measured.len() > 1 {
+            return Err(ambiguous());
+        }
+        if !warnings.is_empty() || !matches!(measured.as_slice(), [(current, Status::Ok)] if current == saved) {
+            return Err(unavailable("the current projection cannot confirm the saved reference"));
+        }
+        let diameter = now.reading(self.plane, constraint).ok_or_else(|| unavailable("its diameter cannot be read"))?;
+        let mut covers = saved.clone();
+        let state = self.model.state();
+        let target = state.body(&covers.body).ok_or_else(|| NoZone { status: "lost", why: "the dimension's body is gone".into() })?;
+        let owner = self.doc.model_body_component(target);
+        if owner == self.component {
+            if let Some(path) = self.path {
+                covers.path = path.to_vec();
+            }
+        } else if self.asked || covers.path.is_empty() {
+            return Err(NoZone::not_yet("the diameter belongs to another component without a unique placement here"));
+        }
+        let body = covers.body.clone();
+        let origin_feature = target.feature;
+        let name = covers.name.clone();
+        let path = covers.path.clone();
+        let found = match covers.kind.as_str() {
+            "edge" => self.doc.diameter_axis(self.model, Reference::Edge(&ModelEdge { body, origin_feature, name, path }), diameter),
+            "face" => self.doc.diameter_axis(self.model, Reference::Face(&ModelFace { body, origin_feature, name, path }), diameter),
+            _ => return Err(unavailable("no named model rim or wall")),
+        };
+        let found = found.map_err(|status| match status {
+            Status::Ambiguous(_) => ambiguous(),
+            other => NoZone::not_found("the diameter", other),
+        })?;
+        // Check the datum references in the same placement. Resolving a datum is not a
+        // determination of the degrees of freedom of a position zone.
+        let here = Place { path: (owner == self.component).then_some(covers.path.as_slice()), ..*self };
+        for datum in &frame.datums {
+            here.flat_datum(datum, None)?;
+        }
+        let axis = ZoneAxis { start: found.start.into(), direction: found.direction.into(), length_mm: found.length };
+        let diameter_mm = frame.zone.value_mm;
+        Ok(CylinderZone { diameter_mm, radius_mm: diameter_mm * 0.5, axis, covers })
     }
 
     /// The face and the datums of `frame` here, and what the datums hold of its zone.
@@ -204,7 +296,7 @@ impl<'a> Place<'a> {
             Flatness => NoZone::invalid(format!("flatness is for a flat face, and face `{}` isn't flat", face.name)),
             _ => NoZone::not_yet(format!("face `{}` isn't flat, and only a flat face's zone is described yet", face.name)),
         })?;
-        let datums = frame.datums.iter().map(|d| self.flat_datum(d, &own)).collect::<std::result::Result<Vec<_>, _>>()?;
+        let datums = frame.datums.iter().map(|d| self.flat_datum(d, Some(&own))).collect::<std::result::Result<Vec<_>, _>>()?;
         let angles = datums.iter().map(|d| angle_to(&own, d)).collect::<std::result::Result<Vec<_>, _>>()?;
         let needed = match frame.characteristic {
             Parallelism => Some((0.0, "parallelism is for 0° to the first datum")),
@@ -257,7 +349,7 @@ impl<'a> Place<'a> {
 
     /// The flat face that the datum `named` is, for a zone along `own`. A datum of another shape, or
     /// one with a material modifier, gives a reason: what it holds isn't worked out yet.
-    fn flat_datum<'f>(&self, named: &'f DatumReference, own: &FlatFace) -> std::result::Result<FlatDatum<'f>, NoZone> {
+    fn flat_datum<'f>(&self, named: &'f DatumReference, own: Option<&FlatFace>) -> std::result::Result<FlatDatum<'f>, NoZone> {
         let letters = named.identifier.as_str();
         let unknown = |why: &str| NoZone::not_yet(format!("datum {letters} {why}: what it holds isn't worked out yet"));
         let mut found = self.doc.annotations.datums_of(self.component).filter(|d| d.letters == letters);
@@ -271,7 +363,7 @@ impl<'a> Place<'a> {
         }
         let ModelControls::Face { face, .. } = &feature.controls else { return Err(unknown("isn't on a face")) };
         let face = self.flat(face, &format!("datum {letters}"))?.ok_or_else(|| unknown("isn't a flat face"))?;
-        if face.is(own) {
+        if own.is_some_and(|own| face.is(own)) {
             return Err(NoZone::invalid(format!("it is datum {letters} itself, and a feature can't be its own datum")));
         }
         Ok(FlatDatum { letters, face })

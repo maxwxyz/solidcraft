@@ -1150,7 +1150,7 @@ pub(super) fn dimension_links<'a>(sketch: &'a solidcraft_sketch::Sketch, c: &sol
 
 /// The model faces, edges and corners dimension `c` of `sketch` measures, by persistent name, each
 /// with the link that projects it.
-fn measured_references<'a>(
+pub(super) fn measured_references<'a>(
     sketch: &'a solidcraft_sketch::Sketch,
     c: &solidcraft_sketch::Constraint,
 ) -> Vec<(ReferenceResult, &'a solidcraft_sketch::Link)> {

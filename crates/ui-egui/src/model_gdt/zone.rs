@@ -1,12 +1,13 @@
-//! A placed frame's tolerance zone, only while its editor is open. The planes come from
+//! A placed frame's tolerance zone, only while its editor is open. The boundaries come from
 //! annotation.zone. The display mesh only trims the two pictures to the face, including holes.
 
 use std::sync::Arc;
 
+use cad_geom::{point_layout, vec_geom::ray_point};
 use cad_values::Vec3;
 use solidcraft_engine::doc::{apply_point, drawing::dimension::faces_named};
 use solidcraft_engine::geom::Aabb3;
-use solidcraft_engine::schema::annotation_zone::{ZoneDescription, ZoneFreedom, ZoneParams, ZoneShapeWord};
+use solidcraft_engine::schema::annotation_zone::{CylinderZone, PlaneZone, ZoneDescription, ZoneFreedom, ZoneParams};
 use solidcraft_theme::Tokens;
 
 use super::{Field, Proj, SolveApp, ToolBody};
@@ -37,8 +38,62 @@ struct Cached {
 }
 
 #[derive(Debug)]
-pub(super) struct Picture {
-    pub(super) zone: ZoneDescription,
+pub(super) enum Picture {
+    Planes(Box<Planes>),
+    Cylinder(Box<Cylinder>),
+}
+
+#[derive(Debug)]
+pub(super) struct Cylinder {
+    zone: CylinderZone,
+    ends: [Vec3; 2],
+    radial: Vec<Vec3>,
+}
+
+impl Cylinder {
+    fn new(zone: CylinderZone) -> Option<Self> {
+        let start = Vec3::from(zone.axis.start);
+        let direction = Vec3::from(zone.axis.direction);
+        let ends = [start, ray_point(start, direction, zone.axis.length_mm)];
+        let radial = point_layout::circle(Vec3::ZERO, point_layout::axes(direction, None)?, 1.0, 64, 0.0)?;
+        Some(Self { zone, ends, radial })
+    }
+
+    /// The two points at each angle, one on each end ring. Only the radius is exaggerated.
+    pub(super) fn sides(&self, factor: u32) -> impl Iterator<Item = [Vec3; 2]> + '_ {
+        let radius = self.zone.radius_mm * f64::from(factor);
+        self.radial.iter().map(move |&out| self.ends.map(|at| ray_point(at, out, radius)))
+    }
+
+    fn light(&self, scene: &mut GpuScene, factor: u32) {
+        let t = Tokens::get();
+        let fill = scene.color(crate::viewport::c4(t.accent.gamma_multiply(0.13)));
+        let line = scene.color(crate::viewport::c4(t.accent));
+        let axis = scene.color(crate::viewport::c4(t.preview_cut));
+        let [start, end] = self.ends;
+        scene.line(start.to_f32(), end.to_f32(), axis, 1.6, true);
+        let mut sides = self.sides(factor);
+        let Some(first) = sides.next() else { return };
+        let mut previous = first;
+        for (i, next) in sides.chain([first]).enumerate() {
+            let [a, b] = previous;
+            let [c, d] = next;
+            for corner in [a, c, d, a, d, b] {
+                scene.xray_tri(corner.to_f32(), [0.0; 3], fill);
+            }
+            scene.line(a.to_f32(), c.to_f32(), line, 1.6, true);
+            scene.line(b.to_f32(), d.to_f32(), line, 1.6, true);
+            if i % 8 == 0 {
+                scene.line(a.to_f32(), b.to_f32(), line, 1.0, true);
+            }
+            previous = next;
+        }
+    }
+}
+
+#[derive(Debug)]
+pub(super) struct Planes {
+    pub(super) zone: PlaneZone,
     datums: Vec<String>,
     fill: Vec<[Vec3; 3]>,
     pub(super) rims: Vec<Vec<Vec3>>,
@@ -50,8 +105,29 @@ impl Picture {
     pub(super) fn read(app: &SolveApp, frame: u64) -> Result<Self, String> {
         let reply = app.session.annotation_zone(ZoneParams { frame, occurrence: None }).map_err(|e| e.to_string())?;
         let missing = || tr!(app, "ui.model_zone.missing").to_owned();
-        let Some(zone) = reply.zone else { return Err(reply.why.unwrap_or_else(missing)) };
-        let ZoneShapeWord::BetweenTwoPlanes = zone.shape;
+        let Some(zone) = reply.zone else {
+            // Keep the command's detailed diagnostic for scripts. These are the actionable
+            // reference failures for a saved position frame, in the user's language.
+            if let Some((_, saved)) = app.session.doc.annotations.frame(frame)
+                && saved.characteristic == super::rules::Characteristic::Position
+                && matches!(saved.controls, super::ModelControls::Dimension { .. })
+            {
+                match reply.status.as_str() {
+                    "lost" => return Err(tr!(app, "ui.model_zone.axis_lost").to_owned()),
+                    "ambiguous" => return Err(tr!(app, "ui.model_zone.axis_ambiguous").to_owned()),
+                    "unmeasurable" => return Err(tr!(app, "ui.model_zone.axis_unmeasurable").to_owned()),
+                    "not_yet" => return Err(tr!(app, "ui.model_zone.axis_unsupported").to_owned()),
+                    _ => {}
+                }
+            }
+            return Err(reply.why.unwrap_or_else(missing));
+        };
+        let zone = match zone {
+            ZoneDescription::Cylinder(zone) => {
+                return Cylinder::new(zone).map(Box::new).map(Self::Cylinder).ok_or_else(|| tr!(app, "ui.model_zone.axis_missing").to_owned());
+            }
+            ZoneDescription::BetweenTwoPlanes(zone) => zone,
+        };
         let doc = app.session.design_document();
         let state = app.session.model.state();
         let face = &zone.covers;
@@ -85,18 +161,81 @@ impl Picture {
         let corners = std::array::from_fn(|i| {
             Vec3::new(if i & 1 == 0 { min.x } else { max.x }, if i & 2 == 0 { min.y } else { max.y }, if i & 4 == 0 { min.z } else { max.z })
         });
-        Ok(Self { zone, datums: reply.datums, fill: kept_fill(fill), rims, corners })
+        Ok(Self::Planes(Box::new(Planes { zone, datums: reply.datums, fill: kept_fill(fill), rims, corners })))
     }
 
     // Display-only moves can change without invalidating the saved zone or its cache.
     pub(super) fn displaced(&self, app: &SolveApp) -> bool {
-        self.zone
-            .covers
-            .path
-            .iter()
-            .any(|id| app.session.exploded.get(id).is_some_and(|placement| app.session.pending_moves.get(id) == Some(placement)))
+        let path = match self {
+            Self::Planes(planes) => &planes.zone.covers.path,
+            Self::Cylinder(cylinder) => &cylinder.zone.covers.path,
+        };
+        path.iter().any(|id| app.session.exploded.get(id).is_some_and(|placement| app.session.pending_moves.get(id) == Some(placement)))
     }
 
+    fn legend(&self, app: &SolveApp, host: &mut impl ToolBody, factor: u32) {
+        match self {
+            Self::Planes(planes) => planes.legend(app, host, factor),
+            Self::Cylinder(cylinder) => {
+                let zone = &cylinder.zone;
+                let size = tr!(
+                    app,
+                    "ui.model_zone.cylinder",
+                    diameter = &zone.diameter_mm.to_string(),
+                    radius = &zone.radius_mm.to_string(),
+                    length = &zone.axis.length_mm.to_string()
+                );
+                host.show([Field::hint("model_zone_width", &size)]);
+                if factor != 1 {
+                    host.show([Field::hint("model_zone_factor", &enlarged(app, factor))]);
+                }
+            }
+        }
+    }
+
+    fn light(&self, scene: &mut GpuScene, factor: u32) {
+        match self {
+            Self::Planes(planes) => planes.light(scene, factor),
+            Self::Cylinder(cylinder) => cylinder.light(scene, factor),
+        }
+    }
+
+    /// The label. The boundaries are in the highlight scene ([`Preview::light`]).
+    fn paint(&self, app: &SolveApp, painter: &egui::Painter, proj: &Proj, factor: u32) {
+        let t = Tokens::get();
+        let mut bounds = egui::Rect::NOTHING;
+        let mut include = |point| {
+            if let Some(at) = proj.to_screen(point) {
+                bounds.extend_with(at);
+            }
+        };
+        match self {
+            Self::Planes(planes) => {
+                for offset in planes.offsets(f64::from(factor)) {
+                    for corner in planes.corners {
+                        include(corner + offset);
+                    }
+                }
+            }
+            Self::Cylinder(cylinder) => cylinder.sides(factor).flatten().for_each(include),
+        }
+        if !bounds.intersects(painter.clip_rect()) {
+            return;
+        }
+        crate::scenario::publish_rect("viewport:model_zone", bounds);
+        if factor != 1 {
+            let text = painter.layout_no_wrap(enlarged(app, factor), egui::FontId::proportional(t.font_body), t.text);
+            let clip = painter.clip_rect().shrink(6.0);
+            let at = bounds.center_top() - egui::vec2(0.0, text.size().y * 0.5 + 9.0);
+            let rect = egui::Rect::from_center_size(at, text.size());
+            let pos = rect.min.min(clip.max - rect.size()).max(clip.min);
+            painter.rect_filled(egui::Rect::from_min_size(pos, rect.size()).expand(4.0), 3.0, t.panel);
+            painter.galley(pos, text, t.text);
+        }
+    }
+}
+
+impl Planes {
     pub(super) fn offsets(&self, factor: f64) -> [Vec3; 2] {
         let half = Vec3::from(self.zone.middle.normal) * (self.zone.width_mm * 0.5 * factor);
         [-half, half]
@@ -142,32 +281,6 @@ impl Picture {
                     scene.line((a + offset).to_f32(), (b + offset).to_f32(), line, 1.6, true);
                 }
             }
-        }
-    }
-
-    /// The label. The boundaries are in the highlight scene ([`Preview::light`]).
-    fn paint(&self, app: &SolveApp, painter: &egui::Painter, proj: &Proj, factor: u32) {
-        let t = Tokens::get();
-        let mut bounds = egui::Rect::NOTHING;
-        for offset in self.offsets(f64::from(factor)) {
-            for corner in self.corners {
-                if let Some(at) = proj.to_screen(corner + offset) {
-                    bounds.extend_with(at);
-                }
-            }
-        }
-        if !bounds.intersects(painter.clip_rect()) {
-            return;
-        }
-        crate::scenario::publish_rect("viewport:model_zone", bounds);
-        if factor != 1 {
-            let text = painter.layout_no_wrap(enlarged(app, factor), egui::FontId::proportional(t.font_body), t.text);
-            let clip = painter.clip_rect().shrink(6.0);
-            let at = bounds.center_top() - egui::vec2(0.0, text.size().y * 0.5 + 9.0);
-            let rect = egui::Rect::from_center_size(at, text.size());
-            let pos = rect.min.min(clip.max - rect.size()).max(clip.min);
-            painter.rect_filled(egui::Rect::from_min_size(pos, rect.size()).expand(4.0), 3.0, t.panel);
-            painter.galley(pos, text, t.text);
         }
     }
 }

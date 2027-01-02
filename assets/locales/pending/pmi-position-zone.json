@@ -1,0 +1,66 @@
+{
+  "en": {
+    "ui.model_zone.axis_ambiguous": "The diameter or a datum has more than one possible reference.",
+    "ui.model_zone.axis_lost": "The dimension, its occurrence, or a datum is missing.",
+    "ui.model_zone.axis_missing": "The position axis cannot be displayed.",
+    "ui.model_zone.axis_unmeasurable": "Check the references. The diameter must identify one complete cylindrical hole or boss.",
+    "ui.model_zone.axis_unsupported": "Use a diameter zone on a diameter dimension, with flat datums if needed. Modifiers and projected zones are not shown.",
+    "ui.model_zone.cylinder": "Nominal zone ⌀{diameter} mm (radius {radius} mm), length {length} mm"
+  },
+  "ar": {
+    "ui.model_zone.axis_ambiguous": "للقطر أو لأحد المراجع أكثر من مرجع محتمل.",
+    "ui.model_zone.axis_lost": "البُعد أو النسخة المرتبطة به أو أحد المراجع مفقود.",
+    "ui.model_zone.axis_missing": "يتعذر عرض محور الموضع.",
+    "ui.model_zone.axis_unmeasurable": "تحقق من المراجع. يجب أن يحدد القطر ثقبًا أسطوانيًا كاملًا أو بروزًا أسطوانيًا كاملًا واحدًا.",
+    "ui.model_zone.axis_unsupported": "استخدم منطقة قطرية على بُعد قطر مع مراجع مستوية عند الحاجة. لا تُعرض المُعدِّلات والمناطق المسقطة.",
+    "ui.model_zone.cylinder": "منطقة التفاوت الاسمية ⌀{diameter} مم (نصف القطر {radius} مم)، الطول {length} مم"
+  },
+  "de": {
+    "ui.model_zone.axis_ambiguous": "Der Durchmesser oder ein Bezug ist mehrdeutig.",
+    "ui.model_zone.axis_lost": "Die Bemaßung, ihr Vorkommen oder ein Bezug fehlt.",
+    "ui.model_zone.axis_missing": "Die Achse der Positionszone kann nicht angezeigt werden.",
+    "ui.model_zone.axis_unmeasurable": "Referenzen prüfen. Die Durchmesserbemaßung muss genau eine vollständige zylindrische Bohrung oder einen Zapfen bezeichnen.",
+    "ui.model_zone.axis_unsupported": "Eine zylindrische Zone an einer Durchmesserbemaßung verwenden, bei Bedarf mit ebenen Bezügen. Modifikatoren und projizierte Zonen werden nicht dargestellt.",
+    "ui.model_zone.cylinder": "Nennzone ⌀{diameter} mm (Radius {radius} mm), Länge {length} mm"
+  },
+  "he": {
+    "ui.model_zone.axis_ambiguous": "הקוטר או בסיס ייחוס מצביעים על יותר מרכיב אפשרי אחד.",
+    "ui.model_zone.axis_lost": "המידה, המופע שלה או בסיס ייחוס חסרים.",
+    "ui.model_zone.axis_missing": "לא ניתן להציג את ציר אזור המיקום.",
+    "ui.model_zone.axis_unmeasurable": "יש לבדוק את ההפניות. מידת הקוטר חייבת לזהות קדח או בליטה גליליים שלמים ויחידים.",
+    "ui.model_zone.axis_unsupported": "יש להשתמש באזור קוטרי על מידת קוטר, עם בסיסי ייחוס מישוריים לפי הצורך. משנים ואזורים מוקרנים אינם מוצגים.",
+    "ui.model_zone.cylinder": "אזור נומינלי ⌀{diameter} מ״מ (רדיוס {radius} מ״מ), אורך {length} מ״מ"
+  },
+  "ja": {
+    "ui.model_zone.axis_ambiguous": "直径寸法またはデータムの参照先が複数あります。",
+    "ui.model_zone.axis_lost": "寸法、そのオカレンス、またはデータムが見つかりません。",
+    "ui.model_zone.axis_missing": "位置度公差域の軸を表示できません。",
+    "ui.model_zone.axis_unmeasurable": "参照先を確認してください。直径寸法は全周が閉じた円筒状の穴またはボスを 1 つだけ示す必要があります。",
+    "ui.model_zone.axis_unsupported": "直径寸法に円筒公差域を指定し、必要に応じて平面データムを使用してください。修飾記号や突出公差域には対応していません。",
+    "ui.model_zone.cylinder": "公称公差域 ⌀{diameter} mm（半径 {radius} mm）、長さ {length} mm"
+  },
+  "ko": {
+    "ui.model_zone.axis_ambiguous": "지름 치수 또는 데이텀이 가리키는 대상이 여러 개입니다.",
+    "ui.model_zone.axis_lost": "치수, 해당 인스턴스 또는 데이텀을 찾을 수 없습니다.",
+    "ui.model_zone.axis_missing": "위치도 공차역의 축을 표시할 수 없습니다.",
+    "ui.model_zone.axis_unmeasurable": "참조를 확인하세요. 지름 치수는 완전한 원통형 구멍이나 보스 하나를 가리켜야 합니다.",
+    "ui.model_zone.axis_unsupported": "지름 치수에 원통형 공차역을 사용하고 필요하면 평면 데이텀을 지정하세요. 수정 기호와 돌출 공차역은 표시되지 않습니다.",
+    "ui.model_zone.cylinder": "공칭 공차역 ⌀{diameter} mm(반지름 {radius} mm), 길이 {length} mm"
+  },
+  "vi": {
+    "ui.model_zone.axis_ambiguous": "Kích thước đường kính hoặc một chuẩn có nhiều tham chiếu khả dĩ.",
+    "ui.model_zone.axis_lost": "Thiếu kích thước, bản thể tương ứng hoặc một chuẩn.",
+    "ui.model_zone.axis_missing": "Không thể hiển thị trục của miền dung sai vị trí.",
+    "ui.model_zone.axis_unmeasurable": "Kiểm tra tham chiếu. Đường kính phải xác định duy nhất một lỗ hoặc vấu hình trụ nguyên vẹn.",
+    "ui.model_zone.axis_unsupported": "Dùng miền dung sai hình trụ trên kích thước đường kính và các chuẩn phẳng nếu cần. Không hiển thị ký hiệu bổ nghĩa và miền dung sai nhô ra.",
+    "ui.model_zone.cylinder": "Miền dung sai danh nghĩa ⌀{diameter} mm (bán kính {radius} mm), chiều dài {length} mm"
+  },
+  "zh": {
+    "ui.model_zone.axis_ambiguous": "直径尺寸或基准有多个可能的参照对象。",
+    "ui.model_zone.axis_lost": "找不到尺寸、对应的实例或基准。",
+    "ui.model_zone.axis_missing": "无法显示位置度公差带的轴线。",
+    "ui.model_zone.axis_unmeasurable": "请检查参照。直径尺寸必须唯一确定一个完整的圆柱孔或凸台。",
+    "ui.model_zone.axis_unsupported": "请在直径尺寸上使用圆柱形公差带，必要时使用平面基准。不显示带修饰符的公差带或延伸公差带。",
+    "ui.model_zone.cylinder": "公称公差带 ⌀{diameter} mm（半径 {radius} mm），长度 {length} mm"
+  }
+}

@@ -4,6 +4,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use super::annotation::ReferenceResult;
 use super::component::OccurrencePath;
 
 /// What `annotation.zone` takes.
@@ -14,7 +15,7 @@ pub struct ZoneParams {
     /// The feature control frame.
     pub frame: u64,
     /// One placement of the frame's component: the zone is given where that part stands. Default:
-    /// where the frame's face stands.
+    /// where the frame's face or dimension stands.
     #[serde(default)]
     pub occurrence: Option<OccurrencePath>,
 }
@@ -24,8 +25,8 @@ pub struct ZoneParams {
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct ZoneResult {
     pub frame: u64,
-    /// `ok`; `lost`, `ambiguous`, `suppressed`, `failed` or `unmeasurable` when its face or a datum
-    /// isn't found as one flat face (`ambiguous` too when two datum features share a letter,
+    /// `ok`; `lost`, `ambiguous`, `suppressed`, `failed` or `unmeasurable` when the target or a datum
+    /// cannot be resolved (`ambiguous` too when two datum features share a letter,
     /// `unmeasurable` too when a name is found, but not by its exact history); `invalid` when the
     /// frame can't have a zone as it is, such as one with a datum on another component's face;
     /// `not_yet` when a zone like it isn't described yet.
@@ -39,11 +40,37 @@ pub struct ZoneResult {
     pub zone: Option<ZoneDescription>,
 }
 
-/// A tolerance zone where the model puts it, centred on the face. What is `free` may move from
-/// there.
+/// The nominal zone, in the design's frame. Only planar zones describe datum freedoms.
 #[derive(Debug, Serialize, JsonSchema)]
-pub struct ZoneDescription {
-    pub shape: ZoneShapeWord,
+#[serde(tag = "shape", rename_all = "snake_case")]
+pub enum ZoneDescription {
+    BetweenTwoPlanes(PlaneZone),
+    Cylinder(CylinderZone),
+}
+
+/// A diametrical position zone on a measured hole or boss. No display scale or inspection verdict.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct CylinderZone {
+    pub diameter_mm: f64,
+    pub radius_mm: f64,
+    pub axis: ZoneAxis,
+    /// The dimension's persistent rim or wall reference, in the requested occurrence.
+    pub covers: ReferenceResult,
+}
+
+/// The segment from one rim to the other, in the design's frame.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct ZoneAxis {
+    /// Center of the first rim, in mm.
+    pub start: [f64; 3],
+    /// Unit vector toward the other rim.
+    pub direction: [f64; 3],
+    pub length_mm: f64,
+}
+
+/// A zone centred on a flat face. What is free may move from there.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct PlaneZone {
     /// The whole width in mm: half of it lies on each side of the middle plane.
     pub width_mm: f64,
     pub middle: MiddlePlane,
@@ -56,14 +83,6 @@ pub struct ZoneDescription {
     pub held: Vec<ZoneFreedom>,
     /// What they leave free.
     pub free: Vec<ZoneFreedom>,
-}
-
-/// The shape of a tolerance zone.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum ZoneShapeWord {
-    /// Between two parallel planes.
-    BetweenTwoPlanes,
 }
 
 /// The plane halfway between a zone's two planes, in the design's frame.

@@ -4639,7 +4639,7 @@ fn assert_middle(zone: &Value, point: [f64; 3], normal: [f64; 3]) {
 fn assert_no_zone(zone: &Value, status: &str, why: &str) {
     assert_eq!(zone["status"], status, "{zone}");
     assert!(zone["why"].as_str().is_some_and(|w| w.contains(why)), "{zone}");
-    for key in ["shape", "width_mm", "middle", "angle_deg", "covers", "held", "free"] {
+    for key in ["shape", "width_mm", "middle", "angle_deg", "covers", "held", "free", "axis", "diameter_mm", "radius_mm"] {
         assert!(zone.get(key).is_none(), "{key} is a guess: {zone}");
     }
 }
@@ -4945,6 +4945,126 @@ fn a_tolerance_that_gives_no_zone_says_whether_it_is_wrong_or_not_described_yet(
 
     assert!(refused(&mut s, "annotation.zone", json!({"frame": 99999})).contains("no feature control frame"));
     assert!(refused(&mut s, "annotation.zone", json!({"frame": id, "sheet": 1})).contains("sheet"));
+}
+
+fn position_zone_frame(s: &mut Session, plane: u64, datums: Value) -> u64 {
+    let params = json!({"plane": plane, "controls": {"dimension": "k1"}, "at": [60, 40], "characteristic": "position",
+                        "diameter": true, "tolerance_mm": 0.1, "datums": datums});
+    run(s, "annotation.frame.add", params)["id"].as_u64().unwrap()
+}
+
+/// The kernel may describe the same segment starting at either rim.
+fn assert_position_zone(reply: &Value, a: Vec3, b: Vec3) {
+    assert_eq!((&reply["status"], &reply["shape"]), (&json!("ok"), &json!("cylinder")), "{reply}");
+    assert_eq!((&reply["diameter_mm"], &reply["radius_mm"]), (&json!(0.1), &json!(0.05)));
+    for key in ["width_mm", "middle", "held", "free", "verdict"] {
+        assert!(reply.get(key).is_none(), "{reply}");
+    }
+    let axis = &reply["axis"];
+    let vector = |key: &str| Vec3::from(serde_json::from_value::<[f64; 3]>(axis[key].clone()).unwrap());
+    let length = axis["length_mm"].as_f64().unwrap();
+    assert!((length - a.dist(b)).abs() < 1e-8, "{reply}");
+    let start = vector("start");
+    let end = start + vector("direction") * length;
+    let between = |p: Vec3, q: Vec3| start.dist(p) < 1e-8 && end.dist(q) < 1e-8;
+    assert!(between(a, b) || between(b, a), "{reply}");
+}
+
+#[test]
+fn the_position_zone_of_a_dimensioned_hole_is_nominal_and_read_only() {
+    // A 42 mm cutter through a 40 mm plate. The zone ends at the plate's faces.
+    let (mut s, plane) = model_with_dimensioned_bore();
+    let datum = datum_on(&mut s, plane, [40., 20., 0.]);
+    let id = position_zone_frame(&mut s, plane, json!([{"letters":"A"}]));
+    let reply = zone(&mut s, json!({"frame": id}));
+    assert_position_zone(&reply, Vec3::new(40., 0., 15.), Vec3::new(40., 40., 15.));
+    assert_eq!((&reply["covers"]["body"], &reply["covers"]["kind"], &reply["datums"]), (&json!("Box"), &json!("edge"), &json!(["A"])));
+    let checked = read_only(&mut s, "annotation.zone.check", json!({"frame":id, "points":[[40,0,15],[40,20,15],[40,40,15],[40,30,15]]}));
+    assert_eq!((&checked["verdict"], &checked["reason"]), (&json!("undecided"), &json!("not_yet")), "{checked}");
+    run(&mut s, "annotation.datum.delete", json!({"datum":datum}));
+    assert_no_zone(&zone(&mut s, json!({"frame":id})), "lost", "datum");
+}
+
+#[test]
+fn a_position_zone_follows_the_requested_copy_of_a_boss() {
+    let mut s = Session::default();
+    let part = run(&mut s, "component.create", json!({"name":"Pin"}))["component"].as_u64().unwrap();
+    run(&mut s, "solid.cylinder", json!({"base":[12,20,3],"axis":"Z","radius":5,"height":18,"body_name":"Pin"}));
+    let plane = run(&mut s, "annotation.plane.add", json!({"component":part,"on":{"view":"top"}}))["plane"].as_u64().unwrap();
+    run(&mut s, "sketch.dimension", json!({"sketch":plane,"entities":[{"edge":[17,20,21],"body":"Pin"}],"type":"diameter","text_at":[30,30]}));
+    let id = position_zone_frame(&mut s, plane, json!([]));
+    run(&mut s, "component.activate", json!({"component":0}));
+    let copy = run(&mut s, "occurrence.copy", json!({"component":part}))["occurrence"].clone();
+    // (x,y,z) becomes (100+z,200+x,30+y). Translation acts on the start only.
+    let to = json!({"position":[100,200,30],"axis":[1,1,1],"angle":"120 deg"});
+    run(&mut s, "occurrence.move", json!({"occurrence":copy,"to":to,"capture":true}));
+    let reply = zone(&mut s, json!({"frame":id,"occurrence":[copy]}));
+    assert_position_zone(&reply, Vec3::new(103., 212., 50.), Vec3::new(121., 212., 50.));
+    assert_eq!(reply["covers"]["path"], json!([copy]));
+    assert_position_zone(&zone(&mut s, json!({"frame":id})), Vec3::new(12., 20., 3.), Vec3::new(12., 20., 21.));
+}
+
+#[test]
+fn the_position_zone_of_a_picked_copy_is_lost_with_that_copy() {
+    let mut s = Session::default();
+    let part = run(&mut s, "component.create", json!({"name":"Plate"}));
+    run(&mut s, "solid.box", json!({"length":80,"width":50,"height":12,"body_name":"Plate"}));
+    run(&mut s, "solid.cylinder", json!({"base":[40,25,-1],"axis":"Z","radius":8,"height":14,"operation":"cut","targets":["Plate"]}));
+    run(&mut s, "component.activate", json!({"component":0}));
+    let copy = run(&mut s, "occurrence.copy", json!({"occurrence":part["occurrence"],"translate":[200,0,0]}))["occurrence"].clone();
+    let plane = run(&mut s, "annotation.plane.add", json!({"on":{"view":"top"}}))["plane"].as_u64().unwrap();
+    let rim = json!([{"edge":[248,25,12],"body":"Plate","path":[copy]}]);
+    run(&mut s, "sketch.dimension", json!({"sketch":plane,"entities":rim,"type":"diameter","text_at":[300,60]}));
+    let id = position_zone_frame(&mut s, plane, json!([]));
+    let reply = zone(&mut s, json!({"frame":id}));
+    assert_position_zone(&reply, Vec3::new(240., 25., 0.), Vec3::new(240., 25., 12.));
+    assert_eq!(reply["covers"]["path"], json!([copy]));
+    run(&mut s, "selection.delete", json!({"occurrences":[copy]}));
+    assert_no_zone(&zone(&mut s, json!({"frame":id})), "lost", "occurrence");
+}
+
+#[test]
+fn a_position_zone_does_not_infer_a_whole_hole_from_a_remaining_arc() {
+    let (mut s, plane, _) = two_diameters_on_a_face_projected_whole();
+    let id = position_zone_frame(&mut s, plane, json!([]));
+    let slot = json!({"corner":[18,-1,15],"length":4,"width":42,"height":16,"operation":"cut","targets":["Box"],"name":"Slot"});
+    run(&mut s, "solid.box", slot);
+    let reply = zone(&mut s, json!({"frame":id}));
+    assert_ne!(reply["status"], "ok", "{reply}");
+    assert!(reply["why"].is_string() && reply.get("axis").is_none() && reply.get("shape").is_none(), "{reply}");
+}
+
+#[test]
+fn a_position_zone_never_switches_to_a_surviving_hole_on_the_same_face() {
+    let (mut s, plane, _) = two_diameters_on_a_face_projected_whole();
+    let id = position_zone_frame(&mut s, plane, json!([]));
+    assert_position_zone(&zone(&mut s, json!({"frame":id})), Vec3::new(20., 0., 15.), Vec3::new(20., 40., 15.));
+    run(&mut s, "timeline.delete", json!({"feature":"Left"}));
+    assert_no_zone(&zone(&mut s, json!({"frame":id})), "lost", "diameter");
+}
+
+#[test]
+fn a_position_zone_requires_one_live_diameter_without_modifiers() {
+    let (mut s, plane) = model_with_dimensioned_bore();
+    let id = position_zone_frame(&mut s, plane, json!([]));
+    let read = |s: &mut Session| zone(s, json!({"frame":id}));
+    run(&mut s, "annotation.frame.edit", json!({"frame":id,"set":{"diameter":false}}));
+    assert_no_zone(&read(&mut s), "not_yet", "diameter zone");
+    run(&mut s, "annotation.frame.edit", json!({"frame":id,"set":{"diameter":true,"material":"maximum"}}));
+    assert_no_zone(&read(&mut s), "not_yet", "material modifier");
+    s.doc_mut().annotations.planes[0].frames[0].zone.material = None;
+    let sketch = &mut s.doc_mut().annotations.planes[0].sketch;
+    sketch.links[0].frozen = true;
+    assert_no_zone(&read(&mut s), "unmeasurable", "frozen");
+    let sketch = &mut s.doc_mut().annotations.planes[0].sketch;
+    sketch.links[0].frozen = false;
+    // Two links claim the same projection. An arbitrary first match must not win.
+    sketch.links.push(sketch.links[0].clone());
+    assert_no_zone(&read(&mut s), "ambiguous", "k1");
+    let sketch = &mut s.doc_mut().annotations.planes[0].sketch;
+    sketch.links.pop();
+    sketch.constraints.retain(|c| c.id != "k1");
+    assert_no_zone(&read(&mut s), "lost", "k1");
 }
 
 /// `annotation.zone.check` (#36630) of `points` against the frame `id`.

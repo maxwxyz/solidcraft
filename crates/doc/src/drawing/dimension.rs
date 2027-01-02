@@ -1776,6 +1776,68 @@ impl Document {
         ((exact - radius).abs() <= surface_tolerance(b)).then_some(ReferencePart { edge, index, ..part })
     }
 
+    /// The finite axis of the one whole hole or boss a diameter measures. Require exact history
+    /// before asking which feature owns this rim or wall. Equal sizes, even on one axis, do not
+    /// identify a feature. As for flat_face, follow the pose of this particular occurrence.
+    pub fn diameter_axis(&self, model: &Model, reference: Reference<'_>, diameter: f64) -> std::result::Result<DiameterAxis, Status> {
+        let mut lookup = Lookup::new(self, model);
+        let (feature, name, rim) = match reference {
+            Reference::Face(face) => (face.origin_feature, face.name.as_str(), false),
+            Reference::Edge(edge) => (edge.origin_feature, edge.name.as_str(), true),
+            Reference::Point(_) => return Err(Status::Unmeasurable("a point does not identify a cylinder".into())),
+        };
+        let (body, own) = lookup.body(reference.body(), feature, reference.path())?;
+        let state = Arc::clone(&lookup.state);
+        let b = state.bodies.get(body).ok_or_else(|| Status::lost("its body no longer exists"))?;
+        let uncertain = || Status::Unmeasurable("the diameter's reference cannot be found by exact history".into());
+        let index = if rim {
+            let names = lookup.names(body)?;
+            match names.matching(name) {
+                Some(EdgeMatch::Edge(index)) if names.verified(index) && names.name(index) == Some(name) => index,
+                Some(EdgeMatch::Pieces(indices)) if indices.len() > 1 => {
+                    let found = indices.into_iter().take(MAX_CANDIDATES).map(|index| Candidate::Edge { body: b.name.clone(), index });
+                    return Err(Status::Ambiguous(found.collect()));
+                }
+                Some(_) => return Err(uncertain()),
+                None => return Err(lookup.lost_edge(body, name)),
+            }
+        } else {
+            let (indices, exact) = faces_named(b, name);
+            match *indices.as_slice() {
+                [index] if exact => index,
+                [_] => return Err(uncertain()),
+                [] => return Err(lookup.lost_face(body, name)),
+                _ => return Err(Status::Ambiguous(face_candidates(b, &indices))),
+            }
+        };
+        let groups = solidcraft_kernel::like_features(&b.body).map_err(|e| Status::Unmeasurable(e.to_string()))?;
+        let mut matches = groups.iter().flatten().filter(|round| if rim { round.rims.contains(&index) } else { round.faces.contains(&index) });
+        let Some(round) = matches.next() else {
+            return Err(Status::Unmeasurable("the diameter does not identify a whole cylindrical hole or boss".into()));
+        };
+        if matches.next().is_some() {
+            return Err(Status::Ambiguous(Vec::new()));
+        }
+        if !diameter.is_finite() || diameter <= 0.0 || (round.radius - diameter * 0.5).abs() > surface_tolerance(b) {
+            return Err(Status::Unmeasurable("the dimension does not measure this cylinder's diameter".into()));
+        }
+        let frame = if reference.path().is_empty() {
+            own
+        } else {
+            let placement =
+                self.path_transform(self.model_body_component(b), reference.path()).ok_or_else(|| Status::lost("the occurrence is gone"))?;
+            self.placed_body_frame(b, &placement)
+        };
+        let start = apply_point(&frame, round.origin.into());
+        let direction = apply_vector(&frame, round.axis.into());
+        let invalid = || Status::Unmeasurable("the cylinder has no finite axis segment in this placement".into());
+        let (_, unit) = cad_geom::vector::length_and_unit(direction.into()).ok_or_else(invalid)?;
+        if ![start.x, start.y, start.z, round.length].iter().all(|v| v.is_finite()) || round.length <= 0.0 {
+            return Err(invalid());
+        }
+        Ok(DiameterAxis { start, direction: unit.into(), length: round.length })
+    }
+
     /// Edges of the picked edge's body that meet uniquely at one of its ends, naming that corner
     /// on that body even when another body touches the same point (#25108). `ends` are the ends
     /// (0 its start, 1 its end) to try, in order.
@@ -3247,6 +3309,14 @@ pub struct SeenCylinder {
     pub way: Vec3,
     /// Whether the silhouette `way`, then the one opposite, lies on the body's faces on the cylinder.
     pub on: [bool; 2],
+}
+
+/// The axis segment of a whole hole or boss, in design coordinates (mm).
+#[derive(Clone, Copy, Debug)]
+pub struct DiameterAxis {
+    pub start: Vec3,
+    pub direction: Vec3,
+    pub length: f64,
 }
 
 /// A flat face as the model has it now ([`Document::flat_face`]), in the design's frame.
