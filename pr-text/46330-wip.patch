@@ -1,0 +1,45 @@
+diff --git a/crates/kernel-solidcore/examples/sq_bench.rs b/crates/kernel-solidcore/examples/sq_bench.rs
+new file mode 100644
+index 00000000000..2c7e9b9433d
+--- /dev/null
++++ b/crates/kernel-solidcore/examples/sq_bench.rs
+@@ -0,0 +1,39 @@
++// sq_bench TURNS REPS: prints ms for the faces' stations, the sweep on them, Turn with Path; and a hash of all results
++use solidcore_record::{Loop2, Plane, Region2, Vec2, Vec3};
++use solidcraft_kernel_solidcore as k;
++use std::time::Instant;
++fn hash(s: &str) -> u64 { s.bytes().fold(0xcbf29ce484222325, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100000001b3)) }
++fn main() {
++    let a: Vec<f64> = std::env::args().skip(1).map(|x| x.parse().unwrap()).collect();
++    let (turns, reps) = (a[0], a[1] as usize);
++    let height = if turns > 2.0 { 70.0 } else { 40.0 };
++    let drum = k::cylinder(Vec3::ZERO, Vec3::Z, 10.0, height).unwrap();
++    let placed = cad_geom::helix::HelixPlacement {
++        matrix: [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 8.0], [0.0, 0.0, 0.0, 1.0]],
++        height: 12.0 * turns, radius_start: 10.0, radius_end: 10.0, turns, pitch: 12.0, right_handed: true,
++        start: [10.0, 0.0, 8.0], end: [10.0, 0.0, 8.0 + 12.0 * turns],
++    };
++    let (curve, interval) = k::helix_curve(&placed).unwrap();
++    let path = k::curve_path(&curve, interval).unwrap();
++    let faces: Vec<usize> = drum.faces_within(Vec3::new(-10.0, 0.0, 20.0), 1e-6).unwrap().into_iter().map(|(f, _)| f).collect();
++    let (p, q) = (Vec2::new(10.0, -9.0), Vec2::new(16.0, -8.0));
++    let region = Region2 { outer: Loop2::polygon(&[p, Vec2::new(q.x, p.y), q, Vec2::new(p.x, q.y)]), holes: vec![] };
++    let plane = Plane { origin: Vec3::ZERO, x: Vec3::X, y: Vec3::Z };
++    for _ in 0..reps {
++        let t = Instant::now();
++        let on = k::sweep_over_faces(&drum, &faces, &path, 0.0).unwrap();
++        let t1 = t.elapsed();
++        let st = match &on { k::SweepOrientation::Stations(r) => r.iter().map(Vec::len).sum(), _ => 0usize };
++        let h1 = hash(&format!("{on:?}"));
++        let ctl = k::SweepOptions { orientation: on, ..k::SweepOptions::default() };
++        let t = Instant::now();
++        let sq = k::sweep_with(&plane, &region, &path, &ctl).unwrap();
++        let t2 = t.elapsed();
++        let t = Instant::now();
++        let plain = k::sweep_with(&plane, &region, &path, &k::SweepOptions::default()).unwrap();
++        let t3 = t.elapsed();
++        let info = |b: &k::Body| (b.face_count(), format!("{:?}", k::measure(b).unwrap()), format!("{:?}", b.face_boxes()));
++        let (i, j) = (info(&sq), info(&plain));
++        println!("{:.1} {:.1} {:.1} st={st} segs={} faces={} h={h1:x}/{:x}/{:x}", t1.as_secs_f64() * 1e3, t2.as_secs_f64() * 1e3, t3.as_secs_f64() * 1e3, path.len(), i.0, hash(&format!("{i:?}")), hash(&format!("{j:?}")));
++    }
++}
