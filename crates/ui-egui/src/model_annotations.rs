@@ -620,6 +620,12 @@ pub(crate) fn paint_box(
     scale: f32,
 ) {
     let grow = scale / BASE_PIXELS_PER_MM;
+    let panel = || painter.rect_filled(rect.expand(pad(scale)), 2.0, Tokens::get().panel.gamma_multiply(fade));
+    // A datum's leader meets the box's border, over the panel's margin. On a dimension it goes under it.
+    let under = kind == Kind::Frame || end.and_then(|end| end.seat).is_some_and(|seat| !seat.bends);
+    if !under {
+        panel();
+    }
     if let Some((line, sign)) = end.and_then(|end| leader(rect, end, kind, on_face, ink, grow)) {
         let stroke = Stroke::new(1.2 * grow.sqrt(), ink);
         let pieces = line.iter().zip(line.iter().skip(1)).map(|(a, b)| [*a, *b]);
@@ -628,7 +634,9 @@ pub(crate) fn paint_box(
         }
         painter.add(sign);
     }
-    painter.rect_filled(rect.expand(pad(scale)), 2.0, Tokens::get().panel.gamma_multiply(fade));
+    if under {
+        panel();
+    }
     crate::drawing_workspace::gdt::paint_layout(painter, rect, layout, ink);
 }
 

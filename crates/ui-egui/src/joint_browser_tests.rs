@@ -2334,8 +2334,8 @@ fn a_datum_stays_on_its_face_when_a_change_moves_it() {
 
 /// #39544: an annotation on the outline of what is in front of it is not dimmed, whichever way its point on
 /// screen is rounded, and one that something rises past is, by however little. From the front a plate's top is a
-/// line, and signs with leaders from below it are over the plate's front: a datum's triangle and a frame's
-/// arrowhead on the top, and an arrowhead on its back edge. A dot on the wall behind, level with the top, has its
+/// line, and signs with leaders from below it are over the plate's front: a frame's arrowhead on the top, and one
+/// on its back edge. A datum's triangle on the top stands above it, so only what rises past its apex hides it. A dot on the wall behind, level with the top, has its
 /// upper half above the plate. A micrometre is some thousandths of a point here, the rounding a few
 /// ten-thousandths at most.
 #[test]
@@ -2366,7 +2366,7 @@ fn an_annotation_on_the_outline_is_dimmed_only_behind_a_body_that_rises_past_it(
     for height in [11.0, 12.7, 17.9, 23.1, 27.3, 30.0] {
         assert_eq!(dimmed(&mut h, "height", height, height), [false; 4], "the plate {height} mm high");
     }
-    for (cover, expected) in [(29.999, [false; 4]), (30.0, [false; 4]), (30.001, [true, true, true, false]), (35.0, [true; 4])] {
+    for (cover, expected) in [(29.999, [false; 4]), (30.0, [false; 4]), (30.001, [false, true, true, false]), (35.0, [true; 4])] {
         assert_eq!(dimmed(&mut h, "cover", cover, 30.0), expected, "the cover {cover} mm high, the plate 30");
     }
 }
@@ -2599,7 +2599,7 @@ fn a_datum_on_a_face_stands_on_the_line_of_that_face() {
     h.app.run("solid.box", json!({"length": "length", "width": 20, "height": 10, "body_name": "Plate"})).unwrap();
     h.app.run("solid.box", json!({"corner": [41, 0, 0], "length": 3, "width": 20, "height": 10, "body_name": "Beside"})).unwrap();
     let plane = h.app.run("annotation.plane.add", json!({"on": {"view": "front"}})).unwrap()["plane"].as_u64().unwrap();
-    let datum = json!({"plane": plane, "controls": {"face": {"point": [40, 10, 5], "body": "Plate"}}, "at": [60, 15]});
+    let datum = json!({"plane": plane, "controls": {"face": [40, 10, 5]}, "at": [60, 15]});
     let datum = h.app.run("annotation.datum.add", datum).unwrap()["id"].as_u64().unwrap();
     let (ink, accent) = (solidcraft_theme::Tokens::get().text, solidcraft_theme::Tokens::get().accent);
     let (foot, up, right) = ([40.0, 0.0, 5.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
@@ -2662,8 +2662,8 @@ fn a_narrow_face_is_extended_under_its_datum() {
     assert!(down.y > a.y.max(b.y) + 1.0 && up.y < a.y.min(b.y) - 1.0, "{down:?} and {up:?} are past {a:?} and {b:?}");
     assert!((down.x - low.x).abs() < 0.05 && (up.x - low.x).abs() < 0.05);
     stands_on(&h, wide, ink, [20.0, 0.0, 0.5], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]);
-    // Two leaders with a bend each, the front face's without one, and the two extensions.
-    assert_eq!(pieces.len(), 7, "{pieces:?}");
+    let level = |p: &[egui::Pos2; 2]| p.iter().all(|end| (end.y - high.y).abs() < 0.05);
+    assert!(!pieces.iter().any(level), "the wide face is not extended: {pieces:?}");
     let ([apex, c, d], pieces) = seated(&h, ink, [10.0, 0.0, 0.25]);
     let end = proj.to_screen(Vec3::new(10.0, 0.0, 0.25)).unwrap();
     let leader = pieces.iter().find(|p| p[1].distance(end) < 0.05).expect("its leader goes to the point picked");
@@ -2682,7 +2682,7 @@ fn a_datum_on_a_moved_and_turned_placement_stands_on_its_face() {
     h.app.run("component.activate", json!({"component": 0})).unwrap();
     let second = h.app.run("occurrence.copy", json!({"occurrence": part["occurrence"]})).unwrap()["occurrence"].as_u64().unwrap();
     let (sin, cos) = cad_geom::det::sin_cos(30f64.to_radians());
-    let to = [[cos, sin, 0.0, 0.0], [-sin, cos, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 60.0, 5.0, 1.0]];
+    let to = json!({"position": [0, 60, 5], "axis": [0, 0, 1], "angle": "30 deg"});
     h.app.run("occurrence.move", json!({"occurrence": second, "to": to})).unwrap();
     let plane = json!({"component": part["component"], "on": {"view": "front"}});
     let plane = h.app.run("annotation.plane.add", plane).unwrap()["plane"].as_u64().unwrap();
@@ -2724,7 +2724,8 @@ fn an_annotation_that_ends_behind_the_model_is_drawn_dimmed() {
     let left = datum(block, [114.0, 3.0, 15.0], [0.0, 60.0]);
     let right = datum(block, [126.0, 10.0, 15.0], [40.0, 60.0]);
     let ends =
-        [(front, [20.0, 0.0, 20.0]), (back, [60.0, 1.0, 20.0]), (top, [40.0, 0.5, 40.0]), (left, [114.0, 3.0, 15.0]), (right, [126.0, 10.0, 15.0])];
+        [(front, [20.0, 0.0, 20.0]), (back, [60.0, 1.0, 20.0]), (top, [40.0, 0.0, 40.0]), (left, [114.0, 3.0, 15.0]), (right, [126.0, 10.0, 15.0])];
+    // The top's triangle stands on its front edge, where the annotation plane meets it.
     // The ones dimmed: their triangles stand on their ends in 45% of the ink, the others' in all of it.
     let dimmed = |h: &Harness| {
         let ink = solidcraft_theme::Tokens::get().text;
