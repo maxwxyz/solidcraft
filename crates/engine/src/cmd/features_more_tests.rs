@@ -2077,6 +2077,45 @@ fn rib_path_ends_find_the_nearest_support_and_leave_a_gap() {
     }
 }
 
+/// A diagonal across the 56 mm opening is longer by sqrt(1 + slope²).
+/// Each section parallel to the floor spans that full length, including
+/// the wider foot at positive draft. Square caps leave two triangular gaps.
+#[test]
+fn rib_path_ends_meet_oblique_tray_walls_across_the_whole_width() {
+    for (command, y) in [("solid.rib", 5), ("solid.web", -5)] {
+        let mut s = Session::default();
+        run(&mut s, "solid.box", json!({"length":60,"width":40,"height":25,"corner":[-30,-20,0]}));
+        run(&mut s, "solid.shell", json!({"thickness":2,"faces":[[0,0,25]]}));
+        run(&mut s, "sketch.create", json!({"plane":"XY","offset":10,"name":"R"}));
+        run(&mut s, "sketch.line", json!({"points":[[-20,-y],[20,y]],"ids":["l1"]}));
+        run(&mut s, "sketch.finish", json!({}));
+        let tray = volume(&mut s);
+        let length = 56. * (1.0_f64 + 0.25 * 0.25).sqrt();
+        let base = json!({"sketch":"R","curves":["l1"],"thickness":2,"depth":8,"direction":"normal",
+            "start_mode":"support","end_mode":"support"});
+        for angle in [0_f64, 2.] {
+            let mut wall = base.clone();
+            if angle != 0. {
+                wall["draft"] = json!("2 deg");
+            }
+            let want = length * (2. * 8. + 8. * 8. * angle.to_radians().det_tan());
+            run(&mut s, command, wall.clone());
+            assert!(rel(volume(&mut s) - tray, want) < 1e-8, "{command} {angle}: {} for {want}", volume(&mut s) - tray);
+            run(&mut s, "edit.undo", json!({}));
+            wall["fillet"] = json!(0.5);
+            run(&mut s, command, wall);
+            assert!(volume(&mut s) - tray > want);
+            assert!(s.model.state().bodies.iter().all(|body| body.body.validity().is_empty()));
+            run(&mut s, "edit.undo", json!({}));
+        }
+        let mut gap = base;
+        gap["end_offset"] = json!(2);
+        run(&mut s, command, gap);
+        // The free end stays square. The attached end meets the wall on both sides.
+        assert!(rel(volume(&mut s) - tray, (length - 2.) * 16.) < 1e-8);
+    }
+}
+
 /// Chosen ends and root rounds together: the wall is as long as the ends leave it, and each of its
 /// two long roots gains 1 - pi/4 per mm. Trimmed 3 and 5 it is 32 long, run on 3 and trimmed 5 it is
 /// 38 long, and a drawn end kept beside a trimmed one leaves 35.

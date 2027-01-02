@@ -1425,6 +1425,7 @@ struct RibPath {
     adjusted: Option<Vec<(Seg2, usize)>>,
     extend: [bool; 2],
     fill: [bool; 2],
+    contact: [bool; 2],
 }
 
 fn exact_rib_segments(ss: &SolvedSketch, ids: &[String], link: f64, mut reversed: Option<&mut Vec<bool>>) -> Option<Vec<(Seg2, usize)>> {
@@ -1465,10 +1466,11 @@ fn rib_path(st: &ModelState, ss: &SolvedSketch, ids: &[String], ends: [(RibEndMo
     let extend = ends.map(|(mode, _)| extend && mode == RibEndMode::Auto);
     // The wedge fill reaches past a tip to meet a nearby wall. Only Automatic
     // and a support in contact allow it to move the chosen stop.
-    let fill = ends.map(|(mode, gap)| mode == RibEndMode::Auto || mode == RibEndMode::Support && gap == 0.);
+    let contact = ends.map(|(mode, gap)| mode == RibEndMode::Support && gap == 0.);
+    let fill = std::array::from_fn(|i| ends[i].0 == RibEndMode::Auto || contact[i]);
     if ends.iter().all(|(mode, _)| matches!(mode, RibEndMode::Auto | RibEndMode::Sketch)) {
         let points = sample_chain(ss, ids, track_sources.then_some(&mut sources))?;
-        return Ok(RibPath { points, sources, adjusted: None, extend, fill });
+        return Ok(RibPath { points, sources, adjusted: None, extend, fill, contact });
     }
     let mut reversed = Vec::new();
     let path = exact_rib_segments(ss, ids, 1e-5, track_sources.then_some(&mut reversed))
@@ -1498,7 +1500,7 @@ fn rib_path(st: &ModelState, ss: &SolvedSketch, ids: &[String], ends: [(RibEndMo
             sources.extend(std::iter::repeat_n((*index, reversed[*index]), chord_count(seg)));
         }
     }
-    Ok(RibPath { points, sources, adjusted: Some(adjusted), extend, fill })
+    Ok(RibPath { points, sources, adjusted: Some(adjusted), extend, fill, contact })
 }
 
 /// Exact probes normally use the B-rep. Imported mesh bodies, and exact queries that
@@ -2407,6 +2409,28 @@ fn extend_rib_ends(
     runs
 }
 
+/// A zero-clearance support ends the whole strip, not just its spine. Both
+/// side lines must meet the same bounded plane at the sketch and the plane
+/// must follow the extrusion. A tilted cap would need a different operation.
+fn normal_wall_cap(st: &ModelState, sketch: &Plane, at: Vec3, along: Vec3, sides: [Vec2; 2]) -> Result<Option<[Vec2; 2]>> {
+    for solid in st.bodies.iter().map(|b| &b.body).filter(|b| !b.is_mesh() && !b.is_surface()) {
+        let Some(face) = solid.face_at_point(at)? else { continue };
+        let tol = solid.tolerance();
+        let Some(stop) = solid.face_plane(face) else { continue };
+        if !cad_geom::plane_geom::direction_in_plane(&stop, sketch.normal(), 1e-10) {
+            continue;
+        }
+        let [Some(a), Some(b)] = sides.map(|p| stop.intersect_ray(sketch.to_world(p), along)) else { continue };
+        if cad_geom::plane_geom::segment_on_plane(&stop, sides.map(|p| sketch.to_world(p)), tol) {
+            continue;
+        }
+        if solid.point_lies_on_face(face, a, tol)?.is_some() && solid.point_lies_on_face(face, b, tol)?.is_some() {
+            return Ok(Some([sketch.to_local(a), sketch.to_local(b)]));
+        }
+    }
+    Ok(None)
+}
+
 /// A rib wall along the sketch normal: the curves widened to `t` in the sketch plane, run from
 /// the sketch toward the body by `depth` (or until the whole wall reaches the body). With
 /// `whole_curves` the band is the curves' exact pieces moved `t / 2` to each side, as a thin
@@ -2431,7 +2455,7 @@ fn rib_tool_normal(
 ) -> Result<(Traced, Option<f64>)> {
     let (left_d, right_d) = thickness_side.normal_distances(t);
     let center_shift = 0.5 * (left_d - right_d);
-    let RibPath { points: pts, sources, adjusted, .. } = path;
+    let RibPath { points: pts, sources, adjusted, contact, .. } = path;
     let (len, along) = wall_samples(&pts, t, true);
     if !(len > 1e-9) {
         return Err(DocError::Invalid("a zero-length rib curve".into()));
@@ -2559,7 +2583,36 @@ fn rib_tool_normal(
     // Its walls lie `left_d` to the left and `right_d` to the right of its curves: named as a
     // thin extrude's are, by the curve and the side (#20622). Its ends are the extrude's caps.
     let mut thin = crate::lineage::ThinWallRoles { curves: ids.to_vec(), distances: [left_d, right_d], ..Default::default() };
-    if whole_curves && let Some((region, owners)) = exact_rib_band(ss, ids, left_d, right_d, adjusted.as_deref()) {
+    // A single straight line has exactly two parallel sides. Stop each
+    // independently on the support before drafting the long faces. The cap
+    // then stays in that plane as the foot widens or narrows.
+    let mut fitted = None;
+    if contact.contains(&true)
+        && let Some(path @ [(Seg2::Line { .. }, _)]) = adjusted.as_deref()
+        && let ([l0, l1], [r0, r1]) = (beside(left_d).as_slice(), beside(-right_d).as_slice())
+        && let Some((_, forward)) = cad_geom::profile::path_end_ray(&ss.plane, path, false)
+    {
+        let mut ends = [[*l0, *r0], [*l1, *r1]];
+        let mut changed = false;
+        for (i, end) in ends.iter_mut().enumerate() {
+            if contact[i]
+                && let Some((at, along)) = cad_geom::profile::path_end_ray(&ss.plane, path, i == 0)
+                && let Some(cap) = normal_wall_cap(st, &ss.plane, at, along, *end)?
+            {
+                *end = cap;
+                changed = true;
+            }
+        }
+        let [[a, b], [c, d]] = ends;
+        let ordered = |p, q| cad_geom::facing::same_way_round(ss.plane.to_world(q), ss.plane.to_world(p), forward);
+        if changed && ordered(a, c) && ordered(b, d) {
+            fitted = Some((vec![a, c], vec![b, d]));
+        }
+    }
+    if fitted.is_none()
+        && whole_curves
+        && let Some((region, owners)) = exact_rib_band(ss, ids, left_d, right_d, adjusted.as_deref())
+    {
         // The offset pieces of one free-form curve on one side are one wall; lines and arcs
         // join as Extrude's do.
         let owner = |x: &Seg2| owners.iter().find(|(seg, _)| seg == x || seg.reversed() == *x).and_then(|(_, k)| *k);
@@ -2572,11 +2625,16 @@ fn rib_tool_normal(
     }
     // The curves widened to `t`: `left_d` to one side and `right_d` to the other, both sides joined
     // into one band.
-    let (mut left, right) = (beside(left_d), beside(-right_d));
+    let fitted_line = fitted.is_some();
+    let (mut left, right) = fitted.unwrap_or_else(|| (beside(left_d), beside(-right_d)));
     // Sampled arcs and splines produce straight chords. Their offsets cannot be matched
     // against the original curves. Follow the band's two runs, skipping the square ends.
     let mut owners = Vec::new();
-    if !sources.is_empty() && left.len() == pts.len() {
+    if fitted_line && let Some([(Seg2::Line { .. }, index)]) = adjusted.as_deref() {
+        // The clipped sides still belong to the same sketch line, even
+        // when they now reach beyond its endpoints.
+        owners.extend([Some((*index, true)), None, Some((*index, false)), None]);
+    } else if !sources.is_empty() && left.len() == pts.len() {
         owners.extend(sources.iter().map(|&(i, back)| Some((i, !back))));
         owners.push(None);
         owners.extend(sources.iter().rev().map(|&(i, back)| Some((i, back))));
