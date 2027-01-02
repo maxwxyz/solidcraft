@@ -22,6 +22,7 @@
 //! Where everything stands is worked out when the design or the model changes, not every frame.
 
 use cad_geom::det::DetMath;
+use cad_geom::face_mark::{FaceMark, facing_side, leader_to_apex};
 use cad_geom::vec_geom::seat_on_polylines;
 use std::cell::RefCell;
 use std::collections::BTreeSet;
@@ -53,7 +54,7 @@ const TEXT_VIEW_SHARE: f32 = 0.025;
 const LAYOUT_TEXT_MM: f32 = drawing_scene::gdt::TEXT_HEIGHT_MM as f32;
 /// Screen points per paper mm at the smallest size: leaders, arrowheads and marks are drawn at
 /// their sizes in points times `scale / BASE_PIXELS_PER_MM`.
-const BASE_PIXELS_PER_MM: f32 = TEXT_MIN_PT / LAYOUT_TEXT_MM;
+pub(crate) const BASE_PIXELS_PER_MM: f32 = TEXT_MIN_PT / LAYOUT_TEXT_MM;
 
 /// Screen points per millimetre of an annotation's paper drawing in a view tile of `view` (points)
 /// at UI scale `ui_scale`: the size is on screen, never in model space, so a frame reads the same
@@ -92,6 +93,8 @@ pub(crate) struct Placed {
     on_face: bool,
     /// On a face: its normal at the leader's end, when it is known.
     normal: Option<Vec3>,
+    /// A datum on a flat face: the line the face is in the datum's plane, which its triangle stands on.
+    mark: Option<Arc<FaceMark>>,
     /// On a face that is found: its body in the scene, in the placement it was picked in
     /// ([`scene_body`]), and its index there.
     face: Option<(String, usize)>,
@@ -109,23 +112,70 @@ pub(crate) struct Placed {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct ScreenEnd {
     pub(crate) at: Pos2,
-    /// On a dimension line: the unit direction square to the line, to the box's side of it. A datum's
-    /// triangle points that way there, wherever its leader comes from, so its whole base is on the line.
-    pub(crate) square: Option<egui::Vec2>,
+    /// A datum's triangle on a dimension line or on a flat face: it stands there as its line says,
+    /// wherever its leader comes from.
+    pub(crate) seat: Option<Seat>,
 }
 
-impl From<Pos2> for ScreenEnd {
-    fn from(at: Pos2) -> Self {
-        ScreenEnd { at, square: None }
+/// A datum's triangle with its whole base on a line, on screen.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Seat {
+    apex: Pos2,
+    base: [Pos2; 2],
+    /// On a face: for each end of the base that stands past the face, the line drawn from the face to
+    /// it and a little on.
+    extensions: [Option<[Pos2; 2]>; 2],
+    /// On a face: its leader's last piece runs in the triangle's axis, after a bend when its box is beside it.
+    bends: bool,
+}
+
+/// A datum's triangle at the smallest size, in points: its height, and half its base.
+const TRIANGLE_PT: [f32; 2] = [7.0, 6.0];
+/// How far the line that extends a face goes past the base, and a leader's bend stands off the apex, in
+/// points at the smallest size.
+const PAST_BASE_PT: f64 = 4.0;
+const BEND_PT: f64 = 8.0;
+
+impl Seat {
+    /// The triangle at `at` on a dimension line, that points along the unit `way` square to the line.
+    pub(crate) fn square(at: Pos2, way: egui::Vec2, grow: f32) -> Seat {
+        let [height, half] = TRIANGLE_PT.map(|pt| pt * grow);
+        let side = vec2(way.y, -way.x) * half;
+        Seat { apex: at + way * height, base: [at + side, at - side], extensions: [None; 2], bends: false }
+    }
+
+    /// The triangle on the line `mark` of a face, drawn in the annotation plane and seen with the model:
+    /// as large as [`Seat::square`]'s where the view looks square at that plane. None behind the camera.
+    fn on_face(mark: &FaceMark, proj: &Proj, grow: f32) -> Option<Seat> {
+        let point = crate::gizmo::mm_per_px(proj, mark.at)? * f64::from(grow);
+        let [height, half] = TRIANGLE_PT.map(|pt| f64::from(pt) * point);
+        let on_line = |t: f64| proj.to_screen(mark.at + mark.along * t);
+        let extension = |t: f64| {
+            let from = mark.nearest_on(t).filter(|from| (from - t).abs() > 0.1 * point)?;
+            Some([on_line(from)?, on_line(t + (t - from).signum() * PAST_BASE_PT * point)?])
+        };
+        Some(Seat {
+            apex: proj.to_screen(mark.at + mark.out * height)?,
+            base: [on_line(half)?, on_line(-half)?],
+            extensions: [extension(half), extension(-half)],
+            bends: true,
+        })
     }
 }
 
 impl Placed {
-    /// Where its leader ends on screen, with its box at `rect` in view tile `tile`: a datum's on a
-    /// size dimension on the dimension line, when the tile draws the dimension.
-    fn screen_end(&self, proj: &Proj, tile: Rect, rect: Rect) -> Option<ScreenEnd> {
+    /// Where its leader ends on screen, with its box at `rect` in view tile `tile`, `grow` times its
+    /// smallest size: a datum's on a size dimension on the dimension line, when the tile draws the
+    /// dimension.
+    fn screen_end(&self, proj: &Proj, tile: Rect, rect: Rect, grow: f32) -> Option<ScreenEnd> {
         let dimension = self.dimension.as_ref().map(|(plane, constraint)| (*plane, constraint.as_str()));
-        end_on_screen(self.kind, dimension, self.end, proj, tile, rect)
+        end_on_screen(self.kind, dimension, self.end.map(|at| (at, self.mark.as_deref())), proj, tile, rect, grow)
+    }
+
+    /// Where its leader's sign stands on the model: a datum's triangle on the line of its face, else
+    /// the leader's end.
+    fn foot(&self) -> Option<Vec3> {
+        self.mark.as_ref().map(|mark| mark.at).or(self.end)
     }
 
     /// Whether its leader ends on a face the view doesn't see as a line.
@@ -134,13 +184,24 @@ impl Placed {
     }
 }
 
-/// Where the leader of a `kind` box at `rect` in view tile `tile` ends on screen, with `end` on the
-/// model: a datum's on size dimension `dimension` (its annotation plane and its id) on the dimension
-/// line, when the tile draws it. The GD&T tool's preview asks the same as a placed one.
-pub(crate) fn end_on_screen(kind: Kind, dimension: Option<(u64, &str)>, end: Option<Vec3>, proj: &Proj, tile: Rect, rect: Rect) -> Option<ScreenEnd> {
-    match (dimension, kind) {
-        (Some((plane, constraint)), Kind::Datum) => on_dimension_line(tile, plane, constraint, rect.center()),
-        _ => end.and_then(|e| proj.to_screen(e)).map(ScreenEnd::from),
+/// Where the leader of a `kind` box at `rect` in view tile `tile`, `grow` times its smallest size, ends
+/// on screen, with `end` on the model and the line of the flat face a datum stands on there: a datum's on
+/// size dimension `dimension` (its annotation plane and its id) on the dimension line, when the tile
+/// draws it. The GD&T tool's preview asks the same as a placed one.
+pub(crate) fn end_on_screen(
+    kind: Kind,
+    dimension: Option<(u64, &str)>,
+    end: Option<(Vec3, Option<&FaceMark>)>,
+    proj: &Proj,
+    tile: Rect,
+    rect: Rect,
+    grow: f32,
+) -> Option<ScreenEnd> {
+    match (dimension, kind, end) {
+        (Some((plane, constraint)), Kind::Datum, _) => on_dimension_line(tile, plane, constraint, rect.center(), grow),
+        (_, Kind::Datum, Some((_, Some(mark)))) => Some(ScreenEnd { at: proj.to_screen(mark.at)?, seat: Seat::on_face(mark, proj, grow) }),
+        (_, _, Some((at, _))) => Some(ScreenEnd { at: proj.to_screen(at)?, seat: None }),
+        (_, _, None) => None,
     }
 }
 
@@ -249,13 +310,14 @@ pub(crate) fn keep_dimension_lines(tile: Rect, plane: u64, constraint: &str, lin
 
 /// The point nearest `from` (screen), the middle of a datum's box, of the line of dimension
 /// `constraint` of annotation plane `plane`, as view tile `tile` draws it. None when it doesn't.
-fn on_dimension_line(tile: Rect, plane: u64, constraint: &str, from: Pos2) -> Option<ScreenEnd> {
-    let (foot, square) = DIMENSION_LINES.with(|d| {
+fn on_dimension_line(tile: Rect, plane: u64, constraint: &str, from: Pos2, grow: f32) -> Option<ScreenEnd> {
+    let (foot, way) = DIMENSION_LINES.with(|d| {
         let drawn = d.borrow();
         let drawn = drawn.iter().find(|d| d.tile == tile && d.plane == plane && d.constraint == constraint)?;
         seat_on_polylines(&drawn.lines, Vec2::new(from.x.into(), from.y.into()), LEVEL_PT, UP_LEFT)
     })?;
-    Some(ScreenEnd { at: pos2(foot.x as f32, foot.y as f32), square: Some(vec2(square.x as f32, square.y as f32)) })
+    let at = pos2(foot.x as f32, foot.y as f32);
+    Some(ScreenEnd { at, seat: Some(Seat::square(at, vec2(way.x as f32, way.y as f32), grow)) })
 }
 
 /// A datum's box no farther than this, in points, off the extension of its dimension line is on
@@ -339,11 +401,17 @@ fn worked(app: &SolveApp) -> Arc<Worked> {
                 }
                 _ => None,
             };
+            let mark = match controls {
+                ModelControls::Face { face, .. } if kind == Kind::Datum => {
+                    found.zip(frame).and_then(|(found, plane)| doc.face_mark(&app.session.model, face, &found, &plane))
+                }
+                _ => None,
+            };
             let at = to_world(Vec2::new(at[0], at[1]));
             let plane = frame.unwrap_or(cad_values::Plane::XY);
             let on_face = matches!(controls, ModelControls::Face { .. });
             let normal = found.and_then(|f| f.normal);
-            all.push(Arc::new(Placed { id, kind, layout, at, end, on_face, normal, face, dimension, lost, component: plane_component, plane }));
+            all.push(Arc::new(Placed { id, kind, layout, at, end, on_face, normal, mark, face, dimension, lost, component: plane_component, plane }));
         };
         for datum in &plane.datums {
             let identifier = gdt::DatumIdentifier { standard, letters: datum.letters.clone() };
@@ -476,11 +544,13 @@ fn hidden_ends(app: &SolveApp, ctx: &egui::Context, proj: &Proj, placed: &Arc<Ve
     let mut hidden = BTreeSet::new();
     for p in placed.iter() {
         // One on a size dimension ends on its annotation plane, not on the model.
-        let Some(at) = p.end.filter(|_| p.dimension.is_none()) else { continue };
+        let Some(at) = p.foot().filter(|_| p.dimension.is_none()) else { continue };
         // With its box or its end behind the camera, no leader is drawn.
-        let (Some(rect), Some(end)) = (screen_rect(app, p, proj), proj.to_screen(at)) else { continue };
-        let drawn = leader(rect, end.into(), p.kind, p.on_seen_face(proj), Tokens::get().text, scale / BASE_PIXELS_PER_MM);
-        let sign = sign_points(end, drawn.as_ref().map(|(_, sign)| sign));
+        let Some(rect) = screen_rect(app, p, proj) else { continue };
+        let grow = scale / BASE_PIXELS_PER_MM;
+        let Some(end) = p.screen_end(proj, proj.rect, rect, grow) else { continue };
+        let drawn = leader(rect, end, p.kind, p.on_seen_face(proj), Tokens::get().text, grow);
+        let sign = sign_points(end.at, drawn.as_ref().map(|(_, sign)| sign));
         let on = p.face.as_ref().map(|(body, face)| (body.as_str(), *face));
         match crate::viewport::sign_covered(app, proj, at, &sign, on, p.normal, Some(ctx)) {
             Some(true) => {
@@ -522,7 +592,7 @@ pub(crate) fn draw(app: &SolveApp, painter: &egui::Painter, proj: &Proj, navigat
         let ink = if p.lost { t.warning } else { t.text }.gamma_multiply(fade);
         DRAWN.with(|d| d.borrow_mut().push((tile, p.id, rect.expand(pad(scale)).intersect(tile))));
         crate::scenario::publish_target(&format!("annotation:{}", p.id), rect);
-        paint_box(painter, rect, p.screen_end(proj, tile, rect), p.on_seen_face(proj), p.kind, &p.layout, ink, fade, scale);
+        paint_box(painter, rect, p.screen_end(proj, tile, rect, grow), p.on_seen_face(proj), p.kind, &p.layout, ink, fade, scale);
         if p.lost {
             // ✕ by the box's top-right corner: a lost reference, kept where it was last found.
             let c = rect.right_top() + vec2(8.0, -2.0) * grow;
@@ -550,11 +620,23 @@ pub(crate) fn paint_box(
     scale: f32,
 ) {
     let grow = scale / BASE_PIXELS_PER_MM;
+    let panel = || painter.rect_filled(rect.expand(pad(scale)), 2.0, Tokens::get().panel.gamma_multiply(fade));
+    // A datum's leader meets the box's border, over the panel's margin. On a dimension it goes under it.
+    let under = kind == Kind::Frame || end.and_then(|end| end.seat).is_some_and(|seat| !seat.bends);
+    if !under {
+        panel();
+    }
     if let Some((line, sign)) = end.and_then(|end| leader(rect, end, kind, on_face, ink, grow)) {
-        painter.line_segment(line, Stroke::new(1.2 * grow.sqrt(), ink));
+        let stroke = Stroke::new(1.2 * grow.sqrt(), ink);
+        let pieces = line.iter().zip(line.iter().skip(1)).map(|(a, b)| [*a, *b]);
+        for piece in pieces.chain(end.and_then(|end| end.seat).into_iter().flat_map(|seat| seat.extensions).flatten()) {
+            painter.line_segment(piece, stroke);
+        }
         painter.add(sign);
     }
-    painter.rect_filled(rect.expand(pad(scale)), 2.0, Tokens::get().panel.gamma_multiply(fade));
+    if under {
+        panel();
+    }
     crate::drawing_workspace::gdt::paint_layout(painter, rect, layout, ink);
 }
 
@@ -592,9 +674,9 @@ pub(crate) fn place_of(app: &SolveApp, id: u64) -> Option<(cad_values::Plane, [f
 }
 
 /// Where placed frame or datum `id`'s leader ends on screen now, when it has one, with its box at
-/// `rect` in view tile `tile`.
-pub(crate) fn end_of(app: &SolveApp, id: u64, proj: &Proj, tile: Rect, rect: Rect) -> Option<ScreenEnd> {
-    worked(app).all.iter().find(|p| p.id == id).and_then(|p| p.screen_end(proj, tile, rect))
+/// `rect` in view tile `tile`, `grow` times its smallest size.
+pub(crate) fn end_of(app: &SolveApp, id: u64, proj: &Proj, tile: Rect, rect: Rect, grow: f32) -> Option<ScreenEnd> {
+    worked(app).all.iter().find(|p| p.id == id).and_then(|p| p.screen_end(proj, tile, rect, grow))
 }
 
 /// Whether placed frame or datum `id` controls a face, one the view doesn't see as a line.
@@ -668,17 +750,18 @@ const FADE_FULL_DEG: f64 = 25.0;
 /// turned camera's angles are rounded to.
 const EDGE_ON_DEG: f64 = 1.0;
 
-/// A leader from the box's nearest side to `end`, finished as the standards finish one
-/// ([`leader_tip`]): its line, and the sign it ends with. None when the box covers its end. `grow`:
-/// how many times its smallest size the box is drawn.
+/// A leader from the box's side to `end`, finished as the standards finish one
+/// ([`leader_tip`]): the points of its line, and the sign it ends with. None when the box covers its end.
+/// `grow`: how many times its smallest size the box is drawn. To a datum's triangle on a line
+/// ([`Seat`]) it comes at the apex, and on a face along its axis ([`leader_to_apex`]).
 pub(crate) fn leader(
     rect: Rect,
-    ScreenEnd { at: end, square }: ScreenEnd,
+    ScreenEnd { at: end, seat }: ScreenEnd,
     kind: Kind,
     on_face: bool,
     ink: egui::Color32,
     grow: f32,
-) -> Option<([Pos2; 2], egui::Shape)> {
+) -> Option<(Vec<Pos2>, egui::Shape)> {
     if rect.expand(4.0 * grow).contains(end) {
         return None;
     }
@@ -694,19 +777,25 @@ pub(crate) fn leader(
     );
     let start = if end.x > rect.right() && end.y >= rect.top() && end.y <= rect.bottom() { pos2(rect.right(), rect.center().y) } else { start };
     let start = if end.x < rect.left() && end.y >= rect.top() && end.y <= rect.bottom() { pos2(rect.left(), rect.center().y) } else { start };
+    let exact = |p: Pos2| Vec2::new(p.x.into(), p.y.into());
+    let on_screen = |p: Vec2| pos2(p.x as f32, p.y as f32);
+    let bounds = [exact(rect.min), exact(rect.max)];
+    // A datum's leaves the middle of its box's side.
+    let start = if kind == Kind::Datum && seat.is_none() { on_screen(facing_side(bounds, exact(end))) } else { start };
     let along = end - start;
     let len = along.length();
     if len < 1.0 {
         return None;
     }
-    let sign = leader_tip(end, square.map_or(along / len, |way| -way), kind, on_face, ink, grow);
-    // A triangle square on a dimension line need not point at the leader's start: the leader comes to
-    // its apex, the first of its corners, not in through its side.
-    let to = match &sign {
-        egui::Shape::Path(triangle) if square.is_some() => triangle.points.first().copied().unwrap_or(end),
-        _ => end,
+    let Some(Seat { apex, base: [left, right], bends, .. }) = seat else {
+        return Some((vec![start, end], leader_tip(end, along / len, kind, on_face, ink, grow)));
     };
-    Some(([start, to], sign))
+    let line = if bends {
+        leader_to_apex(bounds, exact(apex), [exact(left), exact(right)], BEND_PT * f64::from(grow)).into_iter().map(on_screen).collect()
+    } else {
+        vec![start, apex]
+    };
+    Some((line, egui::Shape::convex_polygon(vec![apex, left, right], ink, Stroke::NONE)))
 }
 
 /// The points a body must be in front of to hide a leader's `sign` at `end`, as it is drawn: its end,
@@ -730,7 +819,10 @@ fn sign_points(end: Pos2, sign: Option<&egui::Shape>) -> Vec<Pos2> {
 fn leader_tip(end: Pos2, dir: egui::Vec2, kind: Kind, on_face: bool, ink: egui::Color32, grow: f32) -> egui::Shape {
     let side = vec2(-dir.y, dir.x);
     let points = match kind {
-        Kind::Datum => vec![end - dir * (7.0 * grow), end + side * (6.0 * grow), end - side * (6.0 * grow)],
+        Kind::Datum => {
+            let [height, half] = TRIANGLE_PT.map(|pt| pt * grow);
+            vec![end - dir * height, end + side * half, end - side * half]
+        }
         Kind::Frame if on_face => return egui::Shape::circle_filled(end, 2.5 * grow, ink),
         Kind::Frame => {
             let base = end - dir * (10.0 * grow);

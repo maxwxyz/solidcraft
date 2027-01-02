@@ -2655,6 +2655,12 @@ impl Document {
         Lookup::new(self, model).points_on_faces(asked)
     }
 
+    /// The body `face` is on, by its index in the model's state, and where it stands in the design in the
+    /// placement the face was picked in.
+    pub(crate) fn body_of_face(&self, model: &Model, face: &ModelFace) -> Option<(usize, Mat)> {
+        Lookup::new(self, model).body(&face.body, face.origin_feature, &face.path).ok()
+    }
+
     /// Whether `reference` names, on `model`, the wall or a rim of one whole round hole or boss:
     /// the faces a face's name finds are all walls of one, or the edges an edge's name finds are all
     /// pieces of its rims ([`Lookup::whole_round`]). Its axis is then a derived feature of size a
