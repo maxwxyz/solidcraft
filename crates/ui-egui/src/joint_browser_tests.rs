@@ -2081,7 +2081,9 @@ fn model_annotations_keep_a_readable_size_on_screen_at_any_zoom() {
             json!({"plane": plane, "controls": {"face": [20, 0, 5]}, "at": [80, 40], "characteristic": "flatness", "tolerance_mm": 0.02}),
         )
         .unwrap();
-    h.frames(3);
+    // The corner of the screen bounds is on the paper only in the square-on view.
+    look(&mut h, "front");
+    h.app.ui.perspective = false;
     let view = |w: f32, ht: f32| egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(w, ht));
     let rects = |h: &Harness, proj: &crate::viewport::Proj| {
         crate::model_annotations::placed(&h.app)
@@ -2106,12 +2108,94 @@ fn model_annotations_keep_a_readable_size_on_screen_at_any_zoom() {
     h.app.cam.distance *= 20.0;
     h.app.cam_anim = None;
     let far = sizes(&h, small);
-    assert_eq!(near, far, "zooming out leaves the boxes as big on screen");
+    assert_eq!(near.len(), far.len());
+    // Projected corners round separately to screen coordinates.
+    for (n, f) in near.iter().zip(&far) {
+        assert!((*n - *f).length() < 0.001, "zooming out leaves the boxes as big on screen: {n:?} to {f:?}");
+    }
     let big = sizes(&h, view(4000.0, 2340.0));
     assert!(big.iter().zip(&near).all(|(b, n)| b.y > n.y * 3.0), "a big view draws them bigger: {big:?} vs {near:?}");
     h.app.preferences.ui_scale = 2.0;
     let scaled = sizes(&h, view(4000.0, 2340.0));
     assert!(scaled.iter().zip(&big).all(|(s, b)| s.y > b.y * 1.5), "they follow the UI scale: {scaled:?} vs {big:?}");
+}
+
+/// A press near the old upper right of the frame misses after a 30° roll. The
+/// new baseline runs down to the right, outside the old box. Exercise the live
+/// picker, the last painted panel, the edit tool and the plane drag separately.
+#[test]
+fn model_annotations_follow_the_rolled_front_plane() {
+    use crate::model_annotations::{drawn_at, hit, placed, screen_rect};
+    let mut h = no_timeline();
+    h.call("ui.resize", json!({"width":1280,"height":720}));
+    h.app.run("solid.box", json!({"length":40,"width":20,"height":10,"body_name":"Plate"})).unwrap();
+    let plane = h.app.run("annotation.plane.add", json!({"on":{"view":"front"}})).unwrap()["plane"].as_u64().unwrap();
+    let datum = h.app.run("annotation.datum.add", json!({"plane":plane,"controls":{"face":[20,10,0]},"at":[60,15]})).unwrap()["id"].as_u64().unwrap();
+    let frame = h
+        .app
+        .run(
+            "annotation.frame.add",
+            json!({
+                "plane": plane, "controls": {"face": [20, 0, 5]}, "at": [15, 27],
+                "characteristic": "perpendicularity", "tolerance_mm": 0.05, "datums": [{"letters": "A"}]
+            }),
+        )
+        .unwrap()["id"]
+        .as_u64()
+        .unwrap();
+    look(&mut h, "front");
+    h.app.ui.perspective = false;
+    h.app.cam.target = Vec3::new(30.0, 0.0, 15.0);
+    h.app.cam.distance = 150.0;
+    h.frames(3);
+    let view = |h: &Harness| crate::viewport::projection(&h.app, h.app.viewport.rect.unwrap());
+    let front = view(&h);
+    let boxes = placed(&h.app);
+    let original = |id| screen_rect(&h.app, boxes.iter().find(|p| p.id == id).unwrap(), &front).unwrap();
+    let (a, f) = (original(datum), original(frame));
+    let before = h.app.session.doc.annotations.clone();
+    h.app.cam.roll_by(30_f64.to_radians());
+    h.frames(3);
+    let proj = view(&h);
+    let anchor = proj.to_screen(Vec3::new(15.0, 0.0, 27.0)).unwrap();
+    let right = egui::vec2(0.8660254, 0.5);
+    let up = egui::vec2(0.5, -0.8660254);
+    let inside = anchor + right * (0.8 * f.width()) + up * (0.2 * f.height());
+    let outside = anchor + egui::vec2(0.8 * f.width(), -0.8 * f.height());
+    let old = egui::Rect::from_min_size(anchor - egui::vec2(0.0, f.height()), f.size());
+    assert!(old.contains(outside) && !old.contains(inside));
+    let letter = proj.to_screen(Vec3::new(60.0, 0.0, 15.0)).unwrap() + up * (0.5 * a.height());
+    for (p, want) in [(inside, Some(frame)), (outside, None), (letter, Some(datum))] {
+        assert_eq!(hit(&h.app, &proj, p).map(|h| h.0), want);
+        assert_eq!(drawn_at(p), want);
+    }
+    // Check the actual background corners, independently of the hit cache.
+    let panel = |h: &Harness| {
+        h.shapes.iter().any(|s| match &s.shape {
+            egui::Shape::Path(path) if path.closed && path.points.len() == 4 && path.fill == solidcraft_theme::Tokens::get().panel => {
+                crate::selection::inside_polygon(inside, &path.points) && !crate::selection::inside_polygon(outside, &path.points)
+            }
+            _ => false,
+        })
+    };
+    assert!(panel(&h));
+    assert!(!crate::dim_view::plane_drag_start(&h.app, &proj, outside));
+    crate::model_gdt::edit(&mut h.app, frame);
+    h.frames(3);
+    assert!(panel(&h), "the edit preview replaces the placed panel");
+    assert!(crate::model_gdt::owns_pointer(&h.app, &proj, inside));
+    assert!(!crate::model_gdt::owns_pointer(&h.app, &proj, outside));
+    h.app.dialog = None;
+    assert_eq!(h.app.session.doc.annotations, before);
+    assert!(crate::dim_view::plane_drag_start(&h.app, &proj, inside));
+    let on = crate::dim_view::dragged_plane().unwrap();
+    let press = crate::dim_view::on_plane(&proj, &on, inside).unwrap();
+    crate::dim_view::drag_to(&mut h.app, press + Vec2::new(4.0, -2.0));
+    crate::dim_view::drag_end();
+    let (_, [x, y]) = annotation(&h, frame);
+    assert!((x - 19.0).abs() < 1e-6 && (y - 25.0).abs() < 1e-6);
+    h.app.run("edit.undo", json!({})).unwrap();
+    assert_eq!(h.app.session.doc.annotations, before);
 }
 
 /// A design with the timeline away: its buttons are filled in the ink of the annotations.

@@ -322,6 +322,12 @@ pub(crate) fn paint_layout(painter: &egui::Painter, rect: egui::Rect, layout: &g
     let origin = rect.center() - egui::vec2((size.x * scale) as f32 / 2.0, -(size.y * scale) as f32 / 2.0);
     let to = |p: Vec2| egui::pos2(origin.x + (p.x * scale) as f32, origin.y - (p.y * scale) as f32);
     let width = (rect.height() / 14.0).max(1.0);
+    paint_layout_at(painter, layout, ink, width, to);
+}
+
+/// Use the same paper geometry for a picker and for a projected annotation. The caller
+/// supplies the view mapping, including the direction in which the lettering reads.
+pub(crate) fn paint_layout_at(painter: &egui::Painter, layout: &gdt::Layout, ink: egui::Color32, width: f32, to: impl Fn(Vec2) -> egui::Pos2) {
     let stroke = egui::Stroke::new(width, ink);
     for item in &layout.items {
         match item {

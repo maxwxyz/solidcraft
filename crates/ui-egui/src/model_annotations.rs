@@ -2,9 +2,10 @@
 //! each shown annotation plane, drawn on the model with the drawing's own GD&T strokes (#7362's
 //! geometry, as a drawing sheet draws them), at a constant size on screen, so they read at any zoom.
 //!
-//! - A frame's corner and a datum's box stand at their place on their plane; the box faces the
-//!   screen. A leader runs to what they control: a dot on a face, an arrowhead on an edge and on a
-//!   face seen edge-on, the filled datum triangle for a datum. A frame on a size dimension points
+//! - A frame's corner and a datum's lower middle stand at their place on their plane. The paper
+//!   follows that plane, including the lettering, the panel and its pick area. A leader runs to
+//!   what they control: a dot on a face, an arrowhead on an edge and on a face seen edge-on,
+//!   the filled datum triangle for a datum. A frame on a size dimension points
 //!   at the feature the dimension sizes (a hole's centre); a datum on one has its triangle on the
 //!   dimension line, as on a drawing sheet (#31806), its whole base along the line.
 //! - A leader on a face ends at the point of it nearest the picked one, so it stays on the face when
@@ -219,7 +220,7 @@ thread_local! {
     static WORKED: RefCell<Option<Last>> = const { RefCell::new(None) };
     /// Where each frame and datum box was drawn last, per view tile (tile, id, box), for the
     /// right-click menu, which has a screen point but no projection.
-    static DRAWN: RefCell<Vec<(Rect, u64, Rect)>> = const { RefCell::new(Vec::new()) };
+    static DRAWN: RefCell<Vec<(Rect, u64, [Pos2; 4])>> = const { RefCell::new(Vec::new()) };
     /// The annotation planes' dimensions as each view tile drew them last, for the datums on them.
     static DIMENSION_LINES: RefCell<Vec<DimensionLines>> = const { RefCell::new(Vec::new()) };
     /// Each plane's plane when it was last found: a plane that can't be worked out any more stays
@@ -437,9 +438,76 @@ pub(crate) fn drawn_count(app: &SolveApp) -> usize {
     placed(app).iter().filter(|p| shown_kind(app, p)).count()
 }
 
-/// Where `p`'s box stands on screen, when its place is in front of the camera.
+/// The paper drawing in the resolved occurrence plane, in millimetres from its bottom
+/// left. Only the reading direction changes with the camera, never the saved placement.
+pub(crate) struct ProjectedBox {
+    paper: cad_values::Plane,
+    mm_per_paper_mm: f64,
+    pub(crate) bounds: Rect,
+    panel: [Pos2; 4],
+    fade: f32,
+    scale: f32,
+}
+
+impl ProjectedBox {
+    /// The panel is painted and picked as the same quadrilateral, even in perspective.
+    pub(crate) fn contains(&self, at: Pos2) -> bool {
+        crate::selection::inside_polygon(at, &self.panel)
+    }
+
+    fn point(&self, proj: &Proj, p: Vec2) -> Option<Pos2> {
+        proj.to_screen(self.paper.to_world(p * self.mm_per_paper_mm)).filter(|q| q.is_finite())
+    }
+
+    fn corners(&self, proj: &Proj, size: Vec2, margin: f64) -> Option<[Pos2; 4]> {
+        let (right, top) = (size.x + margin, size.y + margin);
+        Some([
+            self.point(proj, Vec2::new(-margin, top))?,
+            self.point(proj, Vec2::new(right, top))?,
+            self.point(proj, Vec2::new(right, -margin))?,
+            self.point(proj, Vec2::new(-margin, -margin))?,
+        ])
+    }
+}
+
+/// A frame starts at its lower left, a datum at its lower middle. Size the paper at that
+/// depth, then project each point on the plane so perspective still foreshortens it.
+pub(crate) fn project_box(proj: &Proj, plane: cad_values::Plane, at: Vec3, kind: Kind, size: Vec2, scale: f32) -> Option<ProjectedBox> {
+    let fade = edge_on_fade(proj, &plane);
+    let mm = proj.cam.half_height_at(at) * 2.0 * f64::from(scale) / f64::from(proj.rect.height());
+    if fade <= 0.0 || !mm.is_finite() || mm <= 0.0 || !(size.x > 0.0 && size.y > 0.0) {
+        return None;
+    }
+    let base = cad_values::Plane { origin: at, ..plane };
+    let left = match kind {
+        Kind::Frame => 0.0,
+        Kind::Datum => -size.x / 2.0,
+    };
+    // Looking through the back reverses the paper about its up axis. If the baseline
+    // then runs right to left, turn the drawing half a turn within the same footprint.
+    let sight = crate::smart_extrude::view_ray(&proj.cam, at);
+    let back = solidcraft_kernel::direction_cosine(sight.into(), plane.normal().into())? > 0.0;
+    let mid = |x: f64| proj.to_screen(base.to_world(Vec2::new(x, size.y / 2.0) * mm));
+    let runs_left = mid(left + size.x)?.x < mid(left)?.x;
+    let turn = runs_left != back;
+    let origin = base.to_world(Vec2::new(if runs_left { left + size.x } else { left }, if turn { size.y } else { 0.0 }) * mm);
+    let paper = cad_values::Plane { origin, x: if runs_left { -plane.x } else { plane.x }, y: if turn { -plane.y } else { plane.y } };
+    let mut b = ProjectedBox { paper, mm_per_paper_mm: mm, bounds: Rect::NOTHING, panel: [Pos2::ZERO; 4], fade, scale };
+    b.bounds = Rect::from_points(&b.corners(proj, size, 0.0)?);
+    // Reject the whole panel if a corner is behind the eye. All the paper within it
+    // then has positive depth, including each stroke of the letters.
+    // A three-point margin at the smallest size, growing with the lettering.
+    b.panel = b.corners(proj, size, f64::from(3.0 / BASE_PIXELS_PER_MM))?;
+    b.bounds.is_positive().then_some(b)
+}
+
+fn projected(app: &SolveApp, p: &Placed, proj: &Proj) -> Option<ProjectedBox> {
+    project_box(proj, p.plane, p.at, p.kind, p.layout.size_mm, view_pixels_per_mm(app, proj))
+}
+
+/// Bounds for the existing leader layout. Hit testing uses the panel itself.
 pub(crate) fn screen_rect(app: &SolveApp, p: &Placed, proj: &Proj) -> Option<Rect> {
-    Some(box_rect(p.kind, proj.to_screen(p.at)?, p.layout.size_mm, view_pixels_per_mm(app, proj)))
+    Some(projected(app, p, proj)?.bounds)
 }
 
 /// The annotations whose leader ends behind the model, as a view tile last looked them up.
@@ -500,30 +568,30 @@ fn hidden_ends(app: &SolveApp, ctx: &egui::Context, proj: &Proj, placed: &Arc<Ve
 
 /// Draws the shown annotations over the model. `navigating`: the view is being turned or moved.
 pub(crate) fn draw(app: &SolveApp, painter: &egui::Painter, proj: &Proj, navigating: bool) {
+    // Clear stale picks also when the last plane disappears or a sketch opens.
+    let tile = painter.clip_rect();
+    DRAWN.with(|d| d.borrow_mut().retain(|(other, ..)| !other.intersects(tile)));
     if app.session.doc.annotations.planes.is_empty() || crate::sketch_view::active_sketch(app).is_some() {
         return;
     }
     let t = Tokens::get();
-    // This tile's boxes replace what it drew before; the other tiles keep theirs.
-    let tile = painter.clip_rect();
-    DRAWN.with(|d| d.borrow_mut().retain(|(other, ..)| !other.intersects(tile)));
     let hidden = hidden_ends(app, painter.ctx(), proj, &placed(app), navigating);
     // The one the GD&T tool edits gives way to the tool's own preview.
     let editing = crate::model_gdt::editing(app);
     let scale = view_pixels_per_mm(app, proj);
     let grow = scale / BASE_PIXELS_PER_MM;
     for p in placed(app).iter().filter(|p| shown_kind(app, p) && Some(p.id) != editing) {
-        let fade = edge_on_fade(proj, &p.plane);
-        if fade <= 0.0 {
-            continue;
+        let Some(mut b) = projected(app, p, proj) else { continue };
+        let rect = b.bounds;
+        if hidden.contains(&p.id) {
+            b.fade *= HIDDEN_FADE;
         }
-        let Some(rect) = screen_rect(app, p, proj) else { continue };
-        let fade = if hidden.contains(&p.id) { fade * HIDDEN_FADE } else { fade };
-        let ink = if p.lost { t.warning } else { t.text }.gamma_multiply(fade);
-        DRAWN.with(|d| d.borrow_mut().push((tile, p.id, rect.expand(pad(scale)).intersect(tile))));
+        let ink = if p.lost { t.warning } else { t.text };
+        DRAWN.with(|d| d.borrow_mut().push((tile, p.id, b.panel)));
         crate::scenario::publish_target(&format!("annotation:{}", p.id), rect);
-        paint_box(painter, rect, p.screen_end(proj, tile, rect), p.on_seen_face(proj), p.kind, &p.layout, ink, fade, scale);
+        paint_box(painter, proj, &b, p.screen_end(proj, tile, rect), p.on_seen_face(proj), p.kind, &p.layout, ink);
         if p.lost {
+            let ink = ink.gamma_multiply(b.fade);
             // ✕ by the box's top-right corner: a lost reference, kept where it was last found.
             let c = rect.right_top() + vec2(8.0, -2.0) * grow;
             let r = 4.0 * grow;
@@ -534,45 +602,27 @@ pub(crate) fn draw(app: &SolveApp, painter: &egui::Painter, proj: &Proj, navigat
     }
 }
 
-/// One frame or datum box at `rect` on screen, with its leader to `end`, in `ink` on the panel
-/// colour faded by `fade`, at `scale` points per paper mm: as the view draws a placed one, and the
-/// GD&T tool its preview.
+/// Placed annotations and the tool preview share the projection and the same paper strokes.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn paint_box(
     painter: &egui::Painter,
-    rect: Rect,
+    proj: &Proj,
+    b: &ProjectedBox,
     end: Option<ScreenEnd>,
     on_face: bool,
     kind: Kind,
     layout: &gdt::Layout,
     ink: egui::Color32,
-    fade: f32,
-    scale: f32,
 ) {
-    let grow = scale / BASE_PIXELS_PER_MM;
-    if let Some((line, sign)) = end.and_then(|end| leader(rect, end, kind, on_face, ink, grow)) {
+    let grow = b.scale / BASE_PIXELS_PER_MM;
+    let ink = ink.gamma_multiply(b.fade);
+    if let Some((line, sign)) = end.and_then(|end| leader(b.bounds, end, kind, on_face, ink, grow)) {
         painter.line_segment(line, Stroke::new(1.2 * grow.sqrt(), ink));
         painter.add(sign);
     }
-    painter.rect_filled(rect.expand(pad(scale)), 2.0, Tokens::get().panel.gamma_multiply(fade));
-    crate::drawing_workspace::gdt::paint_layout(painter, rect, layout, ink);
-}
-
-/// The panel margin around a box at `scale` points per paper mm, which also counts as the box
-/// for picking: 3 points at the smallest size.
-pub(crate) fn pad(scale: f32) -> f32 {
-    3.0 * scale / BASE_PIXELS_PER_MM
-}
-
-/// Where a box of `size_mm` (paper) stands on screen with its place at `at` (screen), at `scale`
-/// points per paper mm ([`pixels_per_mm`]): a frame's lower-left corner, a datum box's lower middle.
-pub(crate) fn box_rect(kind: Kind, at: Pos2, size_mm: Vec2, scale: f32) -> Rect {
-    let size = vec2(size_mm.x as f32, size_mm.y as f32) * scale;
-    let min = match kind {
-        Kind::Frame => pos2(at.x, at.y - size.y),
-        Kind::Datum => pos2(at.x - size.x / 2.0, at.y - size.y),
-    };
-    Rect::from_min_size(min, size)
+    painter.add(egui::Shape::convex_polygon(b.panel.to_vec(), Tokens::get().panel.gamma_multiply(b.fade), Stroke::NONE));
+    let width = (layout.size_mm.y as f32 * b.scale / 14.0).max(1.0);
+    crate::drawing_workspace::gdt::paint_layout_at(painter, layout, ink, width, |p| b.point(proj, p).unwrap_or(b.bounds.center()));
 }
 
 /// The annotation plane `id` where the view last worked it out: where it is now, or where it was
@@ -605,19 +655,21 @@ pub(crate) fn on_face_of(app: &SolveApp, id: u64, proj: &Proj) -> bool {
 /// The frame or datum whose box was drawn last under `at` (screen), the top one where boxes
 /// overlap: what a right-click there is about.
 pub(crate) fn drawn_at(at: Pos2) -> Option<u64> {
-    DRAWN.with(|d| d.borrow().iter().rev().find(|(tile, _, rect)| tile.contains(at) && rect.contains(at)).map(|(_, id, _)| *id))
+    DRAWN.with(|d| {
+        d.borrow().iter().rev().find(|(tile, _, panel)| tile.contains(at) && crate::selection::inside_polygon(at, panel)).map(|(_, id, _)| *id)
+    })
 }
 
 /// Where frame or datum `id`'s box was drawn last (screen), in any tile.
 #[cfg(test)]
 pub(crate) fn drawn_rect(id: u64) -> Option<Rect> {
-    DRAWN.with(|d| d.borrow().iter().find(|(_, drawn, _)| *drawn == id).map(|(_, _, rect)| *rect))
+    DRAWN.with(|d| d.borrow().iter().find(|(_, drawn, _)| *drawn == id).map(|(tile, _, panel)| Rect::from_points(panel).intersect(*tile)))
 }
 
 /// Where frame or datum `id`'s box was drawn last (screen), in each tile that shows it.
 #[cfg(test)]
 pub(crate) fn drawn_rects(id: u64) -> Vec<Rect> {
-    DRAWN.with(|d| d.borrow().iter().filter(|(_, drawn, _)| *drawn == id).map(|(_, _, rect)| *rect).collect())
+    DRAWN.with(|d| d.borrow().iter().filter(|(_, drawn, _)| *drawn == id).map(|(tile, _, panel)| Rect::from_points(panel).intersect(*tile)).collect())
 }
 
 /// The frame or datum whose box is drawn under `at` (screen), the top one where boxes overlap.
@@ -625,12 +677,12 @@ pub(crate) fn hit(app: &SolveApp, proj: &Proj, at: Pos2) -> Option<(u64, Kind)> 
     if app.session.doc.annotations.planes.is_empty() || crate::sketch_view::active_sketch(app).is_some() {
         return None;
     }
-    let margin = pad(view_pixels_per_mm(app, proj));
+    let editing = crate::model_gdt::editing(app);
     placed(app)
         .iter()
         .rev()
-        .filter(|p| shown_kind(app, p) && edge_on_fade(proj, &p.plane) > 0.0)
-        .find(|p| screen_rect(app, p, proj).is_some_and(|r| r.expand(margin).contains(at)))
+        .filter(|p| shown_kind(app, p) && Some(p.id) != editing)
+        .find(|p| projected(app, p, proj).is_some_and(|b| b.contains(at)))
         .map(|p| (p.id, p.kind))
 }
 
@@ -1170,6 +1222,100 @@ pub(crate) fn draw_dims(app: &SolveApp, painter: &egui::Painter, proj: &Proj, dr
 
 #[cfg(test)]
 mod tests {
+    use super::{Kind, Proj, Vec2, Vec3, project_box};
+    use solidcraft_viewport::Camera;
+
+    fn view(yaw: f64, roll: f64, fov: f64, distance: f64) -> Proj {
+        let cam = Camera { yaw: yaw.to_radians(), pitch: 0.0, roll: roll.to_radians(), distance, fov, ..Default::default() };
+        let rect = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
+        Proj { cam, vp: cam.view_proj(4.0 / 3.0, 100.0), rect, bounds: None }
+    }
+
+    #[test]
+    fn model_annotations_read_from_both_sides_and_fade_before_edge_on() {
+        let front = solidcraft_engine::annotation_view_plane("front").unwrap();
+        let size = Vec2::new(24.0, 7.0);
+        let at = Vec3::new(15.0, 0.0, 27.0);
+        let frame = |proj: &Proj| project_box(proj, front, at, Kind::Frame, size, 5.0);
+        for fov in [0.0, 0.7] {
+            for (yaw, roll) in [(0.0, 30.0), (180.0, 30.0), (0.0, 155.0), (180.0, 180.0)] {
+                let mut last: Option<egui::Vec2> = None;
+                for distance in [100.0, 500.0] {
+                    let proj = view(yaw, roll, fov, distance);
+                    let b = frame(&proj).unwrap();
+                    let [tl, tr, br, bl] = b.corners(&proj, size, 0.0).unwrap();
+                    let anchor = proj.to_screen(at).unwrap();
+                    assert!([tl, tr, br, bl].iter().any(|p| p.distance(anchor) < 0.001), "the authored corner stays put");
+                    assert!(tr.x > tl.x && bl.y > tl.y, "reads right and up on either side");
+                    assert!(((tr - tl).length() - 120.0).abs() < 0.001 && ((bl - tl).length() - 35.0).abs() < 0.001);
+                    assert!(b.contains(tl.lerp(br, 0.5)));
+                    if let Some(previous) = last {
+                        assert!((b.bounds.size() - previous).length() < 0.001);
+                    }
+                    last = Some(b.bounds.size());
+                }
+            }
+            let fading = frame(&view(72.0, 0.0, fov, 150.0)).unwrap();
+            assert!(fading.fade > 0.0 && fading.fade < 1.0);
+            assert!(frame(&view(85.0, 0.0, fov, 150.0)).is_none());
+        }
+    }
+
+    /// Compare the actual paper strokes, including the letter inside the square. No
+    /// assumption about how many paths the painter uses to join its strokes.
+    #[test]
+    fn model_annotations_roll_the_letter_and_border_together() {
+        use super::{Style, gdt, paint_box};
+        let front = solidcraft_engine::annotation_view_plane("front").unwrap();
+        let datum = gdt::DatumIdentifier { standard: gdt::Standard::AsmeY14_5_2018, letters: "A".into() };
+        let layout = datum.layout(Style { text_height_mm: 3.5 }).unwrap();
+        let strokes = |roll| {
+            let proj = view(0.0, roll, 0.0, 100.0);
+            let b = project_box(&proj, front, Vec3::ZERO, Kind::Datum, layout.size_mm, 5.0).unwrap();
+            let ctx = crate::fonts::test_context();
+            let ink = egui::Color32::WHITE;
+            let out = ctx.run_ui(egui::RawInput { screen_rect: Some(proj.rect), ..Default::default() }, |ui| {
+                paint_box(ui.painter(), &proj, &b, None, false, Kind::Datum, &layout, ink);
+            });
+            let mut points = Vec::new();
+            for s in out.shapes {
+                match s.shape {
+                    egui::Shape::LineSegment { points: ends, stroke } if stroke.color == ink => points.extend(ends),
+                    egui::Shape::Path(path) if path.fill == egui::Color32::TRANSPARENT => points.extend(path.points),
+                    _ => {}
+                }
+            }
+            points.into_iter().map(|p| p - proj.rect.center()).collect::<Vec<_>>()
+        };
+        let (flat, rolled) = (strokes(0.0), strokes(30.0));
+        assert_eq!(flat.len(), rolled.len());
+        let half = layout.size_mm.x as f32 * 2.5;
+        assert!(flat.iter().any(|p| p.x.abs() < half - 1.0 && p.y < -1.0 && p.y > 1.0 - 2.0 * half), "letter ink");
+        assert!(flat.iter().any(|p| (p.x.abs() - half).abs() < 0.01), "border ink");
+        for (p, q) in flat.iter().zip(rolled) {
+            let expected = egui::vec2(0.8660254 * p.x - 0.5 * p.y, 0.5 * p.x + 0.8660254 * p.y);
+            assert!((q - expected).length() < 0.001);
+        }
+    }
+
+    #[test]
+    fn model_annotations_project_the_entire_paper_in_perspective() {
+        let proj = view(45.0, 30.0, 0.8, 100.0);
+        let front = solidcraft_engine::annotation_view_plane("front").unwrap();
+        let size = Vec2::new(24.0, 7.0);
+        let b = project_box(&proj, front, Vec3::ZERO, Kind::Frame, size, 5.0).unwrap();
+        let [tl, tr, br, bl] = b.corners(&proj, size, 0.0).unwrap();
+        // The right edge recedes from the eye. A rotated screen rectangle would
+        // give both edges the same height and put the divider halfway across.
+        assert!((br - tr).length() < (bl - tl).length() - 1.0);
+        let middle = b.point(&proj, size * 0.5).unwrap();
+        assert!(b.contains(middle));
+        assert!(middle.distance(tl.lerp(br, 0.5)) > 0.5);
+        let datum = project_box(&proj, front, Vec3::ZERO, Kind::Datum, Vec2::new(7.0, 7.0), 5.0).unwrap();
+        assert!(datum.point(&proj, Vec2::new(3.5, 0.0)).unwrap().distance(proj.rect.center()) < 0.001);
+        assert!(project_box(&proj, front, proj.cam.eye(), Kind::Frame, size, 5.0).is_none());
+    }
+
     #[test]
     fn a_datum_stands_on_its_base_and_a_frame_dots_a_face() {
         let (end, down) = (egui::pos2(50.0, 50.0), egui::vec2(0.0, 1.0));

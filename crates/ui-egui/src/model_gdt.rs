@@ -996,21 +996,19 @@ pub(crate) fn owns_pointer(app: &SolveApp, proj: &Proj, p: Pos2) -> bool {
     }
     let Some([x, y]) = k.at else { return false };
     let Some((_, plane)) = on(app, k, &d.inputs) else { return false };
-    own_box(app, k, &d.inputs, proj, plane.to_world(Vec2::new(x, y))).is_some_and(|b| b.rect.expand(model_annotations::pad(b.scale)).contains(p))
+    own_box(app, k, &d.inputs, proj, plane, Vec2::new(x, y)).is_some_and(|b| b.projected.contains(p))
 }
 
 /// The open tool's frame or datum as the view draws it.
 struct OwnBox {
     kind: model_annotations::Kind,
     layout: rules::Layout,
-    rect: egui::Rect,
-    /// Screen points per paper mm.
-    scale: f32,
+    projected: model_annotations::ProjectedBox,
 }
 
-/// The open tool's frame or datum with its place at `at` in the design. None while its fields make
+/// The open tool's frame or datum with its place at `at` on its plane. None while its fields make
 /// none.
-fn own_box(app: &SolveApp, k: &Tool, inputs: &[SelInput], proj: &Proj, at: Vec3) -> Option<OwnBox> {
+fn own_box(app: &SolveApp, k: &Tool, inputs: &[SelInput], proj: &Proj, plane: Plane, at: Vec2) -> Option<OwnBox> {
     let standard = standard(app, component(app, k, inputs));
     let style = Style { text_height_mm: drawing_scene::gdt::TEXT_HEIGHT_MM };
     let (layout, kind) = match k.fields.kind {
@@ -1018,8 +1016,8 @@ fn own_box(app: &SolveApp, k: &Tool, inputs: &[SelInput], proj: &Proj, at: Vec3)
         Kind::Datum => (rules::DatumIdentifier { standard, letters: k.fields.letters.clone() }.layout(style).ok()?, model_annotations::Kind::Datum),
     };
     let scale = model_annotations::view_pixels_per_mm(app, proj);
-    let rect = model_annotations::box_rect(kind, proj.to_screen(at)?, layout.size_mm, scale);
-    Some(OwnBox { kind, layout, rect, scale })
+    let projected = model_annotations::project_box(proj, plane, plane.to_world(at), kind, layout.size_mm, scale)?;
+    Some(OwnBox { kind, layout, projected })
 }
 
 /// The open tool, while it may show the saved zone of the frame it edits.
@@ -1085,7 +1083,8 @@ pub(crate) fn show(app: &SolveApp, painter: &egui::Painter, proj: &Proj, pointer
         crate::scenario::publish_rect("viewport:model_gdt_preview", egui::Rect::from_center_size(at, egui::vec2(12.0, 12.0)));
         return;
     }
-    let Some(OwnBox { kind, layout, rect, scale }) = own_box(app, k, &d.inputs, proj, plane.to_world(local)) else { return };
+    let Some(OwnBox { kind, layout, projected }) = own_box(app, k, &d.inputs, proj, plane, local) else { return };
+    let rect = projected.bounds;
     let picked = selection::items(&d.inputs, 0).first();
     let picked_end = picked.and_then(|sel| end_as_placed(app, k, sel));
     // A placed one being edited keeps its own end until Feature picks again.
@@ -1097,7 +1096,7 @@ pub(crate) fn show(app: &SolveApp, painter: &egui::Painter, proj: &Proj, pointer
         Some(_) => picked_end.is_some_and(|e| e.face.is_some() && !model_annotations::seen_edge_on(proj, Some(e.at), e.normal)),
         None => k.editing.is_some_and(|id| model_annotations::on_face_of(app, id, proj)),
     };
-    model_annotations::paint_box(painter, rect, end, on_face, kind, &layout, Tokens::get().accent, 1.0, scale);
+    model_annotations::paint_box(painter, proj, &projected, end, on_face, kind, &layout, Tokens::get().accent);
     crate::scenario::publish_rect("viewport:model_gdt_preview", rect);
 }
 
