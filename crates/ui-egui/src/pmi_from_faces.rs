@@ -362,7 +362,7 @@ impl Panel {
         let session = &app.session;
         let state = session.model.state();
         let same = self.answer.as_ref().is_some_and(|a| a.doc.as_ptr() == Arc::as_ptr(&session.doc) && a.model.as_ptr() == Arc::as_ptr(&state));
-        if self.answer.is_some() && !same {
+        if !same {
             for row in &mut self.rows {
                 row.faces.iter_mut().chain(&mut row.mate).for_each(|spot| spot.look_up(session));
             }
