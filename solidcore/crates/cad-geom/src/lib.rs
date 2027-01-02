@@ -87,6 +87,7 @@ pub mod exact;
 pub mod expected_measure;
 pub mod export_mesh;
 pub mod extrude;
+pub mod face_mark;
 pub mod facet_side;
 pub mod facing;
 pub mod failure_limit;

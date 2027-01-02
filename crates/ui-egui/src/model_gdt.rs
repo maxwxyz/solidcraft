@@ -28,6 +28,9 @@
 
 mod zone;
 
+use std::sync::Arc;
+
+use cad_geom::face_mark::FaceMark;
 use cad_values::{Plane, Vec2, Vec3};
 use egui::Pos2;
 use serde_json::{Value, json};
@@ -582,6 +585,13 @@ fn end_as_placed(app: &SolveApp, k: &Tool, sel: &Sel) -> Option<LeaderEnd> {
     Some(LeaderEnd::on_face(body, *index, at).unwrap_or(picked))
 }
 
+/// The line the face `sel` is in annotation plane `plane`, for the preview of a datum whose leader ends at
+/// `end` on it ([`LeaderEnd::face_mark`]).
+fn face_mark(app: &SolveApp, sel: &Sel, end: &LeaderEnd, plane: &Plane) -> Option<Arc<FaceMark>> {
+    let Sel::Face { body, .. } = sel else { return None };
+    end.face_mark(&crate::open_meshing::shown_world(app).body(body)?.body, plane)
+}
+
 /// What it controls, as `annotation.*.add` takes it: a face by the point picked on it (where its
 /// leader ends), an edge by its own point, a dimension by its id. None while Feature is empty.
 fn controls(k: &Tool, inputs: &[SelInput]) -> Option<Value> {
@@ -1086,12 +1096,17 @@ pub(crate) fn show(app: &SolveApp, painter: &egui::Painter, proj: &Proj, pointer
         return;
     }
     let Some(OwnBox { kind, layout, rect, scale }) = own_box(app, k, &d.inputs, proj, plane.to_world(local)) else { return };
+    let grow = scale / model_annotations::BASE_PIXELS_PER_MM;
     let picked = selection::items(&d.inputs, 0).first();
     let picked_end = picked.and_then(|sel| end_as_placed(app, k, sel));
     // A placed one being edited keeps its own end until Feature picks again.
     let end = match picked {
-        Some(sel) => model_annotations::end_on_screen(kind, plane_dimension(sel), picked_end.map(|e| e.at), proj, painter.clip_rect(), rect),
-        None => k.editing.and_then(|id| model_annotations::end_of(app, id, proj, painter.clip_rect(), rect)),
+        Some(sel) => {
+            let mark = picked_end.filter(|_| kind == model_annotations::Kind::Datum).and_then(|end| face_mark(app, sel, &end, &plane));
+            let end = picked_end.map(|end| (end.at, mark.as_deref()));
+            model_annotations::end_on_screen(kind, plane_dimension(sel), end, proj, painter.clip_rect(), rect, grow)
+        }
+        None => k.editing.and_then(|id| model_annotations::end_of(app, id, proj, painter.clip_rect(), rect, grow)),
     };
     let on_face = match picked {
         Some(_) => picked_end.is_some_and(|e| e.face.is_some() && !model_annotations::seen_edge_on(proj, Some(e.at), e.normal)),

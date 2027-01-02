@@ -25946,6 +25946,35 @@ fn the_kept_ends_of_annotation_leaders_are_bounded_and_hold_no_body() {
     assert_eq!(asked(&|| ask(1)), 1);
 }
 
+/// #46778: the line a flat face is in an annotation plane, for a datum's triangle: from the exact face, where
+/// the plane cuts it, without the hole there, or along its nearest border. A round wall and a face parallel to the
+/// plane have none.
+#[test]
+fn a_face_is_marked_on_its_line_in_the_annotation_plane() {
+    use annotations::LeaderEnd;
+    // 40 x 20 x 10 mm with a hole 4 mm across along X through the middle of the right face.
+    let plate = kernel::box_solid(Vec3::ZERO, Vec3::new(40.0, 20.0, 10.0)).unwrap();
+    let bore = kernel::cylinder(Vec3::new(-1.0, 10.0, 5.0), Vec3::X, 2.0, 42.0).unwrap();
+    let plate = kernel::boolean(&plate, &bore, kernel::BoolOp::Cut).unwrap().unwrap();
+    let front = |y: f64| Plane::new(Vec3::new(0.0, y, 0.0), Vec3::X, Vec3::Z).unwrap();
+    let end = |near: [f64; 3]| {
+        let face = plate.face_at(near.into(), 1e-6).unwrap();
+        LeaderEnd::on_face(&plate, face, near.into()).unwrap()
+    };
+    let right = end([40.0, 4.0, 2.0]);
+    for (y, foot, on) in [(10.0, 10.0, vec![[0.0, 3.0], [7.0, 10.0]]), (0.0, 0.0, vec![[0.0, 10.0]]), (-5.0, 0.0, vec![[0.0, 10.0]])] {
+        let mark = right.face_mark(&plate, &front(y)).unwrap();
+        assert!(mark.at.dist(Vec3::new(40.0, foot, 2.0)) < 1e-9 && mark.out.dist(Vec3::X) < 1e-9, "{y}: {mark:?}");
+        let mut pieces: Vec<[f64; 2]> = mark.on.iter().map(|ends| ends.map(|t| (mark.at + mark.along * t).z)).collect();
+        pieces.iter_mut().for_each(|ends| ends.sort_by(f64::total_cmp));
+        pieces.sort_by(|a, b| a[0].total_cmp(&b[0]));
+        let close = pieces.len() == on.len() && pieces.iter().flatten().zip(on.iter().flatten()).all(|(a, b)| (a - b).abs() < 1e-6);
+        assert!(close, "{y}: {pieces:?}, not {on:?}");
+    }
+    assert!(end([20.0, 0.0, 5.0]).face_mark(&plate, &front(0.0)).is_none(), "parallel to the plane");
+    assert!(end([20.0, 10.0, 7.0]).face_mark(&plate, &front(10.0)).is_none(), "round");
+}
+
 /// Saved mesh-picked holes must not be adopted under the new exact face lookup key.
 #[test]
 fn exact_face_lookup_salt_rejects_saved_hole_results_once() {
