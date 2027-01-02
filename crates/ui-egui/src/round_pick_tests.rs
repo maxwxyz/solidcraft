@@ -698,3 +698,121 @@ fn offset_plane_through_a_round_edge_goes_through_its_centre() {
     let solidcraft_engine::doc::construct::ConstructGeom::Plane(plane) = built else { panic!("{built:?}") };
     assert!((plane.origin.z - 20.0).abs() < 1e-6, "{p}: {:?}", plane.origin);
 }
+
+fn click_angle_rim(h: &mut Harness, rim: &Sel) -> crate::dialogs::Dialog {
+    h.app.preferences.snap_points = false;
+    let pivot = point_field(h, "construct.plane.at_angle", "Pivot");
+    let mut d = h.app.dialog.take().unwrap();
+    d.inputs[0].items = vec![Sel::Plane { name: "XY".into(), feature: None }];
+    d.inputs[1].items = vec![Sel::Axis { name: "Y".into(), feature: None }];
+    let Kind::AnglePlane { angle, .. } = &mut d.kind else { panic!() };
+    *angle = "90 deg".into();
+    h.app.viewport.snapped.clear();
+    h.app.dialog = Some(d);
+    let (hit, pick) = crate::viewport::candidate(&h.app, &[hit(rim)]).unwrap();
+    crate::viewport::dialog_pick(&mut h.app, &hit, pick);
+    let d = h.app.dialog.take().unwrap();
+    assert_eq!(d.inputs[pivot].items.first(), Some(rim));
+    d
+}
+
+/// A direct rim click has no snap marker. The nearest vertex belongs to the cube at x = 42,
+/// but a quarter turn of XY about Y through the projected centre gives x = 40 (#39319).
+#[test]
+fn angle_pivot_on_a_rim_follows_the_circle_without_snap_points() {
+    use crate::dialogs::{apply_commands, for_feature, preview_commands};
+    use solidcraft_engine::doc::{Document, ModelState, construct::ConstructGeom};
+
+    let mut h = Harness::new();
+    h.app.run("parameters.add", json!({"name": "cx", "expression": "40 mm"})).unwrap();
+    h.app.run("solid.cylinder", json!({"base": ["cx", 0, 0], "radius": 10, "height": 20, "body_name": "Shaft"})).unwrap();
+    h.app.run("solid.box", json!({"corner": [42, 0, 21], "length": 2, "width": 2, "height": 2, "body_name": "Cube"})).unwrap();
+    h.frames(2);
+    let (_, rim, _) = picks(&h);
+    let straight = crate::dialogs::edge_sel(&h.app.session, Vec3::new(43.0, 0.0, 21.0)).unwrap();
+    let mut d = click_angle_rim(&mut h, &rim);
+    let pivot = d.inputs.iter().position(|i| i.label == "Pivot").unwrap();
+    d.active = pivot;
+    assert!(d.candidate(&h.app.session, &hit(&straight)).is_none());
+    let centre = crate::dialogs_cell_grid::anchor_point(&h.app, &rim).unwrap();
+    assert!(centre.dist(Vec3::new(40.0, 0.0, 20.0)) < 1e-6);
+    let handle = crate::canvas::angle_handle_centre(&h.app, &d).unwrap();
+    assert!((handle.x - 40.0).abs() <= 1e-6 && handle.z.abs() <= 1e-6, "{handle:?}");
+    let check = |st: &ModelState, x: f64| {
+        let ConstructGeom::Plane(p) = &st.construct.last().unwrap().geom else { panic!() };
+        assert!(p.normal().cross(Vec3::X).len() < 1e-9, "{p:?}");
+        assert!((Vec3::new(x, 0.0, 0.0) - p.origin).dot(p.normal()).abs() <= 1e-6, "{p:?} misses x = {x}");
+    };
+    let preview = preview_commands(&h.app, &d).unwrap();
+    let (cmd, params) = apply_commands(&h.app, &d).unwrap().remove(0);
+    assert_eq!(preview[0].1["pivot"], params["pivot"]);
+    assert_eq!(params["pivot"]["type"], "edge");
+    let name = params["pivot"]["name"].as_str().unwrap().to_owned();
+    check(&h.app.session.preview(&preview).unwrap().after, 40.0);
+    let id = h.app.run(&cmd, params).unwrap()["feature"].as_u64().unwrap();
+    check(&h.app.session.world_state().unwrap(), 40.0);
+    h.app.run("parameters.change", json!({"name": "cx", "expression": "50 mm"})).unwrap();
+    check(&h.app.session.world_state().unwrap(), 50.0);
+    let saved = h.app.session.doc.to_json_checked().unwrap();
+    h.app.session = solidcraft_engine::Session::opened(Document::from_json(&saved).unwrap(), None);
+    check(&h.app.session.world_state().unwrap(), 50.0);
+    let mut edit = for_feature(&h.app, id, None).unwrap();
+    let centre = crate::dialogs_cell_grid::anchor_point(&h.app, &edit.inputs[pivot].items[0]).unwrap();
+    assert!(centre.dist(Vec3::new(50.0, 0.0, 20.0)) < 1e-6, "{centre:?}");
+    let handle = crate::canvas::angle_handle_centre(&h.app, &edit).unwrap();
+    assert!((handle.x - 50.0).abs() <= 1e-6 && handle.z.abs() <= 1e-6, "{handle:?}");
+    let (cmd, params) = apply_commands(&h.app, &edit).unwrap().remove(0);
+    assert_eq!(params["params"]["pivot"]["name"], name);
+    h.app.run(&cmd, params).unwrap();
+    check(&h.app.session.world_state().unwrap(), 50.0);
+
+    edit.active = pivot;
+    edit.pick(&h.app.session, Sel::Vertex { body: String::new(), point: Vec3::ZERO });
+    let (cmd, params) = apply_commands(&h.app, &edit).unwrap().remove(0);
+    assert_eq!(params["params"]["pivot"], json!({"type": "origin"}));
+    h.app.run(&cmd, params).unwrap();
+    check(&h.app.session.world_state().unwrap(), 0.0);
+}
+
+#[test]
+fn angle_pivot_on_a_rim_distinguishes_concentric_edges_and_a_lost_source() {
+    let mut h = shaft();
+    h.app.run("solid.cylinder", json!({"base": [40, 0, 10], "radius": 2, "height": 4, "body_name": "Pin"})).unwrap();
+    h.frames(2);
+    let (_, rim, _) = picks(&h);
+    let d = click_angle_rim(&mut h, &rim);
+    let (cmd, params) = crate::dialogs::apply_commands(&h.app, &d).unwrap().remove(0);
+    let id = h.app.run(&cmd, params).unwrap()["feature"].as_u64().unwrap();
+    h.app.run("parameters.change", json!({"name": "cx", "expression": "50 mm"})).unwrap();
+    let edit = crate::dialogs::for_feature(&h.app, id, None).unwrap();
+    let handle = crate::canvas::angle_handle_centre(&h.app, &edit).unwrap();
+    assert!((handle.x - 50.0).abs() <= 1e-6, "the pin stayed at 40: {handle:?}");
+
+    // With only the pin left, the old centre still exists but the picked rim does not.
+    let source = h.app.session.world_state().unwrap().body("Shaft").unwrap().feature;
+    let mut doc = solidcraft_engine::doc::Document::from_json(&h.app.session.doc.to_json_checked().unwrap()).unwrap();
+    doc.delete_feature(source).unwrap();
+    h.app.session = solidcraft_engine::Session::opened(doc, None);
+    assert!(h.app.session.model.result(id).unwrap().error.is_some());
+    let edit = crate::dialogs::for_feature(&h.app, id, None).unwrap();
+    assert!(crate::canvas::angle_handle_centre(&h.app, &edit).is_none());
+    assert!(crate::dialogs::apply_commands(&h.app, &edit).is_err());
+}
+
+#[test]
+fn angle_pivot_on_a_rim_does_not_guess_between_occurrences() {
+    let mut h = Harness::new();
+    h.app.run("component.create", json!({"name": "Part", "grounded": false})).unwrap();
+    h.app.run("solid.cylinder", json!({"base": [40, 0, 0], "radius": 5, "height": 10})).unwrap();
+    h.app.run("component.activate", json!({"component": "root"})).unwrap();
+    let first = h.app.session.doc.occurrences[0].id;
+    h.app.run("occurrence.copy", json!({"occurrence": first, "translate": [0, 40, 0]})).unwrap();
+    h.frames(2);
+    let rim = crate::dialogs::edge_sel(&h.app.session, Vec3::new(40.0, 45.0, 10.0)).unwrap();
+    let centre = crate::dialogs_cell_grid::anchor_point(&h.app, &rim).unwrap();
+    assert!(centre.dist(Vec3::new(40.0, 40.0, 10.0)) < 1e-6);
+    let d = click_angle_rim(&mut h, &rim);
+    assert!(crate::canvas::angle_handle_centre(&h.app, &d).is_none());
+    assert!(crate::dialogs::preview_commands(&h.app, &d).is_err());
+    assert!(crate::dialogs::apply_commands(&h.app, &d).is_err());
+}

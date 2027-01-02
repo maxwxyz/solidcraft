@@ -3432,12 +3432,16 @@ impl Dialog {
         }
     }
 
-    /// Whether a round edge kept in `inp` stands for its centre: a construction point's input,
-    /// or Move's pivot and points (`dialogs_move::sel_point`). Other point inputs take the
-    /// centre as a vertex (`circle_centre_pick`).
+    /// A direct rim click in Pivot keeps the edge. A snap marker arrives separately as a vertex.
+    pub(crate) fn angle_pivot_input(&self, inp: &SelInput) -> bool {
+        matches!(self.kind, Kind::AnglePlane { direction_only: true, .. }) && inp.label == "Pivot"
+    }
+
+    /// Whether a round edge kept in `inp` stands for its centre.
     pub(crate) fn edge_is_centre(&self, inp: &SelInput) -> bool {
         !inp.is_axis()
-            && (matches!(self.kind, Kind::Move { .. })
+            && (self.angle_pivot_input(inp)
+                || matches!(self.kind, Kind::Move { .. })
                 || (matches!(self.kind, Kind::Construct { .. } | Kind::OffsetPlane { .. }) && inp.accept & selection::VERTICES != 0))
     }
 
@@ -14945,9 +14949,10 @@ fn feature_commands(app: &SolveApp, d: &Dialog, preview: bool) -> Result<Vec<(St
             }
             if *direction_only && let Some(pivot) = angle_pivot(d) {
                 // An edited plane's saved pivot, until another is picked.
-                p["pivot"] = match d.extra.get("pivot") {
-                    Some(saved) => saved.clone(),
-                    None => construct_ref(app, pivot)?,
+                p["pivot"] = match (d.extra.get("pivot"), pivot) {
+                    (saved, Sel::Edge { body, index, point }) => angle_rim_ref(app, body, *index, *point, saved)?,
+                    (Some(saved), _) => saved.clone(),
+                    (None, _) => construct_ref(app, pivot)?,
                 };
             }
             ("construct.plane.at_angle", p)
@@ -17645,6 +17650,29 @@ pub(crate) fn offset_through_point(d: &Dialog) -> Option<&Sel> {
     sels(d, 1).first()
 }
 
+/// A construction edge has no occurrence path. Neither the handle nor the command can
+/// choose between copies by distance, even if the copies are apart when picked.
+pub(crate) fn angle_rim_centre(st: &solidcraft_engine::doc::ModelState, body: &str, index: usize) -> Result<Vec3, &'static str> {
+    let missing = || tr!("a picked edge is gone");
+    let b = st.body(body).ok_or_else(missing)?;
+    if st.bodies.iter().any(|other| other.name != body && other.definition_name() == b.definition_name()) {
+        return Err(tr!("Pick another point"));
+    }
+    edge_circle_in(st, body, index).map(|(centre, ..)| centre).ok_or_else(missing)
+}
+
+/// In a point field a named round edge means its centre. Only the rim identifies the
+/// source: the centre can coincide with another snap or lie beside an unrelated corner.
+fn angle_rim_ref(app: &SolveApp, body: &str, index: usize, point: Vec3, saved: Option<&Value>) -> Result<Value, String> {
+    let st = crate::open_meshing::session_world(&app.session);
+    angle_rim_centre(&st, body, index)?;
+    if let Some(saved) = saved {
+        return Ok(saved.clone());
+    }
+    let name = st.body(body).and_then(|b| b.picked_edge_name(index, point)).ok_or_else(|| tr!("Pick another point"))?;
+    Ok(json!({"type": "edge", "at": pt(point), "name": name}))
+}
+
 /// Pivot pick on Plane at Angle when "Use axis direction only" is on.
 pub(crate) fn angle_pivot(d: &Dialog) -> Option<&Sel> {
     if !matches!(d.kind, Kind::AnglePlane { direction_only: true, .. }) {
@@ -20044,7 +20072,13 @@ fn for_feature_filled(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<
             if *direction_only {
                 show_angle_pivot(&mut d, true);
                 if let Some(inp) = d.inputs.iter_mut().find(|i| i.label == "Pivot") {
-                    inp.items = pivot.as_deref().and_then(|g| point_sel(s, g)).into_iter().collect();
+                    inp.items = match pivot.as_deref() {
+                        Some(GeoRef::Edge { at, name }) => {
+                            let st = crate::open_meshing::session_world(s);
+                            vec![saved_path_pick(s, &st, f.component, *at, name)]
+                        }
+                        other => other.and_then(|g| point_sel(s, g)).into_iter().collect(),
+                    };
                     // The pick only shows where the pivot was: a middle or a centre sent as that
                     // place would become the nearest vertex. The saved reference is sent until
                     // another point is picked, in the component's own frame, as the base is.

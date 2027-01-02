@@ -11772,6 +11772,14 @@ pub(crate) fn dialog_pick_with_add(app: &mut SolveApp, hit: &Hit, sel: Sel, add:
     let mut from_face = crate::dialogs_assembly::face_point_source(app, snaps, &sel);
     let Some(mut d) = app.dialog.take() else { return };
     let mut sel = sel;
+    // Without a snap marker the centre supplied by circle_centre_pick is only the hover
+    // position. Keep the actual rim for Pivot before the click loses its source (#39319).
+    if !app.preferences.snap_points
+        && d.active_input().is_some_and(|i| d.angle_pivot_input(i))
+        && let (Hit::Edge { body, index, mid, .. }, Sel::Vertex { .. }) = (hit, &sel)
+    {
+        sel = Sel::Edge { body: body.clone(), index: *index, point: *mid };
+    }
     if crate::dialogs_assembly::alignment_dialog(&d)
         && d.active < 2
         && app.preview.active

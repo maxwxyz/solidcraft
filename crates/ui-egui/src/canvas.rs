@@ -5029,6 +5029,11 @@ struct AngleTurn {
     angle: f64,
 }
 
+#[cfg(test)]
+pub(crate) fn angle_handle_centre(app: &SolveApp, d: &Dialog) -> Option<Vec3> {
+    angle_plane_turn(app, d).map(|turn| turn.centre)
+}
+
 /// Plane at Angle's turn: the axis the plane turns about, and the circle its handle rides.
 ///
 /// The base plane and the axis are read as the command reads them: the base is an origin
@@ -5069,7 +5074,13 @@ fn angle_plane_turn(app: &SolveApp, d: &Dialog) -> Option<AngleTurn> {
     let (pivot, dir) = if *direction_only {
         let n = base.normal();
         let dir = (axis_dir - n * n.dot(axis_dir)).normalized()?;
-        let pivot = angle_pivot_point(app, d).unwrap_or(base.origin);
+        let pivot = match crate::dialogs::angle_pivot(d) {
+            Some(Sel::Edge { body, index, .. }) => {
+                let st = crate::open_meshing::session_world(&app.session);
+                crate::dialogs::angle_rim_centre(&st, body, *index).ok()?
+            }
+            _ => angle_pivot_point(app, d).unwrap_or(base.origin),
+        };
         (pivot - n * n.dot(pivot - base.origin), dir)
     } else {
         (axis_origin, axis_dir.normalized()?)
