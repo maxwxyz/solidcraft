@@ -6385,6 +6385,9 @@ fn repaint_consumed_tool_after_pattern_and_mirror() {
         run(&mut s, "solid.pattern.rectangular", json!({"bodies":["Plate"],"dir1":[1,0,0],"count1":2,"spacing1":70}));
         run(&mut s, "solid.mirror", json!({"bodies":["Plate"],"plane":"YZ"}));
         run(&mut s, "solid.mirror", json!({"bodies":["Plate (2)"],"plane":"YZ"}));
+        let tools = s.doc.combine_tool_faces(&s.model);
+        assert_eq!(tools.len(), 1);
+        assert_eq!(tools["Boss"].len(), 20);
         let z = if operation == "join" { 16.0 } else { 4.0 };
         let check = |s: &Session, color: &str| {
             let state = s.model.state();

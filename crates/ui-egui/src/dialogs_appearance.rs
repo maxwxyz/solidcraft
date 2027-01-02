@@ -261,6 +261,8 @@ pub struct Ap {
     pub note: Option<String>,
     /// The "In This Design" list, kept until the document or its evaluated bodies are replaced.
     used: Option<DesignList>,
+    tools: Option<Arc<CombineList>>,
+    pub(crate) tool_hover: Vec<Sel>,
 }
 
 /// `appearance.list` reads both the document and its evaluated bodies; like the Render
@@ -270,6 +272,76 @@ struct DesignList {
     document: Weak<Document>,
     model: Weak<ModelState>,
     looks: Vec<(Look, usize, Vec<String>)>,
+}
+
+/// Faces of a consumed body are not picks of the entire result. These are
+/// display indices only; the command takes the name of the source body.
+#[derive(Debug)]
+struct CombineList {
+    document: Weak<Document>,
+    model: Weak<ModelState>,
+    faces: std::collections::BTreeMap<String, Vec<(String, usize)>>,
+}
+
+pub(crate) fn combine_rows(app: &SolveApp, host: &mut impl ToolBody, k: &mut Ap, inputs: &mut [SelInput]) {
+    k.tool_hover.clear();
+    let Some(input) = inputs.first_mut() else { return };
+    if k.faces || k.component.is_some() || k.local.materials {
+        return;
+    }
+    let doc = &app.session.doc;
+    let model = app.session.model.state();
+    if k.tools.as_ref().is_none_or(|list| list.document.as_ptr() != Arc::as_ptr(doc) || list.model.as_ptr() != Arc::as_ptr(&model)) {
+        k.tools = Some(Arc::new(CombineList {
+            document: Arc::downgrade(doc),
+            model: Arc::downgrade(&model),
+            faces: doc.combine_tool_faces(&app.session.model),
+        }));
+    }
+    let Some(list) = k.tools.as_ref().filter(|l| !l.faces.is_empty()) else { return };
+    let rows = list
+        .faces
+        .keys()
+        .enumerate()
+        .map(|(i, name)| solidcraft_ui_intent::form::Readout {
+            key: format!("combine_tool_{i}"),
+            name: name.clone(),
+            selected: Some(input.items.iter().any(|item| matches!(item, Sel::Body { name: picked } if picked == name))),
+            ..Default::default()
+        })
+        .collect();
+    let (mut chosen, mut hovered, mut acted) = (None, None, None);
+    let picker = Field::accessory(
+        "tool_bodies",
+        Accessory::Readouts {
+            namespace: "appearance",
+            secondary_label: None,
+            wrapped: true,
+            rows,
+            chosen: &mut chosen,
+            hovered: &mut hovered,
+            acted: &mut acted,
+        },
+    );
+    let tools = Field::accessory("tool_list", Accessory::Scroll { visible_rows: 4, children: vec![picker] });
+    host.show([Field::section(
+        "combine_tools",
+        tr!(app, "appearance.combine_tools"),
+        true,
+        vec![Field::hint("combine_help", tr!(app, "appearance.combine_help")), tools],
+    )]);
+    if let Some((_, faces)) = hovered.and_then(|i| list.faces.iter().nth(i)) {
+        // Viewport highlighting uses the body and face index. No point is
+        // picked or passed to the command, and no display mesh is requested.
+        k.tool_hover.extend(faces.iter().map(|(body, index)| Sel::Face { body: body.clone(), index: *index, point: cad_values::Vec3::ZERO }));
+    }
+    if let Some(name) = chosen.and_then(|i| list.faces.keys().nth(i)) {
+        // Do not recolor the rest of a preselected plate along with its tool.
+        input.items.retain(|item| matches!(item, Sel::Body { name } if list.faces.contains_key(name)));
+        input.toggle(vec![Sel::Body { name: name.clone() }]);
+        k.remove_override = false;
+        k.note = None;
+    }
 }
 
 /// The dialog for the Appearance command.
@@ -316,6 +388,8 @@ pub fn start(app: &SolveApp, id: &str) -> Option<(Kind, Vec<SelInput>)> {
                 kept: Vec::new(),
                 note: None,
                 used: None,
+                tools: None,
+                tool_hover: Vec::new(),
             }),
             vec![SelInput::new(if faces { "Faces" } else { "Bodies" }, if faces { FACES } else { BODIES }, true)],
         )
@@ -900,6 +974,52 @@ mod tests {
         s.execute("solid.box", &json!({"length": 10, "width": 10, "height": 10})).unwrap();
         s.execute("solid.box", &json!({"length": 5, "width": 5, "height": 5, "corner": [20, 0, 0]})).unwrap();
         SolveApp::new(s, Services::default())
+    }
+
+    #[test]
+    fn repaint_consumed_tool_from_the_dialog_without_rolling_back() {
+        let mut h = crate::scenario::Harness::new();
+        h.call("ui.resize", json!({"width":1280,"height":720}));
+        for (command, params) in [
+            ("solid.box", json!({"body_name":"Plate","length":40,"width":28,"height":6})),
+            ("solid.box", json!({"body_name":"Boss","corner":[13,8,4],"length":14,"width":12,"height":12})),
+            ("solid.combine", json!({"target":"Plate","tools":["Boss"],"operation":"join"})),
+            ("solid.pattern.rectangular", json!({"bodies":["Plate"],"dir1":[1,0,0],"count1":2,"spacing1":70})),
+            ("solid.mirror", json!({"bodies":["Plate"],"plane":"YZ"})),
+            ("appearance.assign", json!({"body":"Plate (2)","faces":[[90,14,16]],"color":"#ee2233"})),
+        ] {
+            h.app.run(command, params).unwrap();
+        }
+        let before = h.app.session.undo.len();
+        h.app.session.selection = vec![Sel::Body { name: "Plate".into() }];
+        h.app.start("appearance.assign");
+        h.frames(3);
+        let row = crate::scenario::rect_of("dialog:list:combine_tool_0").unwrap();
+        h.frame_with(vec![egui::Event::PointerMoved(row.center())]);
+        let lit = h.app.highlighted();
+        assert_eq!(lit.len(), 14);
+        for (name, count) in [("Plate", 5), ("Plate (2)", 4), ("Plate (3)", 5)] {
+            assert_eq!(lit.iter().filter(|x| matches!(x, Sel::Face {body,..} if body == name)).count(), count);
+        }
+        assert_eq!(h.app.session.undo.len(), before);
+        h.step(&json!({"click":{"handle":"dialog:list:combine_tool_0"}})).unwrap();
+        h.frame_with(vec![egui::Event::PointerMoved(egui::pos2(1., 1.))]);
+        let d = h.app.dialog.as_mut().unwrap();
+        let Kind::Appearance(k) = &mut d.kind else { panic!("Appearance") };
+        assert!(k.tool_hover.is_empty());
+        assert_eq!(d.inputs[0].items, vec![Sel::Body { name: "Boss".into() }]);
+        k.color = [0, 255, 0];
+        h.step(&json!({"widget":"Apply to selection"})).unwrap();
+        h.step(&json!({"widget":"OK"})).unwrap();
+        assert_eq!(h.app.session.undo.len(), before + 1);
+        assert!(h.app.session.doc.marker.is_none());
+        let state = h.app.session.model.state();
+        assert!(state.body("Boss").is_none());
+        for (name, count) in [("Plate", 5), ("Plate (2)", 4), ("Plate (3)", 5)] {
+            let paint = h.app.session.doc.face_colors(state.body(name).unwrap());
+            assert_eq!(paint.iter().filter(|(_, l)| l.color == [0, 255, 0]).count(), count);
+            assert_eq!(paint.iter().filter(|(_, l)| l.color == [238, 34, 51]).count(), 5 - count);
+        }
     }
 
     #[test]

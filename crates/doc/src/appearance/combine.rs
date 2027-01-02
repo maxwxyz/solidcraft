@@ -14,11 +14,10 @@ pub(crate) struct ToolFaces {
 
 /// Look up tool faces once, not once per tool per result face. A name
 /// claimed by two tools cannot safely carry either finish.
-#[derive(Default)]
-struct Origins<'a>(BTreeMap<&'a str, Option<&'a Look>>);
+struct Origins<'a, T>(BTreeMap<&'a str, Option<T>>);
 
-impl<'a> Origins<'a> {
-    fn add(&mut self, source: &'a ToolFaces, look: &'a Look) {
+impl<'a, T: Copy> Origins<'a, T> {
+    fn add(&mut self, source: &'a ToolFaces, look: T) {
         for name in &source.names {
             self.0.entry(name).and_modify(|slot| *slot = None).or_insert(Some(look));
         }
@@ -26,7 +25,7 @@ impl<'a> Origins<'a> {
 
     // An exact instance wins over its seed. A tool can itself be one patterned
     // instance or part of a previously split face.
-    fn finish(&self, mut name: &str) -> Option<&'a Look> {
+    fn finish(&self, mut name: &str) -> Option<T> {
         for _ in 0..64 {
             if let Some(found) = self.0.get(name) {
                 return *found;
@@ -69,18 +68,28 @@ impl Document {
             return Ok(ToolRepaint(BTreeMap::new()));
         }
         let wanted: BTreeSet<_> = bodies.iter().map(String::as_str).collect();
+        let edits = self.collect_tools(model, Some(&wanted), clear)?;
+        if wanted.iter().any(|name| state.body(name).is_none() && !edits.contains_key(*name)) {
+            return Err(crate::DocError::Invalid("`bodies` must list existing bodies".into()));
+        }
+        Ok(ToolRepaint(edits))
+    }
+
+    // With no selection, enumerate only tools already consumed at the current marker.
+    fn collect_tools(&self, model: &Model, wanted: Option<&BTreeSet<&str>>, clear: bool) -> crate::Result<BTreeMap<String, ToolFaces>> {
+        let state = model.state();
         let end = self.marker.unwrap_or(self.features.len());
         let mut edits = BTreeMap::new();
         let retained = self
             .appearances
             .tools
             .iter()
-            .filter(|(name, _)| !wanted.contains(name.as_str()))
+            .filter(|(name, _)| wanted.is_some_and(|set| !set.contains(name.as_str())))
             .fold(0usize, |n, (_, link)| n.saturating_add(link.names.len()));
         let mut budget = 100_000usize.saturating_sub(retained);
         for (index, f) in self.features.iter().enumerate() {
             let FeatureKind::Combine { tools, tool_features, keep_tools: false, .. } = &f.kind else { continue };
-            if f.suppressed {
+            if f.suppressed || (wanted.is_none() && index >= end) {
                 continue;
             }
             let rolled_back = index >= end;
@@ -88,7 +97,7 @@ impl Document {
                 .iter()
                 .map(|t| t.0.as_str())
                 .chain(tool_features.iter().filter_map(|id| self.feature(id.0)).flat_map(|maker| maker.body_names.iter().map(String::as_str)))
-                .filter(|name| wanted.contains(name) && state.body(name).is_some() == rolled_back)
+                .filter(|name| wanted.is_none_or(|set| set.contains(*name)) && state.body(name).is_some() == rolled_back)
                 .collect();
             if candidates.is_empty() {
                 continue;
@@ -124,10 +133,49 @@ impl Document {
                 edits.insert(name.to_owned(), ToolFaces { combine: f.id, names });
             }
         }
-        if wanted.iter().any(|name| state.body(name).is_none() && !edits.contains_key(*name)) {
-            return Err(crate::DocError::Invalid("`bodies` must list existing bodies".into()));
+        Ok(edits)
+    }
+
+    /// The Appearance dialog only offers consumed bodies with surviving, uniquely
+    /// attributable faces. Use the same names as the paint path, even on copies
+    /// of copies. A face with its own override won't change on application.
+    pub fn combine_tool_faces(&self, model: &Model) -> BTreeMap<String, Vec<(String, usize)>> {
+        let mut out: BTreeMap<String, Vec<(String, usize)>> = BTreeMap::new();
+        let Ok(tools) = self.collect_tools(model, None, false) else { return out };
+        if tools.is_empty() {
+            return out;
         }
-        Ok(ToolRepaint(edits))
+        let mut by_target = BTreeMap::new();
+        for (name, source) in &tools {
+            if let Some(FeatureKind::Combine { target, .. }) = self.feature(source.combine).map(|f| &f.kind) {
+                by_target.entry(target.0.as_str()).or_insert_with(|| Origins(BTreeMap::new())).add(source, name);
+            }
+        }
+        let overrides = self.face_overrides_by_body();
+        for body in model.state().bodies.iter().filter(|b| !b.body.is_mesh()) {
+            let targets: Vec<_> = self.combine_finish_targets(body.definition_name()).filter_map(|n| by_target.get(n)).collect();
+            if targets.is_empty() {
+                continue;
+            }
+            let mut painted = Vec::new();
+            if let Some(list) = overrides.get(body.definition_name()) {
+                self.apply_face_overrides_from(body, list.iter().copied(), &mut painted);
+            }
+            let fixed: BTreeSet<_> = painted.into_iter().map(|(i, _)| i).collect();
+            let faces = naming::names(body);
+            for (i, face) in faces.faces.iter().enumerate() {
+                if fixed.contains(&i) || !faces.verified(i) || faces.info.get(i).is_some_and(|info| !info.aliases.is_empty()) {
+                    continue;
+                }
+                let mut matches = targets.iter().filter_map(|origins| origins.finish(face));
+                if let Some(name) = matches.next()
+                    && matches.next().is_none()
+                {
+                    out.entry(name.clone()).or_default().push((body.name.clone(), i));
+                }
+            }
+        }
+        out
     }
 
     fn repainted_tools(&self) -> impl Iterator<Item = (&str, &ToolFaces, &Look)> {
@@ -170,7 +218,7 @@ impl Document {
             return;
         }
         let targets: BTreeSet<_> = self.combine_finish_targets(b.definition_name()).collect();
-        let mut sources = Origins::default();
+        let mut sources = Origins(BTreeMap::new());
         for (target, link, look) in self.repainted_tools() {
             if targets.contains(target) {
                 sources.add(link, look);

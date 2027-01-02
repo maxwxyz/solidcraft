@@ -6648,6 +6648,7 @@ fn placement_row(d: &mut Dialog, host: &mut impl tool_body::ToolBody, app: &Solv
     let session = &app.session;
     if let Kind::Appearance(k) = &mut d.kind {
         crate::dialogs_appearance::apply_to_row(host, k, &mut d.inputs, &mut d.mode_drafts);
+        crate::dialogs_appearance::combine_rows(app, host, k, &mut d.inputs);
         return;
     }
     if matches!(d.kind, Kind::Mirror) {

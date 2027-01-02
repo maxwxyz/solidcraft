@@ -5874,8 +5874,10 @@ impl SolveApp {
     /// Everything shown as selected, including the Assistant's temporary highlights.
     pub fn highlighted(&self) -> Vec<solidcraft_engine::Sel> {
         // A colour previewed on the picked objects shows as it is, not under the selection's blue.
-        if matches!(self.dialog.as_ref().map(|d| &d.kind), Some(dialogs::Kind::Appearance(k)) if k.live.is_some()) {
-            return Vec::new();
+        if let Some(dialogs::Kind::Appearance(k)) = self.dialog.as_ref().map(|d| &d.kind)
+            && (!k.tool_hover.is_empty() || k.live.is_some())
+        {
+            return k.tool_hover.clone();
         }
         let mut v = self.session.selection.clone();
         if joint_handles::began_on(self).is_some() || joint_drag::released_on(self).is_some() {

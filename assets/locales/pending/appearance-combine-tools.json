@@ -1,0 +1,34 @@
+{
+  "en": {
+    "appearance.combine_help": "Hover to highlight the affected faces and their copies. Select a body to change its finish.",
+    "appearance.combine_tools": "Bodies used by Combine"
+  },
+  "ar": {
+    "appearance.combine_help": "مرّر المؤشر لتمييز الأوجه المتأثرة ونسخها. حدد جسمًا لتغيير مظهره.",
+    "appearance.combine_tools": "الأجسام المستخدمة في الدمج"
+  },
+  "de": {
+    "appearance.combine_help": "Zeige auf einen Körper, um die betroffenen Flächen und ihre Kopien hervorzuheben. Wähle ihn aus, um sein Aussehen zu ändern.",
+    "appearance.combine_tools": "Von Kombinieren verwendete Körper"
+  },
+  "he": {
+    "appearance.combine_help": "מעבר עם הסמן מדגיש את הפאות המושפעות ואת העותקים שלהן. יש לבחור גוף כדי לשנות את המראה שלו.",
+    "appearance.combine_tools": "גופים ששימשו בשילוב"
+  },
+  "ja": {
+    "appearance.combine_help": "ポインターを合わせると、対象の面とそのコピーが強調表示されます。外観を変更するボディを選択します。",
+    "appearance.combine_tools": "結合に使用したボディ"
+  },
+  "ko": {
+    "appearance.combine_help": "포인터를 올리면 해당 면과 복사본이 강조 표시됩니다. 모양을 변경할 바디를 선택합니다.",
+    "appearance.combine_tools": "결합에 사용된 바디"
+  },
+  "vi": {
+    "appearance.combine_help": "Di chuột để làm nổi bật các mặt bị ảnh hưởng và bản sao của chúng. Chọn một khối để thay đổi diện mạo.",
+    "appearance.combine_tools": "Các khối đã dùng để kết hợp"
+  },
+  "zh": {
+    "appearance.combine_help": "悬停以高亮显示受影响的面及其副本。选择实体可更改其外观。",
+    "appearance.combine_tools": "组合使用的实体"
+  }
+}
