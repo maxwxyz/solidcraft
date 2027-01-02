@@ -3243,12 +3243,13 @@ struct AppearanceCache {
 /// without walking each body's face history just to find out if its cached look still fits.
 #[derive(Default)]
 struct FaceAppearanceHashes {
+    combine: std::collections::BTreeMap<String, u64>,
     by_body: std::collections::HashMap<String, u64>,
     features: Option<u64>,
 }
 
 fn face_appearance_hashes(doc: &solidcraft_engine::doc::Document) -> FaceAppearanceHashes {
-    let mut out = FaceAppearanceHashes::default();
+    let mut out = FaceAppearanceHashes { combine: doc.combine_finish_keys(), ..Default::default() };
     // Keep design order: a later face assignment wins.
     for f in &doc.appearances.faces {
         let mut h = std::collections::hash_map::DefaultHasher::new();
@@ -3335,6 +3336,14 @@ fn look_key(doc: &solidcraft_engine::doc::Document, b: &solidcraft_engine::doc::
     material.hash(&mut h);
     hash_look(material.and_then(|m| doc.material_look(m)).as_ref(), &mut h);
     faces.by_body.get(name).copied().unwrap_or(0).hash(&mut h);
+    if !faces.combine.is_empty() {
+        for target in doc.combine_finish_targets(name) {
+            if let Some(key) = faces.combine.get(target) {
+                name.hash(&mut h);
+                key.hash(&mut h);
+            }
+        }
+    }
     colored.hash(&mut h);
     if colored.components {
         let tint = doc.identification_tint(b);

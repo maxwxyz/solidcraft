@@ -3,6 +3,9 @@
 //! a component's over the physical material's look; a body with none of these keeps the colour
 //! it was imported with.
 
+mod combine;
+
+pub use combine::ToolRepaint;
 use solidcraft_geom::prelude::*;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -189,6 +192,9 @@ pub struct Appearances {
     /// By body name.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub bodies: BTreeMap<String, Look>,
+    /// A later body edit follows the faces taken by this Combine.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) tools: BTreeMap<String, combine::ToolFaces>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub faces: Vec<FaceLook>,
     /// By component id.
@@ -493,6 +499,7 @@ impl Document {
             // whether the body look shows.
             let mut covered = BTreeSet::new();
             let mut authored = Vec::new();
+            self.apply_tool_finishes(b, &mut authored);
             if let Some(list) = overrides.get(name) {
                 self.apply_face_overrides_from(b, list.iter().copied(), &mut authored);
             }
@@ -608,6 +615,7 @@ impl Document {
     /// [`Self::face_colors`] using a pre-grouped slice of authored overrides for `b.definition_name()`.
     pub(crate) fn face_colors_with_overrides(&self, b: &crate::ModelBody, overrides: &[&FaceLook]) -> Vec<(usize, Look)> {
         let mut out = self.imported_face_colors(b);
+        self.apply_tool_finishes(b, &mut out);
         if !overrides.is_empty() {
             self.apply_face_overrides_from(b, overrides.iter().copied(), &mut out);
         }
@@ -649,6 +657,7 @@ impl Document {
     }
 
     fn apply_face_overrides(&self, b: &crate::ModelBody, out: &mut Vec<(usize, Look)>) {
+        self.apply_tool_finishes(b, out);
         self.apply_face_overrides_from(b, self.appearances.faces.iter().filter(|f| f.body == b.definition_name()), out);
     }
 

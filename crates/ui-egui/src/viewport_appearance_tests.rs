@@ -478,6 +478,34 @@ fn isocurves_are_drawn_at_this_windows_display_quality_while_another_window_draw
 }
 
 #[test]
+fn repaint_consumed_tool_changes_the_cached_look_of_its_copies_only() {
+    let mut s = Session::default();
+    for (name, x) in [("Plate", 0), ("Control", 100)] {
+        s.execute("solid.box", &json!({"body_name":name,"corner":[x,0,0],"length":40,"width":28,"height":6})).unwrap();
+    }
+    s.execute("solid.box", &json!({"body_name":"Boss","corner":[13,8,4],"length":14,"width":12,"height":12})).unwrap();
+    s.execute("solid.combine", &json!({"target":"Plate","tools":["Boss"],"operation":"join"})).unwrap();
+    s.execute("solid.mirror", &json!({"bodies":["Plate"],"plane":"YZ"})).unwrap();
+    let keys = |s: &Session| {
+        let hashes = super::face_appearance_hashes(&s.doc);
+        let state = s.model.state();
+        let mode = super::Colouring { components: false, kernel: false, welds: 0 };
+        ["Plate", "Plate (2)", "Control"].map(|name| super::look_key(&s.doc, state.body(name).unwrap(), &hashes, mode))
+    };
+    let before = keys(&s);
+    s.execute("appearance.assign", &json!({"bodies":["Boss"],"color":"#00ff00"})).unwrap();
+    let green = keys(&s);
+    s.execute("appearance.assign", &json!({"bodies":["Boss"],"color":"#123456"})).unwrap();
+    let blue = keys(&s);
+    for i in [0, 1] {
+        assert_ne!(before[i], green[i]);
+        assert_ne!(green[i], blue[i]);
+    }
+    assert_eq!(before[2], green[2]);
+    assert_eq!(green[2], blue[2]);
+}
+
+#[test]
 fn an_appearance_edit_resolves_only_the_bodies_it_changes() {
     let mut app = SolveApp::new(Session::default(), Services::default());
     app.ui.ground_shadow = false;

@@ -6371,6 +6371,74 @@ fn painted(s: &Session, body: &str, at: [f64; 3]) -> Option<String> {
     s.doc.face_colors(b).into_iter().find(|(i, _)| *i == face).map(|(_, look)| look.hex())
 }
 
+/// An edit at the end and the same edit before Combine must reach the same five
+/// tool faces. Copies have new names and independent face overrides.
+#[test]
+fn repaint_consumed_tool_after_pattern_and_mirror() {
+    for operation in ["join", "cut", "intersect"] {
+        let mut s = Session::default();
+        run(&mut s, "solid.box", json!({"body_name":"Plate","length":40,"width":28,"height":6}));
+        run(&mut s, "solid.box", json!({"body_name":"Boss","corner":[13,8,4],"length":14,"width":12,"height":12}));
+        run(&mut s, "appearance.assign", json!({"bodies":["Plate"],"color":"#cc542e"}));
+        run(&mut s, "appearance.assign", json!({"bodies":["Boss"],"color":"#297acd"}));
+        run(&mut s, "solid.combine", json!({"target":"Plate","tools":["Boss"],"operation":operation}));
+        run(&mut s, "solid.pattern.rectangular", json!({"bodies":["Plate"],"dir1":[1,0,0],"count1":2,"spacing1":70}));
+        run(&mut s, "solid.mirror", json!({"bodies":["Plate"],"plane":"YZ"}));
+        run(&mut s, "solid.mirror", json!({"bodies":["Plate (2)"],"plane":"YZ"}));
+        let z = if operation == "join" { 16.0 } else { 4.0 };
+        let check = |s: &Session, color: &str| {
+            let state = s.model.state();
+            for (name, x) in [("Plate", 20.), ("Plate (2)", 90.), ("Plate (3)", -20.), ("Plate (2) (2)", -90.)] {
+                let b = state.body(name).unwrap();
+                assert_eq!(painted(s, name, [x, 14., z]).as_deref(), Some(color), "{operation} {name}");
+                assert_eq!(s.doc.face_colors(b).iter().filter(|(_, l)| l.hex() == color).count(), 5, "{operation} {name}");
+                assert_eq!(s.doc.model_body_look(b).unwrap().hex(), "#cc542e");
+                let other = if operation == "intersect" { [x, 14., 6.] } else { [x, 3., 6.] };
+                assert_eq!(painted(s, name, other), None);
+            }
+        };
+        run(&mut s, "timeline.roll_to", json!({"position":2}));
+        run(&mut s, "appearance.assign", json!({"bodies":["Boss"],"color":"#00ff00"}));
+        run(&mut s, "timeline.roll_to", json!({}));
+        check(&s, "#00ff00");
+        run(&mut s, "appearance.assign", json!({"bodies":["Boss"],"color":"#123456"}));
+        check(&s, "#123456");
+        run(&mut s, "edit.undo", json!({}));
+        check(&s, "#00ff00");
+        run(&mut s, "edit.redo", json!({}));
+        check(&s, "#123456");
+        let path = std::env::temp_dir().join(format!("solidcraft-combine-appearance-{}-{operation}.scraft", std::process::id()));
+        run(&mut s, "file.save_as", json!({"path":path}));
+        run(&mut s, "doc.open", json!({"path":path}));
+        let _ = std::fs::remove_file(path);
+        check(&s, "#123456");
+        run(&mut s, "appearance.assign", json!({"body":"Plate (2)","faces":[[90,14,z]],"color":"#ee2233"}));
+        run(&mut s, "appearance.assign", json!({"bodies":["Boss"],"color":"#abcdef"}));
+        assert_eq!(painted(&s, "Plate (2)", [90., 14., z]).as_deref(), Some("#ee2233"));
+        assert_eq!(painted(&s, "Plate (3)", [-20., 14., z]).as_deref(), Some("#abcdef"));
+        run(&mut s, "appearance.assign", json!({"bodies":["Boss"],"color":null}));
+        assert_eq!(painted(&s, "Plate", [20., 14., z]), None);
+        assert_eq!(painted(&s, "Plate (2)", [90., 14., z]).as_deref(), Some("#ee2233"));
+        assert_eq!(painted(&s, "Plate (3)", [-20., 14., z]), None);
+    }
+}
+
+#[test]
+fn repaint_consumed_tool_does_not_accept_removed_bodies_or_partial_batches() {
+    let mut s = Session::default();
+    run(&mut s, "solid.box", json!({"body_name":"Plate","length":40,"width":28,"height":6}));
+    run(&mut s, "solid.box", json!({"body_name":"Boss","corner":[13,8,4],"length":14,"width":12,"height":12}));
+    run(&mut s, "solid.combine", json!({"target":"Plate","tools":["Boss"],"operation":"join"}));
+    assert!(s.execute("appearance.assign", &json!({"bodies":["Boss","Missing"],"color":"#ff0000"})).is_err());
+    assert_eq!(painted(&s, "Plate", [20., 14., 16.]), None);
+    run(&mut s, "appearance.assign", json!({"bodies":["Boss"],"color":"#ff0000"}));
+    assert_eq!(painted(&s, "Plate", [20., 14., 16.]).as_deref(), Some("#ff0000"));
+    run(&mut s, "solid.box", json!({"body_name":"Boss","corner":[80,0,0],"length":4,"width":4,"height":4}));
+    run(&mut s, "appearance.assign", json!({"bodies":["Boss"],"color":"#0000ff"}));
+    assert_eq!(painted(&s, "Plate", [20., 14., 16.]).as_deref(), Some("#ff0000"));
+    assert!(s.doc.face_colors(s.model.state().body("Boss").unwrap()).is_empty());
+}
+
 /// A painted face keeps its colour on whichever body has it after Split Body or a cut splits its
 /// body: both pieces of a top face, and an end face on the piece that was split off. Before, the
 /// split-off piece had none of them, and a top face picked on its side lost the colour on both.

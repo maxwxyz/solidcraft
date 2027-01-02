@@ -243,7 +243,7 @@ pub static COMMANDS: &[CommandSpec] = &[
         .contract(&ASSIGN_CONTRACT)
         .output(crate::schema::output_schema_for::<AppearanceAssignResult>)
         .params(
-        "bodies?: [names]; faces?: [[x,y,z] on faces] (body?: which body, default the nearest); components?: [names or ids, or occurrence names]; \
+        "bodies?: [names, including a tool used up by Combine]; faces?: [[x,y,z] on faces] (body?: which body, default the nearest); components?: [names or ids, or occurrence names]; \
              appearance?: library name or stable starter.* ID (appearance.library), or in the app a look's name or entry ID in the kept local library (a name several looks share is refused) | color: \"#rrggbb\" or [r, g, b] (0–255), opacity? (0–1, default 1); \
              entry?: a library appearance entry's id (library.entry.list), in place of the look keys: its look, copied with its receipt (library.entry.status); \
              name?: inert copied look label (requires color, mutually exclusive with appearance); pbr?: {metallic:0..1, roughness:0.045..1, dielectric_ior:1..3} (all three required; requires color/appearance and opacity 1); a starter ID or registered starter name resolves its recipe before color overrides; omitted pbr retains that response and pbr: null explicitly clears it. Unavailable glass recipes refuse through either selector. Other custom labels with an explicit color retain legacy scalar behavior. emissive?: {color, strength: 0 (off) to 10000} (requires color/appearance): the glow of a lit surface such as an LED, saved with the look and written to GLB; the views do not draw it yet; left out, the look has no glow. Neither appearance nor color (or color: null): clear, so the face follows its body, the body its component, the component its material; a clear at the exact point a face look is stored at (appearance.list) takes it away even where a rebuild left that point on no face",
@@ -1811,9 +1811,7 @@ pub(super) fn appearance(s: &mut Session, p: &Value) -> Result<Value> {
     };
     let bodies = string_list(cmd, p, "bodies")?;
     let st = s.model.state();
-    if bodies.iter().any(|b| st.body(b).is_none()) {
-        return Err(bad(cmd, "`bodies` must list existing bodies"));
-    }
+    let tools = s.doc.tool_repaint(&s.model, &bodies, look.is_none()).map_err(|error| bad(cmd, error.to_string()))?;
     // Faces: a point on each, on the named body or the nearest one, or a face's name (#22984).
     let mut faces: Vec<(String, cad_values::Vec3)> = Vec::new();
     // The points given so far, to tell two picks at one point apart.
@@ -1900,6 +1898,7 @@ pub(super) fn appearance(s: &mut Session, p: &Value) -> Result<Value> {
     let previous_body_looks: Vec<(String, Option<solidcraft_doc::appearance::Look>)> =
         bodies.iter().map(|b| (b.clone(), s.doc.appearances.bodies.get(b).cloned())).collect();
     let doc = s.doc_mut();
+    tools.apply(doc, &bodies, look.is_none());
     for b in &bodies {
         match &look {
             Some(l) => doc.appearances.bodies.insert(b.clone(), l.clone()),

@@ -63,7 +63,7 @@ pub struct IdentificationColorResult {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[schemars(deny_unknown_fields)]
 pub struct AppearanceAssignParams {
-    /// Bodies, by name (a placed copy's name, `KB (K:2)`, means the body it shows).
+    /// Bodies, including tools consumed by Combine, by name (a placed copy's name, `KB (K:2)`, means the body it shows).
     #[serde(default)]
     pub bodies: Option<StringList>,
     /// Faces, by a point on each or by name (as `model.faces` lists it), at most 10000.
