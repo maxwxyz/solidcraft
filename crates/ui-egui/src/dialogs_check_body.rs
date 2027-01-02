@@ -678,26 +678,23 @@ fn shown_row(app: &SolveApp, row: &Row, several: bool) -> ResultRow {
     let unit = display_units::unit_scale(&app.session.doc.units).1;
     let number = |mm: Option<f64>| small_number(app, mm.unwrap_or_default());
     let length = |mm: Option<f64>| format!("{} {unit}", number(mm));
-    if let Some(side) = found.mesh_edge {
-        let help = tr!("check_body.mesh_uses", count = &side.triangle_count.to_string());
-        return ResultRow { label, value: length(found.length_mm), help };
-    }
     // The column is narrow: the whole sentence is the row's tooltip.
-    let (value, help) = match found.kind {
-        FindingKind::Invalid => (tr!("check_body.brief_invalid").to_owned(), format!("{}\n{}", tr!("check_body.found_invalid"), found.why)),
-        FindingKind::Crossing => (tr!("check_body.brief_crossing").to_owned(), tr!("check_body.found_crossing").to_owned()),
-        FindingKind::OpenEdge => (tr!("check_body.brief_open").to_owned(), tr!("check_body.found_open").to_owned()),
-        FindingKind::CrowdedEdge => (tr!("check_body.brief_crowded").to_owned(), tr!("check_body.found_crowded").to_owned()),
-        FindingKind::ShortEdge => {
+    let (value, help) = match (found.kind, found.mesh_edge) {
+        (_, Some(side)) => (length(found.length_mm), tr!("check_body.mesh_uses", count = &side.triangle_count.to_string())),
+        (FindingKind::Invalid, None) => (tr!("check_body.brief_invalid").to_owned(), format!("{}\n{}", tr!("check_body.found_invalid"), found.why)),
+        (FindingKind::Crossing, None) => (tr!("check_body.brief_crossing").to_owned(), tr!("check_body.found_crossing").to_owned()),
+        (FindingKind::OpenEdge, None) => (tr!("check_body.brief_open").to_owned(), tr!("check_body.found_open").to_owned()),
+        (FindingKind::CrowdedEdge, None) => (tr!("check_body.brief_crowded").to_owned(), tr!("check_body.found_crowded").to_owned()),
+        (FindingKind::ShortEdge, None) => {
             let text = tr!("check_body.found_short", length = &length(found.length_mm));
             (text.clone(), text)
         }
-        FindingKind::NarrowFace => {
+        (FindingKind::NarrowFace, None) => {
             let (width, long) = (length(found.width_mm), length(found.length_mm));
             let brief = format!("{} × {long}", number(found.width_mm));
             (brief, tr!("check_body.found_narrow", width = &width, length = &long))
         }
-        FindingKind::LooseEdge => {
+        (FindingKind::LooseEdge, None) => {
             let gap = length(found.gap_mm);
             (tr!("check_body.brief_loose", gap = &gap), tr!("check_body.found_loose", gap = &gap))
         }
