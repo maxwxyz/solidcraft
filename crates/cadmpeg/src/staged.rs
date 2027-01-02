@@ -44,6 +44,8 @@ fn restate(name: &str, bytes: &[u8], max_bytes: u64, format: &str, decoded: Deco
 
     crate::decode::validated(name, format, &mut ir, bytes, max_bytes, &mut warnings)?;
 
+    let marked = mark_grouped_faces(&mut ir);
+
     // Write it as STEP AP214.
     let plan = cadmpeg_codec_step::StepCodec::default()
         .plan(EncodeInput::new(&ir, Some(&fidelity)).with_target(TargetRequest::Explicit("ap214")))
@@ -56,13 +58,55 @@ fn restate(name: &str, bytes: &[u8], max_bytes: u64, format: &str, decoded: Deco
     let mut out = Vec::new();
     plan.write_to(&mut out).map_err(|e| e.to_string())?;
     let step = String::from_utf8(out).map_err(|e| e.to_string())?;
-    let step = name_unnamed_products(step, name);
-    // STEP's edges and vertices have no tolerance of their own: how closely the faces of a part
-    // written as a group of them meet goes with the text.
-    Ok(match crate::decode::grouped_faces(&ir).into_values().flatten().reduce(f64::max) {
-        Some(accuracy) => (solidcraft_kernel::step_with_joining_accuracy(step, accuracy), warnings),
-        None => (step, warnings),
-    })
+    Ok((name_unnamed_products(with_face_accuracies(step, &marked), name), warnings))
+}
+
+/// What the name of a body of [`mark_grouped_faces`] starts with while the STEP text is written.
+pub(crate) const MARK: &str = "solidcraft-faces-of-object-";
+
+/// Name each FreeCAD object that is a group of faces, and says how closely they meet, by its place in
+/// the list returned (its own name and that accuracy, mm), so that [`with_face_accuracies`] finds it
+/// in the STEP text: cadmpeg does not tell which entity it wrote a body as.
+fn mark_grouped_faces(ir: &mut CadIr) -> Vec<(Option<String>, f64)> {
+    let grouped = crate::decode::grouped_faces(ir);
+    let mut marked = Vec::new();
+    for body in &mut ir.geometry.bodies {
+        if let Some(accuracy) = grouped.get(body.id.as_str()).copied().flatten() {
+            marked.push((body.name.replace(format!("{MARK}{}", marked.len())), accuracy));
+        }
+    }
+    marked
+}
+
+/// `step` with the surface models of the bodies `marked` ([`mark_grouped_faces`]) under their own
+/// names again, and how closely the faces of each meet said of it: STEP's edges and vertices have no
+/// tolerance of their own, and each object has its own.
+pub(crate) fn with_face_accuracies(step: String, marked: &[(Option<String>, f64)]) -> String {
+    if marked.is_empty() {
+        return step;
+    }
+    // A quote inside a STEP string is doubled, so only a model's own name starts like this.
+    let start = format!("SHELL_BASED_SURFACE_MODEL('{MARK}");
+    let mut out = String::with_capacity(step.len());
+    let mut items = Vec::new();
+    let mut rest = step.as_str();
+    while let Some((before, after)) = rest.split_once(start.as_str()) {
+        out.push_str(before);
+        let body = after.split_once('\'').and_then(|(k, after)| Some((marked.get(k.parse::<usize>().ok()?)?, after)));
+        let Some(((name, accuracy), after)) = body else {
+            out.push_str(&start);
+            rest = after;
+            continue;
+        };
+        // "#12 = " comes before it.
+        let id = before.rsplit_once('#').and_then(|(_, id)| id.trim_end_matches([' ', '=']).parse::<u64>().ok());
+        items.extend(id.map(|id| (id, *accuracy)));
+        out.push_str("SHELL_BASED_SURFACE_MODEL(");
+        out.push_str(&name.as_deref().and_then(solidcraft_kernel::step_string).unwrap_or_else(|| "''".into()));
+        rest = after;
+    }
+    out.push_str(rest);
+    solidcraft_kernel::step_with_joining_accuracies(out, &items)
 }
 
 /// cadmpeg's STEP writer calls a product it has no name for `cadmpeg_model`; name it after the

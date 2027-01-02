@@ -46,9 +46,10 @@ pub fn body_issues<'a>(model: &'a Model, body: &'a ModelBody) -> Vec<&'a ImportI
 }
 
 /// Where a part that import feature `feature` says came in open is open: the midpoint of the first
-/// of its edges with a face on one side only, in the part's own component. `None` where its report
-/// says nothing of the kind, or no such body has one now.
-pub fn import_gap(model: &Model, feature: u64) -> Option<cad_values::Vec3> {
+/// of its edges with a face on one side only, in the design as it is shown, at the first placement of
+/// the component the part is in. `None` where its report says nothing of the kind, or no such body has
+/// one now.
+pub fn import_gap(doc: &Document, model: &Model, feature: u64) -> Option<cad_values::Vec3> {
     /// Edges asked for a midpoint at most, so a part whose edges cannot be measured costs little.
     const MOST_MEASURED: usize = 64;
     let report = model.result(feature)?.import_report.as_deref()?;
@@ -62,7 +63,9 @@ pub fn import_gap(model: &Model, feature: u64) -> Option<cad_values::Vec3> {
     state.bodies.iter().filter(of_part).find_map(|b| {
         let topology = b.body.topology();
         let gaps = (0..topology.edge_count()).filter(|edge| topology.edge_uses(*edge).is_some_and(|uses| uses.len() == 1));
-        gaps.take(MOST_MEASURED).find_map(|edge| b.exact_edge_measure(edge).map(|(at, _)| at))
+        gaps.take(MOST_MEASURED)
+            .find_map(|edge| b.exact_edge_measure(edge))
+            .map(|(at, _)| crate::assembly::apply_point(&doc.component_transform(doc.model_body_component(b)), at))
     })
 }
 

@@ -17814,6 +17814,58 @@ fn faces_of_bodies_that_touch_are_never_joined_to_each_other() {
     assert!(matches!(&open[..], [one] if one.contains("its 12 faces could not be joined")), "{open:?}");
 }
 
+/// #46163: a surface model of more single faces than a body may have shells is joined all the same
+/// where three of them meet at one edge, and the import says that the file does not tell which two
+/// belong together. Without such an edge it says nothing.
+#[test]
+fn more_faces_than_a_body_has_shells_say_where_three_of_them_meet() {
+    use std::fmt::Write;
+    // A flat square of side 1 mm with one corner at `at`, along x and along `v`, in a shell of its own.
+    let square = |t: &mut String, id: usize, at: [f64; 3], v: [f64; 3], normal: [f64; 3]| {
+        let triple = |v: [f64; 3]| format!("({:?},{:?},{:?})", v[0], v[1], v[2]);
+        let sides = [[1.0, 0.0, 0.0], v, [-1.0, 0.0, 0.0], v.map(|c| -c)];
+        let mut p = at;
+        for (k, side) in sides.into_iter().enumerate() {
+            let (n, next) = (id + 10 * k, id + 10 * ((k + 1) % 4) + 1);
+            writeln!(
+                t,
+                "#{n}=CARTESIAN_POINT('',{});#{}=VERTEX_POINT('',#{n});#{}=DIRECTION('',{});#{}=VECTOR('',#{},1.);#{}=LINE('',#{n},#{});#{}=EDGE_CURVE('',#{},#{next},#{},.T.);#{}=ORIENTED_EDGE('',*,*,#{},.T.);",
+                triple(p), n + 1, n + 2, triple(side), n + 3, n + 2, n + 4, n + 3, n + 5, n + 1, n + 4, n + 6, n + 5
+            )
+            .unwrap();
+            p = [0, 1, 2].map(|i| p[i] + side[i]);
+        }
+        writeln!(
+            t,
+            "#{}=DIRECTION('',{});#{}=AXIS2_PLACEMENT_3D('',#{id},#{},#{});#{}=PLANE('',#{});#{}=EDGE_LOOP('',(#{},#{},#{},#{}));#{}=FACE_OUTER_BOUND('',#{},.T.);#{}=ADVANCED_FACE('',(#{}),#{},.T.);#{}=OPEN_SHELL('',(#{}));",
+            id + 40, triple(normal), id + 41, id + 40, id + 2, id + 42, id + 41, id + 43, id + 6, id + 16, id + 26, id + 36, id + 44, id + 43, id + 45, id + 44, id + 42, id + 46, id + 45
+        )
+        .unwrap();
+    };
+    // A floor of 33 x 32 squares, and a wall on it along an edge two of them share.
+    let file = |wall: bool| {
+        let (mut t, mut shells) = (String::new(), Vec::new());
+        for k in 0..33 * 32 {
+            square(&mut t, 1000 + 50 * k, [(k % 33) as f64, (k / 33) as f64, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]);
+            shells.push(format!("#{}", 1046 + 50 * k));
+        }
+        if wall {
+            square(&mut t, 900, [10.0, 10.0, 0.0], [0.0, 0.0, 1.0], [0.0, -1.0, 0.0]);
+            shells.push("#946".into());
+        }
+        let channel = include_str!("../../../../tests/step-regressions/faces_apart_channel.step");
+        let (head, rest) = channel.split_once("#10=CARTESIAN_POINT").unwrap();
+        let (_, tail) = rest.split_once("#138=").unwrap();
+        // The channel's own model and placement make way for the floor's.
+        let tail = tail.replace("(#137,#133)", "(#137)");
+        format!("{head}{t}#137=SHELL_BASED_SURFACE_MODEL('',({}));\n#138={tail}", shells.join(","))
+    };
+    assert_eq!(joined_faces(&file(false), StepReadMode::default()), (vec![(1056, None)], Vec::new()));
+    let (bodies, open) = joined_faces(&file(true), StepReadMode::default());
+    assert_eq!(bodies, [(1057, None)]);
+    assert!(matches!(&open[..], [one] if one.contains("more than two of its 1057 faces meet at one edge")), "{open:?}");
+}
+
 /// #46163: a file of ours writes a surface body's faces as the design has them, so they stay apart.
 #[test]
 fn faces_written_apart_in_a_file_of_ours_stay_apart() {

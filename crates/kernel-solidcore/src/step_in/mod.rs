@@ -397,6 +397,9 @@ struct Reader {
     reps: HashMap<u64, (Vec<u64>, Option<u64>)>,
     /// Plain representation relationships (same product, no placement).
     rep_links: HashMap<u64, Vec<u64>>,
+    /// How closely (mm) the faces of an item meet, where the file says so of that item
+    /// ([`solidcore_step::units::joining_accuracy`]).
+    joining: HashMap<u64, f64>,
     /// Product definition → its shape representations.
     pd_reps: HashMap<u64, Vec<u64>>,
     /// Product definition → child occurrences (NAUO ids).
@@ -565,6 +568,7 @@ impl Reader {
             tasks: tasks::Index::default(),
             reps: HashMap::new(),
             rep_links: HashMap::new(),
+            joining: HashMap::new(),
             pd_reps: HashMap::new(),
             children: HashMap::new(),
             pd_properties: HashMap::new(),
@@ -694,7 +698,10 @@ impl Reader {
             if tessellated::is_faced(e) {
                 faced.push(id);
             }
-            if let Some(r) = representation(e) {
+            if let Some((items, mm)) = solidcore_step::units::joining_accuracy(ex, e) {
+                // What it says of the items is all it is for: it places nothing.
+                self.joining.extend(items.into_iter().map(|item| (item, mm)));
+            } else if let Some(r) = representation(e) {
                 for item in &r.0 {
                     *item_reps.entry(*item).or_default() += 1;
                     item_rep.entry(*item).or_insert(id);
@@ -1825,7 +1832,8 @@ impl Reader {
     }
 
     /// How `item` is read for the first time: a new import's way, or an older design's.
-    fn source(&self, item: u64, units: Units) -> parallel::Source {
+    fn source(&self, item: u64, mut units: Units) -> parallel::Source {
+        units.joining = self.joining.get(&item).copied();
         if self.closed_surface_models {
             parallel::Source::Item { item, units, join_faces: self.join_faces }
         } else {

@@ -1685,13 +1685,20 @@ fn a_part_written_face_by_face_is_one_body() {
     let mut s = regression_file_inserted("faces_apart_block_side_missing.step");
     assert_eq!(shapes_and_open_parts(&mut s), (vec![(6, None)], 1));
     let import = s.doc.features.iter().find(|f| matches!(f.kind, solidcraft_doc::FeatureKind::Import { .. })).unwrap().id;
-    let gap = solidcraft_doc::import_defects::import_gap(&s.model, import).expect("where it is open");
+    let gap = solidcraft_doc::import_defects::import_gap(&s.doc, &s.model, import).expect("where it is open");
     // The face missing is the one at x = 60, 40 x 20 mm: the middle of one of its sides.
     assert!((gap.x - 60.0).abs() < 1e-6 && ([0.0, 40.0].contains(&gap.y) != [0.0, 20.0].contains(&gap.z)), "{gap:?}");
 
+    // The place is the design's, where the part is, not the part's own.
+    let doc = std::sync::Arc::make_mut(&mut s.doc);
+    assert!(!doc.occurrences.is_empty(), "the part is in a component");
+    doc.occurrences[0].transform[3][0] += 100.0;
+    let moved = solidcraft_doc::import_defects::import_gap(&s.doc, &s.model, import).expect("where it is open");
+    assert!((moved.x - 160.0).abs() < 1e-6 && (moved.y, moved.z) == (gap.y, gap.z), "{moved:?}");
+
     let mut s = regression_file_inserted("faces_apart_channel.step");
     assert_eq!(shapes_and_open_parts(&mut s), (vec![(3, None)], 0));
-    assert_eq!(solidcraft_doc::import_defects::import_gap(&s.model, s.doc.features[0].id), None);
+    assert_eq!(solidcraft_doc::import_defects::import_gap(&s.doc, &s.model, s.doc.features[0].id), None);
 }
 
 /// #35269, #46163: a closed surface body SolidCraft wrote comes back as the surface it is, as does
@@ -1715,7 +1722,7 @@ fn a_closed_surface_written_by_solidcraft_stays_a_surface() {
         let mut back = Session::default();
         run(&mut back, "file.insert_step", json!({"path": path}));
         let bodies = &back.model.state().bodies;
-        assert!(matches!(&bodies[..], [b] if b.is_surface() == surface), "surface: {surface}");
+        assert_eq!(bodies.iter().map(|b| b.is_surface()).collect::<Vec<_>>(), [surface]);
     }
 }
 

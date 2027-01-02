@@ -2319,10 +2319,12 @@ fn a_rebuilt_solid_is_told_by_where_its_faces_lie() {
     assert!(design::check_against(&[across.clone(), across_again], &[along, across]).is_err());
 }
 
-/// `faces_apart.FCStd` and `faces_within_tolerance.FCStd`, made by
-/// `fixtures/make_faces_apart_fcstd.py`.
+/// `faces_apart.FCStd`, `faces_within_tolerance.FCStd`, `faces_two_tolerances.FCStd` and
+/// `faces_many.FCStd`, made by `fixtures/make_faces_apart_fcstd.py`.
 const FACES_APART: &[u8] = include_bytes!("fixtures/faces_apart.FCStd");
 const FACES_WITHIN_TOLERANCE: &[u8] = include_bytes!("fixtures/faces_within_tolerance.FCStd");
+const FACES_TWO_TOLERANCES: &[u8] = include_bytes!("fixtures/faces_two_tolerances.FCStd");
+const FACES_MANY: &[u8] = include_bytes!("fixtures/faces_many.FCStd");
 
 /// A 60 x 40 x 20 mm block with a half ball of radius 6 mm sunk into its top.
 const SUNK_BLOCK: f64 = 48000.0 - 2.0 / 3.0 * std::f64::consts::PI * 216.0;
@@ -2377,5 +2379,39 @@ fn a_freecad_objects_faces_close_within_its_own_tolerance() {
         let shapes = faces_and_volumes(&sf);
         let [(7, Some(volume))] = shapes[..] else { panic!("{reader:?}: {shapes:?}, {:?}", sf.warnings) };
         assert!((volume - SUNK_BLOCK).abs() < 0.004 * 9000.0, "{reader:?}: {volume} vs {SUNK_BLOCK}");
+    }
+}
+
+/// #46170: each object's faces are joined as closely as its own edges and vertices say. An object
+/// whose faces miss each other by more than it says stays open, and the import says so, whatever a
+/// looser object of the same file says: here 0.0001 mm, its faces moved by 0.0005 mm, beside a cube
+/// of 0.005 mm, its faces moved by 0.004 mm.
+#[cfg(feature = "solidcore")]
+#[test]
+fn freecad_objects_in_one_file_keep_their_own_tolerances() {
+    for reader in READERS {
+        let sf = read(FACES_TWO_TOLERANCES, "faces_two_tolerances.FCStd", reader);
+        let shapes = faces_and_volumes(&sf);
+        let [(6, Some(cube)), (7, None)] = shapes[..] else { panic!("{reader:?}: {shapes:?}, {:?}", sf.warnings) };
+        assert!((cube - 8000.0).abs() < 0.004 * 2400.0, "{reader:?}: {cube}");
+        let open: Vec<_> = sf.warnings.iter().filter(|w| w.contains("imported as an open body")).collect();
+        assert!(matches!(open[..], [one] if one.contains("its 7 faces do not meet within")), "{reader:?}: {:?}", sf.warnings);
+    }
+    // The STEP text says each accuracy once.
+    let (step, _) = solidcraft_cadmpeg::staged::restate_as_step("faces_two_tolerances.FCStd", FACES_TWO_TOLERANCES, u64::MAX).unwrap();
+    for once in ["LENGTH_MEASURE(0.0001)", "LENGTH_MEASURE(0.005)"] {
+        assert_eq!(step.matches(once).count(), 1, "{once}");
+    }
+    assert!(!step.contains("solidcraft-faces-of-object"), "no name of ours stays in it");
+}
+
+/// #46170: an object of more single faces than a body may have shells is read by both readers.
+#[cfg(feature = "solidcore")]
+#[test]
+fn a_freecad_object_of_very_many_faces_is_read() {
+    for reader in READERS {
+        let sf = read(FACES_MANY, "faces_many.FCStd", reader);
+        let faces: usize = sf.import.bodies.iter().map(|b| b.body.face_count()).sum();
+        assert_eq!(faces, 1025, "{reader:?}: {:?}", sf.warnings);
     }
 }
