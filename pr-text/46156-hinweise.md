@@ -72,7 +72,7 @@ Runs, replace the lines on the tests with:
 - `cad-geom` `lat_long`: 8 passed. `solidcore-faceted` `volume`: 9 passed.
 - `solidcraft-render` `panorama`: 14 passed.
 - `solidcraft-engine`, selected tests: 871 passed and 1 ignored in the library, 903 passed in `integration`. (The rest of the sentence stays.)
-- `solidcraft-ui-egui`, selected tests: (the last run is not finished yet). (The rest of the sentence stays.)
+- `solidcraft-ui-egui`, selected tests: 349 passed, 2 ignored. (The rest of the sentence stays.)
 - Clippy with `-D warnings`: clean for `cad-geom` with all targets, for `solidcraft-render` with its tests and for the libraries of `solidcraft-engine` and `solidcraft-ui-egui`. (The sentence on their test code stays.)
 - Each new test was also run without its fix and failed there.
 
