@@ -1,0 +1,146 @@
+From d6ec0554c0dd4066d00a4417e761a5188ac74a87 Mon Sep 17 00:00:00 2001
+From: Max Wilfinger <6246609+maxwxyz@users.noreply.github.com>
+Date: Sat, 2 Jan 2027 19:49:05 +0000
+Subject: [PATCH] Look At: the edge's direction no longer picks between two
+ equal turns
+
+Seen exactly over a corner, as in an isometric view, two square views are equally near. Which one Look At took depended on the direction in which the longest edge is stored. The usual orientation now decides.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ crates/engine/src/cmd/view_navigation.rs      | 22 +++++++-
+ .../crates/cad-geom/src/view_orientation.rs   | 50 ++++++++++++++-----
+ 2 files changed, 59 insertions(+), 13 deletions(-)
+
+diff --git a/crates/engine/src/cmd/view_navigation.rs b/crates/engine/src/cmd/view_navigation.rs
+index 611940fd5d..3c818483fb 100644
+--- a/crates/engine/src/cmd/view_navigation.rs
++++ b/crates/engine/src/cmd/view_navigation.rs
+@@ -387,7 +387,8 @@ fn face_top(s: &Session, at: usize, cam: &Camera, normal: Vec3) -> Option<(Vec3,
+     let loops = shape.topology().face_edge_loops(*index)?;
+     let edges = loops.into_iter().flatten().filter_map(|(id, _)| shape.edge_line(id as usize).map(|line| [line.start, line.end]));
+     let (right, up, _) = cam.basis();
+-    cad_geom::view_orientation::nearest_face_top(right, up, normal, edges).map(|top| (top, false))
++    let usual = cam.looking_from(normal).basis().1;
++    cad_geom::view_orientation::nearest_face_top(right, up, normal, usual, edges).map(|top| (top, false))
+ }
+ 
+ /// `cam` seen from `direction`, with the top the second pick asks for, else as Look At turns
+@@ -1275,6 +1276,25 @@ mod tests {
+         }
+     }
+ 
++    /// From a view over a corner two tops are equally near. Every box then gets the same one, whichever
++    /// way its longest edge runs and whichever side is the longer.
++    #[test]
++    fn normal_to_from_over_a_corner_does_not_depend_on_the_edges() {
++        for (length, width) in [(40, 20), (20, 40)] {
++            let mut s = Session::default();
++            s.execute("solid.box", &json!({"length":length,"width":width,"height":10,"body_name":"Box"})).unwrap();
++            for (z, normal) in [(10, Vec3::Z), (0, -Vec3::Z)] {
++                s.execute("select.set", &json!({"items":[{"type":"face","body":"Box","point":[5,5,z]}]})).unwrap();
++                for quarter in [1.0, 3.0, 5.0, 7.0] {
++                    let yaw = quarter * std::f64::consts::FRAC_PI_4;
++                    let cam = Camera { yaw, pitch: 0.6, roll: 0.0, up: UpAxis::Z, ..Default::default() };
++                    s.execute("view.normal_to", &json!({"camera":cam})).unwrap();
++                    points_up(&s.camera.unwrap(), cam.looking_from(normal).basis().1);
++                }
++            }
++        }
++    }
++
+     /// A mark 5 mm along `along` from the target is straight above the target on the screen.
+     fn points_up(cam: &Camera, along: Vec3) {
+         let (x, y, _) = cam.to_screen(cam.target + along * 5.0, 800.0, 600.0, 100.0).unwrap();
+diff --git a/solidcore/crates/cad-geom/src/view_orientation.rs b/solidcore/crates/cad-geom/src/view_orientation.rs
+index ec080f6756..9cbb217af1 100644
+--- a/solidcore/crates/cad-geom/src/view_orientation.rs
++++ b/solidcore/crates/cad-geom/src/view_orientation.rs
+@@ -117,10 +117,12 @@ pub fn eye_angles(eye: Vec3, target: Vec3, up: Option<Vec3>) -> Result<EyeAngles
+ 
+ /// Screen up for the smallest turn to a face that squares its longest straight
+ /// edge. Supply exact segment ends in world space. A round rim gives no direction.
++/// `usual` is the top without an edge. It decides between tops that are equally near.
+ pub fn nearest_face_top(
+     right: Vec3,
+     up: Vec3,
+     normal: Vec3,
++    usual: Vec3,
+     edges: impl IntoIterator<Item = [Vec3; 2]>,
+ ) -> Option<Vec3> {
+     let n = normal.normalized()?;
+@@ -137,20 +139,24 @@ pub fn nearest_face_top(
+     let across = n.cross(along).normalized()?;
+     let edge = across.cross(n);
+     // Maximise the relative rotation's trace (1 + 2 cos angle). All four
+-    // views have the same back. On a tie, especially a flip, keep up nearest.
+-    let mut best = None;
+-    let mut score = f64::NEG_INFINITY;
+-    let mut upright = f64::NEG_INFINITY;
++    // views have the same back. On a tie, especially a flip, keep up nearest. Seen
++    // over a corner that ties too, so the usual top decides, not the edge's direction.
++    let mut best: Option<(Vec3, [f64; 3])> = None;
+     for top in [edge, across, -edge, -across] {
+         let keep = top.dot(up);
+-        let trace = keep + top.cross(n).dot(right);
+-        if trace > score + 1e-12 || ((trace - score).abs() <= 1e-12 && keep > upright) {
+-            best = Some(top);
+-            score = trace;
+-            upright = keep;
++        let score = [keep + top.cross(n).dot(right), keep, top.dot(usual)];
++        let nearer = |than: &[f64; 3]| {
++            let differs = score
++                .iter()
++                .zip(than)
++                .find(|(a, b)| (**a - **b).abs() > 1e-9);
++            differs.is_some_and(|(a, b)| a > b)
++        };
++        if best.as_ref().is_none_or(|(_, than)| nearer(than)) {
++            best = Some((top, score));
+         }
+     }
+-    best
++    best.map(|(top, _)| top)
+ }
+ 
+ /// Why a requested line alignment cannot be resolved.
+@@ -230,14 +236,34 @@ mod tests {
+ 
+         let edge = Vec3::new(4.0, 3.0, 0.0);
+         let want = Vec3::new(-0.6, 0.8, 0.0);
+-        let top = |back, lines| nearest_face_top(Vec3::X, Vec3::Y, back, lines);
++        let top = |back, lines| nearest_face_top(Vec3::X, Vec3::Y, back, Vec3::Y, lines);
+         for ends in [[Vec3::ZERO, edge], [edge, Vec3::ZERO]] {
+             let lines = [[Vec3::ZERO, Vec3::X], ends];
+             assert!(top(Vec3::Z, lines).unwrap().dist(want) < 1e-12);
+             assert!(top(-Vec3::Z, lines).unwrap().dist(want) < 1e-12);
+         }
+         assert_eq!(top(Vec3::Z, [[Vec3::ZERO; 2]; 2]), None);
+-        assert_eq!(nearest_face_top(Vec3::X, Vec3::Y, Vec3::Z, []), None);
++        assert_eq!(
++            nearest_face_top(Vec3::X, Vec3::Y, Vec3::Z, Vec3::Y, []),
++            None
++        );
++    }
++
++    /// Seen over a corner, two tops are equally near. Which way the edge runs must not choose.
++    #[test]
++    fn of_two_tops_equally_near_the_usual_one_is_taken() {
++        use super::nearest_face_top;
++        use crate::vec_geom::Vec3Geom;
++
++        let s = core::f64::consts::FRAC_1_SQRT_2;
++        let (right, up) = (Vec3::new(s, s, 0.0), Vec3::new(-0.5, 0.5, s));
++        for (usual, edge) in [Vec3::Y, -Vec3::X]
++            .into_iter()
++            .flat_map(|u| [Vec3::X, -Vec3::X, Vec3::Y, -Vec3::Y].map(|e| (u, e)))
++        {
++            let top = nearest_face_top(right, up, Vec3::Z, usual, [[Vec3::ZERO, edge]]).unwrap();
++            assert!(top.dist(usual) < 1e-12, "{usual:?} {edge:?}: {top:?}");
++        }
+     }
+ 
+     #[test]
+-- 
+2.43.0
+
