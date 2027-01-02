@@ -1,6 +1,6 @@
 # 46167: CI error and review notes
 
-Commit: `5839dfdc54bf16e4722a4091de97fd9fbd3e6c3d`, one commit directly on `22c383dfa85ee5cfa014661fc0896905530c5201`, without main.
+Commit: `a78654416e8f05a5cb85c1a71326165532e95421`, one commit directly on `22c383dfa85ee5cfa014661fc0896905530c5201`, without main.
 
 ## CI, "Quick compile"
 
@@ -11,6 +11,27 @@ Checked on a local merge with main (`682ba8d038`), which is not pushed and had n
 - With the old line the engine tests fail with the same E0529 as in CI. With the new line they build.
 - `cargo check --tests` also passes there for kernel-solidcore, cadmpeg, io, doc, ui-egui, solidcore-step and solidcore-ops.
 - The engine tests were checked there for import, clipboard, component links and history only (910 tests). All of them at once need more memory than the test machine has.
+
+## Licence in the FreeCAD example files
+
+The commit is the earlier `5839dfdc54bf16e4722a4091de97fd9fbd3e6c3d` plus this change and the one under "Build with the newest main". `make_faces_apart_fcstd.py` now sets the licence `MIT OR Apache-2.0` and the address `https://github.com/tangency-labs/solidcraft` before it saves. All four files (`faces_apart`, `faces_within_tolerance`, `faces_two_tolerances`, `faces_many`) were written again with the same FreeCAD 26.3.
+
+Checked:
+
+- Each `Document.xml` holds the new licence and address. The old text is gone. No file holds a person's name, an e-mail address or a local path.
+- The shapes and colours in the files are byte for byte the same as before, so tolerances, face counts and volumes are too. Only the licence, the address, the dates, the document id, the object numbers and, in `faces_two_tolerances`, the order of two display entries changed.
+- The four io tests that read these files pass, each with both readers. No cadmpeg test reads them.
+- `cargo fmt --check` and `cargo xtask assets` pass.
+
+## Build with the newest main
+
+Checked on a local merge with main at `0290d1f0d3757a28062e8b8cf7bc68a8d206ff64` (2 January 2027, 15:36 UTC), which is not pushed and had no conflicts.
+
+- A new test on main, `a_part_comes_from_its_worker_with_its_box_measured`, creates `Source::Item` without the field `join_faces` that this PR had added, so the kernel-solidcore tests did not build. The field is gone. Designs saved before this PR now use a variant of their own, `Source::ItemFacesApart`, so `Source::Item` has the same form as on main. The result of an import does not change.
+- After that, `cargo check --tests` passes there for kernel-solidcore, io and cadmpeg. It passed for ui-egui and for engine before this small change, which is private to kernel-solidcore. The engine tests were checked for import, clipboard, component links and history only (923 tests), because all of them at once need more memory than the test machine has.
+- On the commit itself the kernel-solidcore tests of import, stitch and repair were run again: 522 passed, 7 ignored. Clippy for kernel-solidcore and `cargo fmt --check` pass.
+
+The other test numbers below are from `5839dfdc54b` and were not measured again.
 
 ## Answers
 
