@@ -1,6 +1,6 @@
 # 46156 (#45677): answers to the twelve review notes
 
-Fix commit: `(noch offen, Zwischenstand)`, one commit directly on 58bc2d4231d2b3fb2aebe00c7ec6b6e527578471. Branch for the pull request: not pushed there, the commit is on `claude/tender-lovelace-yp6yly`.
+Fix commit: `bdeadebd2eb9721d828d42d52541229721b25a26`, one commit directly on 58bc2d4231d2b3fb2aebe00c7ec6b6e527578471. Branch for the pull request: not pushed there, the commit is on `claude/tender-lovelace-yp6yly`.
 
 Fixed: 5118226916, 5118226920 (second part), 5118226925, 5118226928, 5118226934, 5118226940, 5118226947, 5118226951, 5118226956, 5118226962, 5118226967.
 Declined: 5118226911, 5118226920 (first part).
@@ -52,7 +52,7 @@ Replace "A cancelled or failed export leaves a file already at the path as it wa
 
 Validation, first paragraph, replace with:
 
-> All runs are on Linux. The change is in three commits: f43101726633856d0f1f46c9dd360bb2919825b2 (the feature), 58bc2d4231d2b3fb2aebe00c7ec6b6e527578471 (the point in the design's unit) and (noch offen, Zwischenstand) (the review notes). The runs below are on the code of the third, except `solidcore-faceted`, which ran on the first. Expected values come from closed forms, not from a run.
+> All runs are on Linux. The change is in three commits: f43101726633856d0f1f46c9dd360bb2919825b2 (the feature), 58bc2d4231d2b3fb2aebe00c7ec6b6e527578471 (the point in the design's unit) and bdeadebd2eb9721d828d42d52541229721b25a26 (the review notes). The runs below are on the code of the third, except `solidcore-faceted`, which ran on the first. Expected values come from closed forms, not from a run.
 
 New rows for the table of checks:
 
@@ -72,7 +72,7 @@ Runs, replace the lines on the tests with:
 - `cad-geom` `lat_long`: 8 passed. `solidcore-faceted` `volume`: 9 passed.
 - `solidcraft-render` `panorama`: 14 passed.
 - `solidcraft-engine`, selected tests: 871 passed and 1 ignored in the library, 903 passed in `integration`. (The rest of the sentence stays.)
-- `solidcraft-ui-egui`, selected tests: (läuft). (The rest of the sentence stays.)
+- `solidcraft-ui-egui`, selected tests: (the last run is not finished yet). (The rest of the sentence stays.)
 - Clippy with `-D warnings`: clean for `cad-geom` with all targets, for `solidcraft-render` with its tests and for the libraries of `solidcraft-engine` and `solidcraft-ui-egui`. (The sentence on their test code stays.)
 - Each new test was also run without its fix and failed there.
 
