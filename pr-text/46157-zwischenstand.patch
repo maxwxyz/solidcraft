@@ -22,7 +22,7 @@ index 7a4ab28a42d..040007b8ce7 100644
          Ok(result)
      }
 diff --git a/crates/engine/src/cmd/render/library_tests.rs b/crates/engine/src/cmd/render/library_tests.rs
-index 69eb98cdf52..df01cf1a8f0 100644
+index 69eb98cdf52..c53d0cb130c 100644
 --- a/crates/engine/src/cmd/render/library_tests.rs
 +++ b/crates/engine/src/cmd/render/library_tests.rs
 @@ -452,6 +452,48 @@ fn a_pattern_is_placed_by_a_hole_and_a_diagonal_and_follows_its_part() {
@@ -43,15 +43,15 @@ index 69eb98cdf52..df01cf1a8f0 100644
 +    s.execute("render.surface.place", &ask(&target, json!({"direction":{"vector":[1,1,0]},"repeat_mm":[1e6,1e6]}))).unwrap();
 +    // A frame saved with exactly that length, which laying it anew makes longer.
 +    let (u, v) = ([141_421.356_237_309_5, 989_949.493_661_166_5, 0.0], [-989_949.493_661_166_5, 141_421.356_237_309_5, 0.0]);
-+    let mut design: Value = serde_json::from_str(&s.doc.to_json()).unwrap();
-+    for surface in design["render"]["setups"]["Cover"]["surfaces"].as_array_mut().unwrap() {
++    let mut surfaces = serde_json::to_value(&s.doc.render.setups["Cover"].surfaces).unwrap();
++    for surface in surfaces.as_array_mut().unwrap() {
 +        if surface["target"] == json!(second) {
 +            surface["local_frame"]["u"] = json!(u);
 +            surface["local_frame"]["v"] = json!(v);
 +        }
 +    }
-+    let mut s = Session::new(solidcraft_doc::Document::from_json(&design.to_string()).unwrap());
-+    s.execute("render.scene", &json!({})).unwrap();
++    let render = Arc::make_mut(&mut Arc::make_mut(&mut s.doc).render);
++    render.setups.get_mut("Cover").unwrap().surfaces = serde_json::from_value(surfaces).unwrap();
 +    let frame = |s: &Session, target: &_| s.doc.render.setups["Cover"].surfaces.iter().find(|b| &b.target == target).unwrap().local_frame;
 +    assert_eq!((frame(&s, &second).u, frame(&s, &second).v), (u, v));
 +    for target in [&target, &second] {
@@ -317,10 +317,18 @@ index 9afa1080687..96c59e5cf23 100644
      let fields = rows(&mut form);
      let picks = ["origin", "along", "plane"];
 diff --git a/crates/ui-egui/src/place_gizmo/surface_place.rs b/crates/ui-egui/src/place_gizmo/surface_place.rs
-index 1a60e029633..ce0c0d176c8 100644
+index 1a60e029633..bb07125a22f 100644
 --- a/crates/ui-egui/src/place_gizmo/surface_place.rs
 +++ b/crates/ui-egui/src/place_gizmo/surface_place.rs
-@@ -29,7 +29,7 @@ pub(super) static SPEC: Spec = Spec {
+@@ -6,7 +6,6 @@
+ //! Placement handles preference says, as Frame Member's are.
+ 
+ use cad_values::Vec3;
+-use solidcraft_engine::geom::prelude::*;
+ 
+ use super::{PlaceSource, Spec, Turn, angle_of, one, stepped};
+ use crate::SolveApp;
+@@ -29,7 +28,7 @@ pub(super) static SPEC: Spec = Spec {
      freedom: super::anywhere,
      turn: Some(Turn {
          tip: "render.surface_place.ring_tip",
@@ -329,7 +337,7 @@ index 1a60e029633..ce0c0d176c8 100644
          angle,
          set,
          readout: Some(|app, d| tool::turned(app, d).unwrap_or(0.0)),
-@@ -45,7 +45,7 @@ fn angle(_: &SolveApp, d: &Dialog, n: Vec3) -> f64 {
+@@ -45,7 +44,7 @@ fn angle(_: &SolveApp, d: &Dialog, n: Vec3) -> f64 {
  
  /// Turn is counted from where U runs without it, so a grip on an edge's own line is a round value.
  fn set(app: &SolveApp, d: &mut Dialog, n: Vec3, raw: f64, free: bool) -> f64 {
