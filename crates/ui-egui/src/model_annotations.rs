@@ -22,7 +22,7 @@
 //! Where everything stands is worked out when the design or the model changes, not every frame.
 
 use cad_geom::det::DetMath;
-use cad_geom::face_mark::{FaceMark, facing_side, leader_to_apex};
+use cad_geom::face_mark::{FaceMark, LeaderStart, leader_to_apex, leave_box};
 use cad_geom::vec_geom::seat_on_polylines;
 use std::cell::RefCell;
 use std::collections::BTreeSet;
@@ -93,7 +93,8 @@ pub(crate) struct Placed {
     on_face: bool,
     /// On a face: its normal at the leader's end, when it is known.
     normal: Option<Vec3>,
-    /// A datum on a flat face: the line the face is in the datum's plane, which its triangle stands on.
+    /// On a flat face: the line the face is in the annotation's plane. A datum's triangle stands on it, and
+    /// a frame's arrowhead comes square to it where the view sees the face as that line.
     mark: Option<Arc<FaceMark>>,
     /// On a face that is found: its body in the scene, in the placement it was picked in
     /// ([`scene_body`]), and its index there.
@@ -112,18 +113,23 @@ pub(crate) struct Placed {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct ScreenEnd {
     pub(crate) at: Pos2,
-    /// A datum's triangle on a dimension line or on a flat face: it stands there as its line says,
-    /// wherever its leader comes from.
+    /// A datum's triangle on a dimension line or on a flat face, or a frame's arrowhead at a flat face seen
+    /// as a line: it stands there as the line says, wherever its leader comes from.
     pub(crate) seat: Option<Seat>,
 }
 
-/// A datum's triangle with its whole base on a line, on screen.
+/// A sign that stands square on a line, on screen: a datum's triangle with its whole base on it, or a
+/// frame's arrowhead with its tip on it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Seat {
+    /// The corners of the sign.
+    sign: [Pos2; 3],
+    /// Where the leader comes to it: a triangle's apex, or the middle of an arrowhead's back.
     apex: Pos2,
+    /// Two points of the line, one on each side, that the leader doesn't pass between: the base.
     base: [Pos2; 2],
-    /// On a face: for each end of the base that stands past the face, the line drawn from the face to
-    /// it and a little on.
+    /// On a face: for each end of a triangle's base, or an arrowhead's tip, that stands past the face, the
+    /// line drawn from the face to it and a little on.
     extensions: [Option<[Pos2; 2]>; 2],
     /// On a face: its leader's last piece runs in the triangle's axis, after a bend when its box is beside it.
     bends: bool,
@@ -131,22 +137,27 @@ pub(crate) struct Seat {
 
 /// A datum's triangle at the smallest size, in points: its height, and half its base.
 const TRIANGLE_PT: [f32; 2] = [7.0, 6.0];
+/// A frame's arrowhead at the smallest size, in points: its length, and half its back.
+const ARROW_PT: [f32; 2] = [10.0, 3.0];
 /// How far the line that extends a face goes past the base, and a leader's bend stands off the apex, in
 /// points at the smallest size.
 const PAST_BASE_PT: f64 = 4.0;
 const BEND_PT: f64 = 8.0;
+/// How far a frame's leader runs level from the frame's side, in points at the smallest size.
+const LANDING_PT: f64 = 10.0;
 
 impl Seat {
     /// The triangle at `at` on a dimension line, that points along the unit `way` square to the line.
     pub(crate) fn square(at: Pos2, way: egui::Vec2, grow: f32) -> Seat {
         let [height, half] = TRIANGLE_PT.map(|pt| pt * grow);
         let side = vec2(way.y, -way.x) * half;
-        Seat { apex: at + way * height, base: [at + side, at - side], extensions: [None; 2], bends: false }
+        let (apex, base) = (at + way * height, [at + side, at - side]);
+        Seat { sign: [apex, base[0], base[1]], apex, base, extensions: [None; 2], bends: false }
     }
 
-    /// The triangle on the line `mark` of a face, drawn in the annotation plane and seen with the model:
-    /// as large as [`Seat::square`]'s where the view looks square at that plane. None behind the camera.
-    fn on_face(mark: &FaceMark, proj: &Proj, grow: f32) -> Option<Seat> {
+    /// The sign of a `kind` box on the line `mark` of a face, drawn in the annotation plane and seen with the model:
+    /// as large as elsewhere where the view looks square at that plane. None behind the camera.
+    fn on_face(kind: Kind, mark: &FaceMark, proj: &Proj, grow: f32) -> Option<Seat> {
         let point = crate::gizmo::mm_per_px(proj, mark.at)? * f64::from(grow);
         let [height, half] = TRIANGLE_PT.map(|pt| f64::from(pt) * point);
         let on_line = |t: f64| proj.to_screen(mark.at + mark.along * t);
@@ -154,11 +165,18 @@ impl Seat {
             let from = mark.nearest_on(t).filter(|from| (from - t).abs() > 0.1 * point)?;
             Some([on_line(from)?, on_line(t + (t - from).signum() * PAST_BASE_PT * point)?])
         };
-        Some(Seat {
-            apex: proj.to_screen(mark.at + mark.out * height)?,
-            base: [on_line(half)?, on_line(-half)?],
-            extensions: [extension(half), extension(-half)],
-            bends: true,
+        let base = [on_line(half)?, on_line(-half)?];
+        Some(match kind {
+            Kind::Datum => {
+                let apex = proj.to_screen(mark.at + mark.out * height)?;
+                Seat { sign: [apex, base[0], base[1]], apex, base, extensions: [extension(half), extension(-half)], bends: true }
+            }
+            Kind::Frame => {
+                let [length, half] = ARROW_PT.map(|pt| f64::from(pt) * point);
+                let back = |t: f64| proj.to_screen(mark.at + mark.out * length + mark.along * t);
+                let sign = [on_line(0.0)?, back(half)?, back(-half)?];
+                Seat { sign, apex: back(0.0)?, base, extensions: [extension(0.0), None], bends: true }
+            }
         })
     }
 }
@@ -169,13 +187,17 @@ impl Placed {
     /// dimension.
     fn screen_end(&self, proj: &Proj, tile: Rect, rect: Rect, grow: f32) -> Option<ScreenEnd> {
         let dimension = self.dimension.as_ref().map(|(plane, constraint)| (*plane, constraint.as_str()));
-        end_on_screen(self.kind, dimension, self.end.map(|at| (at, self.mark.as_deref())), proj, tile, rect, grow)
+        end_on_screen(self.kind, dimension, self.end.map(|at| (at, self.seat_line(proj))), proj, tile, rect, grow)
     }
 
-    /// Where its leader's sign stands on the model: a datum's triangle on the line of its face, else
-    /// the leader's end.
-    fn foot(&self) -> Option<Vec3> {
-        self.mark.as_ref().map(|mark| mark.at).or(self.end)
+    /// The line of its face its leader's sign stands on ([`seat_line`]).
+    fn seat_line(&self, proj: &Proj) -> Option<&FaceMark> {
+        seat_line(self.kind, self.mark.as_deref(), proj, self.end, self.normal)
+    }
+
+    /// Where its leader's sign stands on the model: on the line of its face, else the leader's end.
+    fn foot(&self, proj: &Proj) -> Option<Vec3> {
+        self.seat_line(proj).map(|mark| mark.at).or(self.end)
     }
 
     /// Whether its leader ends on a face the view doesn't see as a line.
@@ -184,8 +206,15 @@ impl Placed {
     }
 }
 
+/// The line `mark` of a face that the sign of a `kind` box stands on, whose leader ends on it at `end`, where its
+/// normal is `normal`: a datum's in any view, a frame's only where the view sees the face as a line, as its
+/// leader ends with a dot on a face seen as an area.
+pub(crate) fn seat_line<'a>(kind: Kind, mark: Option<&'a FaceMark>, proj: &Proj, end: Option<Vec3>, normal: Option<Vec3>) -> Option<&'a FaceMark> {
+    mark.filter(|_| kind == Kind::Datum || seen_edge_on(proj, end, normal))
+}
+
 /// Where the leader of a `kind` box at `rect` in view tile `tile`, `grow` times its smallest size, ends
-/// on screen, with `end` on the model and the line of the flat face a datum stands on there: a datum's on
+/// on screen, with `end` on the model and the line of the flat face its sign stands on there ([`seat_line`]): a datum's on
 /// size dimension `dimension` (its annotation plane and its id) on the dimension line, when the tile
 /// draws it. The GD&T tool's preview asks the same as a placed one.
 pub(crate) fn end_on_screen(
@@ -199,7 +228,7 @@ pub(crate) fn end_on_screen(
 ) -> Option<ScreenEnd> {
     match (dimension, kind, end) {
         (Some((plane, constraint)), Kind::Datum, _) => on_dimension_line(tile, plane, constraint, rect.center(), grow),
-        (_, Kind::Datum, Some((_, Some(mark)))) => Some(ScreenEnd { at: proj.to_screen(mark.at)?, seat: Seat::on_face(mark, proj, grow) }),
+        (_, _, Some((_, Some(mark)))) => Some(ScreenEnd { at: proj.to_screen(mark.at)?, seat: Seat::on_face(kind, mark, proj, grow) }),
         (_, _, Some((at, _))) => Some(ScreenEnd { at: proj.to_screen(at)?, seat: None }),
         (_, _, None) => None,
     }
@@ -402,7 +431,7 @@ fn worked(app: &SolveApp) -> Arc<Worked> {
                 _ => None,
             };
             let mark = match controls {
-                ModelControls::Face { face, .. } if kind == Kind::Datum => {
+                ModelControls::Face { face, .. } => {
                     found.zip(frame).and_then(|(found, plane)| doc.face_mark(&app.session.model, face, &found, &plane))
                 }
                 _ => None,
@@ -544,7 +573,7 @@ fn hidden_ends(app: &SolveApp, ctx: &egui::Context, proj: &Proj, placed: &Arc<Ve
     let mut hidden = BTreeSet::new();
     for p in placed.iter() {
         // One on a size dimension ends on its annotation plane, not on the model.
-        let Some(at) = p.foot().filter(|_| p.dimension.is_none()) else { continue };
+        let Some(at) = p.foot(proj).filter(|_| p.dimension.is_none()) else { continue };
         // With its box or its end behind the camera, no leader is drawn.
         let Some(rect) = screen_rect(app, p, proj) else { continue };
         let grow = scale / BASE_PIXELS_PER_MM;
@@ -621,8 +650,8 @@ pub(crate) fn paint_box(
 ) {
     let grow = scale / BASE_PIXELS_PER_MM;
     let panel = || painter.rect_filled(rect.expand(pad(scale)), 2.0, Tokens::get().panel.gamma_multiply(fade));
-    // A datum's leader meets the box's border, over the panel's margin. On a dimension it goes under it.
-    let under = kind == Kind::Frame || end.and_then(|end| end.seat).is_some_and(|seat| !seat.bends);
+    // A leader meets the box's border, over the panel's margin. On a dimension it goes under it.
+    let under = end.and_then(|end| end.seat).is_some_and(|seat| !seat.bends);
     if !under {
         panel();
     }
@@ -778,24 +807,36 @@ pub(crate) fn leader(
     let start = if end.x > rect.right() && end.y >= rect.top() && end.y <= rect.bottom() { pos2(rect.right(), rect.center().y) } else { start };
     let start = if end.x < rect.left() && end.y >= rect.top() && end.y <= rect.bottom() { pos2(rect.left(), rect.center().y) } else { start };
     let exact = |p: Pos2| Vec2::new(p.x.into(), p.y.into());
-    let on_screen = |p: Vec2| pos2(p.x as f32, p.y as f32);
+    let on_screen = |points: Vec<Vec2>| points.into_iter().map(|p| pos2(p.x as f32, p.y as f32)).collect::<Vec<_>>();
     let bounds = [exact(rect.min), exact(rect.max)];
-    // A datum's leaves the middle of its box's side.
-    let start = if kind == Kind::Datum && seat.is_none() { on_screen(facing_side(bounds, exact(end))) } else { start };
-    let along = end - start;
+    let pt = f64::from(grow);
+    let leaves = match kind {
+        Kind::Frame => LeaderStart::Landing(LANDING_PT * pt),
+        Kind::Datum => LeaderStart::Side,
+    };
+    if let Some(Seat { sign, apex, base: [left, right], bends, .. }) = seat {
+        let line = if bends {
+            on_screen(leader_to_apex(bounds, leaves, exact(apex), [exact(left), exact(right)], BEND_PT * pt))
+        } else if (end - start).length() < 1.0 {
+            return None;
+        } else {
+            vec![start, apex]
+        };
+        return Some((line, egui::Shape::convex_polygon(sign.to_vec(), ink, Stroke::NONE)));
+    }
+    let mut line = on_screen(leave_box(bounds, exact(end), leaves));
+    let along = end - line.last().copied()?;
     let len = along.length();
     if len < 1.0 {
         return None;
     }
-    let Some(Seat { apex, base: [left, right], bends, .. }) = seat else {
-        return Some((vec![start, end], leader_tip(end, along / len, kind, on_face, ink, grow)));
-    };
-    let line = if bends {
-        leader_to_apex(bounds, exact(apex), [exact(left), exact(right)], BEND_PT * f64::from(grow)).into_iter().map(on_screen).collect()
-    } else {
-        vec![start, apex]
-    };
-    Some((line, egui::Shape::convex_polygon(vec![apex, left, right], ink, Stroke::NONE)))
+    let dir = along / len;
+    // The line goes to the back of an arrowhead, not through to its tip.
+    let arrow = if kind == Kind::Frame && !on_face { ARROW_PT[0] * grow } else { 0.0 };
+    if len > arrow {
+        line.push(end - dir * arrow);
+    }
+    Some((line, leader_tip(end, dir, kind, on_face, ink, grow)))
 }
 
 /// The points a body must be in front of to hide a leader's `sign` at `end`, as it is drawn: its end,
@@ -825,8 +866,9 @@ fn leader_tip(end: Pos2, dir: egui::Vec2, kind: Kind, on_face: bool, ink: egui::
         }
         Kind::Frame if on_face => return egui::Shape::circle_filled(end, 2.5 * grow, ink),
         Kind::Frame => {
-            let base = end - dir * (10.0 * grow);
-            vec![end, base + side * (3.0 * grow), base - side * (3.0 * grow)]
+            let [length, half] = ARROW_PT.map(|pt| pt * grow);
+            let base = end - dir * length;
+            vec![end, base + side * half, base - side * half]
         }
     };
     egui::Shape::convex_polygon(points, ink, Stroke::NONE)
