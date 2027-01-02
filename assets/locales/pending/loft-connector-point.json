@@ -1,0 +1,10 @@
+{
+  "en": { "ui.loft_connector_needs_point": "Connector {connector} needs a point on section {section}. Undo the section pick or set the connectors again." },
+  "ar": { "ui.loft_connector_needs_point": "يحتاج الموصل {connector} إلى نقطة على المقطع {section}. تراجع عن اختيار المقطع أو أعد تعيين الموصلات." },
+  "de": { "ui.loft_connector_needs_point": "Verbinder {connector} benötigt einen Punkt auf Profil {section}. Mache die Profilauswahl rückgängig oder lege die Verbinder erneut fest." },
+  "he": { "ui.loft_connector_needs_point": "למחבר {connector} חסרה נקודה בחתך {section}. יש לבטל את בחירת החתך או להגדיר מחדש את המחברים." },
+  "ja": { "ui.loft_connector_needs_point": "コネクタ {connector} には断面 {section} 上の点が必要です。断面の選択を元に戻すか、コネクタを設定し直してください。" },
+  "ko": { "ui.loft_connector_needs_point": "연결선 {connector}에 단면 {section} 위의 점이 필요합니다. 단면 선택을 실행 취소하거나 연결선을 다시 설정하세요." },
+  "vi": { "ui.loft_connector_needs_point": "Đường nối {connector} cần một điểm trên tiết diện {section}. Hãy hoàn tác việc chọn tiết diện hoặc đặt lại các đường nối." },
+  "zh": { "ui.loft_connector_needs_point": "连接线 {connector} 在截面 {section} 上缺少一个点。请撤销截面选择或重新设置连接线。" }
+}

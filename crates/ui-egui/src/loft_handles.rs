@@ -127,9 +127,8 @@ struct Asked {
 /// A drag in progress.
 #[derive(Clone, Debug)]
 enum Drag {
-    /// Connector `connector`'s dot on section `section`: where it is now, the range it may move
-    /// in, and its place in the dialog's stored list once it is stored.
-    Dot { connector: usize, section: usize, stored: Option<usize>, bounds: Bounds, at: Vec3 },
+    /// One dot and the connectors to restore if it returns home or runs into a stored match.
+    Dot { connector: usize, section: usize, stored: Option<usize>, bounds: Bounds, at: Vec3, original: Option<Arc<Value>> },
     /// An end's strength arrow, and how far past its tip the press was (model units).
     Strength { end: usize, grab: f64 },
     /// An end's angle arrow, and how far the press was turned from the arrow (degrees).
@@ -191,6 +190,24 @@ impl Shown {
         Shown { handles, outlines, places }
     }
 
+    /// Snap only to a joint on the segment under the pointer. Polyline samples along a
+    /// curve are not corners, and an unrelated joint can project onto the same segment.
+    fn dot_place(&self, section: usize, screen: &[Option<Pos2>], pointer: Pos2) -> Option<f64> {
+        let outline = self.outlines.get(section)?;
+        let points = &self.handles.sections.get(section)?.outline;
+        let (place, _) = nearest_on_screen(screen, outline, pointer)?;
+        let (i, _) = outline.segment(place)?;
+        let joint = [i, i + 1]
+            .into_iter()
+            .filter_map(|j| {
+                points.get(j)?.before.as_ref()?;
+                let distance = screen.get(j)?.as_ref()?.distance(pointer);
+                (distance <= OUTLINE_REACH).then_some((distance, *outline.lengths.get(j)?))
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0));
+        Some(joint.map_or(place, |(_, length)| length))
+    }
+
     /// The sketch curve and the fraction of its parameter at place `s` of section `k`, as a
     /// connector point stores it: between the labels of the step it lies on. A step lies on the
     /// curve of the point it starts at (an outline point names the curve that follows it); its
@@ -212,69 +229,62 @@ impl Shown {
     }
 }
 
-/// The range a dragged dot may move in along its section: up to just before the dots either
-/// side of it, the outline's ends, or (alone on a closed outline) all the way round.
+/// The two stored points on either side of a drag, measured from its start. The loft
+/// redistributes automatic matches when it sees the new connector.
 #[derive(Clone, Copy, Debug)]
 struct Bounds {
     lower: f64,
     upper: f64,
-    lower_dot: bool,
-    upper_dot: bool,
-    total: f64,
-    closed: bool,
+    start: f64,
+    previous: f64,
+    turn: f64,
 }
 
 impl Bounds {
-    fn around(outline: &Outline, at: f64, others: &[f64]) -> Bounds {
-        let total = outline.total();
-        if outline.closed && total > 0.0 {
-            let back = others.iter().map(|u| (at - u).rem_euclid(total)).filter(|x| *x > 0.0).fold(f64::INFINITY, f64::min);
-            let ahead = others.iter().map(|u| (u - at).rem_euclid(total)).filter(|x| *x > 0.0).fold(f64::INFINITY, f64::min);
-            if back.is_finite() && ahead.is_finite() {
-                Bounds { lower: at - back, upper: at + ahead, lower_dot: true, upper_dot: true, total, closed: true }
-            } else {
-                Bounds { lower: at - total, upper: at + total, lower_dot: false, upper_dot: false, total, closed: true }
+    fn around(shown: &Shown, connector: usize, section: usize, start: f64, outline: &Outline) -> Bounds {
+        let turn = if outline.closed { outline.total() } else { 0.0 };
+        let mut lower = f64::NEG_INFINITY;
+        let mut upper = f64::INFINITY;
+        for (i, other) in shown.handles.connectors.iter().enumerate() {
+            if i == connector || other.stored.is_none() {
+                continue;
             }
-        } else {
-            let lower = others.iter().copied().filter(|u| *u < at).fold(f64::NEG_INFINITY, f64::max);
-            let upper = others.iter().copied().filter(|u| *u > at).fold(f64::INFINITY, f64::min);
-            Bounds {
-                lower: if lower.is_finite() { lower } else { 0.0 },
-                upper: if upper.is_finite() { upper } else { total },
-                lower_dot: lower.is_finite(),
-                upper_dot: upper.is_finite(),
-                total,
-                closed: false,
+            let Some(place) = other.places.get(section) else { continue };
+            let delta = place - start;
+            if turn > 0.0 {
+                lower = lower.max(-(-delta).rem_euclid(turn));
+                upper = upper.min(delta.rem_euclid(turn));
+            } else if delta < 0.0 {
+                lower = lower.max(delta);
+            } else {
+                upper = upper.min(delta);
             }
         }
+        // Keep the existing clearance only at manual anchors. A close pair must
+        // still be able to move apart without displacing either point on press.
+        let margin = outline.total() * 0.003;
+        lower += margin.min(-lower * 0.5);
+        upper -= margin.min(upper * 0.5);
+        Bounds { lower, upper, start, previous: 0.0, turn }
     }
 
-    /// Place `s` kept inside the range.
-    fn clamp(&self, s: f64) -> f64 {
-        let margin = (self.total * 0.003).min((self.upper - self.lower) * 0.25).max(0.0);
-        let lo = if self.lower_dot { self.lower + margin } else { self.lower };
-        let hi = if self.upper_dot { self.upper - margin } else { self.upper };
-        let (lo, hi) = (lo.min(hi), hi.max(lo));
-        if !(lo.is_finite() && hi.is_finite() && s.is_finite()) {
-            return s;
+    /// Follow the pointer continuously across the seam. Choosing the nearest legal copy
+    /// on each frame would let a dot jump through a stored point to the other side.
+    fn follow(&mut self, place: f64) -> Option<f64> {
+        let mut delta = place - self.start;
+        if self.turn > 0.0 {
+            delta += ((self.previous - delta) / self.turn).round() * self.turn;
         }
-        let outside = |x: f64| {
-            if x < lo {
-                lo - x
-            } else if x > hi {
-                x - hi
-            } else {
-                0.0
-            }
-        };
-        let s = if self.closed && self.total > 0.0 {
-            // The copy of `s` a whole turn either way that lies in the range, else nearest it.
-            [s - self.total, s, s + self.total].into_iter().min_by(|a, b| outside(*a).total_cmp(&outside(*b))).unwrap_or(s)
-        } else {
-            s
-        };
-        let v = s.clamp(lo, hi);
-        if self.closed && self.total > 0.0 { v.rem_euclid(self.total) } else { v }
+        if !delta.is_finite() {
+            return None;
+        }
+        self.previous = delta;
+        if delta <= self.lower || delta >= self.upper {
+            return None;
+        }
+        // Keep the exact outline length at a joint. At the seam use the outgoing curve.
+        let s = if self.turn > 0.0 && place == self.turn { 0.0 } else { place };
+        (s != self.start && !(s == 0.0 && self.start == self.turn)).then_some(s)
     }
 }
 
@@ -537,9 +547,27 @@ fn notes(host: &mut impl ToolBody, d: &mut Dialog) {
         && stored
         && connector_list(&d.extra, n).is_empty()
     {
-        host.show([Field::warning("unused_connectors", tr!("ui.loft_connectors_unused"))]);
+        let short = d.extra.get(CONNECTORS).and_then(Value::as_array).and_then(|list| {
+            list.iter().enumerate().find_map(|(i, c)| {
+                let points = c.as_array()?.len();
+                (points < n).then_some((i + 1, points + 1))
+            })
+        });
+        if let Some((connector, section)) = short {
+            let text = tr!("ui.loft_connector_needs_point", connector = &connector.to_string(), section = &section.to_string());
+            host.show([Field::warning("unused_connectors", &text)]);
+        } else {
+            host.show([Field::warning("unused_connectors", tr!("ui.loft_connectors_unused"))]);
+        }
     }
-    for (i, problem) in d.loft_shape.shown.iter().flat_map(|s| &s.handles.problems).enumerate() {
+    // A drag writes the new match before the engine has seen it. Its absence
+    // from the previous answer says nothing about a missing curve.
+    let state = &d.loft_shape;
+    let current = state
+        .shown
+        .as_ref()
+        .filter(|_| state.fresh && state.drag.is_none() && state.asked.as_ref().and_then(|a| a.params.get(CONNECTORS)) == d.extra.get(CONNECTORS));
+    for (i, problem) in current.iter().flat_map(|s| &s.handles.problems).enumerate() {
         host.show([Field::warning(&format!("connector_problem_{i}"), problem)]);
     }
     if let Some(why) = &d.loft_shape.notice {
@@ -554,7 +582,8 @@ fn notes(host: &mut impl ToolBody, d: &mut Dialog) {
     {
         host.show([Field::warning("loft_no_handles", &tr!("ui.loft_no_handles", reason = why))]);
     }
-    let (count, lost) = unplaced(d);
+    let Some(shown) = current.filter(|s| !s.handles.problems.is_empty()) else { return };
+    let (count, lost) = unplaced(d, shown);
     if !lost.is_empty() {
         let mut remove = false;
         host.show([Field::action("remove_lost_connectors", tr!("ui.loft_remove_lost_connectors"), true, &mut remove)
@@ -572,8 +601,7 @@ fn notes(host: &mut impl ToolBody, d: &mut Dialog) {
 /// The places in the dialog's stored list (of connectors on `count` sections) of the stored
 /// connectors the handles left out: each names a curve its section no longer has, and has no
 /// dot. None while the handles shown answer older parameters.
-fn unplaced(d: &Dialog) -> (usize, Vec<usize>) {
-    let Some(shown) = d.loft_shape.shown.as_ref().filter(|_| d.loft_shape.fresh) else { return (0, Vec::new()) };
+fn unplaced(d: &Dialog, shown: &Shown) -> (usize, Vec<usize>) {
     let count = shown.outlines.len();
     let stored = connector_list(&d.extra, count).len();
     (count, (0..stored).filter(|i| !shown.handles.connectors.iter().any(|c| c.stored == Some(*i))).collect())
@@ -904,29 +932,43 @@ fn connectors(ui: &mut egui::Ui, painter: &egui::Painter, proj: &Proj, d: &mut D
             if r.drag_started_by(egui::PointerButton::Primary)
                 && let (Some(outline), Some(here)) = (shown.outlines.get(k), shown.places.get(c).and_then(|p| p.get(k)).copied())
             {
-                let others: Vec<f64> = shown.places.iter().enumerate().filter(|(j, _)| *j != c).filter_map(|(_, p)| p.get(k).copied()).collect();
                 let stored = conn.stored.filter(|i| *i < connector_list(&d.extra, count).len());
-                let bounds = Bounds::around(outline, here, &others);
-                d.loft_shape.drag = Some(Drag::Dot { connector: c, section: k, stored, bounds, at: Vec3::from(point.at) });
+                let bounds = Bounds::around(shown, c, k, here, outline);
+                let original = d.extra.get(CONNECTORS).cloned().map(Arc::new);
+                d.loft_shape.drag = Some(Drag::Dot { connector: c, section: k, stored, bounds, at: Vec3::from(point.at), original });
             }
             let mut pos = pos;
-            if dragging
-                && let Some(p) = r.interact_pointer_pos()
+            // A final pointer move and the release can arrive in the same frame.
+            let released = dragged_at.is_some() && ui.input(|i| i.pointer.button_released(egui::PointerButton::Primary));
+            if (dragging || released)
+                && let Some(p) = ui.input(|i| i.pointer.interact_pos())
                 && let (Some(outline), Some(screen)) = (shown.outlines.get(k), screens.get(k))
-                && let Some(Drag::Dot { connector, section, stored, bounds, at }) = d.loft_shape.drag.clone()
+                && let Some(Drag::Dot { connector, section, mut stored, mut bounds, at, original }) = d.loft_shape.drag.clone()
                 && connector == c
                 && section == k
             {
-                *held = true;
-                crate::tool_modifiers::set_manipulator_dragging(true);
-                if let Some((place, _)) = nearest_on_screen(screen, outline, p) {
-                    let place = bounds.clamp(place);
-                    let new_at = outline.point(place).unwrap_or(at);
-                    let mut stored = stored;
-                    if let Some((curve, fraction)) = shown.on_curve(k, place) {
+                if dragging {
+                    *held = true;
+                    crate::tool_modifiers::set_manipulator_dragging(true);
+                }
+                if let Some(place) = shown.dot_place(k, screen, p) {
+                    let new_at = if let Some(place) = bounds.follow(place)
+                        && let Some((curve, fraction)) = shown.on_curve(k, place)
+                    {
                         write_dot(d, shown, c, k, &mut stored, curve, fraction);
-                    }
-                    d.loft_shape.drag = Some(Drag::Dot { connector, section, stored, bounds, at: new_at });
+                        outline.point(place).unwrap_or(at)
+                    } else {
+                        // Dropping on or beyond a manual match must not save the last
+                        // intermediate pointer position as an extra connector.
+                        if let Some(list) = original.as_deref() {
+                            d.extra.insert(CONNECTORS.into(), list.clone());
+                        } else {
+                            d.extra.remove(CONNECTORS);
+                        }
+                        stored = conn.stored;
+                        Vec3::from(point.at)
+                    };
+                    d.loft_shape.drag = Some(Drag::Dot { connector, section, stored, bounds, at: new_at, original });
                     pos = proj.to_screen(new_at).unwrap_or(pos);
                 }
             }

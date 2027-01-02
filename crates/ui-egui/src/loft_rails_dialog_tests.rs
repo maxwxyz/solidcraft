@@ -1590,3 +1590,119 @@ fn the_surface_loft_dialogs_picks_explain_themselves_on_hover() {
         assert_eq!(rails, [Some(tip), Some(tip)], "{command}");
     }
 }
+
+/// Two 6 mm squares with named sides. The same setup also builds the reference loft
+/// directly from a connector list, without using the dialog.
+fn square_loft(command: &str, connectors: serde_json::Value) -> Harness {
+    let mut h = Harness::new();
+    h.app.home.open = false;
+    let sides = [("sketch.line", json!({"points": [[-3,-3],[3,-3],[3,3],[-3,3],[-3,-3]], "ids": ["a","b","c","d"]}))];
+    let low = sketch_at(&mut h, "Inlet", -6, &sides);
+    let high = sketch_at(&mut h, "Outlet", 6, &sides);
+    let sections = json!([{"sketch":low,"profiles":[0]}, {"sketch":high,"profiles":[0]}]);
+    h.app.run(command, json!({"name":"Corner loft", "sections":sections, "connectors":connectors})).unwrap();
+    h.step(&json!({"call":"ui.view", "params":{"view":"iso"}})).unwrap();
+    h.frames(30);
+    h.app.cam.distance = 45.0;
+    h.frames(3);
+    h
+}
+
+fn corner_pair(from: &str, to: &str) -> serde_json::Value {
+    json!([{"curve":from,"at":0.0}, {"curve":to,"at":0.0}])
+}
+
+/// Find dots by their actual curve labels. Their display order may change after a drag.
+fn outlet_dot(h: &Harness, side: &str) -> egui::Pos2 {
+    let d = h.app.dialog.as_ref().unwrap();
+    let (_, edit) = crate::dialogs::apply_commands(&h.app, d).unwrap().remove(0);
+    let command = edit["command"].as_str().unwrap();
+    let handles = h.app.session.loft_handles_editing(Some("Corner loft"), command, &edit["params"], None).unwrap();
+    let i = handles.connectors.iter().position(|c| c.points[1].curve.as_deref() == Some(side) && c.points[1].fraction == 0.0).unwrap();
+    crate::scenario::handle_at(&format!("loft.connector.{i}.1")).expect("outlet dot on the canvas")
+}
+
+fn drag_outlet(h: &mut Harness, path: &[egui::Pos2]) {
+    use egui::{Event, PointerButton};
+    let button = |pos, pressed| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Default::default() };
+    let no_repair = || assert!(crate::scenario::handle_at("dialog:loft_remove_lost_connectors").is_none());
+    let original = h.app.dialog.as_ref().unwrap().extra.get("connectors").cloned();
+    let start = path[0];
+    h.frame_with(vec![Event::PointerMoved(start)]);
+    h.frame_with(vec![button(start, true)]);
+    for (i, pair) in path.windows(2).enumerate() {
+        for step in 1..5 {
+            h.frame_with(vec![Event::PointerMoved(pair[0].lerp(pair[1], step as f32 / 5.0))]);
+            no_repair();
+        }
+        if i == 0 {
+            assert_ne!(h.app.dialog.as_ref().unwrap().extra.get("connectors"), original.as_ref(), "the pointer took the dot");
+        }
+    }
+    // Deliver the last motion with the release, without a separate frame at the corner.
+    let end = *path.last().unwrap();
+    h.frame_with(vec![Event::PointerMoved(end), button(end, false)]);
+    no_repair();
+    h.frames_after_preview(3);
+    no_repair();
+}
+
+#[test]
+fn dragging_a_loft_dot_onto_an_automatic_corner_keeps_the_exact_pair_after_reopening() {
+    for command in ["solid.loft", "surface.loft"] {
+        for (from, to) in [("a", "b"), ("d", "a"), ("a", "d")] {
+            let mut h = square_loft(command, json!([]));
+            edit(&mut h, "Corner loft");
+            let path = [outlet_dot(&h, from), outlet_dot(&h, to)];
+            drag_outlet(&mut h, &path);
+            let expected = json!([corner_pair(from, to)]);
+            assert_eq!(h.app.dialog.as_ref().unwrap().extra["connectors"], expected, "{command}: {from} to {to}");
+            ok(&mut h);
+            let measured = shape(&mut h).1;
+            edit(&mut h, "Corner loft");
+            assert_eq!(h.app.dialog.as_ref().unwrap().extra["connectors"], expected);
+            assert!(crate::scenario::handle_at("loft.stored.0.1").is_some());
+            let mut direct = square_loft(command, expected);
+            assert_eq!(measured, shape(&mut direct).1, "{command}: {from} to {to}");
+        }
+    }
+}
+
+#[test]
+fn dragging_a_loft_dot_onto_or_past_a_manual_corner_never_adds_a_point() {
+    for (from, anchor, beyond) in [("d", "a", "b"), ("b", "a", "d")] {
+        for saved in [json!([corner_pair(anchor, anchor)]), json!([corner_pair(anchor, anchor), corner_pair(from, from)])] {
+            let mut h = square_loft("solid.loft", saved.clone());
+            edit(&mut h, "Corner loft");
+            let path = [outlet_dot(&h, from), outlet_dot(&h, anchor), outlet_dot(&h, beyond)];
+            for drag in [&path[..2], &path[..]] {
+                drag_outlet(&mut h, drag);
+                assert_eq!(h.app.dialog.as_ref().unwrap().extra["connectors"], saved);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_loft_connector_with_two_points_names_the_third_section_without_a_curve_repair() {
+    let mut h = Harness::new();
+    let mut picks = Vec::new();
+    for (name, z) in [("Low", 0), ("Middle", 10), ("High", 20)] {
+        let sketch = sketch_at(&mut h, name, z, &[("sketch.circle.center", json!({"center":[0,0],"radius":5,"id":"ring"}))]);
+        picks.push(Sel::Profile { sketch, index: 0 });
+    }
+    h.step(&json!({"start":"solid.loft"})).unwrap();
+    h.frames(3);
+    let d = h.app.dialog.as_mut().unwrap();
+    d.inputs[0].items = picks[..2].to_vec();
+    let pair = json!([corner_pair("ring", "ring")]);
+    d.extra.insert("connectors".into(), pair.clone());
+    h.step(&json!({"until":{"shown_handles":["loft.stored.0.1"]}})).unwrap();
+    h.app.dialog.as_mut().unwrap().inputs[0].items = picks;
+    let message = "Connector 1 needs a point on section 3. Undo the section pick or set the connectors again.";
+    h.step(&json!({"until":{"shown":message}})).unwrap();
+    h.step(&json!({"expect":{"not_shown":"connectors[0]", "hidden_handles":["dialog:loft_remove_lost_connectors"]}})).unwrap();
+    let d = h.app.dialog.as_ref().unwrap();
+    assert_eq!(d.extra["connectors"], pair);
+    assert_eq!(crate::dialogs::apply_commands(&h.app, d).unwrap()[0].1["connectors"], json!([]));
+}
