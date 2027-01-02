@@ -40,9 +40,14 @@ struct Asked {
 impl Asked {
     /// The run STEP options needs now: none without the dialog or with the PMI left out.
     fn of(app: &SolveApp) -> Option<Self> {
-        let Some(Kind::StepExport { named_selections, pmi: true, sketch_curves, .. }) = app.dialog.as_ref().map(|d| &d.kind) else { return None };
-        // The edition declared changes nothing the file holds.
-        let options = StepOptions::of(app, *named_selections, true, 0, 0, *sketch_curves);
+        let options = match &app.dialog.as_ref()?.kind {
+            // In the export dialog the edition declared changes nothing the file holds.
+            Kind::StepExport { named_selections, pmi: true, sketch_curves, .. } => {
+                StepOptions::of(app, *named_selections, true, 0, 0, *sketch_curves)
+            }
+            Kind::ModelGdt(tool) => tool.review_step_options(app)?,
+            _ => return None,
+        };
         Some(Self { session: app.session.uid, revision: app.session.revision, options, language: app.preferences.language.clone() })
     }
 }
@@ -171,6 +176,18 @@ fn find(copy: &mut Session, options: StepOptions, language: &str) -> Answer {
         left_out: left_out.len(),
         lines: left_out.iter().take(LISTED).filter_map(Value::as_str).map(|line| locale.diagnostic(line)).collect(),
     })
+}
+
+/// The editor can change its options after tick, with the dialog taken out for painting.
+/// Never show a previous run under a new edition, scope or model revision.
+pub(crate) fn review_rows(app: &SolveApp, host: &mut impl ToolBody, options: StepOptions) {
+    if app.step_pmi_preview.asked.as_ref().is_some_and(|q| {
+        q.session == app.session.uid && q.revision == app.session.revision && q.language == app.preferences.language && q.options == options
+    }) {
+        rows(app, host);
+    } else {
+        host.show([Field::hint("model_step_wait", tr!(app, "step_export.pmi_checking"))]);
+    }
 }
 
 /// The rows below the options: what of the PMI the file will hold, and each item it leaves out.

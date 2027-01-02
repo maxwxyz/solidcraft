@@ -26,6 +26,7 @@
 //!   text, OK: `sketch.dimension` with the plane as the sketch, as a sketch dimension is made. Its
 //!   value is then edited, dragged and toleranced as any shown sketch dimension is.
 
+mod requirement;
 mod zone;
 
 use cad_values::{Plane, Vec2, Vec3};
@@ -96,6 +97,7 @@ pub struct Tool {
     /// The placed one being edited.
     pub(crate) editing: Option<u64>,
     zone: zone::Preview,
+    review: requirement::Review,
     /// Its plane: None follows the screen until it is placed.
     pub(crate) on: Option<On>,
     /// Where it goes, in mm on its plane: a frame's lower-left corner, a datum box's lower middle.
@@ -126,6 +128,7 @@ impl Tool {
             fields: Draft::new(kind),
             editing: None,
             zone: Default::default(),
+            review: Default::default(),
             on: None,
             at: None,
             moving: false,
@@ -432,6 +435,7 @@ pub(crate) fn edit(app: &mut SolveApp, id: u64) {
     tool.fields.feature = feature(on_size(app, id));
     tool.on = Some(On::Plane(plane.id));
     tool.component = plane.component;
+    tool.review = requirement::Review::opened(&tool, standard(app, plane.component));
     let start = tool.tool();
     if !app.session.selection.is_empty() {
         let _ = app.run("select.clear", json!({}));
@@ -665,9 +669,13 @@ pub fn rows(app: &mut SolveApp, host: &mut impl ToolBody, k: &mut Tool, inputs: 
     if let Some(hint) = face_hint(app, k, inputs) {
         host.show([Field::hint("model_gdt_face_hint", hint)]);
     }
+    if k.what == What::Gdt && requirement::rows(app, host, k, inputs) {
+        return false;
+    }
     if !k.placing(inputs) && k.at.is_some() {
         let mut clicked = false;
-        host.show([Field::action("model_gdt_move", "ui.drawing_gdt.move", true, &mut clicked)]);
+        let label = if k.editing.is_some() { tr!(app, "ui.requirement.move") } else { tr!(app, "ui.drawing_gdt.move") };
+        host.show([Field::action("model_gdt_move", label, true, &mut clicked)]);
         if clicked {
             k.moving = true;
         }
@@ -824,20 +832,18 @@ pub fn commands(app: &SolveApp, k: &Tool, inputs: &[SelInput]) -> Result<Vec<(St
     if let Some(problem) = k.fields.problem(standard) {
         return Err(problem);
     }
-    let mut set = match k.fields.kind {
-        Kind::Frame => gdt::frame_values(&k.fields.frame(standard)?),
-        Kind::Datum => json!({"letters": k.fields.letters}),
-    };
-    set["at"] = json!(at);
-    if let Some(controls) = controls {
-        set["controls"] = controls;
-    }
+    let mut set = requirement::values(k, standard)?;
     if let Some(id) = k.editing {
+        set = k.review.changes(app, set, at, controls)?;
         let (command, key) = match k.fields.kind {
             Kind::Frame => ("annotation.frame.edit", "frame"),
             Kind::Datum => ("annotation.datum.edit", "datum"),
         };
         return Ok(vec![(command.into(), json!({key: id, "set": set}))]);
+    }
+    set["at"] = json!(at);
+    if let Some(controls) = controls {
+        set["controls"] = controls;
     }
     // A new frame leaves an unset projected zone out.
     if set["projected_height_mm"] == json!(0.0)

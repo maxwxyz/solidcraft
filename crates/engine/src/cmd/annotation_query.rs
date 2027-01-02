@@ -470,6 +470,29 @@ pub(super) fn standing(kind: CheckKind) -> Option<StatusWord> {
     }
 }
 
+impl Session {
+    /// One row of annotation.query with its members, by saved identity. The editor must
+    /// still find a suppressed target, or an item beyond the last page it has seen.
+    pub fn annotation_requirement(&self, id: &AnnotationId) -> Result<Option<RequirementResult>> {
+        let annotations = &self.doc.annotations;
+        let plane = match id {
+            AnnotationId::Frame(id) => annotations.frame(*id).map(|(p, _)| p),
+            AnnotationId::Datum(id) => annotations.datum(*id).map(|(p, _)| p),
+            AnnotationId::Dimension { plane, .. } => annotations.plane(*plane),
+        };
+        let Some(plane) = plane else { return Ok(None) };
+        let host = Host { plane, now: plane_now(self, plane) };
+        let record = match id {
+            AnnotationId::Frame(id) => plane.frames.iter().find(|f| f.id == *id).map(Record::Frame),
+            AnnotationId::Datum(id) => plane.datums.iter().find(|d| d.id == *id).map(Record::Datum),
+            AnnotationId::Dimension { constraint, .. } => host.dimensions().find(|c| &c.id == constraint).map(Record::Dimension),
+        };
+        let Some(record) = record else { return Ok(None) };
+        let row = Row { host: &host, record, through: Vec::new() };
+        requirement(self, row, &mut Findings::new(self), true).map(Some)
+    }
+}
+
 fn requirement(s: &Session, row: Row<'_>, wrong: &mut Findings<'_>, members: bool) -> Result<RequirementResult> {
     let annotations = &s.doc.annotations;
     let plane = row.host.plane;
