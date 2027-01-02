@@ -585,7 +585,7 @@ fn end_as_placed(app: &SolveApp, k: &Tool, sel: &Sel) -> Option<LeaderEnd> {
     Some(LeaderEnd::on_face(body, *index, at).unwrap_or(picked))
 }
 
-/// The line the face `sel` is in annotation plane `plane`, for the preview of a datum whose leader ends at
+/// The line the face `sel` is in annotation plane `plane`, for the preview of one whose leader ends at
 /// `end` on it ([`LeaderEnd::face_mark`]).
 fn face_mark(app: &SolveApp, sel: &Sel, end: &LeaderEnd, plane: &Plane) -> Option<Arc<FaceMark>> {
     let Sel::Face { body, .. } = sel else { return None };
@@ -1102,8 +1102,9 @@ pub(crate) fn show(app: &SolveApp, painter: &egui::Painter, proj: &Proj, pointer
     // A placed one being edited keeps its own end until Feature picks again.
     let end = match picked {
         Some(sel) => {
-            let mark = picked_end.filter(|_| kind == model_annotations::Kind::Datum).and_then(|end| face_mark(app, sel, &end, &plane));
-            let end = picked_end.map(|end| (end.at, mark.as_deref()));
+            let mark = picked_end.and_then(|end| face_mark(app, sel, &end, &plane));
+            let on_line = |end: LeaderEnd| model_annotations::seat_line(kind, mark.as_deref(), proj, Some(end.at), end.normal);
+            let end = picked_end.map(|end| (end.at, on_line(end)));
             model_annotations::end_on_screen(kind, plane_dimension(sel), end, proj, painter.clip_rect(), rect, grow)
         }
         None => k.editing.and_then(|id| model_annotations::end_of(app, id, proj, painter.clip_rect(), rect, grow)),
