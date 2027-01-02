@@ -3,8 +3,9 @@
 //! the accuracy the file gives and no wider: a solid where they close, else one sheet of them.
 //!
 //! An edge joins two faces. Where more meet at one place (two parts that touch, in one object)
-//! nothing says which two belong together, so such faces are never sewn: they stay as the file
-//! has them.
+//! nothing says which two belong together, so such faces are not sewn: they stay as the file
+//! has them. Only an object of more faces than a body may have shells ([`MAX_SHELLS`]) is sewn all
+//! the same, since it could not be had at all otherwise, and its note says so.
 
 use std::collections::{BTreeMap, HashSet};
 
@@ -63,6 +64,12 @@ pub(crate) fn sewn(pieces: &[(u64, Body)], groups: usize, tolerance: f64) -> Opt
         Ok(joined) => joined,
         Err(why) => return apart(nearly().or_else(|| Some(format!("imported as an open body: its {count} faces could not be joined: {why}")))),
     };
+    // Joined all the same, it says that which faces belong together there is not in the file.
+    let guessed = crowded.filter(|_| only_joined).map(|_| {
+        format!(
+            "more than two of its {count} faces meet at one edge, and the file does not say which two belong together, so check how they were joined"
+        )
+    });
     if let Some(crowded) = crowded.filter(|_| !only_joined) {
         // Bodies that touch, with no other edge open: the file's faces are no surface. A sheet that
         // branches is one.
@@ -83,6 +90,11 @@ pub(crate) fn sewn(pieces: &[(u64, Body)], groups: usize, tolerance: f64) -> Opt
     let (why, nearly) = match unfinished.then(|| format!("imported as an open body: its {count} faces leave an opening")) {
         None => (nearly(), true),
         why => (why, false),
+    };
+    let why = match (why, guessed) {
+        (Some(why), Some(guessed)) => Some(format!("{why}; {guessed}")),
+        (None, Some(guessed)) => Some(format!("imported as an open body: {guessed}")),
+        (why, None) => why,
     };
     // Faces that miss each other by more than the file says are joined in some places only, which
     // is no better than apart: what joins them all is for the person to say.
@@ -153,10 +165,10 @@ fn in_one_plane(record: &Brep, edges: &[usize]) -> bool {
     solidcore_ops::curve_plane::plane_of(&curves).is_ok_and(|p| p.is_some())
 }
 
-/// How far `edges` reach along x, y and z, by points along them.
+/// How far `edges` reach along x, y and z.
 fn size_of(record: &Brep, edges: &[usize]) -> [f64; 3] {
-    let points = edges.iter().filter_map(|e| u32::try_from(*e).ok()).flat_map(|e| crate::repair::points(record, e, 8));
-    points.collect::<solidcraft_geom::Aabb3>().size().into()
+    let curves = edges.iter().filter_map(|e| record.edges.get(*e)).map(|edge| (edge.parameters(), edge.interval));
+    solidcore_ops::curve_reach::reach(curves)
 }
 
 /// Numbers joined into groups.

@@ -20,12 +20,15 @@ pub(super) struct Job {
 /// What a job places: a solid item to read from the file (and orient), or a part an earlier
 /// instance of the same item already read and oriented.
 pub(super) enum Source {
+    /// Read as a new import does: faces written apart are joined where they meet ([`super::apart`]).
     Item {
         item: u64,
         units: Units,
-        /// Faces written apart are joined where they meet ([`super::apart`]); off for a design saved
-        /// before that (#46163).
-        join_faces: bool,
+    },
+    /// Same as [`Self::Item`], with faces written apart left so, for a design saved before #46163.
+    ItemFacesApart {
+        item: u64,
+        units: Units,
     },
     /// Same as [`Self::Item`], keeping `0.69.0`'s solid reading of closed-shell
     /// `SHELL_BASED_SURFACE_MODEL` entities for designs saved before #35269.
@@ -40,7 +43,7 @@ impl Source {
     /// The solid item to read from the file; `None` for a part already read.
     fn item(&self) -> Option<u64> {
         match self {
-            Self::Item { item, .. } | Self::LegacyItem { item, .. } => Some(*item),
+            Self::Item { item, .. } | Self::ItemFacesApart { item, .. } | Self::LegacyItem { item, .. } => Some(*item),
             Self::Oriented(_) => None,
         }
     }
@@ -354,7 +357,7 @@ pub(super) fn item_weight(ex: &Exchange, item: u64) -> u64 {
 
 fn job_weight(ex: &Exchange, job: &Job) -> u64 {
     match &job.source {
-        Source::Item { item, .. } | Source::LegacyItem { item, .. } => item_weight(ex, *item),
+        Source::Item { item, .. } | Source::ItemFacesApart { item, .. } | Source::LegacyItem { item, .. } => item_weight(ex, *item),
         Source::Oriented(_) => 0,
     }
 }
@@ -373,14 +376,16 @@ fn prepare_certified(ex: &Exchange, job: &Job) -> Prepared {
     // before is placed again, and the import's own span names the file's feature.
     let span = solidcraft_profile::span("import", "step.body");
     let _span = match &job.source {
-        Source::Item { item, .. } | Source::LegacyItem { item, .. } => span.arg("item", format_args!("#{item}")),
+        Source::Item { item, .. } | Source::ItemFacesApart { item, .. } | Source::LegacyItem { item, .. } => {
+            span.arg("item", format_args!("#{item}"))
+        }
         Source::Oriented(_) => span,
     };
     let (part, read) = match &job.source {
         Source::Oriented(part) => (part.clone(), None),
-        Source::Item { item, units, .. } | Source::LegacyItem { item, units } => {
-            let closed_surface_models = matches!(job.source, Source::Item { .. });
-            let join_faces = matches!(job.source, Source::Item { join_faces: true, .. });
+        Source::Item { item, units } | Source::ItemFacesApart { item, units } | Source::LegacyItem { item, units } => {
+            let closed_surface_models = !matches!(job.source, Source::LegacyItem { .. });
+            let join_faces = matches!(job.source, Source::Item { .. });
             // AP242 triangles (#3924): a mesh body, as STL and 3MF bring in.
             if ex.get(*item).is_some_and(tessellated::is_item) {
                 let tessellated::Tessellation { positions, triangles, left_out } =
@@ -432,7 +437,9 @@ fn prepare_certified(ex: &Exchange, job: &Job) -> Prepared {
         let body = body.keeping_plans();
         let span = solidcraft_profile::span("import", "step.mesh_check");
         let _span = match &job.source {
-            Source::Item { item, .. } | Source::LegacyItem { item, .. } => span.arg("item", format_args!("#{item}")),
+            Source::Item { item, .. } | Source::ItemFacesApart { item, .. } | Source::LegacyItem { item, .. } => {
+                span.arg("item", format_args!("#{item}"))
+            }
             Source::Oriented(_) => span,
         };
         let missing = body.unmeshed_display_faces();
@@ -1131,6 +1138,7 @@ fn not_sewn<'a>(pieces: &'a [(u64, Body)], part: &Part) -> impl Iterator<Item = 
 /// counted once.
 pub(super) fn repaired_alone(faces: &[solidcore_step::topology::FaceRead], returned: &[u64]) -> Vec<Note> {
     use solidcore_step::topology::{carried_note, chords_note};
+    let returned: std::collections::HashSet<u64> = returned.iter().copied().collect();
     let returned: Vec<_> = faces.iter().filter(|f| returned.contains(&f.face)).collect();
     let carried: Vec<(u64, f64)> = returned.iter().flat_map(|f| f.carried.iter().copied()).collect();
     let chords: Vec<u64> = returned.iter().flat_map(|f| f.chords.iter().copied()).collect();
