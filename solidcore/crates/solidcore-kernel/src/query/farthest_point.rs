@@ -5,7 +5,7 @@
 //!
 //! | Rust | Upstream |
 //! |------|----------|
-//! | [`farthest_point`], [`farthest_from_axis`], [`FarthestPoint`] | none |
+//! | [`farthest_point`], [`farthest_from_axis`], [`farthest_on_curve`], [`FarthestPoint`] | none |
 //!
 //! With a piece's homogeneous coordinates taken about the given point, `(X, Y, Z, W)`, the
 //! squared distance is `N / W^2`, `N = X^2 + Y^2 + Z^2`. Both are Bernstein polynomials and `W^2`
@@ -49,7 +49,8 @@ use std::cmp::Ordering;
 use std::collections::BinaryHeap;
 
 use crate::blend::blend_corner::on_face::bezier_spans;
-use crate::curve::curve::CurveKind;
+use crate::curve::curve::{Curve, CurveKind};
+use crate::geom::extent1d::Extent1d;
 use crate::geom::extent2d::Extent2d;
 use crate::geom::tol::zone_tol3d;
 use crate::intersect::point_class::PointClassType;
@@ -396,6 +397,20 @@ struct Search {
 }
 
 impl Search {
+    fn new() -> Self {
+        Search {
+            bi: Binomials::new(),
+            heap: BinaryHeap::new(),
+            made: 0,
+            taken: 0,
+            best: Best {
+                value: -1.0,
+                place: Place::None,
+            },
+            edges: -1.0,
+        }
+    }
+
     fn push(&mut self, mut cell: Cell) {
         if cell.upper > self.best.value + cell.tol {
             cell.serial = self.made;
@@ -474,11 +489,23 @@ fn size_of(p: Point3) -> f64 {
 
 /// Wait edge `e`'s pieces, their ends taken at once. A straight edge has none: its farthest point is an end.
 fn push_edge(k: &Kernel, b: &Brep, e: EdgeId, start: &Start, search: &mut Search) -> Result<()> {
-    let p = start.p;
     let edge = b.edge(e)?;
-    let Some(curve) = edge.curve.as_ref() else {
-        return Ok(());
-    };
+    match edge.curve.as_ref() {
+        Some(curve) => push_curve(k, curve, &edge.interval, e, start, search),
+        None => Ok(()),
+    }
+}
+
+/// [`push_edge`] of the edge `e` on `curve` over `interval`.
+fn push_curve(
+    k: &Kernel,
+    curve: &Curve,
+    interval: &Extent1d,
+    e: EdgeId,
+    start: &Start,
+    search: &mut Search,
+) -> Result<()> {
+    let p = start.p;
     if matches!(curve.kind(), CurveKind::Line(_)) {
         return Ok(());
     }
@@ -488,7 +515,7 @@ fn push_edge(k: &Kernel, b: &Brep, e: EdgeId, start: &Start, search: &mut Search
     };
     let spans = bezier_spans(k, curve)?
         .ok_or_else(|| refused("an edge whose curve has no B-spline of positive weights"))?;
-    let (lo, hi) = (edge.interval.min(), edge.interval.max());
+    let (lo, hi) = (interval.min(), interval.max());
     let (first, last) = spans
         .iter()
         .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), ([s, t], _)| {
@@ -735,19 +762,56 @@ pub fn farthest_from_axis(
     farthest(k, brep, &Start { p, across })
 }
 
+/// The point of `curve` over `interval` farthest from `p`, found as [`farthest_point`] finds it on an
+/// edge: every point of the curve there lies no farther from `p`, to rounding.
+///
+/// # Errors
+///
+/// `InvalidInput` for a point that is not finite; `Unsupported` for a curve without a B-spline of
+/// positive weights, for an interval past it and past [`MAX_CELLS`]; those of evaluating the curve;
+/// a cancellation.
+pub fn farthest_on_curve(
+    k: &Kernel,
+    curve: &Curve,
+    interval: &Extent1d,
+    p: Point3,
+) -> Result<FarthestPoint> {
+    if !(p.x.is_finite() && p.y.is_finite() && p.z.is_finite()) {
+        return Err(SolidError::invalid_input(OP, "a point not finite"));
+    }
+    let start = Start { p, across: None };
+    let mut search = Search::new();
+    for t in [interval.min(), interval.max()] {
+        let at = curve.evaluate_point(k, t)?;
+        search.raise(start.squared(at), Place::At(at));
+    }
+    // The search asks a B-rep only about places on faces, and there are none.
+    let none = Brep::new();
+    push_curve(
+        k,
+        curve,
+        interval,
+        EdgeId::from_index(0),
+        &start,
+        &mut search,
+    )?;
+    search.run(k, &mut LazyBrep::from(&none))?;
+    let point = match search.best.place {
+        Place::On(Of::Edge(_), at) => curve.evaluate_point(k, at.x)?,
+        Place::At(at) => at,
+        Place::On(Of::Face(_), _) | Place::None => {
+            return Err(SolidError::invalid_input(OP, "a curve with no point"))
+        }
+    };
+    Ok(FarthestPoint {
+        distance: (point - p).length(),
+        point,
+    })
+}
+
 fn farthest(k: &Kernel, brep: &mut Brep, from: &Start) -> Result<FarthestPoint> {
     let p = from.p;
-    let mut search = Search {
-        bi: Binomials::new(),
-        heap: BinaryHeap::new(),
-        made: 0,
-        taken: 0,
-        best: Best {
-            value: -1.0,
-            place: Place::None,
-        },
-        edges: -1.0,
-    };
+    let mut search = Search::new();
     for v in bp1::vertices(brep, None)? {
         let at = brep.vertex(v)?.point;
         search.raise(from.squared(at), Place::At(at));
@@ -915,5 +979,44 @@ mod tests {
         }
         let refused = farthest_point(&k, &mut Brep::default(), Point3::ZERO);
         assert!(matches!(refused, Err(SolidError::InvalidInput { .. })));
+    }
+
+    /// The point of a circle farthest from one beside its axis is across from it, at neither end of
+    /// the edge nor its middle; from one on the axis every point is as far; and over an arc that
+    /// stops short of it, it is an end.
+    #[test]
+    fn the_farthest_point_of_a_circle_is_across_from_the_point() {
+        use crate::curve::from_parameters::from_parameters;
+        use core::f64::consts::TAU;
+        let k = Kernel::new();
+        let centre = Point3::new(1.0, 2.0, 3.0);
+        let frame = solidcore_record::brep::Frame {
+            origin: [centre.x, centre.y, centre.z],
+            x_axis: [1.0, 0.0, 0.0],
+            y_axis: [0.0, 1.0, 0.0],
+        };
+        let record = solidcore_record::brep::Curve::Circle { frame, radius: 5.0 };
+        let over = |turn: f64| from_parameters(&k, &record, [0.0, turn]).unwrap();
+        let (whole, quarter) = (over(TAU), over(0.25 * TAU));
+        let (c, s) = (0.6, 0.8);
+        let beside = Point3::new(centre.x + 2.0 * c, centre.y + 2.0 * s, centre.z + 24.0);
+        let far = farthest_on_curve(&k, &whole.curve, &whole.interval, beside).unwrap();
+        assert!(
+            (far.distance - 7.0_f64.hypot(24.0)).abs() < 1e-9,
+            "{}",
+            far.distance
+        );
+        let above = Point3::new(centre.x, centre.y, centre.z + 12.0);
+        let far = farthest_on_curve(&k, &whole.curve, &whole.interval, above).unwrap();
+        assert!((far.distance - 13.0).abs() < 1e-12, "{}", far.distance);
+        let inside = Point3::new(centre.x + 2.0, centre.y, centre.z);
+        let far = farthest_on_curve(&k, &quarter.curve, &quarter.interval, inside).unwrap();
+        assert!(
+            (far.distance - 29.0_f64.sqrt()).abs() < 1e-9,
+            "{}",
+            far.distance
+        );
+        let nowhere = Point3::new(f64::NAN, 0.0, 0.0);
+        assert!(farthest_on_curve(&k, &whole.curve, &whole.interval, nowhere).is_err());
     }
 }
