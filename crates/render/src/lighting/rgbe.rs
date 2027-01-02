@@ -10,11 +10,8 @@ fn pixel(rgb: [f32; 3]) -> [u8; 4] {
         return [0; 4];
     }
     // largest = f · 2^exponent with f from 0.5 to 1, read from the number's own bits.
-    let mut exponent = ((largest.to_bits() >> 23) & 255) as i32 - 126;
-    // The largest may round up to 256, which takes the next exponent.
-    if (f64::from(largest) * 2.0_f64.powi(8 - exponent)).round() >= 256.0 {
-        exponent += 1;
-    }
+    // Just below a power of two it stays at 255: the next exponent would double the others' step.
+    let exponent = ((largest.to_bits() >> 23) & 255) as i32 - 126;
     let Ok(stored @ 1..) = u8::try_from(exponent + 128) else { return [0; 4] };
     let [r, g, b] = rgb.map(|v| (f64::from(v) * 2.0_f64.powi(8 - exponent)).round().clamp(0.0, 255.0) as u8);
     [r, g, b, stored]

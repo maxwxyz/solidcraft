@@ -4975,6 +4975,44 @@ fn the_lighting_map_previews_and_exports_the_shots_light_without_changing_the_de
     assert_eq!((h.app.session.revision, h.app.session.undo.len(), h.app.session.redo.len()), history);
 }
 
+/// A preview that was stopped says nothing about its source, and while another is being made the old
+/// one stays to look at but can't be exported.
+#[test]
+fn the_lighting_maps_export_waits_for_the_preview_of_what_is_chosen() {
+    let mut h = fixture();
+    h.call("ui.resize", json!({"width":1440,"height":3000}));
+    h.app.start("render.environment.export");
+    let can_export = |h: &Harness| {
+        let at = crate::scenario::rect_of("render:lighting:map:export").unwrap();
+        let inside = |b: egui::accesskit::Rect| at.expand(1.0).contains(egui::pos2(((b.x0 + b.x1) / 2.0) as f32, ((b.y0 + b.y1) / 2.0) as f32));
+        let nodes = &h.output.accesskit_update.as_ref().unwrap().nodes;
+        let button = nodes.iter().find(|(_, n)| n.role() == egui::accesskit::Role::Button && n.bounds().is_some_and(inside));
+        !button.expect("the export button").1.is_disabled()
+    };
+    lighting_preview(&mut h);
+    h.frames(20);
+    assert!(can_export(&h));
+    let mut waited = 0;
+    for _ in 0..8 {
+        // To another size and back before that one is there, and to it again: the first is stopped and
+        // then wanted after all. All the while the preview of 1024 is shown.
+        for width in [2048, 1024, 2048] {
+            h.app.render_workspace.lighting_map.choose_width(width);
+            h.frames(1);
+            if h.app.render_workspace.lighting_map.waits() {
+                waited += 1;
+                assert_eq!(can_export(&h), width == 1024, "{width}: only what is shown can be exported");
+            }
+        }
+        assert_eq!(lighting_preview(&mut h).width, 2048);
+        h.app.render_workspace.lighting_map.choose_width(1024);
+        assert_eq!(lighting_preview(&mut h).width, 1024);
+        h.frames(2);
+        assert!(can_export(&h));
+    }
+    assert!(waited > 0);
+}
+
 /// The point of the lighting map is shown and typed in the design's unit, and the command gets it
 /// in millimetres, as every render command does.
 #[test]
@@ -4982,7 +5020,13 @@ fn the_lighting_maps_point_follows_the_designs_unit() {
     let mut h = fixture();
     h.call("ui.resize", json!({"width":1440,"height":3000}));
     h.app.start("render.environment.export");
-    // The product's middle is 10, 7.5, 5 mm.
+    // The product's middle is 10, 7.5, 5 mm, and a sketch, which Render doesn't draw, doesn't move it.
+    for (command, params) in
+        [("sketch.create", json!({"plane":"XY"})), ("sketch.rectangle.two_point", json!({"p0":[500,0],"p1":[900,300]})), ("sketch.finish", json!({}))]
+    {
+        h.app.run(command, params).unwrap();
+    }
+    h.app.start("render.environment.export");
     assert_eq!(lighting_preview(&mut h).origin_mm, [10.0, 7.5, 5.0]);
     let field = |h: &Harness, index: usize| {
         let at = crate::scenario::rect_of(&format!("render:lighting:map:origin:{index}")).unwrap();

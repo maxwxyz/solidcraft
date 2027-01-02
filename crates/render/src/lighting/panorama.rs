@@ -6,9 +6,15 @@
 //! The surroundings are taken over by solid angle, with their turn and intensity once. Panels and
 //! the sun are sampled at the angle they are seen at, and a panel hides what is behind it, from its
 //! dark side too, as the path tracers have it. A light without a size, or one smaller than a texel,
-//! becomes a small even disc that lights a surface facing it as much as the light itself.
+//! becomes a small even disc that lights a surface facing it as much as the light itself, and a panel
+//! much thinner than a texel a row of them.
 
-use cad_geom::lat_long::{Cover, LatLong, SeenDisc, SeenRectangle, band_shares, cone_share, hidden, seen_first, spread_points, towards, turn_shares};
+use std::collections::BTreeMap;
+
+use cad_geom::lat_long::{
+    Cover, LatLong, SeenDisc, SeenPart, SeenRectangle, band_shares, cone_share, hidden, pole_to_pole_shares, seam_to_seam_shares, seen_first,
+    seen_parts, spread_points, towards, turn_shares,
+};
 use cad_values::Vec3;
 
 use super::environment::EnvironmentResource;
@@ -27,12 +33,21 @@ pub const MIN_DISC_RADIUS_RAD: f64 = std::f64::consts::PI / 360.0;
 pub const MAX_ORIGIN_MM: f64 = 1e9;
 /// Samples of a texel a panel or the sun only partly covers.
 const SAMPLES: u32 = 256;
+/// A panel thinner than this part of a texel would fall between the samples.
+const THIN: f64 = 0.25;
 
 fn invalid(message: impl Into<String>) -> JobError {
     JobError::new(ErrorCode::InvalidRequest, message)
 }
 fn cancelled() -> JobError {
     JobError::new(ErrorCode::Cancelled, "the lighting map was cancelled")
+}
+/// An error once `stop` says so.
+fn go_on(stop: &dyn Fn() -> bool) -> Result<()> {
+    if stop() { Err(cancelled()) } else { Ok(()) }
+}
+fn too_bright() -> JobError {
+    invalid("the lighting is brighter than 99 million, the most an HDR file takes: lower the intensity")
 }
 fn vector([x, y, z]: [f64; 3]) -> Vec3 {
     Vec3::new(x, y, z)
@@ -74,7 +89,7 @@ pub struct PanoramaRequest {
 pub enum Placed {
     /// At the size it is seen at.
     AsSeen,
-    /// As a disc of this angular radius.
+    /// Smaller or thinner than the map shows: spread this far around it, with the same light.
     Disc {
         radius_rad: f64,
     },
@@ -96,7 +111,7 @@ pub enum Reason {
     FacesAway,
     /// Another panel stands in front of it.
     Hidden,
-    /// Its disc would be brighter than the file can store.
+    /// With it the map would be brighter than the file can store.
     TooBright,
 }
 
@@ -119,12 +134,19 @@ pub struct Panorama {
     placed: Vec<Placed>,
 }
 
-/// A panel or a light reduced to a direction, a distance and what it sends.
+/// A light, or a part of a panel, reduced to a direction, a distance and what it sends.
 struct Spot {
-    index: usize,
     direction: Vec3,
     distance: f64,
     incident: [f64; 3],
+}
+
+/// The spots of one fixture.
+struct Spots {
+    index: usize,
+    spots: Vec<Spot>,
+    /// Whether the rest of it is among the panels.
+    more: bool,
 }
 
 struct Panel {
@@ -132,8 +154,21 @@ struct Panel {
     radiance: [f64; 3],
 }
 
+/// What each light is from the origin.
+#[derive(Default)]
+struct Sorted {
+    /// What [`cover`] draws with its outline.
+    panels: Vec<Panel>,
+    suns: Vec<(SeenDisc, [f64; 3])>,
+    spots: Vec<Spots>,
+    /// Every panel as it is, by its fixture's index: however small, it hides a spot behind it.
+    blocks: Vec<(usize, SeenRectangle)>,
+    placed: Vec<Placed>,
+}
+
 impl Panorama {
-    /// `stop` is asked between rows; a stopped map is an error, never half a map.
+    /// `stop` is asked before the work, between rows and after it; a stopped map is an error, never
+    /// half a map.
     pub fn render(request: &PanoramaRequest, stop: &dyn Fn() -> bool) -> Result<Self> {
         let width = request.width;
         if !(MIN_WIDTH..=MAX_WIDTH).contains(&width) || !width.is_multiple_of(2) {
@@ -143,23 +178,35 @@ impl Panorama {
             return Err(invalid("the lighting map's origin must be finite and within 1e9 mm"));
         }
         let map = LatLong::new(width / 2).ok_or_else(|| invalid("the lighting map's size"))?;
+        go_on(stop)?;
         let mut pixels = surroundings(&request.surroundings, map, stop)?;
-        let (panels, suns, spots, mut placed) = sort(request, map)?;
+        let Sorted { panels, suns, spots, blocks, mut placed } = sort(request, map)?;
         cover(&mut pixels, map, &panels, &suns, stop)?;
-        for spot in spots {
-            let hidden = hidden(panels.iter().map(|panel| &panel.seen), spot.direction, spot.distance);
-            let how = if hidden { Placed::LeftOut(Reason::Hidden) } else { disc(&mut pixels, map, &spot)? };
-            if let Some(slot) = placed.get_mut(spot.index) {
+        for Spots { index, mut spots, more } in spots {
+            // Its own panel is where it shines from and hides nothing of it.
+            let others = || blocks.iter().filter(|(of, _)| *of != index).map(|(_, seen)| seen);
+            spots.retain(|spot| !hidden(others(), spot.direction, spot.distance));
+            let how = if !spots.is_empty() {
+                discs(&mut pixels, map, &spots, stop)?
+            } else if more {
+                Placed::AsSeen
+            } else {
+                Placed::LeftOut(Reason::Hidden)
+            };
+            // The rest of it is drawn already, so it can't be left out any more.
+            if more && how == Placed::LeftOut(Reason::TooBright) {
+                return Err(too_bright());
+            }
+            if let Some(slot) = placed.get_mut(index) {
                 *slot = how;
             }
-            if stop() {
-                return Err(cancelled());
-            }
+            go_on(stop)?;
         }
         if pixels.iter().flatten().any(|v| !v.is_finite() || *v < 0.0 || *v > MAX_RADIANCE) {
-            return Err(invalid("the lighting is brighter than 99 million, the most an HDR file takes: lower the intensity"));
+            return Err(too_bright());
         }
         let pixels = pixels.into_iter().map(|rgb| rgb.map(|v| v as f32)).collect();
+        go_on(stop)?;
         Ok(Self { map, origin_mm: request.origin_mm, pixels, placed })
     }
 
@@ -203,6 +250,34 @@ impl Panorama {
         }
     }
 
+    /// The pixels as an `OpenEXR` file declared a latitude-longitude map has them: samples on a grid
+    /// whose first and last rows are the poles, each of one value, and whose first and last columns
+    /// are both the seam. Each takes the mean over what is nearest to it, so the light stays the same.
+    fn pole_to_pole(&self, stop: &dyn Fn() -> bool) -> Result<Vec<[f32; 3]>> {
+        let (columns, rows) = (self.width(), self.height());
+        let across: Vec<Vec<(u32, f64)>> = (0..columns).map(|column| seam_to_seam_shares(column, columns, columns)).collect();
+        let mut pixels = Vec::with_capacity(self.pixels.len());
+        for row in 0..rows {
+            go_on(stop)?;
+            let mut band = vec![[0.0_f64; 3]; columns as usize];
+            for (index, share) in pole_to_pole_shares(row, rows, rows) {
+                for (sum, rgb) in band.iter_mut().zip(self.pixels.iter().skip(index as usize * columns as usize)) {
+                    add(sum, rgb.map(f64::from), share);
+                }
+            }
+            if row == 0 || row + 1 == rows {
+                let mut pole = [0.0; 3];
+                for rgb in &band {
+                    add(&mut pole, *rgb, 1.0 / f64::from(columns));
+                }
+                band.fill(pole);
+            }
+            // The columns run the other way round, as `oriented` has them.
+            pixels.extend(across.iter().rev().map(|shares| mixed(&band, shares).map(|v| v as f32)));
+        }
+        Ok(pixels)
+    }
+
     /// What the file says about itself, in ASCII.
     fn notes(&self, orientation: Orientation) -> Vec<String> {
         let [x, y, z] = self.origin_mm;
@@ -223,22 +298,30 @@ impl Panorama {
     /// A Radiance .hdr file. Each pixel's channels share an exponent: a channel is off by at most
     /// 1/256 of the pixel's largest one.
     pub fn hdr(&self, orientation: Orientation, stop: &dyn Fn() -> bool) -> Result<Vec<u8>> {
-        rgbe::encode(self.width(), self.height(), &self.oriented(orientation), &self.notes(orientation), stop)
-            .map_err(|e| if e.code == super::HdrErrorCode::Cancelled { cancelled() } else { JobError::new(ErrorCode::EncodingFailed, e.message) })
+        let bytes = rgbe::encode(self.width(), self.height(), &self.oriented(orientation), &self.notes(orientation), stop)
+            .map_err(|e| if e.code == super::HdrErrorCode::Cancelled { cancelled() } else { JobError::new(ErrorCode::EncodingFailed, e.message) })?;
+        go_on(stop)?;
+        Ok(bytes)
     }
 
-    /// An uncompressed `OpenEXR` file of 32-bit floats: every value exactly.
+    /// An uncompressed `OpenEXR` file of 32-bit floats: every value exactly. In [`Orientation::Openexr`]
+    /// it is declared a latitude-longitude map and has that map's samples from pole to pole.
     pub fn exr(&self, orientation: Orientation, stop: &dyn Fn() -> bool) -> Result<Vec<u8>> {
-        let pixels = self.oriented(orientation).into_iter().map(|[r, g, b]| [r, g, b, 1.0]).collect();
+        go_on(stop)?;
+        let pixels = match orientation {
+            Orientation::Solidcraft => self.oriented(orientation),
+            Orientation::Openexr => self.pole_to_pole(stop)?,
+        };
+        let pixels = pixels.into_iter().map(|[r, g, b]| [r, g, b, 1.0]).collect();
         let notes = self.notes(orientation).join("\n");
         let mut task =
             ExrTask::new_panorama(self.width(), self.height(), pixels, CancelToken::default(), &notes, orientation == Orientation::Openexr)?;
         while !task.step(16)? {
-            if stop() {
-                return Err(cancelled());
-            }
+            go_on(stop)?;
         }
-        Ok(task.finish()?.0)
+        let bytes = task.finish()?.0;
+        go_on(stop)?;
+        Ok(bytes)
     }
 }
 
@@ -260,9 +343,7 @@ fn surroundings(from: &Surroundings, map: LatLong, stop: &dyn Fn() -> bool) -> R
     let [from_columns, from_rows] = prepared.dimensions();
     let across: Vec<Vec<(u32, f64)>> = (0..columns).map(|column| turn_shares(column, columns, from_columns, turn)).collect();
     for row in 0..rows {
-        if stop() {
-            return Err(cancelled());
-        }
+        go_on(stop)?;
         // The source's rows first, then its columns: the shares of a texel are their products.
         let mut band = vec![[0.0_f64; 3]; from_columns as usize];
         for (index, share) in band_shares(row, rows, from_rows) {
@@ -271,13 +352,7 @@ fn surroundings(from: &Surroundings, map: LatLong, stop: &dyn Fn() -> bool) -> R
                 add(sum, texel.rgb.map(f64::from), share * intensity);
             }
         }
-        pixels.extend(across.iter().map(|shares| {
-            let mut sum = [0.0; 3];
-            for (index, share) in shares {
-                add(&mut sum, band.get(*index as usize).copied().unwrap_or_default(), *share);
-            }
-            sum
-        }));
+        pixels.extend(across.iter().map(|shares| mixed(&band, shares)));
     }
     Ok(pixels)
 }
@@ -288,18 +363,25 @@ fn add(sum: &mut [f64; 3], rgb: [f64; 3], share: f64) {
     }
 }
 
-type Sorted = (Vec<Panel>, Vec<(SeenDisc, [f64; 3])>, Vec<Spot>, Vec<Placed>);
+/// The `shares` of a row's texels together.
+fn mixed(row: &[[f64; 3]], shares: &[(u32, f64)]) -> [f64; 3] {
+    let mut sum = [0.0; 3];
+    for (index, share) in shares {
+        add(&mut sum, row.get(*index as usize).copied().unwrap_or_default(), *share);
+    }
+    sum
+}
 
-/// What each light is from the origin: a panel, a sun, or a spot of light.
+/// What each light is from the origin: panels, a sun, or spots of light.
 fn sort(request: &PanoramaRequest, map: LatLong) -> Result<Sorted> {
     let origin = vector(request.origin_mm);
     // A texel at the equator: what is smaller is better told by its energy than by its outline.
     let texel = map.solid_angle(map.rows() / 2);
-    let (mut panels, mut suns, mut spots) = (Vec::new(), Vec::new(), Vec::new());
-    let mut placed = Vec::with_capacity(request.fixtures.len());
+    let mut sorted = Sorted::default();
     for (index, fixture) in request.fixtures.iter().enumerate() {
         let dark = |rgb: [f64; 3]| rgb.into_iter().all(|v| v <= 0.0);
-        placed.push(match *fixture {
+        let spot = |direction, distance, incident| Spots { index, spots: vec![Spot { direction, distance, incident }], more: false };
+        let how = match *fixture {
             Fixture::Sun(sun) => {
                 sun.validate()?;
                 let seen = SeenDisc::new(vector(sun.direction), sun.angular_radius_rad).ok_or_else(|| invalid("the sun's direction"))?;
@@ -308,10 +390,10 @@ fn sort(request: &PanoramaRequest, map: LatLong) -> Result<Sorted> {
                 } else if seen.solid_angle() < texel {
                     // The disc's light on a surface facing it: π sin² of its angular radius.
                     let facing = std::f64::consts::PI * sun.angular_radius_rad.sin().powi(2);
-                    spots.push(Spot { index, direction: seen.axis(), distance: f64::INFINITY, incident: sun.radiance.map(|v| v * facing) });
+                    sorted.spots.push(spot(seen.axis(), f64::INFINITY, sun.radiance.map(|v| v * facing)));
                     Placed::AsSeen
                 } else {
-                    suns.push((seen, sun.radiance));
+                    sorted.suns.push((seen, sun.radiance));
                     Placed::AsSeen
                 }
             }
@@ -320,13 +402,13 @@ fn sort(request: &PanoramaRequest, map: LatLong) -> Result<Sorted> {
                 if dark(incident) {
                     Placed::LeftOut(Reason::Dark)
                 } else {
-                    spots.push(Spot { index, direction, distance: f64::INFINITY, incident });
+                    sorted.spots.push(spot(direction, f64::INFINITY, incident));
                     Placed::AsSeen
                 }
             }
             Fixture::Punctual(light) => match punctual(&light, origin)? {
                 Ok((direction, distance, incident)) => {
-                    spots.push(Spot { index, direction, distance, incident });
+                    sorted.spots.push(spot(direction, distance, incident));
                     Placed::AsSeen
                 }
                 Err(reason) => Placed::LeftOut(reason),
@@ -335,27 +417,43 @@ fn sort(request: &PanoramaRequest, map: LatLong) -> Result<Sorted> {
                 light.validate()?;
                 let centre = vector(light.center) - origin;
                 let seen = SeenRectangle::new(centre, vector(light.u), vector(light.v)).ok_or_else(|| invalid("an area light needs two sides"))?;
-                let size = seen.solid_angle();
-                let shines = seen.faces_viewpoint() && !dark(light.radiance);
                 if seen.holds_viewpoint() {
                     Placed::LeftOut(Reason::AtOrigin)
                 } else {
-                    let small = size < texel;
-                    if small && let Some((direction, distance)) = towards(Vec3::ZERO, centre).filter(|_| shines && size > 0.0) {
-                        spots.push(Spot { index, direction, distance, incident: light.radiance.map(|v| v * size) });
-                    } else if !small {
-                        panels.push(Panel { seen, radiance: if shines { light.radiance } else { [0.0; 3] } });
-                    }
-                    match (dark(light.radiance), shines && size > 0.0) {
-                        (true, _) => Placed::LeftOut(Reason::Dark),
-                        (false, false) => Placed::LeftOut(Reason::FacesAway),
-                        (false, true) => Placed::AsSeen,
+                    sorted.blocks.push((index, seen));
+                    let size = seen.solid_angle();
+                    if dark(light.radiance) || !seen.faces_viewpoint() || size <= 0.0 {
+                        if size >= texel {
+                            sorted.panels.push(Panel { seen, radiance: [0.0; 3] });
+                        }
+                        Placed::LeftOut(if dark(light.radiance) { Reason::Dark } else { Reason::FacesAway })
+                    } else {
+                        // Half a disc's radius from one part to the next one's edge: no gaps between them.
+                        let parts = seen_parts(centre, vector(light.u), vector(light.v), texel, THIN * map.step(), 0.5 * disc_radius(map))
+                            .ok_or_else(|| invalid("an area light needs two sides"))?;
+                        let (mut spots, mut more) = (Vec::new(), false);
+                        for part in parts {
+                            match part {
+                                SeenPart::Outline(seen) => {
+                                    more = true;
+                                    sorted.panels.push(Panel { seen, radiance: light.radiance });
+                                }
+                                SeenPart::Speck { direction, distance, solid_angle } => {
+                                    spots.push(Spot { direction, distance, incident: light.radiance.map(|v| v * solid_angle) });
+                                }
+                            }
+                        }
+                        if !spots.is_empty() {
+                            sorted.spots.push(Spots { index, spots, more });
+                        }
+                        Placed::AsSeen
                     }
                 }
             }
-        });
+        };
+        sorted.placed.push(how);
     }
-    Ok((panels, suns, spots, placed))
+    Ok(sorted)
 }
 
 /// A point or spot light's direction, distance and light on a surface facing it at `origin`, as the
@@ -391,9 +489,7 @@ fn cover(pixels: &mut [[f64; 3]], map: LatLong, panels: &[Panel], suns: &[(SeenD
     }
     let points: Vec<[f64; 2]> = spread_points(SAMPLES).collect();
     for (row, texels) in (0..map.rows()).zip(pixels.chunks_mut(map.columns() as usize)) {
-        if stop() {
-            return Err(cancelled());
-        }
+        go_on(stop)?;
         for (column, texel) in (0..map.columns()).zip(texels) {
             let middle = map.direction([column, row], [0.5, 0.5]);
             let covers =
@@ -435,12 +531,39 @@ fn cover(pixels: &mut [[f64; 3]], map: LatLong, panels: &[Panel], suns: &[(SeenD
     Ok(())
 }
 
-/// Adds a light without a size as an even disc, scaled so that the map's texels light a surface
-/// facing it with exactly `spot.incident`.
-fn disc(pixels: &mut [[f64; 3]], map: LatLong, spot: &Spot) -> Result<Placed> {
-    let radius = MIN_DISC_RADIUS_RAD.max(1.5 * map.step());
-    let seen = SeenDisc::new(spot.direction, radius).ok_or_else(|| invalid("a light's direction"))?;
+fn disc_radius(map: LatLong) -> f64 {
+    MIN_DISC_RADIUS_RAD.max(1.5 * map.step())
+}
+
+/// Adds the spots of one fixture, each as an even disc, or none of them where a texel would become
+/// brighter than the file can store.
+fn discs(pixels: &mut [[f64; 3]], map: LatLong, spots: &[Spot], stop: &dyn Fn() -> bool) -> Result<Placed> {
     let points: Vec<[f64; 2]> = spread_points(SAMPLES).collect();
+    let mut more = BTreeMap::new();
+    for spot in spots {
+        go_on(stop)?;
+        disc(&mut more, map, spot, &points)?;
+    }
+    let fits = |(at, more): (&usize, &[f64; 3])| {
+        let texel = pixels.get(*at).copied().unwrap_or_default();
+        // (written so that what is not a number doesn't fit)
+        texel.iter().zip(more).all(|(there, more)| there + more <= MAX_RADIANCE)
+    };
+    if !more.iter().all(fits) {
+        return Ok(Placed::LeftOut(Reason::TooBright));
+    }
+    for (at, rgb) in more {
+        if let Some(texel) = pixels.get_mut(at) {
+            add(texel, rgb, 1.0);
+        }
+    }
+    Ok(Placed::Disc { radius_rad: disc_radius(map) })
+}
+
+/// Adds to `more`, by texel, an even disc about the spot, scaled so that the map's texels light a
+/// surface facing it with exactly `spot.incident`.
+fn disc(more: &mut BTreeMap<usize, [f64; 3]>, map: LatLong, spot: &Spot, points: &[[f64; 2]]) -> Result<()> {
+    let seen = SeenDisc::new(spot.direction, disc_radius(map)).ok_or_else(|| invalid("a light's direction"))?;
     let mut covered = Vec::new();
     let mut facing = 0.0;
     for row in seen.rows(map) {
@@ -460,16 +583,10 @@ fn disc(pixels: &mut [[f64; 3]], map: LatLong, spot: &Spot) -> Result<Placed> {
     if facing <= 0.0 {
         return Err(invalid("a light's disc is outside the map"));
     }
-    let radiance = spot.incident.map(|v| v / facing);
-    if radiance.iter().any(|v| !v.is_finite() || *v > MAX_RADIANCE) {
-        return Ok(Placed::LeftOut(Reason::TooBright));
-    }
     for (at, share) in covered {
-        if let Some(texel) = pixels.get_mut(at) {
-            add(texel, radiance, share);
-        }
+        add(more.entry(at).or_default(), spot.incident.map(|v| v / facing), share);
     }
-    Ok(Placed::Disc { radius_rad: radius })
+    Ok(())
 }
 
 #[cfg(test)]

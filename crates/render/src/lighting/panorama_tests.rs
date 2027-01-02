@@ -64,6 +64,18 @@ fn an_even_surrounding_of_four_stays_four_everywhere_and_through_the_file() {
     assert!(read.prepare(&CancelToken::default()).unwrap().texels().iter().all(|t| t.rgb == [4.0; 3]));
 }
 
+#[test]
+fn a_file_keeps_the_small_channels_beside_a_large_one_just_below_a_power_of_two() {
+    for want in [[255.5_f32, 1.0, 0.0], [1.0, 511.9, 3.0], [0.0, 0.01, 0.999]] {
+        let even = Surroundings::Even(want.map(f64::from));
+        let map = Panorama::render(&request(64, even, Vec::new()), &never).unwrap();
+        let read = EnvironmentSource::hdr(map.hdr(Orientation::Solidcraft, &never).unwrap(), 0.0, 1.0, false).unwrap();
+        let got = read.prepare(&CancelToken::default()).unwrap().texels()[0].rgb;
+        let largest = want.iter().copied().fold(0.0, f32::max);
+        assert!(got.iter().zip(want).all(|(a, b)| (a - b).abs() <= largest / 256.0), "{got:?} {want:?}");
+    }
+}
+
 /// 4 x 2 pixels, each its own colour and all brighter than 1.
 fn picture() -> Vec<u8> {
     let mut bytes = b"#?RADIANCE\nFORMAT=32-bit_rle_rgbe\nPRIMARIES=0.64 0.33 0.30 0.60 0.15 0.06 0.3127 0.3290\n\n-Y 2 +X 4\n".to_vec();
@@ -260,6 +272,128 @@ fn lights_that_send_nothing_say_why() {
     assert!(close(got, 0.04 / 90000.0, 1e-2), "{got}");
 }
 
+/// 0.02 mm high and as long as it is far: a quarter of a turn, and a fraction of a texel's area.
+#[test]
+fn a_long_thin_panel_keeps_its_length_and_its_light() {
+    let strip = |half_height: f64| AreaLight { u: [0.0, 0.0, half_height], v: [0.0, 1000.0, 0.0], radiance: [1e4, 2e3, 0.0], ..across_the_seam() };
+    for (width, half_height) in [(64, 0.01), (512, 0.01), (1024, 0.01), (512, 0.3)] {
+        let map = dark(width, vec![Fixture::Area(strip(half_height))]);
+        assert!(matches!(map.placed(), [Placed::Disc { .. }]), "{width}: {:?}", map.placed());
+        let got = received(map.pixels(), width as usize, [1.0, 0.0, 0.0]);
+        let want = facing_panel(1000.0, half_height, 1000.0);
+        assert!(close(got[0], 1e4 * want, 1e-2) && close(got[1], 2e3 * want, 1e-2), "{width}: {got:?} {want}");
+        // It ends 45° to each side: lit all the way to 40°, dark from 60° on.
+        let columns = width as usize;
+        let equator = &map.pixels()[(columns / 4) * columns..][..columns];
+        for (column, rgb) in equator.iter().enumerate() {
+            let turn = 360.0 * (column as f64 + 0.5) / f64::from(width);
+            let aside = turn.min(360.0 - turn);
+            assert!((aside > 40.0 || rgb[0] > 0.0) && (aside < 60.0 || rgb[0] == 0.0), "{width}: {aside}° {rgb:?}");
+        }
+    }
+    // One that is thin only across, but large, is not lost between the samples either.
+    let map = dark(2048, vec![Fixture::Area(strip(0.02))]);
+    let got = received(map.pixels(), 2048, [1.0, 0.0, 0.0])[0];
+    assert!(close(got, 1e4 * facing_panel(1000.0, 0.02, 1000.0), 1e-2), "{got}");
+}
+
+#[test]
+fn a_panel_of_any_size_hides_the_lights_behind_it() {
+    // At the seam, 500 mm off, its back or its front towards the point.
+    let panel = |half: f64, front: f64| {
+        Fixture::Area(AreaLight { center: [500.0, 0.0, 0.0], u: [0.0, 0.0, half], v: [0.0, front * half, 0.0], radiance: [1.0; 3] })
+    };
+    for half in [0.1, 100.0] {
+        for front in [1.0, -1.0] {
+            let map =
+                dark(64, vec![panel(half, front), Fixture::Punctual(point([1000.0, 0.0, 0.0])), Fixture::Punctual(point([1000.0, 300.0, 0.0]))]);
+            let own = if front < 0.0 { Placed::LeftOut(Reason::FacesAway) } else { map.placed()[0] };
+            assert!(!matches!(map.placed()[0], Placed::LeftOut(Reason::Hidden)), "{half}: a panel hides nothing of itself");
+            assert_eq!(map.placed()[0], own);
+            assert_eq!(map.placed()[1], Placed::LeftOut(Reason::Hidden), "{half} {front}");
+            assert!(matches!(map.placed()[2], Placed::Disc { .. }), "{half} {front}: beside it");
+        }
+    }
+    // A long thin one behind a short one: only what is behind it goes.
+    let strip = AreaLight { u: [0.0, 0.0, 0.01], v: [0.0, 1000.0, 0.0], ..across_the_seam() };
+    let whole = dark(256, vec![Fixture::Area(strip)]);
+    let map = dark(256, vec![Fixture::Area(strip), panel(100.0, -1.0)]);
+    assert!(matches!(map.placed(), [Placed::Disc { .. }, Placed::LeftOut(Reason::FacesAway)]), "{:?}", map.placed());
+    let light = |map: &Panorama| received(map.pixels(), 256, [1.0, 0.0, 0.0])[0];
+    // It takes the middle 400 of the 2000 mm.
+    let want = facing_panel(1000.0, 0.01, 1000.0) - facing_panel(200.0, 0.01, 1000.0);
+    assert!(close(light(&map), 12.0 * want, 4e-2) && light(&map) < light(&whole), "{} {want}", light(&map));
+}
+
+#[test]
+fn a_light_that_makes_a_pixel_too_bright_together_with_others_is_left_out() {
+    let lamp = |intensity: f64| {
+        Fixture::Punctual(PunctualLightOptions { intensity, color: [1.0; 3], reference_distance_mm: 2e5, ..point([500.0, 0.0, 0.0]) })
+    };
+    let small = |radiance: f64| Fixture::Area(AreaLight { u: [0.0, 0.0, 40.0], v: [0.0, 40.0, 0.0], radiance: [radiance; 3], ..across_the_seam() });
+    // Both are in proportion: scaled for peaks of 98.95 million and of 80000, over 99 million together.
+    let scale = |of: &dyn Fn(f64) -> Fixture, peak: f64| peak / f64::from(dark(64, vec![of(1.0)]).peak().0[0]);
+    let (lamp, small) = (lamp(scale(&lamp, 98.95e6)), small(scale(&small, 8e4)));
+    let alone = dark(64, vec![lamp]);
+    let map = dark(64, vec![lamp, small]);
+    assert!(matches!(map.placed(), [Placed::Disc { .. }, Placed::LeftOut(Reason::TooBright)]), "{:?}", map.placed());
+    assert_eq!(map.pixels(), alone.pixels(), "no part of it stays behind");
+    assert!(matches!(dark(64, vec![small]).placed(), [Placed::Disc { .. }]));
+}
+
+/// The colours of an uncompressed file of 32-bit floats: each row is its number, its size and its
+/// alpha, blue, green and red values.
+fn samples(exr: &[u8], width: usize) -> Vec<[f32; 3]> {
+    let height = width / 2;
+    let rows = &exr[exr.len() - height * (8 + 16 * width)..];
+    let value = |row: &[u8], at: usize| f32::from_le_bytes(row[8 + 4 * at..][..4].try_into().unwrap());
+    rows.chunks(8 + 16 * width).flat_map(|row| (0..width).map(move |x| [3, 2, 1].map(|plane| value(row, plane * width + x)))).collect()
+}
+
+/// A declared latitude-longitude map has samples from pole to pole and from the seam to the seam,
+/// as the format's public description says.
+#[test]
+fn a_declared_map_has_the_formats_samples() {
+    // One panel starts at the seam, towards +Y, and one at the pole.
+    let side = AreaLight { center: [1000.0, 250.0, 0.0], ..across_the_seam() };
+    let top = AreaLight { center: [0.0, 40.0, 100.0], u: [0.0, 40.0, 0.0], v: [40.0, 0.0, 0.0], radiance: [5.0; 3] };
+    let fixtures = vec![Fixture::Area(side), Fixture::Area(top)];
+    let map = Panorama::render(&request(256, Surroundings::Even([0.25; 3]), fixtures), &never).unwrap();
+    let got = samples(&map.exr(Orientation::Openexr, &never).unwrap(), 256);
+    let near = |rgb: [f32; 3], want: [f64; 3]| rgb.iter().zip(want).all(|(a, b)| close(f64::from(*a), b, 1e-2));
+    // The seam is half the panel and half its surroundings, in the first column and in the last.
+    for row in got.chunks(256) {
+        assert_eq!(row[0], row[255]);
+    }
+    assert!(near(got[64 * 256], [6.125, 1.625, 0.375]), "{:?}", got[64 * 256]);
+    // Half of what is around the top pole is the panel, and its samples are all the same.
+    assert!(got[..256].iter().all(|rgb| *rgb == got[0]) && near(got[0], [2.625; 3]), "{:?}", got[0]);
+    assert!(got[127 * 256..].iter().all(|rgb| *rgb == [0.25; 3]));
+    // Each sample is at 2π / 255 and π / 127 from the next, from the seam towards -Y.
+    let (mut met, mut total) = (0, 0.0);
+    for (at, rgb) in got.iter().enumerate() {
+        let (turn, down) = (TAU * (at % 256) as f64 / 255.0, PI * (at / 256) as f64 / 127.0);
+        let d = [down.sin() * turn.cos(), -down.sin() * turn.sin(), down.cos()];
+        // How far inside the side panel it is, as a part of its distance: a sample takes in half its own
+        // step and a texel of the map, 0.037 together, and up to a quarter more out at the sides.
+        let inside = if d[0] > 0.1 { (d[1] / d[0]).min(0.5 - d[1] / d[0]).min(0.15 - (d[2] / d[0]).abs()) } else { -1.0 };
+        if inside > 0.05 {
+            met += 1;
+            assert_eq!(*rgb, [12.0, 3.0, 0.5], "{d:?}");
+        } else if inside < -0.05 && d[2] < 0.7 {
+            assert_eq!(*rgb, [0.25; 3], "{d:?}");
+        }
+        let edge = |at: f64| (PI * at.clamp(0.0, 127.0) / 127.0).cos();
+        let (row, part) = ((at / 256) as f64, if matches!(at % 256, 0 | 255) { 0.5 } else { 1.0 });
+        total += f64::from(rgb[0]) * (edge(row - 0.5) - edge(row + 0.5)) * TAU / 255.0 * part;
+    }
+    assert!(met > 100, "{met}");
+    // The light is the map's: what it has over a texel is over the samples there.
+    let solid = |row: usize| ((PI * row as f64 / 128.0).cos() - (PI * (row + 1) as f64 / 128.0).cos()) * TAU / 256.0;
+    let want: f64 = map.pixels().iter().enumerate().map(|(at, rgb)| f64::from(rgb[0]) * solid(at / 256)).sum();
+    assert!(close(total, want, 1e-6), "{total} {want}");
+}
+
 #[test]
 fn files_keep_bright_values_and_say_how_they_are_turned() {
     let panel = AreaLight { radiance: [90000.0, 1.0, 0.01], ..across_the_seam() };
@@ -286,12 +420,9 @@ fn files_keep_bright_values_and_say_how_they_are_turned() {
         // One byte, 0: latitude-longitude.
         assert_eq!(head.contains("envmap\0envmap\0\u{1}\0\0\0\0"), declared);
         assert!(head.contains("scene") || head.contains("Linear sRGB/D65"));
-        // The last row's last blue, green and red values end the three colour planes, in file order.
-        let (end, plane) = (exr.len(), 256 * 4);
-        let last = map.oriented(orientation)[127 * 256 + 255];
-        for (channel, back) in [(0, 0), (1, 1), (2, 2)] {
-            let at = end - back * plane;
-            assert_eq!(exr[at - 4..at], last[channel].to_le_bytes(), "{orientation:?} {channel}");
+        // As SolidCraft has it the file holds every value exactly.
+        if !declared {
+            assert_eq!(samples(&exr, 256), map.pixels());
         }
     }
 }
@@ -306,7 +437,32 @@ fn stopping_and_bad_sizes_give_no_map() {
     let light = vec![Fixture::Area(across_the_seam())];
     let e = Panorama::render(&request(256, Surroundings::Even([1.0; 3]), light.clone()), &stop).unwrap_err();
     assert_eq!(e.code, ErrorCode::Cancelled);
+    // Nothing to work on is no reason to go on, and a stop that comes late counts too.
+    let bare = request(64, Surroundings::Even([1.0; 3]), Vec::new());
+    assert_eq!(Panorama::render(&bare, &|| true).unwrap_err().code, ErrorCode::Cancelled);
     let map = dark(64, light);
+    let asks = |work: &dyn Fn(&dyn Fn() -> bool) -> bool| {
+        let asked = Cell::new(0);
+        assert!(work(&|| {
+            asked.set(asked.get() + 1);
+            false
+        }));
+        let all = asked.get();
+        asked.set(0);
+        assert!(
+            !work(&|| {
+                asked.set(asked.get() + 1);
+                asked.get() == all
+            }),
+            "the last answer counts"
+        );
+        all
+    };
+    // Before and after the work, and between the 32 rows that are resampled or written by sixteens.
+    assert!(asks(&|stop| Panorama::render(&bare, stop).is_ok()) >= 2);
+    assert!(asks(&|stop| map.exr(Orientation::Solidcraft, stop).is_ok()) >= 3);
+    assert!(asks(&|stop| map.exr(Orientation::Openexr, stop).is_ok()) >= 3 + 32);
+    assert!(asks(&|stop| map.hdr(Orientation::Solidcraft, stop).is_ok()) > 32);
     assert_eq!(map.hdr(Orientation::Solidcraft, &|| true).unwrap_err().code, ErrorCode::Cancelled);
     assert_eq!(map.exr(Orientation::Openexr, &|| true).unwrap_err().code, ErrorCode::Cancelled);
     for width in [0, 2, 62, 65, MAX_WIDTH + 2, u32::MAX] {

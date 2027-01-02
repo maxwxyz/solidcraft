@@ -338,6 +338,14 @@ pub fn product_bounds(s: &Session) -> Result<Aabb3> {
     bounds_by(s, true, |body| body.mesh_bounds(), false)
 }
 
+/// [`product_bounds`] of the visible bodies alone, without sketches and point clouds.
+pub(crate) fn body_bounds(s: &Session) -> Result<Aabb3> {
+    let world = s.world_state()?;
+    let visible: Vec<&solidcraft_doc::ModelBody> = world.bodies.iter().filter(|body| s.body_visible(&body.name)).collect();
+    warm_mesh_in_place(&visible);
+    Ok(visible.iter().fold(Aabb3::EMPTY, |bounds, body| bounds.union(&body.mesh_bounds())))
+}
+
 /// The Point Clouds folder's tree key (`Visibility::hidden_folders`).
 pub const POINT_CLOUDS_FOLDER: &str = "c0/point_clouds";
 

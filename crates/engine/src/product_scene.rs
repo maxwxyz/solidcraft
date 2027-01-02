@@ -118,9 +118,7 @@ fn bead_skin(mesh: &Arc<Mesh>) -> Arc<Mesh> {
 /// `render.scene` is the explicit model-reading command for that boundary.
 pub fn extract(s: &Session) -> Result<ProductScene> {
     settled(s)?;
-    let world = s.world_state()?;
-    let beads = if s.weld_beads_building() { ShownBeads::of_soon(s, world) } else { ShownBeads::of(s, world) };
-    extract_with(s, &beads)
+    extract_with(s, &shown_beads(s)?)
 }
 
 /// [`extract`] with `beads` as the welds', or with none where they are more bodies than a scene may have
@@ -134,6 +132,18 @@ pub fn extract_with(s: &Session, beads: &ShownBeads) -> Result<ProductScene> {
         add(s, &mut scene, bead, None, bead_skin(&crate::view::picture_mesh(bead)?))?;
     }
     Ok(scene)
+}
+
+/// The beads [`extract`] takes.
+pub(crate) fn shown_beads(s: &Session) -> Result<ShownBeads> {
+    let world = s.world_state()?;
+    Ok(if s.weld_beads_building() { ShownBeads::of_soon(s, world) } else { ShownBeads::of(s, world) })
+}
+
+/// The bounds of what [`extract_with`] gives for `beads`, without making it: the visible bodies and
+/// those. Empty where Render draws nothing of the design.
+pub fn bounds_with(s: &Session, beads: &ShownBeads) -> Result<Aabb3> {
+    Ok(beads.0.iter().fold(crate::view::body_bounds(s)?, |bounds, bead| bounds.union(&bead.mesh_bounds())))
 }
 
 fn settled(s: &Session) -> Result<()> {

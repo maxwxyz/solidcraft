@@ -112,7 +112,8 @@ pub enum MapEnvironment {
 pub enum LightShown {
     /// At the size it is seen at.
     AsSeen,
-    /// As an even disc of `disc_radius_deg` that gives a surface facing it the same light.
+    /// Smaller or thinner than the map shows: spread `disc_radius_deg` around it, where it gives a
+    /// surface facing it the same light.
     Disc,
     /// Not in the map, for `reason`.
     LeftOut,
@@ -179,7 +180,8 @@ pub struct LightingMapInfo {
     pub lights: Vec<MapLight>,
     /// What else of the setup the map leaves out.
     pub not_in_map: Vec<NotInMap>,
-    /// The brightest pixel, before the file format rounds it.
+    /// The brightest pixel, before the file format rounds it. An `.exr` with the `openexr`
+    /// orientation takes means over its own grid, so its brightest can be a little lower.
     pub peak_radiance: [f32; 3],
     /// The direction from the origin to it, in the design.
     pub peak_direction: [f64; 3],

@@ -4,6 +4,7 @@ use std::sync::mpsc::{Receiver, TryRecvError, sync_channel};
 
 use serde_json::json;
 use solidcraft_engine::doc::render_settings::RenderSetup;
+use solidcraft_engine::product_scene::{ShownBeads, bounds_with};
 use solidcraft_engine::render::job::CancelToken;
 use solidcraft_engine::render::lighting::panorama::Orientation;
 use solidcraft_engine::schema::render_lighting_map::{Include, LeftOutReason, LightShown, LightingMapInfo, MapOrientation, NotInMap};
@@ -21,6 +22,9 @@ const PREVIEW_WIDTH: usize = 256;
 const WIDTHS: [u32; 4] = [256, 512, 1024, 2048];
 /// The furthest an origin may be, as the command has it.
 const FURTHEST_MM: f64 = 1e9;
+
+/// How much of a preview is seen while the one that replaces it is being made.
+const STALE: f32 = 0.4;
 
 /// What a map is taken from: a preview stays while this does.
 #[derive(Clone, PartialEq)]
@@ -63,6 +67,10 @@ impl Panel {
     /// Whether a preview is being made.
     pub(super) fn waits(&self) -> bool {
         self.pending.is_some()
+    }
+
+    pub(super) fn choose_width(&mut self, width: u32) {
+        self.width = width;
     }
 
     /// What the preview shown holds.
@@ -126,8 +134,10 @@ fn refresh(app: &mut SolveApp, ctx: &egui::Context, source: &Source) {
             }
             Err(TryRecvError::Disconnected) => Err(crate::tr!(app, "render.map_no_preview").to_string()),
         };
+        // What a stopped one gives says nothing of the source, even where that is chosen again.
         if let Some(pending) = app.render_workspace.lighting_map.pending.take()
             && pending.source == *source
+            && !pending.cancel.is_cancelled()
         {
             let shown = made.map(|(image, info)| (ctx.load_texture("sc_lighting_map", image, egui::TextureOptions::LINEAR), info));
             app.render_workspace.lighting_map.shown = Some((pending.source, shown));
@@ -226,7 +236,7 @@ fn body(app: &mut SolveApp, ui: &mut egui::Ui) {
             app.render_workspace.lighting_map.include = if chosen == 0 { Include::EnvironmentAndLights } else { Include::Environment };
         }
     });
-    let centre = super::light::product_centre(app);
+    let centre = product_centre(app);
     origin(app, ui, centre);
     let orientations = [(MapOrientation::Solidcraft, "render.map_for_solidcraft"), (MapOrientation::Openexr, "render.map_for_others")];
     let now = app.render_workspace.lighting_map.orientation;
@@ -275,7 +285,7 @@ fn body(app: &mut SolveApp, ui: &mut egui::Ui) {
         width: panel.width,
     };
     refresh(app, ui.ctx(), &source);
-    let ready = preview(app, ui);
+    let ready = preview(app, ui, &source);
     let clicked = ui_kit::button(ui, crate::tr!(app, "render.map_export"), ui_kit::Button::Enabled(ready));
     crate::scenario::publish_target("render:lighting:map:export", clicked.rect);
     if clicked.clicked() {
@@ -286,6 +296,16 @@ fn body(app: &mut SolveApp, ui: &mut egui::Ui) {
 
 fn note(app: &SolveApp, ui: &mut egui::Ui, key: &'static str) {
     ui_kit::text(ui, app.tr_by_id(key), ui_kit::Text::Note(key));
+}
+
+/// The middle of what Render draws of the design, as the command takes it without a point. (The
+/// lights' own middle counts sketches too.)
+fn product_centre(app: &SolveApp) -> [f64; 3] {
+    let beads = app.session.world_state().map(|world| ShownBeads::of_soon(&app.session, world)).unwrap_or_default();
+    match bounds_with(&app.session, &beads) {
+        Ok(bounds) if !bounds.is_empty() => bounds.center().into(),
+        _ => app.cam.target.into(),
+    }
 }
 
 /// The point the light is taken at: the product's middle, what is selected or typed.
@@ -331,9 +351,9 @@ fn origin(app: &mut SolveApp, ui: &mut egui::Ui, centre: [f64; 3]) {
     }
 }
 
-/// The 360° preview and what it leaves out. The last one stays until the next is there. Returns
-/// whether there is a map to export.
-fn preview(app: &SolveApp, ui: &mut egui::Ui) -> bool {
+/// The 360° preview of `source` and what it leaves out. The last one stays, faded, until the next is
+/// there. Returns whether what is shown is what would be exported.
+fn preview(app: &SolveApp, ui: &mut egui::Ui, source: &Source) -> bool {
     match &app.render_workspace.lighting_map.shown {
         None => {
             note(app, ui, "render.map_preparing");
@@ -343,17 +363,24 @@ fn preview(app: &SolveApp, ui: &mut egui::Ui) -> bool {
             ui_kit::text(ui, reason, ui_kit::Text::Note("render:lighting:map:refused"));
             false
         }
-        Some((_, Ok((texture, info)))) => {
-            let width = ui.available_width();
-            let picture = ui.add(egui::Image::new(texture).fit_to_exact_size(egui::vec2(width, width * 0.5)));
-            crate::scenario::publish_target("render:lighting:map:preview", picture.rect);
-            picture.backing_on_hover_text(crate::tr!(app, "render.map_preview_help"));
-            let peak = info.peak_radiance.into_iter().fold(0.0_f32, f32::max);
-            ui_kit::text(ui, &crate::tr!(app, "render.map_peak", value = &format!("{peak:.4}")), ui_kit::Text::Note("render.map_peak"));
-            for (index, line) in told(app, info).iter().enumerate() {
-                ui_kit::text(ui, line, ui_kit::Text::Note(&format!("render:lighting:map:told:{index}")));
-            }
-            true
+        Some((of, Ok((texture, info)))) => {
+            ui.scope(|ui| {
+                let current = of == source;
+                if !current {
+                    ui.multiply_opacity(STALE);
+                }
+                let width = ui.available_width();
+                let picture = ui.add(egui::Image::new(texture).fit_to_exact_size(egui::vec2(width, width * 0.5)));
+                crate::scenario::publish_target("render:lighting:map:preview", picture.rect);
+                picture.backing_on_hover_text(crate::tr!(app, "render.map_preview_help"));
+                let peak = info.peak_radiance.into_iter().fold(0.0_f32, f32::max);
+                ui_kit::text(ui, &crate::tr!(app, "render.map_peak", value = &format!("{peak:.4}")), ui_kit::Text::Note("render.map_peak"));
+                for (index, line) in told(app, info).iter().enumerate() {
+                    ui_kit::text(ui, line, ui_kit::Text::Note(&format!("render:lighting:map:told:{index}")));
+                }
+                current
+            })
+            .inner
         }
     }
 }

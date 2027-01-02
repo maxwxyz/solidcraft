@@ -35,7 +35,7 @@ pub struct LightingMap {
 }
 
 impl Lighting {
-    /// Reads the design only; the origin defaults to the middle of the visible product.
+    /// Reads the design only; the origin defaults to the middle of what Render draws of it.
     pub fn of(
         s: &Session,
         setup: &RenderSetup,
@@ -54,7 +54,7 @@ impl Lighting {
         }
         let (origin_mm, origin_from) = match origin_mm {
             Some(origin) => (origin, OriginFrom::Given),
-            None => match crate::view::product_bounds(s)? {
+            None => match crate::product_scene::bounds_with(s, &crate::product_scene::shown_beads(s)?)? {
                 bounds if bounds.is_empty() => (<[f64; 3]>::from(setup.camera.target), OriginFrom::CameraTarget),
                 bounds => (<[f64; 3]>::from(bounds.center()), OriginFrom::ProductCenter),
             },

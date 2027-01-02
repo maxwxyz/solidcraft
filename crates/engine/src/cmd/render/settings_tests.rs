@@ -1300,25 +1300,19 @@ fn gpu_spot_cone_hostile_edits_refuse_atomically_without_widening_or_ignoring_in
 }
 
 /// A folder of a test's own, removed with what is in it.
-struct Folder(std::path::PathBuf);
+struct Folder(tempfile::TempDir);
 impl Folder {
-    fn new(name: &str) -> Self {
-        let path = std::env::temp_dir().join(format!("solidcraft-lighting-map-{}-{name}", std::process::id()));
-        std::fs::create_dir_all(&path).unwrap();
-        Self(path)
+    fn new() -> Self {
+        Self(tempfile::tempdir().unwrap())
     }
     fn file(&self, name: &str) -> String {
-        self.0.join(name).to_string_lossy().into_owned()
+        self.0.path().join(name).to_string_lossy().into_owned()
     }
     fn names(&self) -> Vec<String> {
-        let mut names: Vec<String> = std::fs::read_dir(&self.0).unwrap().map(|f| f.unwrap().file_name().to_string_lossy().into_owned()).collect();
+        let files = std::fs::read_dir(self.0.path()).unwrap();
+        let mut names: Vec<String> = files.map(|f| f.unwrap().file_name().to_string_lossy().into_owned()).collect();
         names.sort();
         names
-    }
-}
-impl Drop for Folder {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 
@@ -1339,7 +1333,7 @@ fn lit_card() -> Session {
 
 #[test]
 fn lighting_map_exports_the_shots_light_without_the_product() {
-    let folder = Folder::new("shot");
+    let folder = Folder::new();
     let mut s = lit_card();
     let (doc, history) = (s.doc.clone(), (s.revision, s.undo.len(), s.redo.len()));
     let path = folder.file("studio.HDR");
@@ -1389,7 +1383,7 @@ fn lighting_map_exports_the_shots_light_without_the_product() {
 
 #[test]
 fn lighting_map_takes_a_saved_hdrs_turn_and_intensity_once() {
-    let folder = Folder::new("hdr");
+    let folder = Folder::new();
     let mut s = Session::default();
     // The +X quarter of the source is 8, the rest 1, all above and below the horizon.
     let mut hdr = b"#?RADIANCE\nFORMAT=32-bit_rle_rgbe\nPRIMARIES=0.64 0.33 0.30 0.60 0.15 0.06 0.3127 0.3290\n\n-Y 2 +X 4\n".to_vec();
@@ -1418,9 +1412,67 @@ fn lighting_map_takes_a_saved_hdrs_turn_and_intensity_once() {
     }
 }
 
+/// Render draws neither sketches nor point clouds, so they don't move the point a map is taken at.
+#[test]
+fn lighting_map_is_taken_at_the_middle_of_what_render_draws() {
+    let folder = Folder::new();
+    let mut s = lit_card();
+    let path = folder.file("map.hdr");
+    let taken = |s: &mut Session| {
+        let r = s.execute("render.environment.export", &json!({"setup":"Studio","path":path,"width":64,"overwrite":true})).unwrap();
+        (r["origin_from"].as_str().unwrap().to_owned(), r["origin_mm"].clone())
+    };
+    let middle = ("product_center".to_owned(), json!([0.0, 0.0, -1.0]));
+    assert_eq!(taken(&mut s), middle);
+    for (command, params) in
+        [("sketch.create", json!({"plane":"XY"})), ("sketch.rectangle.two_point", json!({"p0":[500,0],"p1":[900,300]})), ("sketch.finish", json!({}))]
+    {
+        s.execute(command, &params).unwrap();
+    }
+    assert!(crate::view::product_bounds(&s).unwrap().max.x > 800.0, "the sketch is shown");
+    assert_eq!(taken(&mut s), middle);
+    assert_eq!(crate::product_scene::extract(&s).unwrap().bounds.center(), cad_values::Vec3::new(0.0, 0.0, -1.0));
+    // With only the sketch left there is no product, and the setup's camera says where to look.
+    s.execute("browser.visibility", &json!({"items":["Card"],"visible":false})).unwrap();
+    let target = serde_json::to_value(s.doc.render.setups["Studio"].camera.target).unwrap();
+    assert_eq!(taken(&mut s), ("camera_target".to_owned(), target));
+}
+
+/// What the file writer is told: nothing of the Cancel that comes in as its last bytes are written.
+struct LateCancel(Arc<solidcraft_doc::progress::Progress>);
+impl solidcraft_kernel::watch::Watch for LateCancel {
+    fn cancelled(&self) -> bool {
+        false
+    }
+    fn progress(&self, stage: &'static str, done: usize, total: usize) {
+        if stage == "writing" && done == total {
+            self.0.cancel();
+        }
+    }
+}
+
+/// A Cancel after the writer last asked finds the file replaced: the command says so, as Save As
+/// Mesh does, and doesn't report a file it wrote as cancelled.
+#[test]
+fn lighting_map_written_before_a_late_cancel_is_reported() {
+    let folder = Folder::new();
+    let mut s = lit_card();
+    let path = folder.file("map.hdr");
+    std::fs::write(&path, b"mine").unwrap();
+    let progress = Arc::new(solidcraft_doc::progress::Progress::default());
+    let late = Arc::new(LateCancel(progress.clone()));
+    let params = json!({"setup":"Studio","path":path,"width":64,"overwrite":true});
+    let r = solidcraft_doc::progress::watch(progress.clone(), || {
+        solidcraft_kernel::watch::watching(late, || s.execute("render.environment.export", &params))
+    });
+    assert!(progress.is_cancelled(), "the Cancel came in");
+    assert!(std::fs::read(&path).unwrap().starts_with(b"#?RADIANCE\n"), "the file is the new one");
+    assert_eq!(r.unwrap()["path"], json!(path));
+}
+
 #[test]
 fn lighting_map_refuses_and_cancels_without_touching_a_file() {
-    let folder = Folder::new("refused");
+    let folder = Folder::new();
     let mut s = lit_card();
     let path = folder.file("kept.hdr");
     std::fs::write(&path, b"mine").unwrap();
@@ -1466,7 +1518,7 @@ fn a_card_looks_the_same_under_the_studio_and_under_its_map() {
     use solidcraft_render::job::{CancelToken, ImageRequest, Integrator};
     use solidcraft_render::lighting::environment_input::EnvironmentInput;
     use solidcraft_render::raytrace::image::{ImagePoll, ImageTask};
-    let folder = Folder::new("card");
+    let folder = Folder::new();
     let mut s = lit_card();
     let path = folder.file("studio.hdr");
     // The point light is at the card's own height and gives it nothing; the panel and environment do.

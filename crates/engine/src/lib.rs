@@ -8041,7 +8041,10 @@ impl Session {
         // Export Each Part keeps its reply too, and an error that names the files written before the
         // Cancel; one that came in before the first file is a plain `Cancelled` already.
         let parts_written = spec.id == "file.export_parts" && matches!(&r, Ok(_) | Err(EngineError::Other(_)));
-        let r = if solidcraft_doc::progress::cancelled() && self.replacements == replacements && !mesh_written && !parts_written {
+        // So does Export Lighting as HDR.
+        let map_written = spec.id == "render.environment.export" && r.is_ok();
+        let written = mesh_written || parts_written || map_written;
+        let r = if solidcraft_doc::progress::cancelled() && self.replacements == replacements && !written {
             Err(EngineError::Cancelled(spec.id.to_string()))
         } else {
             r

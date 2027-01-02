@@ -123,6 +123,42 @@ pub fn turn_shares(column: u32, columns: u32, from: u32, turn: f64) -> Vec<(u32,
     whole(shares)
 }
 
+/// [`band_shares`] for a map whose rows are samples from pole to pole, the first and the last on the
+/// poles themselves: each stands for what is nearer to it than to its neighbours.
+#[must_use]
+pub fn pole_to_pole_shares(row: u32, rows: u32, from: u32) -> Vec<(u32, f64)> {
+    if row >= rows || rows < 2 {
+        return Vec::new();
+    }
+    // Half a step on each side of a row, and only one at a pole.
+    let halves = (rows - 1).saturating_mul(2);
+    let middle = row.saturating_mul(2);
+    let shares = [middle.checked_sub(1), Some(middle)]
+        .into_iter()
+        .flatten()
+        .filter(|half| *half < halves)
+        .flat_map(|half| {
+            let (top, bottom) = band(half, halves);
+            band_shares(half, halves, from)
+                .into_iter()
+                .map(move |(index, share)| (index, share * (top - bottom)))
+        })
+        .collect();
+    whole(shares)
+}
+
+/// [`turn_shares`] without a turn for a map whose columns are samples from the seam all the way
+/// round to it: the last is the first again.
+#[must_use]
+pub fn seam_to_seam_shares(column: u32, columns: u32, from: u32) -> Vec<(u32, f64)> {
+    if column >= columns || columns < 2 {
+        return Vec::new();
+    }
+    let steps = columns - 1;
+    // Half a step back: a sample is in the middle of what it stands for.
+    turn_shares(column % steps, steps, from, PI / f64::from(steps))
+}
+
 /// `shares`, scaled so that they add up to 1.
 fn whole(mut shares: Vec<(u32, f64)>) -> Vec<(u32, f64)> {
     let sum: f64 = shares.iter().map(|(_, share)| share).sum();
@@ -383,6 +419,84 @@ impl SeenRectangle {
     }
 }
 
+/// A part of a flat rectangle, by how a map can hold it.
+#[derive(Clone, Copy, Debug)]
+pub enum SeenPart {
+    /// Large enough to show its outline.
+    Outline(SeenRectangle),
+    /// So small or thin that only how much of the sphere it fills counts.
+    Speck {
+        /// The unit direction of its middle.
+        direction: Vec3,
+        /// How far off its middle is.
+        distance: f64,
+        /// In steradians.
+        solid_angle: f64,
+    },
+}
+
+/// The most parts [`seen_parts`] looks at.
+const MAX_PARTS: usize = 1 << 14;
+
+/// The rectangle of the half-sides `u` and `v` about `centre`, seen from the origin, as a map holds
+/// it. What fills at least `texel` steradians and is at least `thin` radians across both ways keeps
+/// its outline. The rest is halved until no corner is more than `reach` radians from its middle, so
+/// that a long thin rectangle stays long. The parts fill the rectangle once. `None` where
+/// [`SeenRectangle::new`] gives none.
+#[must_use]
+pub fn seen_parts(
+    centre: Vec3,
+    u: Vec3,
+    v: Vec3,
+    texel: f64,
+    thin: f64,
+    reach: f64,
+) -> Option<Vec<SeenPart>> {
+    let angle = |a: Vec3, b: Vec3| det::atan2(a.cross(b).length(), a.dot(b));
+    let mut parts = Vec::new();
+    let mut open = vec![[centre, u, v]];
+    let mut looked = 0;
+    while let Some([centre, u, v]) = open.pop() {
+        let seen = SeenRectangle::new(centre, u, v)?;
+        looked += 1;
+        let solid_angle = seen.solid_angle();
+        let thin_along = |side: Vec3| angle(centre - side, centre + side) < thin;
+        let (thin_u, thin_v) = (thin_along(u), thin_along(v));
+        let holds_outline = solid_angle >= texel && !thin_u && !thin_v;
+        let Some((direction, distance)) =
+            towards(Vec3::ZERO, centre).filter(|_| !holds_outline && looked < MAX_PARTS)
+        else {
+            parts.push(SeenPart::Outline(seen));
+            continue;
+        };
+        if [u + v, u - v, v - u, -u - v]
+            .into_iter()
+            .all(|corner| angle(centre, centre + corner) <= reach)
+        {
+            parts.push(SeenPart::Speck {
+                direction,
+                distance,
+                solid_angle,
+            });
+            continue;
+        }
+        // Along the side that is not thin, or the longer one.
+        let along_u = if thin_u == thin_v {
+            u.length() >= v.length()
+        } else {
+            thin_v
+        };
+        let [u, v, aside] = if along_u {
+            [u * 0.5, v, u * 0.5]
+        } else {
+            [u, v * 0.5, v * 0.5]
+        };
+        open.push([centre + aside, u, v]);
+        open.push([centre - aside, u, v]);
+    }
+    Some(parts)
+}
+
 /// Which of `rectangles` is seen along the unit `direction`, by its place: the nearest one that is
 /// met there, the first of two equally near.
 #[must_use]
@@ -630,5 +744,108 @@ mod tests {
         assert_eq!(seen_first(&panels, Vec3::new(0.0, 0.0, 1.0)), None);
         assert!(hidden(&panels, x, 10.5) && !hidden(&panels, x, 9.5));
         assert!(!hidden(&panels[..1], x, 15.0));
+    }
+
+    /// Samples on the poles and on both ends of the seam, as the shares of a map's rows and columns.
+    #[test]
+    fn samples_from_pole_to_pole_and_seam_to_seam_take_what_is_nearest() {
+        for (rows, from) in [(2, 2), (4, 4), (33, 32), (128, 128)] {
+            let map = LatLong::new(from).unwrap();
+            let mut taken = vec![0.0; from as usize];
+            for row in 0..rows {
+                let edge = |at: f64| {
+                    det::cos(PI * at.clamp(0.0, f64::from(rows - 1)) / f64::from(rows - 1))
+                };
+                let fills = edge(f64::from(row) - 0.5) - edge(f64::from(row) + 0.5);
+                let shares = pole_to_pole_shares(row, rows, from);
+                let sum: f64 = shares.iter().map(|(_, share)| share).sum();
+                assert!((sum - 1.0).abs() < 1e-12, "{row} of {rows}: {sum}");
+                for (index, share) in shares {
+                    taken[index as usize] += share * fills;
+                }
+            }
+            // Every row of the map is used up, once.
+            for (row, taken) in (0..from).zip(taken) {
+                let want = map.solid_angle(row) * f64::from(map.columns()) / TAU;
+                assert!(
+                    (taken - want).abs() < 1e-12,
+                    "{row} of {from}: {taken} {want}"
+                );
+            }
+        }
+        // Five samples a quarter turn apart over eight columns: the first is in the middle of the
+        // last and the first column and half of the next ones, and the last is the same.
+        let want = [(7, 0.5), (0, 0.5)];
+        for column in [0, 4] {
+            let shares = seam_to_seam_shares(column, 5, 8);
+            assert_eq!(shares, want, "{column}");
+        }
+        assert_eq!(seam_to_seam_shares(1, 5, 8), [(1, 0.5), (2, 0.5)]);
+        assert!(pole_to_pole_shares(0, 1, 4).is_empty() && pole_to_pole_shares(4, 4, 4).is_empty());
+        assert!(seam_to_seam_shares(0, 1, 4).is_empty() && seam_to_seam_shares(5, 5, 4).is_empty());
+    }
+
+    #[test]
+    fn a_long_thin_rectangle_falls_into_parts_along_it() {
+        let parts =
+            |centre: Vec3, u: Vec3, v: Vec3| seen_parts(centre, u, v, 9.6e-3, 0.02, 0.07).unwrap();
+        let (ahead, up, aside) = (
+            Vec3::new(1000.0, 0.0, 0.0),
+            Vec3::new(0.0, 0.0, 1.0),
+            Vec3::new(0.0, 1.0, 0.0),
+        );
+        // Wide and high enough both ways, and small both ways.
+        assert!(matches!(
+            parts(ahead, up * 150.0, aside * 250.0)[..],
+            [SeenPart::Outline(_)]
+        ));
+        assert!(matches!(
+            parts(ahead, up * 20.0, aside * 20.0)[..],
+            [SeenPart::Speck { .. }]
+        ));
+        // A quarter of a turn long and 0.02 mm high, whichever side is named first.
+        for [u, v] in [[up * 0.01, aside * 1000.0], [aside * 1000.0, up * 0.01]] {
+            let whole = SeenRectangle::new(ahead, u, v).unwrap().solid_angle();
+            let (mut sum, mut ends) = (0.0, [0.0_f64; 2]);
+            let parts = parts(ahead, u, v);
+            assert!((12..=32).contains(&parts.len()), "{}", parts.len());
+            for part in parts {
+                let SeenPart::Speck {
+                    direction,
+                    distance,
+                    solid_angle,
+                } = part
+                else {
+                    panic!("{part:?}")
+                };
+                sum += solid_angle;
+                let turn = det::atan2(direction.y, direction.x);
+                ends = [ends[0].min(turn), ends[1].max(turn)];
+                assert!((distance * direction.x - 1000.0).abs() < 1e-9 && direction.z == 0.0);
+            }
+            // 45° each way, less half a part.
+            assert!((sum / whole - 1.0).abs() < 1e-6, "{sum} {whole}");
+            assert!(ends[0] < -0.71 && ends[1] > 0.71, "{ends:?}");
+        }
+        // So long that it nears the point: what is near keeps its outline, and nothing is lost.
+        let (u, v) = (Vec3::new(1e6, 0.0, 0.0), aside * 5.0);
+        let (mut outlines, mut sum) = (0, 0.0);
+        for part in parts(Vec3::new(0.0, 0.0, 50.0), u, v) {
+            sum += match part {
+                SeenPart::Outline(seen) => {
+                    outlines += 1;
+                    seen.solid_angle()
+                }
+                SeenPart::Speck { solid_angle, .. } => solid_angle,
+            };
+        }
+        let whole = SeenRectangle::new(Vec3::new(0.0, 0.0, 50.0), u, v)
+            .unwrap()
+            .solid_angle();
+        assert!(
+            outlines > 0 && (sum / whole - 1.0).abs() < 1e-6,
+            "{outlines} {sum} {whole}"
+        );
+        assert!(seen_parts(ahead, up, up, 1.0, 1.0, 1.0).is_none());
     }
 }
