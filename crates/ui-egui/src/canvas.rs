@@ -763,6 +763,7 @@ pub fn show(app: &mut SolveApp, ui: &mut egui::Ui, painter: &egui::Painter, proj
     }
     quick_measure_paths(app, ui, painter, proj);
     let Some(mut d) = app.dialog.take() else {
+        redefine_offset(app, ui, painter, proj, grid_ctx);
         cancel_triads(ui.ctx());
         return;
     };
@@ -1350,6 +1351,46 @@ pub(crate) fn sketch_point_at(app: &SolveApp, st: &solidcraft_engine::doc::Model
         return fit.get(index.parse::<usize>().ok()?).copied();
     }
     Some(ss.plane.to_world(ss.sketch.point(ss.sketch.resolve_point(point)?)?))
+}
+
+/// Redefine Sketch Plane is a separate card, so it has no Dialog to own the
+/// distance arrow. Keep its field as the only editable value (#47034).
+fn redefine_offset(app: &mut SolveApp, ui: &mut egui::Ui, painter: &egui::Painter, proj: &Proj, grid: solidcraft_engine::view::GridDrawContext) {
+    let Some((base, normal)) = crate::sketch_attachment_ui::offset_support(app) else { return };
+    let Some(draft) = app.tree.redefine_draft.as_mut() else { return };
+    let doc = &app.session.doc;
+    let height = app.cam.half_height();
+    let Ok(mut distance) = crate::length_input::eval_or_zero(doc, &draft.offset, ValueKind::Length) else { return };
+    if !distance.is_finite() {
+        return;
+    }
+    // A formula still moves the plane, but pulling must never replace it with a number.
+    if (draft.offset.trim().is_empty() || solidcraft_engine::doc::expr::is_literal(&draft.offset))
+        && let Some(screen) = proj.to_screen(base)
+        && let Some(end) = proj.to_screen(base + normal * height)
+        && (end - screen).length() > 1.0
+    {
+        let before = draft.offset.clone();
+        drag_arrow_looked(
+            doc,
+            ui,
+            painter,
+            proj,
+            (base, screen, normal),
+            (distance, true, 0.0, true),
+            egui::Id::unique("sc_manipulator"),
+            (height, app.preferences.length_decimals, grid),
+            ArrowLook::Plain,
+            &mut draft.offset,
+        );
+        if draft.offset != before {
+            distance = crate::length_input::eval_or_zero(doc, &draft.offset, ValueKind::Length).unwrap_or(distance);
+        }
+    }
+    if let Some(q) = offset_plane_quad(proj, base + normal * distance, normal, height * 0.25) {
+        let t = Tokens::get();
+        painter.extend(projected_polygon(&q, t.construction_plane, Stroke::new(1.2, t.origin_plane_edge)));
+    }
 }
 
 /// The offset plane preview: a square of half side `h` around `c`, square to `n`.

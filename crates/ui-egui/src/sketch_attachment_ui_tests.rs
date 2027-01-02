@@ -1021,6 +1021,39 @@ fn redefine_panel_takes_repeated_explicit_plane_picks() {
 }
 
 #[test]
+fn plane_redefinition_drags_the_target_offset_without_committing_the_sketch() {
+    let mut h = Harness::new();
+    let sketch = h.app.run("sketch.create", json!({"plane":"XY"})).unwrap()["sketch"].as_u64().unwrap();
+    h.app.run("sketch.rectangle.center", json!({"center":[0,0],"corner":[20,10]})).unwrap();
+    h.app.finish_sketch();
+    h.call("ui.view", json!({"view":"top"}));
+    h.call("ui.view", json!({"view":"fit"}));
+    h.settle();
+    let before = h.app.session.doc.to_json();
+    crate::browser::redefine_sketch(&mut h.app, sketch);
+    h.frames(4);
+    assert!(crate::sketch_attachment_ui::offset_support(&h.app).is_none());
+    h.step(&json!({"widget":"Use XZ plane"})).unwrap();
+    h.frames_after_preview(3);
+    assert!(crate::scenario::handle_at("arrow").is_some());
+    h.step(&json!({"drag":[{"handle":"arrow"},{"world":[0,-8,0]}],"ctrl":true})).unwrap();
+    h.frames_after_preview(3);
+    let commands = crate::sketch_attachment_ui::commands(&h.app).unwrap();
+    let preview = h.app.session.preview_visible_world(&commands).unwrap();
+    let y = preview.after.sketch(sketch).unwrap().plane.origin.y;
+    assert!((y + 8.).abs() < 0.2, "dragged to {y}");
+    assert_eq!(h.app.session.doc.to_json(), before);
+    h.app.tree.redefine_draft.as_mut().unwrap().offset = "2 * 3 mm".into();
+    h.frames_after_preview(3);
+    assert!(crate::scenario::handle_at("arrow").is_none());
+    assert_eq!(crate::sketch_attachment_ui::commands(&h.app).unwrap()[0].1["offset"], "2 * 3 mm");
+    h.step(&json!({"click":{"handle":"dialog:cancel"}})).unwrap();
+    h.frames(2);
+    assert!(h.app.tree.redefine.is_none());
+    assert_eq!(h.app.session.doc.to_json(), before);
+}
+
+#[test]
 fn plane_redefinition_takes_an_offset_from_the_chosen_plane() {
     use crate::scenario;
     let mut h = Harness::new();

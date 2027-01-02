@@ -307,6 +307,41 @@ pub fn clear(app: &mut SolveApp) {
     app.tree.redefine_draft = None;
 }
 
+/// The new support, before Offset, Flip or a local attachment. Flipping the sketch
+/// changes its axes, not which way a positive distance moves it.
+pub(crate) fn offset_support(app: &SolveApp) -> Option<(Vec3, Vec3)> {
+    let draft = app.tree.redefine_draft.as_ref()?;
+    if app.tree.redefine != Some(draft.sketch) || draft.attachment_pick.is_some() || draft.error.is_some() || app.preview.error.is_some() {
+        return None;
+    }
+    let choice = draft.candidate.as_ref()?;
+    let session = &app.session;
+    if is_face(choice) {
+        let body = choice.get("body")?.as_str()?;
+        let index = usize::try_from(choice.get("index")?.as_u64()?).ok()?;
+        let (origin, normal) = crate::dialogs::sketch_plane_face(session, body, index)?;
+        let point: Vec3 = serde_json::from_value(choice.get("face")?.clone()).ok()?;
+        let plane = Plane::from_normal(origin, normal)?;
+        return Some((plane.to_world(plane.to_local(point)), plane.normal()));
+    }
+    let plane = if let Some(name) = choice.as_str() {
+        if let Some(local) = Plane::named(name) {
+            let owner = session.doc.feature(draft.sketch)?.component;
+            let frame = match draft.author_path.as_deref() {
+                Some(path) => EmbossFace::component_frame(&session.placed_document(), owner, path).ok()?,
+                None => crate::dialogs::feature_frame(session, owner),
+            };
+            solidcraft_engine::doc::map_plane(&frame, &local)?
+        } else {
+            crate::dialogs::plane_of_pick(session, name, session.doc.find_feature(name).map(|feature| feature.id))?
+        }
+    } else {
+        // Use saved fixed plane supplies the world frame, including its previous offset.
+        serde_json::from_value::<Plane>(choice.clone()).ok()?
+    };
+    Some((plane.origin, plane.normal()))
+}
+
 pub fn commands(app: &SolveApp) -> Option<Vec<(String, Value)>> {
     let draft = app.tree.redefine_draft.as_ref()?;
     (app.tree.redefine == Some(draft.sketch)).then(|| draft.commands(&app.session.doc)).flatten()
