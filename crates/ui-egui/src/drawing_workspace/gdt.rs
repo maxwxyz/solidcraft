@@ -16,7 +16,6 @@
 //! The model's own Datum Feature and Feature Control Frame tools (RFC 0025, `model_gdt`) show these
 //! same fields ([`fields`]) on a [`Draft`] of their own: one editor for both.
 
-use cad_geom::det::DetMath;
 use cad_values::{Seg2, Vec2};
 use serde_json::{Value, json};
 use solidcraft_engine::doc::display_units::DecimalMarker;
@@ -312,7 +311,34 @@ fn marker_of(app: &SolveApp) -> DecimalMarker {
     app.session.drawing("drawing.inspect").map_or(DecimalMarker::Point, |d| d.decimal_marker())
 }
 
-/// Paints `layout` in `rect`, fitted and centred, in `ink`: #7362's strokes for a picker's symbol.
+/// Sample each joint once. Paper loops include the closing segment, whereas egui
+/// joins the last vertex to the first itself. Some letters (e.g. O) return to
+/// their start even though the paper stroke isn't marked closed.
+fn layout_points(path: &[Seg2], closed: bool, pixels_per_mm: f64, to: impl Fn(Vec2) -> egui::Pos2) -> (Vec<egui::Pos2>, bool) {
+    let (Some(first), Some(last)) = (path.first(), path.last()) else { return (Vec::new(), false) };
+    let closed = closed || first.start() == last.end();
+    let mut points = Vec::with_capacity(path.len() + 1);
+    for seg in path {
+        match *seg {
+            Seg2::Line { a, .. } => points.push(to(a)),
+            Seg2::Arc { radius, sweep, .. } => {
+                // A step of at most 0.5/sqrt(radius in pixels) keeps chord error
+                // below 1/32 pixel. Bound the work even at extreme magnification.
+                let steps = (2.0 * sweep.abs() * (radius * pixels_per_mm).sqrt()).ceil() as usize;
+                // Include all four extrema of the layout's circles.
+                let steps = steps.clamp(8, 512).next_multiple_of(4);
+                points.extend((0..steps).map(|i| to(seg.point_at(i as f64 / steps as f64))));
+            }
+            _ => return (Vec::new(), false),
+        }
+    }
+    if !closed {
+        points.push(to(last.end()));
+    }
+    (points, closed)
+}
+
+/// Model annotations and picker symbols share the same fitted paper layout.
 pub(crate) fn paint_layout(painter: &egui::Painter, rect: egui::Rect, layout: &gdt::Layout, ink: egui::Color32) {
     let size = layout.size_mm;
     if size.x <= 0.0 || size.y <= 0.0 {
@@ -321,32 +347,22 @@ pub(crate) fn paint_layout(painter: &egui::Painter, rect: egui::Rect, layout: &g
     let scale = (rect.width() as f64 / size.x).min(rect.height() as f64 / size.y);
     let origin = rect.center() - egui::vec2((size.x * scale) as f32 / 2.0, -(size.y * scale) as f32 / 2.0);
     let to = |p: Vec2| egui::pos2(origin.x + (p.x * scale) as f32, origin.y - (p.y * scale) as f32);
-    let width = (rect.height() / 14.0).max(1.0);
-    let stroke = egui::Stroke::new(width, ink);
+    let ppp = painter.pixels_per_point();
+    let pixels_per_mm = scale * f64::from(ppp);
     for item in &layout.items {
         match item {
-            Item::Stroke { path, .. } => {
-                for seg in path {
-                    match *seg {
-                        Seg2::Line { a, b } => {
-                            painter.line_segment([to(a), to(b)], stroke);
-                        }
-                        Seg2::Arc { center, radius, start, sweep } => {
-                            let steps = ((sweep.abs() / std::f64::consts::TAU) * 32.0).ceil().max(4.0) as usize;
-                            let points = (0..=steps)
-                                .map(|i| {
-                                    let a = start + sweep * i as f64 / steps as f64;
-                                    to(center + Vec2::new(a.det_cos(), a.det_sin()) * radius)
-                                })
-                                .collect();
-                            painter.add(egui::Shape::line(points, stroke));
-                        }
-                        _ => {}
-                    }
+            Item::Stroke { path, closed, width_mm, .. } => {
+                let (points, closed) = layout_points(path, *closed, pixels_per_mm, to);
+                // Keep the paper weight relative to the lettering, with a one-pixel minimum for small icons.
+                let stroke = egui::Stroke::new(((*width_mm * scale) as f32).max(1.0 / ppp), ink);
+                if closed && points.len() >= 3 {
+                    painter.add(egui::Shape::closed_line(points, stroke));
+                } else if points.len() >= 2 {
+                    painter.add(egui::Shape::line(points, stroke));
                 }
             }
             Item::Fill { region } => {
-                let points: Vec<egui::Pos2> = region.outer.segs.iter().map(|s| to(s.start())).collect();
+                let (points, _) = layout_points(&region.outer.segs, true, pixels_per_mm, to);
                 if points.len() >= 3 {
                     painter.add(egui::Shape::convex_polygon(points, ink, egui::Stroke::NONE));
                 }
@@ -1104,6 +1120,75 @@ pub(super) fn typed_numbers(typed: &str) -> Vec<(&'static str, Option<f64>)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Inspect the shapes submitted to egui, including the distinction between an
+    // open stroke with caps and a closed path with a join at its first vertex.
+    fn painted_paths(layout: &gdt::Layout, ppp: f32) -> Vec<egui::epaint::PathShape> {
+        let mut input = egui::RawInput::default();
+        input.viewports.entry(egui::ViewportId::ROOT).or_default().native_pixels_per_point = Some(ppp);
+        let output = egui::Context::default().run_ui(input, |ui| {
+            let size = egui::vec2(32.0 * (layout.size_mm.x / layout.size_mm.y) as f32, 32.0);
+            let rect = egui::Rect::from_min_size(egui::pos2(20.25, 30.5), size);
+            paint_layout(ui.painter(), rect, layout, ui.visuals().text_color());
+        });
+        output
+            .shapes
+            .into_iter()
+            .filter_map(|s| match s.shape {
+                egui::Shape::Path(path) => Some(path),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn pmi_datum_joins_the_box_and_leaves_the_a_open() {
+        let datum = gdt::DatumIdentifier { standard: Standard::Iso1101_2017Iso5459_2024, letters: "A".into() };
+        let paths = painted_paths(&datum.layout(Style::default()).unwrap(), 1.25);
+        let border = paths.iter().find(|p| p.closed).expect("one joined outline instead of four separate lines");
+        assert_eq!(border.points.len(), 4);
+        let bounds = egui::Rect::from_points(&border.points);
+        assert_eq!(bounds.size(), egui::vec2(32.0, 32.0));
+        for corner in [bounds.left_top(), bounds.right_top(), bounds.right_bottom(), bounds.left_bottom()] {
+            assert!(border.points.contains(&corner));
+        }
+        assert!((border.stroke.width * 1.25 - 2.0).abs() < 1e-4);
+        let legs = paths.iter().find(|p| !p.closed && p.points.len() == 3).expect("both legs joined at the apex");
+        assert!(legs.points[1].y < legs.points[0].y && legs.points[1].y < legs.points[2].y);
+        assert!(paths.iter().any(|p| !p.closed && p.points.len() == 2), "separate crossbar");
+    }
+
+    #[test]
+    fn pmi_frame_joins_the_outline_and_zeros_but_not_the_dividers() {
+        crate::i18n::install();
+        let mut draft = Draft::new(Kind::Frame);
+        draft.characteristic = Characteristic::Perpendicularity;
+        draft.tolerance = "0.05".into();
+        draft.datums[0] = "A".into();
+        let frame = draft.frame(Standard::Iso1101_2017Iso5459_2024).unwrap();
+        let layout = drawing_scene::gdt::frame_items_in(&frame, "mm", DecimalMarker::Comma).unwrap();
+        let paths = painted_paths(&layout, 1.25);
+        let border = paths.iter().find(|p| p.closed && p.points.len() == 4).expect("frame outline");
+        let (top, bottom) = (border.points[2].y, border.points[0].y);
+        let dividers = paths.iter().filter(|p| matches!(p.points.as_slice(), [a, b] if !p.closed && a.x == b.x && a.y == bottom && b.y == top));
+        assert_eq!(dividers.count(), 2);
+        let loops = paths.iter().filter(|p| p.closed && p.points.len() > 4);
+        let (digits, dots): (Vec<_>, Vec<_>) = loops.partition(|p| egui::Rect::from_points(&p.points).height() > 8.0);
+        assert_eq!(digits.len(), 2, "both zeros join at their start");
+        assert_eq!(dots.len(), 1, "the comma dot is a closed circle");
+    }
+
+    #[test]
+    fn pmi_round_symbol_follows_the_pixel_radius() {
+        let ring = gdt::symbol(Characteristic::Roundness, Style::default()).unwrap();
+        let count = |ppp| {
+            let paths = painted_paths(&ring, ppp);
+            let circle = paths.iter().find(|p| p.closed).expect("one closed circle");
+            assert_ne!(circle.points.first(), circle.points.last());
+            circle.points.len()
+        };
+        assert!(count(2.0) > count(1.0));
+    }
 
     #[test]
     fn a_new_frame_picks_then_places_then_fills_in() {
