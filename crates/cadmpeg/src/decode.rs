@@ -436,6 +436,20 @@ pub(crate) fn drawings_note(name: &str, ir: &CadIr) -> Option<String> {
 /// shell empty; such a shell goes too, with what cadmpeg reports about its edges. An invalid
 /// model is refused, naming its errors.
 pub(crate) fn validated(name: &str, format: &str, ir: &mut CadIr, bytes: &[u8], limit: u64, warnings: &mut Vec<String>) -> Result<(), String> {
+    validated_with(name, format, ir, bytes, limit, usize::MAX, warnings)
+}
+
+/// [`validated`], for a reader that takes a region of at most `most_shells` shells: an object of more
+/// loose faces keeps each in a region of its own, rather than be refused as a whole.
+pub(crate) fn validated_with(
+    name: &str,
+    format: &str,
+    ir: &mut CadIr,
+    bytes: &[u8],
+    limit: u64,
+    most_shells: usize,
+    warnings: &mut Vec<String>,
+) -> Result<(), String> {
     let check = |ir: &CadIr| -> Result<cadmpeg_ir::report::check::ValidationReport, String> {
         let policy = policy(limit);
         let arena = DecodeArena::new();
@@ -459,7 +473,7 @@ pub(crate) fn validated(name: &str, format: &str, ir: &mut CadIr, bytes: &[u8], 
             )
         }));
     }
-    group_open_shells(ir);
+    group_open_shells(ir, most_shells);
     // First: the window names only the first warning, and this one says that something is missing.
     warnings.splice(0..0, drawings_note(name, ir));
     let validation = check(ir)?;
@@ -590,7 +604,7 @@ fn drop_loose_shells(ir: &mut CadIr) -> Vec<(Option<String>, usize)> {
     per_body.into_iter().map(|(b, n)| (name(&b), n)).collect()
 }
 
-use solidcraft_kernel::api::record::brep::MAX_SHELLS;
+pub(crate) use solidcraft_kernel::api::record::brep::MAX_SHELLS;
 
 /// The largest distance between two faces of a FreeCAD object that the file is taken at its word
 /// for, in millimetres: what the STEP reader takes at most of a file's uncertainty.
@@ -600,8 +614,9 @@ const MOST_FACE_ACCURACY: f64 = 1.0;
 /// of a compound shape a region of its own, and a region is imported as one body, so an object
 /// that is a whole part as a group of its faces came in as one body per face (#46170). A solid and
 /// a closed shell of the object keep their own region, and objects are never put together. Nor are
-/// more loose shells than a body may have, unless their corners show that they meet.
-fn group_open_shells(ir: &mut CadIr) {
+/// more loose shells than a body may have, unless their corners show that they meet, and never more
+/// than `most`.
+fn group_open_shells(ir: &mut CadIr, most: usize) {
     use std::collections::{HashMap, HashSet};
     if ir.native.namespace("fcstd").is_none() {
         return;
@@ -614,8 +629,8 @@ fn group_open_shells(ir: &mut CadIr) {
         *loose.entry(body).or_default() += 1;
     }
     loose.retain(|_, shells| *shells > MAX_SHELLS);
-    let scattered: HashSet<String> =
-        loose.into_keys().filter(|body| groups_by_corner(ir, |s| bodies.get(s) == Some(body)) > MAX_SHELLS).map(str::to_string).collect();
+    let apart = |body: &str, shells: usize| shells > most || groups_by_corner(ir, |s| bodies.get(s) == Some(&body)) > MAX_SHELLS;
+    let scattered: HashSet<String> = loose.into_iter().filter(|(body, shells)| apart(body, *shells)).map(|(body, _)| body.to_string()).collect();
     // Each region to go, by the one that takes its shells: the object's first.
     let mut first: HashMap<&str, &cadmpeg_ir::ids::RegionId> = HashMap::new();
     let mut into: HashMap<String, cadmpeg_ir::ids::RegionId> = HashMap::new();

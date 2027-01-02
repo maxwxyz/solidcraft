@@ -46,7 +46,7 @@ pub(crate) fn records_of(
         .filter(|(code, _)| externals.is_none() || code != crate::creo::NOT_OPENED)
         .map(|(code, l)| format!("{code}: {}", l.message))
         .collect();
-    decode::validated(name, codec, &mut ir, bytes, limit, &mut warnings).map_err(ExchangeError::Unreadable)?;
+    decode::validated_with(name, codec, &mut ir, bytes, limit, decode::MAX_SHELLS, &mut warnings).map_err(ExchangeError::Unreadable)?;
 
     let product = crate::creo::stem(name).unwrap_or_else(|| name.to_string());
     let system = system(&ir);

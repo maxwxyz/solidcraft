@@ -14,9 +14,8 @@ pub struct Context {
     /// The context's distance uncertainty in millimetres (the last applicable
     /// UNCERTAINTY_MEASURE_WITH_UNIT it lists), if any.
     pub uncertainty: Option<f64>,
-    /// How far apart the edges of two faces written apart may lie and still be one edge, in
-    /// millimetres, where the context says so by name ([`JOINING_ACCURACY`]). It is never the
-    /// context's distance uncertainty.
+    /// How closely the faces of the one item read in this context meet, in millimetres, where the
+    /// file says so of that item ([`joining_accuracy`]). [`context`] never fills it in.
     pub joining: Option<f64>,
 }
 
@@ -30,28 +29,48 @@ impl Context {
     }
 }
 
-/// The name of the uncertainty that says how closely the faces of an object that were written one
-/// by one meet ([`state_joining_accuracy`]).
+/// The name of the representation that says how closely the faces of a surface model that were
+/// written one by one meet ([`state_joining_accuracies`]).
 pub const JOINING_ACCURACY: &str = "face_joining_accuracy";
 
-/// STEP text `step` with every context that states its uncertainty stating `mm` millimetres as
-/// [`JOINING_ACCURACY`] too: what a file of another format says of its loose faces' edges and
-/// vertices, which STEP has no place for on the edges themselves. It is listed before the
-/// context's own, so that a reader that takes the last one for its distances reads as before. The
-/// text comes back as it was where it has no such context, or `mm` is no distance.
-pub fn state_joining_accuracy(step: String, mm: f64) -> String {
-    const CONTEXT: &str = "GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((";
-    let Some(end) = step.rfind("ENDSEC;").filter(|_| mm.is_finite() && mm > 0.0 && step.contains(CONTEXT)) else { return step };
-    let Some(last) = crate::p21::parse(&step).ok().and_then(|ex| ex.entities.keys().max().copied()).filter(|id| *id < u64::MAX - 2) else {
+/// STEP text `step` stating for each surface model of `items` how closely its faces meet, in
+/// millimetres: what a file of another format says of its loose faces' edges and vertices, which
+/// STEP has no place for on the edges themselves. Each is a representation of that one item
+/// ([`JOINING_ACCURACY`]) in a context of its own with the accuracy as its uncertainty, read by
+/// [`joining_accuracy`], so objects of one file keep apart what each of them says. An item that is no
+/// surface model of the text and a value that is no distance are passed over.
+pub fn state_joining_accuracies(step: String, items: &[(u64, f64)]) -> String {
+    let stated = || items.iter().filter(|(_, mm)| mm.is_finite() && *mm > 0.0);
+    let Some(end) = step.rfind("ENDSEC;").filter(|_| stated().next().is_some()) else { return step };
+    let Ok(ex) = crate::p21::parse(&step) else { return step };
+    let Some(mut next) = ex.entities.keys().max().and_then(|last| last.checked_add(1)) else { return step };
+    let unit = next;
+    let mut said = String::new();
+    for (item, mm) in stated().filter(|(item, _)| ex.get(*item).is_some_and(|e| e.name() == "SHELL_BASED_SURFACE_MODEL")) {
+        let Some(representation) = next.checked_add(3) else { return step };
+        let (measure, context) = (representation - 2, representation - 1);
+        next = representation;
+        said.push_str(&format!(
+            "#{measure} = UNCERTAINTY_MEASURE_WITH_UNIT(LENGTH_MEASURE({mm:?}),#{unit},'{JOINING_ACCURACY}','largest distance between faces that meet');\n\
+             #{context} = ( GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#{measure})) GLOBAL_UNIT_ASSIGNED_CONTEXT((#{unit})) REPRESENTATION_CONTEXT('{JOINING_ACCURACY}','3D') );\n\
+             #{representation} = REPRESENTATION('{JOINING_ACCURACY}',(#{item}),#{context});\n"
+        ));
+    }
+    if said.is_empty() {
         return step;
-    };
-    let (unit, measure) = (last + 1, last + 2);
+    }
     let (data, rest) = step.split_at(end);
-    let data = data.replace(CONTEXT, &format!("{CONTEXT}#{measure},"));
-    format!(
-        "{data}#{unit} = ( LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.) );\n\
-         #{measure} = UNCERTAINTY_MEASURE_WITH_UNIT(LENGTH_MEASURE({mm:?}),#{unit},'{JOINING_ACCURACY}','largest distance between faces that meet');\n{rest}"
-    )
+    format!("{data}#{unit} = ( LENGTH_UNIT() NAMED_UNIT(*) SI_UNIT(.MILLI.,.METRE.) );\n{said}{rest}")
+}
+
+/// The items `e` says the faces of meet closely, and how closely (mm), where it is a
+/// representation [`state_joining_accuracies`] writes; `None` for any other entity.
+pub fn joining_accuracy(ex: &Exchange, e: &Entity) -> Option<(Vec<u64>, f64)> {
+    if e.name() != "REPRESENTATION" || e.params().first().and_then(Param::as_str) != Some(JOINING_ACCURACY) {
+        return None;
+    }
+    let items = e.params().get(1)?.as_list()?.iter().filter_map(Param::as_ref_id).collect();
+    Some((items, context(ex, e.params().get(2)?.as_ref_id()?).uncertainty?))
 }
 
 fn si_prefix(p: Option<&Param>) -> f64 {
@@ -227,11 +246,7 @@ pub fn context(ex: &Exchange, id: u64) -> Context {
                     Some(_) => continue,
                     None => c.units.len,
                 };
-                let distance = Some(v * f).filter(|t| t.is_finite() && *t > 0.0);
-                match m.params().get(2).and_then(Param::as_str) {
-                    Some(JOINING_ACCURACY) => c.joining = distance,
-                    _ => c.uncertainty = distance,
-                }
+                c.uncertainty = Some(v * f).filter(|t| t.is_finite() && *t > 0.0);
             }
         }
     }
@@ -376,41 +391,46 @@ pub fn reads_angle(ex: &Exchange, items: &[u64], seen: &mut HashSet<u64>) -> boo
 mod tests {
     use super::*;
 
-    /// #46163: the accuracy faces are joined at is read from its own measure, and is never taken for
-    /// the context's distance uncertainty, whichever of them is listed first.
+    /// #46163: each surface model keeps the accuracy stated for it alone, never taken for the
+    /// uncertainty of the context it is modelled in, and no quoted text of the file is changed.
     #[test]
-    fn a_joining_accuracy_is_told_from_the_uncertainty() {
-        let file = |order: &str| {
-            format!(
-                "ISO-10303-21;HEADER;FILE_SCHEMA(('AUTOMOTIVE_DESIGN'));ENDSEC;DATA;
-                 #1=(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.));
-                 #2=(NAMED_UNIT(*)PLANE_ANGLE_UNIT()SI_UNIT($,.RADIAN.));
-                 #3=(NAMED_UNIT(*)SI_UNIT($,.STERADIAN.)SOLID_ANGLE_UNIT());
-                 #4=UNCERTAINTY_MEASURE_WITH_UNIT(LENGTH_MEASURE(1.E-04),#1,'distance','');
-                 #5=(GEOMETRIC_REPRESENTATION_CONTEXT(3)GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT(({order}))GLOBAL_UNIT_ASSIGNED_CONTEXT((#1,#2,#3))REPRESENTATION_CONTEXT('',''));
-                 ENDSEC;END-ISO-10303-21;"
-            )
-        };
+    fn joining_accuracies_are_stated_for_each_item_alone() {
+        let plain = "ISO-10303-21;HEADER;FILE_SCHEMA(('AUTOMOTIVE_DESIGN'));ENDSEC;DATA;
+             #1=(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.));
+             #4=UNCERTAINTY_MEASURE_WITH_UNIT(LENGTH_MEASURE(1.E-04),#1,'distance','');
+             #5=(GEOMETRIC_REPRESENTATION_CONTEXT(3)GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#4))GLOBAL_UNIT_ASSIGNED_CONTEXT((#1))REPRESENTATION_CONTEXT('',''));
+             #6=SHELL_BASED_SURFACE_MODEL('GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#4))',(#9));
+             #7=SHELL_BASED_SURFACE_MODEL('ENDSEC;',(#9));
+             #8=SHELL_BASED_SURFACE_MODEL('',(#9));
+             ENDSEC;END-ISO-10303-21;"
+            .to_string();
         let read = |text: &str| {
-            let c = context(&crate::p21::parse(text).unwrap(), 5);
-            (c.uncertainty, c.joining, c.joining_faces().uncertainty)
+            let ex = crate::p21::parse(text).unwrap();
+            let mut said: Vec<_> = ex.entities.values().filter_map(|e| joining_accuracy(&ex, e)).collect();
+            said.sort_by(|a, b| a.0.cmp(&b.0));
+            (context(&ex, 5), said)
         };
-        let plain = file("#4");
-        assert_eq!(read(&plain), (Some(1e-4), None, Some(1e-4)));
-        let stated = state_joining_accuracy(plain.clone(), 0.005);
-        assert_eq!(read(&stated), (Some(1e-4), Some(0.005), Some(0.005)));
-        let turned = stated.replace("((#7,#4))", "((#4,#7))");
-        assert_ne!(turned, stated);
-        assert_eq!(read(&turned), (Some(1e-4), Some(0.005), Some(0.005)));
+        let stated = state_joining_accuracies(plain.clone(), &[(6, 0.005), (7, 0.5)]);
+        let (own, said) = read(&stated);
+        assert_eq!((own.uncertainty, own.joining), (Some(1e-4), None));
+        assert_eq!(said, [(vec![6], 0.005), (vec![7], 0.5)]);
+        let quoted = |t: &str| crate::p21::parse(t).unwrap().get(6).unwrap().params()[0].as_str().unwrap().to_string();
+        assert_eq!(quoted(&stated), quoted(&plain));
+        // What is stated is added to: no line of the file is touched.
+        assert!(plain.lines().all(|line| stated.contains(line)), "{stated}");
+
+        let of = |uncertainty, joining| Context { uncertainty, joining, ..Context::default() }.joining_faces().uncertainty;
+        assert_eq!(of(Some(1e-4), Some(0.005)), Some(0.005));
         // Finer than the file itself: the file's own stands.
-        assert_eq!(read(&state_joining_accuracy(plain.clone(), 1e-6)), (Some(1e-4), Some(1e-6), Some(1e-4)));
-        // No distance, and no context to state it in.
+        assert_eq!(of(Some(1e-4), Some(1e-6)), Some(1e-4));
+        assert_eq!((of(Some(1e-4), None), of(None, None)), (Some(1e-4), None));
+
+        // No distance, no surface model, and no STEP to state it in.
         for no in [0.0, -1.0, f64::NAN, f64::INFINITY] {
-            assert_eq!(state_joining_accuracy(plain.clone(), no), plain);
+            assert_eq!(state_joining_accuracies(plain.clone(), &[(6, no)]), plain);
         }
-        let none = plain.replace("GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#4))", "");
-        assert_eq!(state_joining_accuracy(none.clone(), 0.005), none);
-        assert_eq!(state_joining_accuracy("not STEP".into(), 0.005), "not STEP");
+        assert_eq!(state_joining_accuracies(plain.clone(), &[(5, 0.1), (99, 0.1)]), plain);
+        assert_eq!(state_joining_accuracies("not STEP".into(), &[(6, 0.1)]), "not STEP");
     }
 
     fn read_context(uncertainties: &str) -> Context {
