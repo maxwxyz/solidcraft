@@ -2064,9 +2064,9 @@ impl Dialog {
                     new_body: false,
                     web: id == "solid.web",
                     thickness: length_default(s, "2"),
-                    fillet: String::new(),
+                    fillet: "0".into(),
                     depth: String::new(),
-                    draft: String::new(),
+                    draft: "0".into(),
                     pull: String::new(),
                     at_support: false,
                     flip: false,
@@ -11766,6 +11766,14 @@ pub(crate) fn literal_zero(text: &str) -> bool {
     number.trim_start_matches('(').trim_end_matches(')').trim().parse::<f64>().is_ok_and(|v| v == 0.0)
 }
 
+/// Keep formulas (even ones currently worth zero) and invalid input for the command to check.
+fn rib_option_present(text: &str, kind: ValueKind) -> bool {
+    let text = text.trim();
+    !text.is_empty()
+        && !(solidcraft_engine::doc::expr::is_literal(text)
+            && solidcraft_engine::doc::Document::eval_in(&Default::default(), text, kind).is_ok_and(|v| v == 0.))
+}
+
 /// Combine's pick input for the tool faces a cut's offset moves.
 pub(crate) const COMBINE_OFFSET_FACES: &str = "ui.combine_offset_faces";
 
@@ -15013,15 +15021,19 @@ fn feature_commands(app: &SolveApp, d: &Dialog, preview: bool) -> Result<Vec<(St
                     put(&mut p, &[(distance, value)]);
                 }
             }
-            put(&mut p, &[("depth", depth), ("draft", draft)]);
+            put(&mut p, &[("depth", depth)]);
+            let has_draft = rib_option_present(draft, ValueKind::Angle);
+            if has_draft {
+                put(&mut p, &[("draft", draft)]);
+            }
             // A wall kept as a body of its own has no root on the part.
-            if !*new_body {
+            if !*new_body && rib_option_present(fillet, ValueKind::Length) {
                 put(&mut p, &[("fillet", fillet)]);
             }
-            if !draft.trim().is_empty() && !pull.trim().is_empty() {
+            if has_draft && !pull.trim().is_empty() {
                 p["pull"] = serde_json::from_str::<Value>(pull).ok().filter(|v| v.is_array() || v.is_object()).unwrap_or_else(|| json!(pull.trim()));
             }
-            if !draft.trim().is_empty() && *at_support {
+            if has_draft && *at_support {
                 p["thickness_at"] = json!("support");
             }
             p["operation"] = json!(if *new_body { "new" } else { "join" });
@@ -20338,9 +20350,9 @@ fn for_feature_filled(app: &SolveApp, id: u64, marker: Option<usize>) -> Option<
                 new_body: *new_body,
                 web: *web,
                 thickness: shown_expr(thickness, ValueKind::Length),
-                fillet: fillet.as_deref().map(|e| shown_expr(e, ValueKind::Length)).unwrap_or_default(),
+                fillet: fillet.as_deref().map(|e| shown_expr(e, ValueKind::Length)).unwrap_or_else(|| "0".into()),
                 depth: depth.as_deref().map(|e| shown_expr(e, ValueKind::Length)).unwrap_or_default(),
-                draft: draft.as_deref().map(|e| shown_expr(e, ValueKind::Angle)).unwrap_or_default(),
+                draft: draft.as_deref().map(|e| shown_expr(e, ValueKind::Angle)).unwrap_or_else(|| "0".into()),
                 pull: pull.map(|d| pt3(solidcraft_engine::doc::apply_vector(&feature_frame(s, f.component), d.0)).to_string()).unwrap_or_default(),
                 at_support: *thickness_at == RibThicknessAt::Support,
                 flip: *flip,

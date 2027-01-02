@@ -2227,6 +2227,58 @@ fn a_rib_sends_extend_ends_only_where_its_switch_is_shown() {
 }
 
 #[test]
+fn rib_optional_numbers_start_at_zero_without_enabling_the_options() {
+    let h = fixture();
+    for command in ["solid.rib", "solid.web"] {
+        let fresh = Dialog::for_command(&h.app, command).unwrap();
+        assert!(matches!(fresh.kind, Kind::Rib { fillet, draft, .. } if fillet == "0" && draft == "0"));
+        let mut d = representative(&h, command);
+        for angle in ["0", "0 deg", ""] {
+            let Kind::Rib { fillet, draft, pull, at_support, .. } = &mut d.kind else { panic!("a rib or web") };
+            *fillet = "0 mm".into();
+            *draft = angle.into();
+            *pull = "Z".into();
+            *at_support = true;
+            let fields = crate::dialogs::tool_fields(&mut d).unwrap();
+            assert!(fields.iter().any(|f| f.id == "pull" && !f.enabled));
+            let p = apply_commands(&h.app, &d).unwrap()[0].1.clone();
+            for key in ["fillet", "draft", "pull", "thickness_at"] {
+                assert!(p.get(key).is_none(), "{command}: {p}");
+            }
+        }
+        let Kind::Rib { fillet, draft, .. } = &mut d.kind else { panic!("a rib or web") };
+        *fillet = "2 mm - 2 mm".into();
+        *draft = "2 deg - 2 deg".into();
+        let p = apply_commands(&h.app, &d).unwrap()[0].1.clone();
+        assert!(p.get("fillet").is_some() && p.get("draft").is_some(), "{p}");
+    }
+}
+
+#[test]
+fn rib_optional_numbers_step_from_zero_on_reopening() {
+    for command in ["solid.rib", "solid.web"] {
+        let mut h = Harness::new();
+        h.app.preferences.step_values = true;
+        h.app.run("solid.box", json!({"length":40,"width":40,"height":5,"corner":[0,0,0]})).unwrap();
+        h.app.run("sketch.create", json!({"plane":"XY","offset":15,"name":"R"})).unwrap();
+        h.app.run("sketch.line", json!({"points":[[10,20],[30,20]],"ids":["l1"]})).unwrap();
+        h.app.run("sketch.finish", json!({})).unwrap();
+        let made = h.app.run(command, json!({"sketch":"R","curves":["l1"],"thickness":2,"direction":"normal"})).unwrap();
+        h.app.edit_feature(made["feature"].as_u64().unwrap());
+        h.frames_after_preview(4);
+        for label in ["ui.rib_root_fillet", "ui.rib.draft_angle"] {
+            h.frames_at_rest(0.5, 0.016);
+            h.step(&json!({"move":{"handle":format!("dialog:{label}")}})).unwrap();
+            h.frames(2);
+            h.step(&json!({"click":{"handle":format!("dialog:{label} up")}})).unwrap();
+            h.frames_after_preview(2);
+        }
+        let Kind::Rib { fillet, draft, .. } = &h.app.dialog.as_ref().unwrap().kind else { panic!("a rib or web") };
+        assert_eq!((fillet.as_str(), draft.as_str()), ("1", "1"));
+    }
+}
+
+#[test]
 fn rib_root_fillet_reopens_with_its_radius_and_can_be_cleared() {
     for command in ["solid.rib", "solid.web"] {
         let mut h = Harness::new();

@@ -66,7 +66,7 @@ pub(crate) fn fields(d: &mut Dialog) -> Option<Vec<Field<'_>>> {
             ..
         } => {
             const STOPS: [&str; 4] = ["ui.rib_path_automatic", "ui.rib_path_endpoint", "ui.distance", "ui.rib_path_support"];
-            let has_draft = !draft.trim().is_empty();
+            let has_draft = super::rib_option_present(draft, super::ValueKind::Angle);
             let joined = !*new_body;
             let mut options = vec![Field::toggle("flip", "Flip", flip)];
             if *direction < 2 {
@@ -111,10 +111,8 @@ pub(crate) fn fields(d: &mut Dialog) -> Option<Vec<Field<'_>>> {
             }
             fields.extend([
                 Field::binary("operation", "Operation", new_body, ["ui.join", "ui.new_body"]),
-                Field::expr("fillet", "ui.rib_root_fillet", fillet, solidcraft_ui_text::tr_label("none"))
-                    .with_quantity(Quantity::Length)
-                    .enabled(joined),
-                Field::expr("draft", "ui.rib.draft_angle", draft, solidcraft_ui_text::tr_label("none")).with_quantity(Quantity::Angle),
+                Field::expr("fillet", "ui.rib_root_fillet", fillet, "0").with_quantity(Quantity::Length).enabled(joined),
+                Field::expr("draft", "ui.rib.draft_angle", draft, "0").with_quantity(Quantity::Angle),
                 Field::text("pull", "ui.pull_direction", pull, tr!("ui.rib.auto_pull")).enabled(has_draft),
                 Field::binary("thickness_at", "ui.rib.thickness_at", at_support, ["ui.sketch", "ui.rib.supporting_face"]).enabled(has_draft),
                 Field::section("feature_options", "Options", true, options),
