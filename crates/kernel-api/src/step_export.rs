@@ -7,6 +7,7 @@
 //! annotation becomes which record is decided above it.
 
 pub use solidcore_record::curve_set::{CurveSet, SetCurve};
+pub use solidcore_record::step::length_unit::LengthUnit;
 pub use solidcore_record::step::protocol::Ap242Edition;
 pub use solidcore_record::step::tables::TableSource;
 use std::collections::BTreeSet;
@@ -76,6 +77,8 @@ pub struct StepHeader {
     pub description: String,
     /// The AP242 edition a STEP file declares (IGES has none).
     pub edition: Ap242Edition,
+    /// The unit a STEP file states its lengths in (an IGES file is in millimetres).
+    pub length_unit: LengthUnit,
 }
 
 /// STEP text and the exact written identity of each input body's faces.
@@ -149,15 +152,6 @@ pub struct PmiDatumRef {
     /// The letters of a [`PmiDatum`] written with the same export.
     pub label: String,
     pub material: Option<PmiMaterial>,
-    /// The letters and modifier of each further datum of a common datum (`A-B`): none for one datum.
-    pub common: Vec<(String, Option<PmiMaterial>)>,
-}
-
-impl PmiDatumRef {
-    /// Every datum the compartment names, as written.
-    pub fn members(&self) -> impl Iterator<Item = (&str, Option<PmiMaterial>)> + '_ {
-        std::iter::once((self.label.as_str(), self.material)).chain(self.common.iter().map(|(label, material)| (label.as_str(), *material)))
-    }
 }
 
 /// The geometric tolerance entity a tolerance is written as.

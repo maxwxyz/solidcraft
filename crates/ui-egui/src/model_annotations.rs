@@ -22,6 +22,7 @@
 //! Where everything stands is worked out when the design or the model changes, not every frame.
 
 use cad_geom::det::DetMath;
+use cad_geom::face_mark::{FaceMark, leader_to_apex};
 use cad_geom::vec_geom::seat_on_polylines;
 use std::cell::RefCell;
 use std::collections::BTreeSet;
@@ -29,12 +30,11 @@ use std::sync::{Arc, Weak};
 
 use cad_values::{Vec2, Vec3};
 use egui::{Pos2, Rect, Stroke, pos2, vec2};
-use solidcraft_engine::Session;
 use solidcraft_engine::doc::annotations::{AnnotationPlane, ModelControls, PlaneSource};
 use solidcraft_engine::doc::drawing::dimension::Status;
 use solidcraft_engine::doc::ids::ObjectId;
 use solidcraft_engine::doc::model_ref::ModelFace;
-use solidcraft_engine::doc::{Document, ModelState};
+use solidcraft_engine::doc::{Document, Mat, ModelState};
 use solidcraft_engine::drawing_scene;
 use solidcraft_engine::geom::gdt::{self, Style};
 use solidcraft_engine::geom::prelude::*;
@@ -54,7 +54,7 @@ const TEXT_VIEW_SHARE: f32 = 0.025;
 const LAYOUT_TEXT_MM: f32 = drawing_scene::gdt::TEXT_HEIGHT_MM as f32;
 /// Screen points per paper mm at the smallest size: leaders, arrowheads and marks are drawn at
 /// their sizes in points times `scale / BASE_PIXELS_PER_MM`.
-const BASE_PIXELS_PER_MM: f32 = TEXT_MIN_PT / LAYOUT_TEXT_MM;
+pub(crate) const BASE_PIXELS_PER_MM: f32 = TEXT_MIN_PT / LAYOUT_TEXT_MM;
 
 /// Screen points per millimetre of an annotation's paper drawing in a view tile of `view` (points)
 /// at UI scale `ui_scale`: the size is on screen, never in model space, so a frame reads the same
@@ -93,6 +93,8 @@ pub(crate) struct Placed {
     on_face: bool,
     /// On a face: its normal at the leader's end, when it is known.
     normal: Option<Vec3>,
+    /// A datum on a flat face: the line the face is in the datum's plane, which its triangle stands on.
+    mark: Option<Arc<FaceMark>>,
     /// On a face that is found: its body in the scene, in the placement it was picked in
     /// ([`scene_body`]), and its index there.
     face: Option<(String, usize)>,
@@ -102,8 +104,6 @@ pub(crate) struct Placed {
     pub(crate) lost: bool,
     /// The component its plane belongs to: the component's Annotations folder eye hides it.
     component: u64,
-    /// Drawn: its plane is shown and has a place (now, or when it was last found).
-    shown: bool,
     /// Its plane, for the edge-on fade.
     plane: cad_values::Plane,
 }
@@ -112,41 +112,70 @@ pub(crate) struct Placed {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct ScreenEnd {
     pub(crate) at: Pos2,
-    /// On a dimension line: the unit direction square to the line, to the box's side of it. A datum's
-    /// triangle points that way there, wherever its leader comes from, so its whole base is on the line.
-    pub(crate) square: Option<egui::Vec2>,
+    /// A datum's triangle on a dimension line or on a flat face: it stands there as its line says,
+    /// wherever its leader comes from.
+    pub(crate) seat: Option<Seat>,
 }
 
-impl From<Pos2> for ScreenEnd {
-    fn from(at: Pos2) -> Self {
-        ScreenEnd { at, square: None }
+/// A datum's triangle with its whole base on a line, on screen.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct Seat {
+    apex: Pos2,
+    base: [Pos2; 2],
+    /// On a face: for each end of the base that stands past the face, the line drawn from the face to
+    /// it and a little on.
+    extensions: [Option<[Pos2; 2]>; 2],
+    /// On a face: its leader bends where it would come to the apex from behind.
+    bends: bool,
+}
+
+/// A datum's triangle at the smallest size, in points: its height, and half its base.
+const TRIANGLE_PT: [f32; 2] = [7.0, 6.0];
+/// How far the line that extends a face goes past the base, and a leader's bend stands off the apex, in
+/// points at the smallest size.
+const PAST_BASE_PT: f64 = 4.0;
+const BEND_PT: f64 = 8.0;
+
+impl Seat {
+    /// The triangle at `at` on a dimension line, that points along the unit `way` square to the line.
+    pub(crate) fn square(at: Pos2, way: egui::Vec2, grow: f32) -> Seat {
+        let [height, half] = TRIANGLE_PT.map(|pt| pt * grow);
+        let side = vec2(way.y, -way.x) * half;
+        Seat { apex: at + way * height, base: [at + side, at - side], extensions: [None; 2], bends: false }
+    }
+
+    /// The triangle on the line `mark` of a face, drawn in the annotation plane and seen with the model:
+    /// as large as [`Seat::square`]'s where the view looks square at that plane. None behind the camera.
+    fn on_face(mark: &FaceMark, proj: &Proj, grow: f32) -> Option<Seat> {
+        let point = crate::gizmo::mm_per_px(proj, mark.at)? * f64::from(grow);
+        let [height, half] = TRIANGLE_PT.map(|pt| f64::from(pt) * point);
+        let on_line = |t: f64| proj.to_screen(mark.at + mark.along * t);
+        let extension = |t: f64| {
+            let from = mark.nearest_on(t).filter(|from| (from - t).abs() > 0.1 * point)?;
+            Some([on_line(from)?, on_line(t + (t - from).signum() * PAST_BASE_PT * point)?])
+        };
+        Some(Seat {
+            apex: proj.to_screen(mark.at + mark.out * height)?,
+            base: [on_line(half)?, on_line(-half)?],
+            extensions: [extension(half), extension(-half)],
+            bends: true,
+        })
     }
 }
 
 impl Placed {
-    /// Where its leader ends on screen, with its box at `rect` in view tile `tile`: a datum's on a
-    /// size dimension on the dimension line, when the tile draws the dimension.
-    fn screen_end(&self, proj: &Proj, tile: Rect, rect: Rect) -> Option<ScreenEnd> {
+    /// Where its leader ends on screen, with its box at `rect` in view tile `tile`, `grow` times its
+    /// smallest size: a datum's on a size dimension on the dimension line, when the tile draws the
+    /// dimension.
+    fn screen_end(&self, proj: &Proj, tile: Rect, rect: Rect, grow: f32) -> Option<ScreenEnd> {
         let dimension = self.dimension.as_ref().map(|(plane, constraint)| (*plane, constraint.as_str()));
-        end_on_screen(self.kind, dimension, self.end, proj, tile, rect)
+        end_on_screen(self.kind, dimension, self.end.map(|at| (at, self.mark.as_deref())), proj, tile, rect, grow)
     }
 
-    /// Its place in the design's frame.
-    pub(crate) fn at(&self) -> Vec3 {
-        self.at
-    }
-
-    pub(crate) fn plane(&self) -> cad_values::Plane {
-        self.plane
-    }
-
-    /// Draws it as a tool's preview, in `ink`, with its place at `at` on screen. Returns its box.
-    pub(crate) fn paint_at(&self, painter: &egui::Painter, proj: &Proj, at: Pos2, ink: egui::Color32, scale: f32) -> Rect {
-        let rect = box_rect(self.kind, at, self.layout.size_mm, scale);
-        // The line of a dimension that isn't made yet isn't drawn: the leader goes to what it sizes.
-        let end = self.end.and_then(|e| proj.to_screen(e)).map(ScreenEnd::from);
-        paint_box(painter, rect, end, self.on_seen_face(proj), self.kind, &self.layout, ink, 1.0, scale);
-        rect
+    /// Where its leader's sign stands on the model: a datum's triangle on the line of its face, else
+    /// the leader's end.
+    fn foot(&self) -> Option<Vec3> {
+        self.mark.as_ref().map(|mark| mark.at).or(self.end)
     }
 
     /// Whether its leader ends on a face the view doesn't see as a line.
@@ -155,17 +184,29 @@ impl Placed {
     }
 }
 
-/// Where the leader of a `kind` box at `rect` in view tile `tile` ends on screen, with `end` on the
-/// model: a datum's on size dimension `dimension` (its annotation plane and its id) on the dimension
-/// line, when the tile draws it. The GD&T tool's preview asks the same as a placed one.
-pub(crate) fn end_on_screen(kind: Kind, dimension: Option<(u64, &str)>, end: Option<Vec3>, proj: &Proj, tile: Rect, rect: Rect) -> Option<ScreenEnd> {
-    match (dimension, kind) {
-        (Some((plane, constraint)), Kind::Datum) => on_dimension_line(tile, plane, constraint, rect.center()),
-        _ => end.and_then(|e| proj.to_screen(e)).map(ScreenEnd::from),
+/// Where the leader of a `kind` box at `rect` in view tile `tile`, `grow` times its smallest size, ends
+/// on screen, with `end` on the model and the line of the flat face a datum stands on there: a datum's on
+/// size dimension `dimension` (its annotation plane and its id) on the dimension line, when the tile
+/// draws it. The GD&T tool's preview asks the same as a placed one.
+pub(crate) fn end_on_screen(
+    kind: Kind,
+    dimension: Option<(u64, &str)>,
+    end: Option<(Vec3, Option<&FaceMark>)>,
+    proj: &Proj,
+    tile: Rect,
+    rect: Rect,
+    grow: f32,
+) -> Option<ScreenEnd> {
+    match (dimension, kind, end) {
+        (Some((plane, constraint)), Kind::Datum, _) => on_dimension_line(tile, plane, constraint, rect.center(), grow),
+        (_, Kind::Datum, Some((_, Some(mark)))) => Some(ScreenEnd { at: proj.to_screen(mark.at)?, seat: Seat::on_face(mark, proj, grow) }),
+        (_, _, Some((at, _))) => Some(ScreenEnd { at: proj.to_screen(at)?, seat: None }),
+        (_, _, None) => None,
     }
 }
 
 /// One annotation plane as it was last worked out.
+#[derive(Clone)]
 pub(crate) struct PlaneView {
     pub(crate) id: u64,
     /// Its plane: where it is now, or, when that can't be worked out (its construction plane was
@@ -177,19 +218,66 @@ pub(crate) struct PlaneView {
     now: Option<Arc<solidcraft_engine::AnnotationPlaneNow>>,
 }
 
+/// One annotation plane with all on it, as found on the model: kept while an edit elsewhere on the
+/// model's annotations leaves it as it is.
+struct PlaneWork {
+    /// The plane this was worked out from, the standard its annotations are drawn by, and where its
+    /// component stood ([`placement`]).
+    source: AnnotationPlane,
+    standard: gdt::Standard,
+    placement: Option<Mat>,
+    /// Its annotations, hidden or not.
+    all: Vec<Arc<Placed>>,
+    view: PlaneView,
+}
+
+impl PlaneWork {
+    /// Whether `plane`, drawn by `standard` and standing at `placement`, looks as this does but for
+    /// being shown or hidden, or for its name.
+    fn holds(&self, plane: &AnnotationPlane, standard: gdt::Standard, placement: Option<Mat>) -> bool {
+        let AnnotationPlane { id, component, name: _, on, sketch, frames, datums, hidden: _ } = &self.source;
+        self.standard == standard
+            && self.placement == placement
+            && *id == plane.id
+            && *component == plane.component
+            && *on == plane.on
+            && *frames == plane.frames
+            && *datums == plane.datums
+            && *sketch == plane.sketch
+    }
+
+    /// Its frames, datums and dimensions.
+    fn count(&self) -> usize {
+        self.all.len() + self.source.sketch.constraints.iter().filter(|c| c.kind.is_dimension()).count()
+    }
+}
+
 /// Every annotation and plane, worked out for one design and model state.
 struct Worked {
-    /// Every annotation, hidden or not: the Browser marks what is lost whatever is shown.
-    all: Arc<Vec<Placed>>,
+    /// Every annotation, hidden or not.
+    all: Vec<Arc<Placed>>,
     /// The ones drawn.
-    shown: Arc<Vec<Placed>>,
-    planes: Arc<Vec<PlaneView>>,
+    shown: Arc<Vec<Arc<Placed>>>,
+    /// The ones whose reference is lost: the Browser marks them whatever is shown.
+    lost: std::collections::HashSet<u64>,
+    planes: Vec<PlaneView>,
+    /// The same by plane, for the next time.
+    work: Vec<Arc<PlaneWork>>,
+}
+
+/// The annotations as last worked out, for the design and model state they were worked out from
+/// (by identity, held weakly so that no other takes their place in memory) and the occurrence
+/// being worked in, where the planes of its component stand.
+#[derive(Clone)]
+struct Last {
+    doc: Weak<Document>,
+    state: Weak<ModelState>,
+    active: (u64, Option<Vec<u64>>),
+    worked: Arc<Worked>,
 }
 
 thread_local! {
-    /// The annotations as last worked out, for the design and model state they were worked out
-    /// from (by identity, held weakly so that no other takes their place in memory).
-    static WORKED: RefCell<Option<(Weak<Document>, Weak<ModelState>, Arc<Worked>)>> = const { RefCell::new(None) };
+    static WORKED: RefCell<Option<Last>> = const { RefCell::new(None) };
     /// Where each frame and datum box was drawn last, per view tile (tile, id, box), for the
     /// right-click menu, which has a screen point but no projection.
     static DRAWN: RefCell<Vec<(Rect, u64, Rect)>> = const { RefCell::new(Vec::new()) };
@@ -222,13 +310,14 @@ pub(crate) fn keep_dimension_lines(tile: Rect, plane: u64, constraint: &str, lin
 
 /// The point nearest `from` (screen), the middle of a datum's box, of the line of dimension
 /// `constraint` of annotation plane `plane`, as view tile `tile` draws it. None when it doesn't.
-fn on_dimension_line(tile: Rect, plane: u64, constraint: &str, from: Pos2) -> Option<ScreenEnd> {
-    let (foot, square) = DIMENSION_LINES.with(|d| {
+fn on_dimension_line(tile: Rect, plane: u64, constraint: &str, from: Pos2, grow: f32) -> Option<ScreenEnd> {
+    let (foot, way) = DIMENSION_LINES.with(|d| {
         let drawn = d.borrow();
         let drawn = drawn.iter().find(|d| d.tile == tile && d.plane == plane && d.constraint == constraint)?;
         seat_on_polylines(&drawn.lines, Vec2::new(from.x.into(), from.y.into()), LEVEL_PT, UP_LEFT)
     })?;
-    Some(ScreenEnd { at: pos2(foot.x as f32, foot.y as f32), square: Some(vec2(square.x as f32, square.y as f32)) })
+    let at = pos2(foot.x as f32, foot.y as f32);
+    Some(ScreenEnd { at, seat: Some(Seat::square(at, vec2(way.x as f32, way.y as f32), grow)) })
 }
 
 /// A datum's box no farther than this, in points, off the extension of its dimension line is on
@@ -238,43 +327,56 @@ const LEVEL_PT: f64 = 0.5;
 /// neither, so rounding never turns it over there.
 const UP_LEFT: Vec2 = Vec2 { x: -1.0, y: -2.0 };
 
-/// Every annotation and plane, worked out again only when the design or the model changed.
+/// Every annotation and plane, worked out again only when the design, the model or the occurrence
+/// being worked in changed: only the planes that changed or stand elsewhere, when the change was
+/// one of what is written on the model.
 fn worked(app: &SolveApp) -> Arc<Worked> {
     let doc = &app.session.doc;
     let state = app.session.model.state();
     let key = (Arc::downgrade(doc), Arc::downgrade(&state));
-    if let Some(hit) = WORKED.with(|c| c.borrow().as_ref().filter(|(d, s, _)| d.ptr_eq(&key.0) && s.ptr_eq(&key.1)).map(|(_, _, w)| w.clone())) {
-        return hit;
+    let active = (app.session.active_component, app.session.active_occurrence_path.clone());
+    let last = WORKED.with(|c| c.borrow().clone()).filter(|last| last.state.ptr_eq(&key.1));
+    if let Some(last) = last.as_ref().filter(|last| last.doc.ptr_eq(&key.0) && last.active == active) {
+        return last.worked.clone();
     }
-    let worked = Arc::new(work_out(&app.session));
-    WORKED.with(|c| *c.borrow_mut() = Some((key.0, key.1, worked.clone())));
-    worked
-}
-
-/// Every annotation and plane of `session`'s design as its model is now.
-fn work_out(session: &Session) -> Worked {
-    let doc = &session.doc;
-    let state = session.model.state();
+    let kept: std::collections::HashMap<u64, &Arc<PlaneWork>> = match &last {
+        Some(last) if app.session.only_callouts_changed_since(&last.doc) => last.worked.work.iter().map(|w| (w.source.id, w)).collect(),
+        _ => Default::default(),
+    };
     let vals = if doc.annotations.planes.is_empty() { Default::default() } else { doc.evaluation_values() };
-    let resolved = doc.resolve_annotations(&session.model);
-    let mut all = Vec::new();
-    let mut planes = Vec::new();
+    let standard_of = |plane: &AnnotationPlane| doc.annotations.standard_in_use(plane.component, &doc.units);
+    // What a plane measures is read where its component stands, on a face too.
+    let mut placements: std::collections::HashMap<u64, Option<Mat>> = Default::default();
     for plane in &doc.annotations.planes {
+        placements.entry(plane.component).or_insert_with(|| placement(app, plane.component));
+    }
+    let placement_of = |plane: &AnnotationPlane| placements.get(&plane.component).copied().flatten();
+    let same_as = |plane: &AnnotationPlane| kept.get(&plane.id).filter(|w| w.holds(plane, standard_of(plane), placement_of(plane)));
+    // Only what is worked out again is looked up on the model, together: the kernel is asked once a body.
+    let resolved = doc.resolve_annotations_of(&app.session.model, doc.annotations.planes.iter().filter(|plane| same_as(plane).is_none()));
+    let mut work: Vec<Arc<PlaneWork>> = Vec::with_capacity(doc.annotations.planes.len());
+    for plane in &doc.annotations.planes {
+        let (standard, placement) = (standard_of(plane), placement_of(plane));
+        if let Some(same) = same_as(plane) {
+            crate::view_work::add(&app.viewport.work.annotations_kept, same.count());
+            work.push(Arc::clone(same));
+            continue;
+        }
+        let mut all = Vec::new();
         // A face's plane is kept as found on the model; a plane on a construction plane or a view
         // is in its component's frame.
         let found = doc.annotation_plane_frame(&vals, &state, plane).ok().map(|f| match plane.on {
             PlaneSource::Face { .. } => f,
-            PlaneSource::Plane { .. } => placed_plane(session, plane.component, f),
+            PlaneSource::Plane { .. } => at_placement(placement, f),
         });
         if let Some(frame) = &found {
-            LAST_PLANE.with(|c| c.borrow_mut().insert((session.uid, plane.id), *frame));
+            LAST_PLANE.with(|c| c.borrow_mut().insert((app.session.uid, plane.id), *frame));
         }
-        let frame = found.or_else(|| LAST_PLANE.with(|c| c.borrow().get(&(session.uid, plane.id)).copied()));
-        let plane_lost = found.is_none() || !matches!(doc.annotation_plane_status(&session.model, plane), Status::Ok);
+        let frame = found.or_else(|| LAST_PLANE.with(|c| c.borrow().get(&(app.session.uid, plane.id)).copied()));
+        let plane_lost = found.is_none() || !matches!(doc.annotation_plane_status(&app.session.model, plane), Status::Ok);
         // The links are found again only on a plane that has some.
-        let now = (!plane.sketch.links.is_empty()).then(|| Arc::new(solidcraft_engine::annotation_plane_now(session, plane)));
+        let now = (!plane.sketch.links.is_empty()).then(|| Arc::new(solidcraft_engine::annotation_plane_now(&app.session, plane)));
         let sketch = now.as_ref().map_or(&plane.sketch, |n| &n.sketch);
-        let standard = doc.annotations.standard_in_use(plane.component, &doc.units);
         let plane_component = plane.component;
         let to_world = |p: Vec2| frame.map_or(Vec3::new(p.x, p.y, 0.0), |f| f.to_world(p));
         let mut add = |id: u64, kind: Kind, layout: gdt::Result<gdt::Layout>, at: [f64; 2], controls: &ModelControls| {
@@ -299,12 +401,17 @@ fn work_out(session: &Session) -> Worked {
                 }
                 _ => None,
             };
-            let shown = !plane.hidden && frame.is_some();
+            let mark = match controls {
+                ModelControls::Face { face, .. } if kind == Kind::Datum => {
+                    found.zip(frame).and_then(|(found, plane)| doc.face_mark(&app.session.model, face, &found, &plane))
+                }
+                _ => None,
+            };
             let at = to_world(Vec2::new(at[0], at[1]));
             let plane = frame.unwrap_or(cad_values::Plane::XY);
             let on_face = matches!(controls, ModelControls::Face { .. });
             let normal = found.and_then(|f| f.normal);
-            all.push(Placed { id, kind, layout, at, end, on_face, normal, face, dimension, lost, component: plane_component, shown, plane });
+            all.push(Arc::new(Placed { id, kind, layout, at, end, on_face, normal, mark, face, dimension, lost, component: plane_component, plane }));
         };
         for datum in &plane.datums {
             let identifier = gdt::DatumIdentifier { standard, letters: datum.letters.clone() };
@@ -313,41 +420,20 @@ fn work_out(session: &Session) -> Worked {
         for f in &plane.frames {
             add(f.id, Kind::Frame, drawing_scene::gdt::frame_items(&f.frame(standard)), f.at, &f.controls);
         }
-        planes.push(PlaneView { id: plane.id, plane: frame, lost: plane_lost, now });
+        let view = PlaneView { id: plane.id, plane: frame, lost: plane_lost, now };
+        let made = PlaneWork { source: plane.clone(), standard, placement, all, view };
+        crate::view_work::add(&app.viewport.work.annotations_found, made.count());
+        work.push(Arc::new(made));
     }
-    let shown = Arc::new(all.iter().filter(|p| p.shown).cloned().collect());
-    Worked { all: Arc::new(all), shown, planes: Arc::new(planes) }
-}
-
-/// The frames and datums of `copy`, a copy of the session a tool tried something on.
-pub(crate) fn placed_in(copy: &Session) -> Vec<Placed> {
-    work_out(copy).all.iter().cloned().collect()
-}
-
-/// Size dimension `constraint` on `plane` of `copy`: its plane, where its text stands, the points it
-/// is measured at, and its text.
-pub(crate) fn dimension_in(app: &SolveApp, copy: &Session, plane: u64, constraint: &str) -> Option<(cad_values::Plane, Vec3, Vec<Vec3>, String)> {
-    let worked = work_out(copy);
-    let view = worked.planes.iter().find(|p| p.id == plane)?;
-    let frame = view.plane?;
-    let saved = copy.doc.annotations.plane(plane)?;
-    let sketch = view.now.as_ref().map_or(&saved.sketch, |n| &n.sketch);
-    let c = sketch.constraints.iter().find(|c| c.id == constraint)?;
-    let ends = sketch.constraint_points(&c.kind).into_iter().filter_map(|i| sketch.point(i)).map(|p| frame.to_world(p)).collect();
-    let (units, decimals) = (&copy.doc.units, app.preferences.length_decimals);
-    let expr = c.param.as_ref().and_then(|p| copy.doc.param(p)).map(|p| p.expr.as_str());
-    let shown = crate::dim_view::shown_frame(app.preferences.ellipse_axes, sketch, &c.kind, c.text)?;
-    // The text is saved relative to what the dimension measures.
-    let at = c.text.map_or_else(|| sized_point(sketch, constraint), |stored| Some(solidcraft_engine::sketch::decode_text(&shown, stored)))?;
-    let label = crate::dim_view::frame_label(&shown, &c.kind, expr, false, units, decimals, app.preferences.angle_decimals);
-    let scale = solidcraft_engine::doc::display_units::unit_scale(units).0;
-    let tolerance = c.tolerance.as_ref().map(|t| t.suffix(|v| v * scale)).unwrap_or_default();
-    Some((
-        frame,
-        frame.to_world(at),
-        ends,
-        crate::dim_view::canvas_label(label, units, app.ui.dimension_hide_design_unit).to_string() + tolerance.as_str(),
-    ))
+    // Drawn: what is on a shown plane that has a place (now, or when it was last found).
+    let drawn = work.iter().zip(&doc.annotations.planes).filter(|(w, plane)| !plane.hidden && w.view.plane.is_some());
+    let shown = Arc::new(drawn.flat_map(|(w, _)| w.all.iter().cloned()).collect());
+    let all: Vec<Arc<Placed>> = work.iter().flat_map(|w| w.all.iter().cloned()).collect();
+    let lost = all.iter().filter(|p| p.lost).map(|p| p.id).collect();
+    let planes = work.iter().map(|w| w.view.clone()).collect();
+    let worked = Arc::new(Worked { all, shown, lost, planes, work });
+    WORKED.with(|c| *c.borrow_mut() = Some(Last { doc: key.0, state: key.1, active, worked: worked.clone() }));
+    worked
 }
 
 /// The scene's name of the body `face` is on, in the placement it was picked in: each placement of a
@@ -384,18 +470,20 @@ pub(crate) fn dimension_end(app: &SolveApp, plane: u64, constraint: &str) -> Opt
 /// is), placed where the component stands in the design (#33815): the frame the projection reads
 /// ([`crate::dialogs::feature_frame`]), as [`crate::canvas::profile_plane`] places a sketch.
 pub(crate) fn placed_frame(app: &SolveApp, component: u64, f: cad_values::Plane) -> cad_values::Plane {
-    placed_plane(&app.session, component, f)
+    at_placement(placement(app, component), f)
 }
 
-fn placed_plane(session: &Session, component: u64, f: cad_values::Plane) -> cad_values::Plane {
-    if component == 0 {
-        return f;
-    }
-    solidcraft_engine::doc::map_plane(&crate::dialogs::feature_frame(session, component), &f).unwrap_or(f)
+/// Where `component` stands in the design for [`placed_frame`]; `None` for the design's own.
+fn placement(app: &SolveApp, component: u64) -> Option<Mat> {
+    (component != 0).then(|| crate::dialogs::feature_frame(&app.session, component))
+}
+
+fn at_placement(placement: Option<Mat>, f: cad_values::Plane) -> cad_values::Plane {
+    placement.and_then(|m| solidcraft_engine::doc::map_plane(&m, &f)).unwrap_or(f)
 }
 
 /// Every shown annotation, worked out again only when the design or the model changed.
-pub(crate) fn placed(app: &SolveApp) -> Arc<Vec<Placed>> {
+pub(crate) fn placed(app: &SolveApp) -> Arc<Vec<Arc<Placed>>> {
     if app.session.doc.annotations.planes.is_empty() {
         return Arc::new(Vec::new());
     }
@@ -411,6 +499,12 @@ fn leader_end(_plane: &AnnotationPlane, controls: &ModelControls, found: Option<
     }
 }
 
+/// How many annotations the view draws, by the planes' eyes and the type filter.
+#[cfg(test)]
+pub(crate) fn drawn_count(app: &SolveApp) -> usize {
+    placed(app).iter().filter(|p| shown_kind(app, p)).count()
+}
+
 /// Where `p`'s box stands on screen, when its place is in front of the camera.
 pub(crate) fn screen_rect(app: &SolveApp, p: &Placed, proj: &Proj) -> Option<Rect> {
     Some(box_rect(p.kind, proj.to_screen(p.at)?, p.layout.size_mm, view_pixels_per_mm(app, proj)))
@@ -421,7 +515,7 @@ pub(crate) struct HiddenEnds {
     /// What it was looked up for: these annotations, each with its box's place and paper size, the
     /// world the view drew, and [`crate::viewport::body_cover_key`] (the projection is in it) with the
     /// scale the boxes and signs are drawn at.
-    placed: Arc<Vec<Placed>>,
+    placed: Arc<Vec<Arc<Placed>>>,
     world: Arc<ModelState>,
     key: (u64, u32),
     hidden: Arc<BTreeSet<u64>>,
@@ -431,7 +525,7 @@ pub(crate) struct HiddenEnds {
 /// in front of all of the sign the leader ends with there. Looked up again only when the view, the
 /// model or what is shown changed, and not while the view is `navigating`, so turning it casts no
 /// rays; it is looked up when the view rests.
-fn hidden_ends(app: &SolveApp, ctx: &egui::Context, proj: &Proj, placed: &Arc<Vec<Placed>>, navigating: bool) -> Arc<BTreeSet<u64>> {
+fn hidden_ends(app: &SolveApp, ctx: &egui::Context, proj: &Proj, placed: &Arc<Vec<Arc<Placed>>>, navigating: bool) -> Arc<BTreeSet<u64>> {
     let world = crate::open_meshing::shown_world(app);
     let scale = view_pixels_per_mm(app, proj);
     let key = (crate::viewport::body_cover_key(app, proj), scale.to_bits());
@@ -450,11 +544,13 @@ fn hidden_ends(app: &SolveApp, ctx: &egui::Context, proj: &Proj, placed: &Arc<Ve
     let mut hidden = BTreeSet::new();
     for p in placed.iter() {
         // One on a size dimension ends on its annotation plane, not on the model.
-        let Some(at) = p.end.filter(|_| p.dimension.is_none()) else { continue };
+        let Some(at) = p.foot().filter(|_| p.dimension.is_none()) else { continue };
         // With its box or its end behind the camera, no leader is drawn.
-        let (Some(rect), Some(end)) = (screen_rect(app, p, proj), proj.to_screen(at)) else { continue };
-        let drawn = leader(rect, end.into(), p.kind, p.on_seen_face(proj), Tokens::get().text, scale / BASE_PIXELS_PER_MM);
-        let sign = sign_points(end, drawn.as_ref().map(|(_, sign)| sign));
+        let Some(rect) = screen_rect(app, p, proj) else { continue };
+        let grow = scale / BASE_PIXELS_PER_MM;
+        let Some(end) = p.screen_end(proj, proj.rect, rect, grow) else { continue };
+        let drawn = leader(rect, end, p.kind, p.on_seen_face(proj), Tokens::get().text, grow);
+        let sign = sign_points(end.at, drawn.as_ref().map(|(_, sign)| sign));
         let on = p.face.as_ref().map(|(body, face)| (body.as_str(), *face));
         match crate::viewport::sign_covered(app, proj, at, &sign, on, p.normal, Some(ctx)) {
             Some(true) => {
@@ -496,7 +592,7 @@ pub(crate) fn draw(app: &SolveApp, painter: &egui::Painter, proj: &Proj, navigat
         let ink = if p.lost { t.warning } else { t.text }.gamma_multiply(fade);
         DRAWN.with(|d| d.borrow_mut().push((tile, p.id, rect.expand(pad(scale)).intersect(tile))));
         crate::scenario::publish_target(&format!("annotation:{}", p.id), rect);
-        paint_box(painter, rect, p.screen_end(proj, tile, rect), p.on_seen_face(proj), p.kind, &p.layout, ink, fade, scale);
+        paint_box(painter, rect, p.screen_end(proj, tile, rect, grow), p.on_seen_face(proj), p.kind, &p.layout, ink, fade, scale);
         if p.lost {
             // ✕ by the box's top-right corner: a lost reference, kept where it was last found.
             let c = rect.right_top() + vec2(8.0, -2.0) * grow;
@@ -525,7 +621,11 @@ pub(crate) fn paint_box(
 ) {
     let grow = scale / BASE_PIXELS_PER_MM;
     if let Some((line, sign)) = end.and_then(|end| leader(rect, end, kind, on_face, ink, grow)) {
-        painter.line_segment(line, Stroke::new(1.2 * grow.sqrt(), ink));
+        let stroke = Stroke::new(1.2 * grow.sqrt(), ink);
+        let pieces = line.iter().zip(line.iter().skip(1)).map(|(a, b)| [*a, *b]);
+        for piece in pieces.chain(end.and_then(|end| end.seat).into_iter().flat_map(|seat| seat.extensions).flatten()) {
+            painter.line_segment(piece, stroke);
+        }
         painter.add(sign);
     }
     painter.rect_filled(rect.expand(pad(scale)), 2.0, Tokens::get().panel.gamma_multiply(fade));
@@ -566,9 +666,9 @@ pub(crate) fn place_of(app: &SolveApp, id: u64) -> Option<(cad_values::Plane, [f
 }
 
 /// Where placed frame or datum `id`'s leader ends on screen now, when it has one, with its box at
-/// `rect` in view tile `tile`.
-pub(crate) fn end_of(app: &SolveApp, id: u64, proj: &Proj, tile: Rect, rect: Rect) -> Option<ScreenEnd> {
-    worked(app).all.iter().find(|p| p.id == id).and_then(|p| p.screen_end(proj, tile, rect))
+/// `rect` in view tile `tile`, `grow` times its smallest size.
+pub(crate) fn end_of(app: &SolveApp, id: u64, proj: &Proj, tile: Rect, rect: Rect, grow: f32) -> Option<ScreenEnd> {
+    worked(app).all.iter().find(|p| p.id == id).and_then(|p| p.screen_end(proj, tile, rect, grow))
 }
 
 /// Whether placed frame or datum `id` controls a face, one the view doesn't see as a line.
@@ -643,16 +743,17 @@ const FADE_FULL_DEG: f64 = 25.0;
 const EDGE_ON_DEG: f64 = 1.0;
 
 /// A leader from the box's nearest side to `end`, finished as the standards finish one
-/// ([`leader_tip`]): its line, and the sign it ends with. None when the box covers its end. `grow`:
-/// how many times its smallest size the box is drawn.
+/// ([`leader_tip`]): the points of its line, and the sign it ends with. None when the box covers its end.
+/// `grow`: how many times its smallest size the box is drawn. To a datum's triangle on a line
+/// ([`Seat`]) it comes at the apex, not in through a side.
 pub(crate) fn leader(
     rect: Rect,
-    ScreenEnd { at: end, square }: ScreenEnd,
+    ScreenEnd { at: end, seat }: ScreenEnd,
     kind: Kind,
     on_face: bool,
     ink: egui::Color32,
     grow: f32,
-) -> Option<([Pos2; 2], egui::Shape)> {
+) -> Option<(Vec<Pos2>, egui::Shape)> {
     if rect.expand(4.0 * grow).contains(end) {
         return None;
     }
@@ -673,14 +774,17 @@ pub(crate) fn leader(
     if len < 1.0 {
         return None;
     }
-    let sign = leader_tip(end, square.map_or(along / len, |way| -way), kind, on_face, ink, grow);
-    // A triangle square on a dimension line need not point at the leader's start: the leader comes to
-    // its apex, the first of its corners, not in through its side.
-    let to = match &sign {
-        egui::Shape::Path(triangle) if square.is_some() => triangle.points.first().copied().unwrap_or(end),
-        _ => end,
+    let Some(Seat { apex, base: [left, right], bends, .. }) = seat else {
+        return Some((vec![start, end], leader_tip(end, along / len, kind, on_face, ink, grow)));
     };
-    Some(([start, to], sign))
+    let line = if bends {
+        let exact = |p: Pos2| Vec2::new(p.x.into(), p.y.into());
+        let path = leader_to_apex([exact(rect.min), exact(rect.max)], exact(apex), [exact(left), exact(right)], BEND_PT * f64::from(grow));
+        path.into_iter().map(|p| pos2(p.x as f32, p.y as f32)).collect()
+    } else {
+        vec![start, apex]
+    };
+    Some((line, egui::Shape::convex_polygon(vec![apex, left, right], ink, Stroke::NONE)))
 }
 
 /// The points a body must be in front of to hide a leader's `sign` at `end`, as it is drawn: its end,
@@ -704,7 +808,10 @@ fn sign_points(end: Pos2, sign: Option<&egui::Shape>) -> Vec<Pos2> {
 fn leader_tip(end: Pos2, dir: egui::Vec2, kind: Kind, on_face: bool, ink: egui::Color32, grow: f32) -> egui::Shape {
     let side = vec2(-dir.y, dir.x);
     let points = match kind {
-        Kind::Datum => vec![end - dir * (7.0 * grow), end + side * (6.0 * grow), end - side * (6.0 * grow)],
+        Kind::Datum => {
+            let [height, half] = TRIANGLE_PT.map(|pt| pt * grow);
+            vec![end - dir * height, end + side * half, end - side * half]
+        }
         Kind::Frame if on_face => return egui::Shape::circle_filled(end, 2.5 * grow, ink),
         Kind::Frame => {
             let base = end - dir * (10.0 * grow);
@@ -717,6 +824,12 @@ fn leader_tip(end: Pos2, dir: egui::Vec2, kind: Kind, on_face: bool, ink: egui::
 /// The Browser key of component `component`'s Annotations folder.
 pub(crate) fn folder_key(component: u64) -> String {
     format!("c{component}/annotations")
+}
+
+/// Whether `key` is an Annotations folder's or one of its kinds' ([`kind_key`]): it hides what is
+/// written on the model, never a body.
+pub(crate) fn is_annotations_key(key: &str) -> bool {
+    key.split('/').nth(1) == Some("annotations")
 }
 
 /// The type filter's kinds (RFC 0025, §5.2): the folder's menu shows or hides each kind on its own.
@@ -783,7 +896,7 @@ pub(crate) fn folder_items(app: &SolveApp, component: u64) -> Vec<crate::ui_kit:
 /// The Annotations folder of component `component` in the Browser, beside its Joints (RFC 0025,
 /// §5.2): shown only when the component has an annotation plane. Each plane is a row with its eye;
 /// under it, its datum features and feature control frames, each marked when what it references is
-/// lost. The folder's eye hides them all.
+/// lost. The folder's eye hides them all. A search lists only the weld symbols it found.
 /// A right-click on the folder's row asks for its menu (the type filter), and one on a plane,
 /// frame, datum or note row for that one's menu (#29110): where, and for what.
 pub(crate) fn browser_rows(
@@ -794,14 +907,18 @@ pub(crate) fn browser_rows(
     acts: &mut crate::browser::Actions,
 ) -> Option<(Pos2, crate::context_menu::Target)> {
     use crate::browser::{Row, Spec, is_open, node_row, toggle};
-    let planes: Vec<AnnotationPlane> = app.session.doc.annotations.planes.iter().filter(|p| p.component == component).cloned().collect();
+    let searching = app.tree.search.on();
+    let doc = app.session.doc.clone();
+    let planes: Vec<&AnnotationPlane> = doc.annotations.planes.iter().filter(|p| !searching && p.component == component).collect();
     // Each note sits in its component's folder: under the plane it lies on, else in Notes.
-    let notes = notes_on(app, component, None);
+    let notes = if searching { Vec::new() } else { notes_on(app, component, None) };
     // Weld symbols are the root's: welds belong to the design.
     let welds = if component == 0 { crate::model_weld_symbols::worked(app) } else { std::sync::Arc::default() };
-    if (planes.is_empty() && notes.is_empty() && welds.is_empty()) || app.tree.search.on() {
+    let hits = app.tree.search.hits();
+    if planes.is_empty() && notes.is_empty() && !welds.iter().any(|w| hits.is_none_or(|h| h.weld_symbol(w.id))) {
         return None;
     }
+    let dim = app.session.folder_hidden(&folder_key(component)) || searching;
     let key = folder_key(component);
     let start_open = crate::browser::rows_start_open(app);
     let open = is_open(app, &key, start_open);
@@ -809,7 +926,7 @@ pub(crate) fn browser_rows(
     let r = node_row(
         rows,
         Spec { key: &key, ..Default::default() },
-        Row { depth, fold: Some(open), eye: Some(folder_shown), icon: "folder", label: "Annotations", dim: !folder_shown, ..Default::default() },
+        Row { depth, fold: Some(open), eye: Some(folder_shown), icon: "folder", label: "Annotations", dim, ..Default::default() },
     );
     let mut menu =
         r.secondary.map(|p| (p, crate::context_menu::Target::Folder { component, folder: "annotations".into(), scope: format!("c{component}") }));
@@ -823,7 +940,6 @@ pub(crate) fn browser_rows(
     }
     // Marks come from every annotation, shown or not: a hidden plane's lost frame still reads lost.
     let worked = worked(app);
-    let lost = |id: u64| worked.all.iter().any(|p| p.id == id && p.lost);
     let plane_lost = |id: u64| worked.planes.iter().any(|p| p.id == id && p.lost);
     let standard = app.session.doc.annotations.standard_in_use(component, &app.session.doc.units);
     for plane in planes {
@@ -876,7 +992,7 @@ pub(crate) fn browser_rows(
             // A kind the type filter hides reads faded, as a hidden plane's do.
             let kind_hidden = app.session.folder_hidden(&kind_key(component, kind));
             let child_key = format!("annotation:{id}");
-            let warn = lost(id);
+            let warn = worked.lost.contains(&id);
             let r = node_row(
                 rows,
                 Spec { key: &child_key, ..Default::default() },
@@ -935,7 +1051,7 @@ fn weld_rows(
             eye: Some(shown),
             icon: "folder",
             label: tr!("ui.annotations_welds"),
-            dim: !shown || !folder_shown,
+            dim: !shown || !folder_shown || app.tree.search.on(),
             ..Default::default()
         },
     );
@@ -952,17 +1068,16 @@ fn weld_rows(
     let picked = crate::browser::selected_welds(app);
     let font = egui::FontId::proportional(Tokens::get().font_body);
     let ctx = rows.ui().ctx().clone();
-    let ids: Vec<u64> = welds.iter().map(|w| w.id).collect();
+    let hits = app.tree.search.hits();
+    let ids: Vec<u64> = welds.iter().map(|w| w.id).filter(|id| hits.is_none_or(|h| h.weld_symbol(*id))).collect();
     let faded = !shown || !folder_shown;
     crate::browser::weld_tree(app, rows, "weld_symbols", &ids, depth + 1, faded, acts, &mut |app, rows, acts, id, place| {
         let Some(w) = welds.iter().find(|w| w.id == id) else { return };
         let row_key = symbol_row_key(id);
-        let hide = crate::model_weld_symbols::hide_key(id);
-        // hidden from its row's eye (`weld.symbol.visibility`, W18) or from the tree's menu (W87)
-        let listed = app.session.visibility.hidden_weld_symbols.contains(&id);
-        let tree_hidden = app.session.folder_hidden(&hide);
-        let visible = !listed && !tree_hidden;
+        let visible = !app.session.visibility.hidden_weld_symbols.contains(&id);
+        let aside = app.session.weld_put_aside(id).is_some();
         let label = crate::model_weld_symbols::caption(w, |s| ctx.fonts_mut(|f| f.has_glyphs(&font, s)));
+        let emphasis = app.tree.search.hits().and_then(|h| h.span(&label));
         let r = crate::browser::weld_item_row(
             app,
             rows,
@@ -978,8 +1093,9 @@ fn weld_rows(
                 // automation finds it by its weld's name, whatever its sizes say
                 handle: Some(&w.name),
                 name: true,
+                emphasis,
                 selected: picked.contains(&id),
-                dim: !visible || place.faded || w.suppressed,
+                dim: !visible || place.faded || w.suppressed || aside,
                 ..Default::default()
             },
         );
@@ -987,23 +1103,13 @@ fn weld_rows(
             crate::browser::hover_weld(app, id);
         }
         if r.eye {
-            if visible {
-                let _ = app.run("weld.symbol.visibility", serde_json::json!({"ids": [id], "visible": false}));
-            } else {
-                if listed {
-                    let _ = app.run("weld.symbol.visibility", serde_json::json!({"ids": [id], "visible": true}));
-                }
-                if tree_hidden {
-                    let _ = app.run("browser.visibility", serde_json::json!({"tree_folders": [hide], "visible": true}));
-                }
-            }
+            crate::browser::set_welds_shown(app, "weld_symbols", &[id], !visible);
         } else if r.clicked {
             crate::browser::pick_weld_row(app, id, r.how.as_ref(), symbol_row_key);
+            app.tree.weld_symbol_picked = true;
         }
         if let Some(at) = r.secondary {
-            if !picked.contains(&id) {
-                crate::browser::select_weld(app, id);
-            }
+            crate::browser::right_click_weld(app, id, true);
             menu = Some((at, crate::context_menu::Target::WeldSymbol { id }));
         }
     });

@@ -26,7 +26,7 @@ fn every_kind() -> (Vec<Body>, StepPmi) {
     let edge = r.edges.iter().position(|e| e.vertices.iter().all(|v| r.vertices[*v as usize].point[2].abs() < 1e-9)).unwrap();
     let other = r.edges.iter().position(|e| e.vertices.iter().all(|v| (r.vertices[*v as usize].point[2] - 10.0).abs() < 1e-9)).unwrap();
     let corner = r.vertices.iter().position(|v| (0..3).all(|i| v.point[i].abs() < 1e-9)).unwrap();
-    let to = |label: &str, material| PmiDatumRef { label: label.into(), material, common: Vec::new() };
+    let to = |label: &str, material| PmiDatumRef { label: label.into(), material };
     let tolerance =
         |kind, name: &str, value_mm, zone, material, datums, items| PmiTolerance { kind, name: name.into(), value_mm, zone, material, datums, items };
     let dimension = |measured, value, deviations, qualifier, fit, datum| PmiDimension { measured, value, deviations, qualifier, fit, datum };
@@ -156,27 +156,6 @@ fn the_pmi_the_writer_writes_reads_back_as_given() {
     assert_eq!(read, ids);
 }
 
-/// A common datum (`A-B`) is one compartment with a list of its datums, each with its modifier, and
-/// reads back as that; A and then B are two compartments.
-#[test]
-fn a_common_datum_reads_back_as_one_and_two_datums_as_two() {
-    let (bodies, mut pmi) = every_kind();
-    let like = pmi.tolerances.iter().find(|t| t.kind == PmiToleranceKind::CircularRunout).unwrap().clone();
-    let to = |label: &str, material, common| PmiDatumRef { label: label.into(), material, common };
-    let common = to("A", None, vec![("B".to_owned(), Some(PmiMaterial::Maximum))]);
-    pmi.tolerances = vec![
-        PmiTolerance { name: "one".into(), datums: vec![common, to("C", None, Vec::new())], ..like.clone() },
-        PmiTolerance { name: "two".into(), datums: vec![to("A", None, Vec::new()), to("B", Some(PmiMaterial::Maximum), Vec::new())], ..like },
-    ];
-    let text = export(&bodies, &pmi).text;
-    assert_eq!(text.matches("COMMON_DATUM_LIST(").count(), 1);
-    assert_eq!(text.matches("=DATUM_REFERENCE_ELEMENT(").count(), 2);
-    let (read, _, not_read) = read_ids(&p21::parse(&text).unwrap());
-    assert_eq!(not_read, Vec::<String>::new());
-    let datums = |p: &StepPmi| p.tolerances.iter().map(|t| (t.name.clone(), t.datums.clone())).collect::<Vec<_>>();
-    assert_eq!(datums(&read), datums(&pmi));
-}
-
 /// Files written up to 0.71.0 give a circular runout a sixth, unset value (`$`, also in the record
 /// of a complex one) and leave the `applies_to` of a size on a datum feature as `*`. They read the
 /// same as today's files, where the runout has its five inherited values and the size names itself.
@@ -218,7 +197,7 @@ fn runouts_and_datum_sizes_of_older_exports_read_as_todays_do() {
         runouts.iter().map(|t| (t.name.as_str(), t.value_mm, t.material)).collect::<Vec<_>>(),
         [("F4", 0.02, None), ("F7", 0.02, Some(PmiMaterial::Maximum))]
     );
-    assert!(runouts.iter().all(|t| t.datums == [PmiDatumRef { label: "C".into(), material: None, common: Vec::new() }]), "{runouts:?}");
+    assert!(runouts.iter().all(|t| t.datums == [PmiDatumRef { label: "C".into(), material: None }]), "{runouts:?}");
     assert_eq!(ids.dimensions.iter().filter_map(|d| d.datum.as_deref()).collect::<Vec<_>>(), ["C"]);
     assert_eq!(read(&older), ((ids, datum_ids, vec![]), on_bodies));
 }
@@ -308,6 +287,45 @@ fn bodies_and_pmi_read_back_the_same_from_every_edition() {
         let (text, bodies, pmi) = read(edition);
         assert!(text.contains(&edition.schema()) && !first.contains(&edition.schema()));
         assert_eq!((bodies, pmi), (geometry.clone(), annotations.clone()), "{edition:?}");
+    }
+}
+
+/// #34015: every kind of PMI reads back the same from a file in any length unit: the sizes,
+/// distances, deviations and tolerance zones in millimetres, the angles as they were.
+#[test]
+fn every_kind_of_pmi_reads_back_the_same_from_every_length_unit() {
+    let (bodies, pmi) = every_kind();
+    let exported: Vec<ExportBody> = bodies.iter().map(|body| ExportBody { name: "Part".into(), body, color: None }).collect();
+    // Dividing by the unit and multiplying back rounds the last digits.
+    let round = |x: f64| (x * 1e9).round() / 1e9;
+    let read = |length_unit| {
+        let header = StepHeader { length_unit, ..Default::default() };
+        let text = step_export_bodies_with_pmi(&exported, &header, |_, _| String::new(), &pmi).unwrap().text;
+        let imported = crate::step_import(&text).unwrap();
+        assert!(imported.warnings.is_empty(), "{length_unit:?}: {:?}", imported.warnings);
+        let mut read = step_read_pmi(&text, &imported.bodies).unwrap();
+        assert_eq!(read.not_read, Vec::<String>::new(), "{length_unit:?}");
+        for t in &mut read.pmi.tolerances {
+            t.value_mm = round(t.value_mm);
+        }
+        for d in &mut read.pmi.dimensions {
+            d.value = round(d.value);
+            d.deviations = d.deviations.map(|d| d.map(round));
+        }
+        // The axis a distance is measured from is geometry added after the export: the second pin's,
+        // through (80, 15).
+        let ex = p21::parse(&text).unwrap();
+        let axis = ex.entities.values().find(|e| e.name() == "AXIS1_PLACEMENT").unwrap().params()[1].as_ref_id().unwrap();
+        let point =
+            ex.get(axis).unwrap().params()[1].as_list().unwrap().iter().map(|x| round(x.as_f64().unwrap() * length_unit.mm())).collect::<Vec<_>>();
+        assert_eq!(point[..2], [80.0, 15.0], "{length_unit:?}");
+        read.pmi
+    };
+    let mm = read(crate::LengthUnit::Millimetre);
+    assert_eq!((mm.datums.is_empty(), mm.dimensions.len(), mm.tolerances.len()), (false, pmi.dimensions.len(), pmi.tolerances.len()));
+    assert_eq!(mm.dimensions[0].value, 10.0);
+    for unit in crate::LengthUnit::ALL {
+        assert_eq!(read(unit), mm, "{unit:?}");
     }
 }
 

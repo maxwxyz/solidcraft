@@ -62,6 +62,7 @@ pub fn command_reads_only(id: &str) -> bool {
         || id.ends_with(".list")
         || id == "document.revision"
         || id == "view.status_items"
+        || id == "view.camera"
         || matches!(
             id,
             "doc.info"
@@ -70,7 +71,6 @@ pub fn command_reads_only(id: &str) -> bool {
                 | "engine.describe"
                 | "browser.find"
                 | "annotation.graphics.read"
-                | "annotation.suggest"
                 | "component.links"
                 | "pointcloud.deviation"
                 | "render.status"

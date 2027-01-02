@@ -7,13 +7,12 @@
 use cad_values::Vec3;
 use serde_json::Value;
 use solidcraft_doc::annotations::{ModelControls, PlaneSource, annotated_face};
-use solidcraft_doc::face_roles::RoleFace;
 use solidcraft_doc::{Document, Mat, ModelBody, ModelState};
 use solidcraft_sketch::{Link, LinkSource};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use super::{linked_rename, renamed_with};
+use super::{at_point_tolerance, linked_rename, renamed_with};
 use crate::Session;
 
 /// A body as it is called now, and the feature that makes it.
@@ -111,7 +110,7 @@ impl<'a> InPlace<'a> {
     }
 }
 
-impl BuiltAnew for InPlace<'_> {
+impl<'a> BuiltAnew for InPlace<'a> {
     fn world(&self) -> &ModelState {
         self.world
     }
@@ -144,13 +143,14 @@ impl BuiltAnew for InPlace<'_> {
         self.face(body, maker, name, near?)
     }
 
-    /// The vertex in the same place.
+    /// The vertex in the same place: on the same body where that has one there, as another can touch it at a corner.
     fn vertex(&self, body: &str, name: &str) -> Option<(BodyNow, String)> {
         use solidcraft_doc::naming::{vertex_names, vertex_near};
         let (_, was) = self.before(body, None)?;
         let at = was.body.vertex_point(vertex_names(was).iter().position(|n| n == name)?)?;
-        let near = self.now.iter().filter_map(|b| vertex_near(b, at).map(|(i, away)| (*b, i, away)));
-        let (holder, i, _) = near.min_by(|a, b| a.2.total_cmp(&b.2))?;
+        let near = |b: &'a ModelBody| vertex_near(b, at).map(|(i, away)| (b, i, away));
+        let same = self.after(body).and_then(near).filter(|(b, _, away)| *away <= at_point_tolerance(b));
+        let (holder, i, _) = same.or_else(|| self.now.iter().copied().filter_map(near).min_by(|a, b| a.2.total_cmp(&b.2)))?;
         let name = vertex_names(holder).get(i).filter(|name| !name.is_empty())?.clone();
         Some(((holder.name.clone(), holder.feature), name))
     }
@@ -189,13 +189,7 @@ fn follow(doc: &Document, anew: &dyn BuiltAnew, (body, maker, name): (&mut Strin
         match anew.place(&holder) {
             Some(place) => {
                 body.clone_from(&place.name);
-                // No path means the first placement of the part, and the way down starts there.
-                let occurrence = |id: Option<&u64>| doc.occurrences.iter().find(|o| Some(&o.id) == id);
-                if let (true, Some(top), Some(last)) = (path.is_empty(), occurrence(place.below.first()), occurrence(place.below.last())) {
-                    *path = doc.short_path(last.component, [doc.first_path(top.parent), place.below.clone()].concat());
-                } else {
-                    path.extend(&place.below);
-                }
+                path.extend(&place.below);
             }
             None => *body = holder,
         }
@@ -322,17 +316,8 @@ pub(in crate::cmd) fn follow_faces(s: &mut Session, anew: &dyn BuiltAnew) {
         }
         plane.sketch.links.iter_mut().for_each(|link| follow_link(anew, link));
     }
-    let mut roles = s.doc.face_roles.clone();
-    for role in &mut roles {
-        for RoleFace { face, at } in role.faces.iter_mut().chain(role.mates_with.as_mut()) {
-            follow(&s.doc, anew, (&mut face.body, &mut face.origin_feature, &mut face.name), &mut face.path, Some(*at));
-        }
-        // Its faces can be in a component of their own now. The face it works with has no say.
-        role.component = s.doc.face_role_component(role);
-    }
-    if selections != s.doc.named_selections || annotations != s.doc.annotations || roles != s.doc.face_roles {
+    if selections != s.doc.named_selections || annotations != s.doc.annotations {
         let d = s.doc_mut();
-        d.face_roles = roles;
         d.named_selections = selections;
         d.annotations = annotations;
     }

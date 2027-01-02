@@ -295,23 +295,6 @@ mod tests {
         assert_eq!(ids(wedges(&list, "More")), ["ui.row0", "ui.row1", "ui.row2", MORE]);
     }
 
-    /// PMI from Faces came to the face menu later: the wheel's commands stay where they were, and it is
-    /// behind More.
-    #[test]
-    fn a_later_row_of_the_face_menu_moves_no_wedge() {
-        let mut h = crate::scenario::Harness::new();
-        h.app.run("solid.box", serde_json::json!({"length": 40, "width": 30, "height": 10})).unwrap();
-        h.settle();
-        let [x, y] = h.at(&serde_json::json!({"world": [20, 15, 10]})).unwrap();
-        h.run(&serde_json::json!([{"click": [x, y]}, {"click": [x, y], "button": "right"}])).unwrap();
-        let all = crate::context_menu::items(&h.app, &crate::context_menu::Target::Viewport);
-        let without: Vec<Item> = all.iter().filter(|i| i.id != "ui.pmiFromFaces").cloned().collect();
-        assert_eq!(all.len(), without.len() + 1, "{:?}", all.iter().map(|i| &i.id).collect::<Vec<_>>());
-        let wheel = configured_wedges(&h.app, &all, "More");
-        assert_eq!(wheel, configured_wedges(&h.app, &without, "More"));
-        assert_eq!(wheel.last().unwrap().id, MORE);
-    }
-
     #[test]
     fn a_flick_picks_where_the_pen_lets_go_and_a_short_one_leaves_the_wheel_for_a_tap() {
         let up = vec2(0.0, -100.0);

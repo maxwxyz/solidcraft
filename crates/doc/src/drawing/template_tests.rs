@@ -189,6 +189,7 @@ fn a_lost_property_a_formats_note_reads_comes_back() {
         rotation: 0.0,
         branches: Vec::new(),
         hardware: None,
+        joint: None,
         format: true,
     };
     chosen.notes.add([Arc::new(note)]);
@@ -402,7 +403,7 @@ fn a_template_drops_gdt_and_symbols_with_their_views() {
     d.datum_features.add([Arc::new(DatumFeature { id: datum, view, controls: edge(), at: [0.0, -20.0], letters: "A".into() })]);
     let frame = d.allocate_id(&mut ids).unwrap();
     let zone = Zone { value_mm: 0.05, shape: ZoneShape::Width, material: None, projected_height_mm: None };
-    let datums = vec![DatumReference { identifier: "A".into(), material: None, common: Vec::new() }];
+    let datums = vec![DatumReference { identifier: "A".into(), material: None }];
     d.feature_frames.add([Arc::new(FeatureFrame {
         id: frame,
         view,

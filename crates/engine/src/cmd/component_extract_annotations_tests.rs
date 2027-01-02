@@ -127,8 +127,6 @@ fn an_extracted_file_has_the_components_own_annotations_notes_and_selections() {
     let dir = crate::tests::Folder::new("extract-annotations");
     let (mut s, unit, pin) = assembly();
     let file = dir.path("unit.sc");
-    let set = json!({"component": unit, "faces": [placed(TOP, 0.0)], "function": "support"});
-    run(&mut s, "annotation.role.set", json!({"set": set}));
     let mut before = findings(&mut s);
     let out = run(&mut s, "component.extract", json!({"component": unit, "path": file}));
     let notices: Vec<&str> = out["notices"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
@@ -156,11 +154,6 @@ fn an_extracted_file_has_the_components_own_annotations_notes_and_selections() {
     let solidcraft_doc::annotations::PlaneSource::Face { plane, .. } = &top.on else { panic!("{top:?}") };
     assert!((plane.origin.z - 8.0).abs() < 1e-9 && plane.x.z.abs() < 1e-9 && plane.y.z.abs() < 1e-9, "{plane:?}");
     assert_eq!(part.doc.annotations.standards.keys().copied().collect::<Vec<_>>(), [0]);
-    // What its face is for comes along, on the face where the part stands now.
-    let roles = run(&mut part, "annotation.role.list", json!({}));
-    let [role] = roles["roles"].as_array().unwrap().as_slice() else { panic!("{roles}") };
-    assert_eq!((&role["component"], &role["function"], &role["status"]), (&json!(0), &json!("support"), &json!("ok")), "{role}");
-    at(&role["faces"][0]["at"], TOP);
 
     let notes = run(&mut part, "note.list", json!({}));
     let notes = notes["notes"].as_array().unwrap();
@@ -334,85 +327,4 @@ fn an_extracted_component_keeps_its_annotations_in_the_assembly_once() {
     run(&mut s, "edit.undo", json!({}));
     assert_eq!((s.doc.annotations.clone(), s.doc.notes.clone(), s.doc.named_selections.clone()), before);
     assert!(s.doc.annotations.planes.iter().any(|p| p.component == pin));
-}
-
-/// Two placements of the unit show one face, which has one function in the unit's own design: the same
-/// face twice in one function is there once, and a second function of it stays behind and is named.
-#[test]
-fn an_extracted_face_has_one_function_whatever_placements_gave_it() {
-    let dir = crate::tests::Folder::new("extract-face-roles");
-    let (mut s, unit, _) = assembly();
-    let second = s.doc.occurrences.iter().filter(|o| o.component == unit).nth(1).unwrap().id;
-    let of_second = |at: [f64; 3]| json!({"point": placed(at, 200.0), "path": [second]});
-    let set = |s: &mut Session, faces: Value, function: &str| {
-        run(s, "annotation.role.set", json!({"set": {"component": unit, "faces": faces, "function": function}}));
-    };
-    set(&mut s, json!([placed(TOP, 0.0), of_second(TOP)]), "support");
-    let under = [25.0, 15.0, 0.0];
-    set(&mut s, json!([placed(under, 0.0)]), "seal");
-    set(&mut s, json!([of_second(under)]), "stop");
-    let file = dir.path("unit.sc");
-    let out = run(&mut s, "component.extract", json!({"component": unit, "path": file}));
-    let said = out["notices"].to_string();
-    assert!(said.contains("the function stop of a face stays in this design: in unit that face has another function already"), "{said}");
-    let mut part = Session::default();
-    run(&mut part, "doc.open", json!({"path": file}));
-    let roles = run(&mut part, "annotation.role.list", json!({}));
-    let roles: Vec<_> = roles["roles"].as_array().unwrap().iter().map(|r| (r["function"].clone(), r["faces"].as_array().unwrap().len())).collect();
-    assert_eq!(roles, [(json!("support"), 1), (json!("seal"), 1)]);
-}
-
-/// Break Link brings in the functions of the parts inside the linked design, with their fits and where
-/// their datums are now, and keeps the functions this design gave the linked part.
-#[test]
-fn break_link_brings_in_the_functions_of_the_parts_inside() {
-    let dir = crate::tests::Folder::new("break-link-face-roles");
-    let (mut s, unit, pin) = assembly();
-    let top = json!({"component": unit, "faces": [placed(TOP, 0.0)], "function": "support", "budget_mm": 0.2});
-    let on_unit = id(&run(&mut s, "annotation.role.set", json!({"set": top})), "role");
-    let set =
-        json!({"component": pin, "faces": [placed(PIN_TOP, 0.0)], "function": "stop", "budget_mm": 0.1, "fit": {"fit": "h6", "why": "drawing"}});
-    let on_pin = id(&run(&mut s, "annotation.role.set", json!({"set": set})), "role");
-    // The pin's own datum A is on that face: accepted from the function, as far as it is concerned.
-    let made = solidcraft_doc::face_roles::Made {
-        suggestion: "datum".into(),
-        on: solidcraft_doc::face_roles::MadeOn::Datum(s.doc.annotations.planes.iter().find(|p| p.component == pin).unwrap().datums[0].id),
-        source: None,
-    };
-    s.doc_mut().face_roles.iter_mut().find(|r| r.id == on_pin).unwrap().made = vec![made];
-    run(&mut s, "component.extract", json!({"component": unit, "path": dir.path("unit.sc")}));
-    run(&mut s, "component.break_link", json!({"component": unit}));
-    let roles = run(&mut s, "annotation.role.list", json!({}));
-    let roles = roles["roles"].as_array().unwrap();
-    assert_eq!(roles.len(), 2, "{roles:?}");
-    let host = roles.iter().find(|r| r["role"] == on_unit).unwrap();
-    assert_eq!((&host["component"], &host["budget_mm"], &host["status"]), (&json!(unit), &json!(0.2), &json!("ok")), "{host}");
-    let copied = roles.iter().find(|r| r["role"] != on_unit).unwrap();
-    let owner = s.doc.annotations.planes.iter().find(|p| p.name == "Pin side").unwrap();
-    assert_eq!((&copied["component"], &copied["fit"]["fit"], &copied["status"]), (&json!(owner.component), &json!("h6"), &json!("ok")), "{copied}");
-    assert_eq!((&copied["budget_mm"], &copied["made"][0]["id"]), (&json!(0.1), &json!(owner.datums[0].id)), "{copied}");
-}
-
-/// A function this design gave a face of a part inside a linked one is the part's after Break Link, which
-/// makes a component of it: there it can be changed. A datum on the face stays on it too.
-#[test]
-fn a_function_on_a_part_inside_a_link_is_that_parts_after_break_link() {
-    let dir = crate::tests::Folder::new("break-link-role-owner");
-    let (mut s, unit, _) = assembly();
-    run(&mut s, "component.extract", json!({"component": unit, "path": dir.path("unit.sc")}));
-    let front = s.doc.annotations.planes.iter().find(|p| p.name == "Assembly").unwrap().id;
-    datum(&mut s, front, "D", placed(PIN_TOP, 0.0));
-    let set = json!({"component": unit, "faces": [placed(PIN_TOP, 0.0)], "function": "stop"});
-    let role = id(&run(&mut s, "annotation.role.set", json!({"set": set})), "role");
-    run(&mut s, "component.break_link", json!({"component": unit}));
-    let pin = s.doc.annotations.planes.iter().find(|p| p.name == "Pin side").unwrap().component;
-    assert_ne!(pin, unit);
-    let saved = s.doc.face_roles.iter().find(|r| r.id == role).unwrap();
-    assert_eq!(saved.component, pin);
-    let changed = run(&mut s, "annotation.role.set", json!({"role": role, "set": {"budget_mm": 0.05}}));
-    assert_eq!((&changed["component"], &changed["status"]), (&json!(pin), &json!("ok")), "{changed}");
-    let on_pin = s.doc.annotations.plane(front).unwrap().datums.iter().find(|d| d.letters == "D").unwrap().id;
-    let list = run(&mut s, "annotation.list", json!({}));
-    let on_pin = list["items"].as_array().unwrap().iter().find(|i| i["id"] == on_pin).unwrap();
-    assert_eq!(on_pin["status"], "ok", "{on_pin}");
 }

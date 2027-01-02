@@ -48,7 +48,7 @@ fn datum(d: &mut Drawing, ids: &mut IdSource, view: u64, letters: &str) -> u64 {
 
 fn frame(d: &mut Drawing, ids: &mut IdSource, view: u64, characteristic: Characteristic, datums: &[&str]) -> u64 {
     let id = d.allocate_id(ids).unwrap();
-    let datums = datums.iter().map(|l| DatumReference { identifier: (*l).into(), material: None, common: Vec::new() }).collect();
+    let datums = datums.iter().map(|l| DatumReference { identifier: (*l).into(), material: None }).collect();
     d.feature_frames.add([Arc::new(FeatureFrame {
         id,
         view,
@@ -138,7 +138,7 @@ fn a_frame_on_a_holes_axis_saves_its_pick_and_takes_position_or_concentricity_on
     let diameter = Zone { value_mm: 0.1, shape: ZoneShape::Diameter, material: Some(MaterialModifier::Maximum), projected_height_mm: None };
     let mut add = |d: &mut Drawing, controls: Controls, characteristic: Characteristic, zone: Zone| {
         let id = d.allocate_id(&mut ids).unwrap();
-        let datums = vec![DatumReference { identifier: "A".into(), material: None, common: Vec::new() }];
+        let datums = vec![DatumReference { identifier: "A".into(), material: None }];
         d.feature_frames.add([Arc::new(FeatureFrame {
             id,
             view,
@@ -301,7 +301,7 @@ fn a_damaged_record_is_refused_when_read() {
     d.feature_frames.add([Arc::new(bad.clone())]);
     assert!(d.validate().is_err(), "a text the lettering doesn't have");
     bad.tolerance_text.clear();
-    bad.datums = ["A", "B", "C", "D"].iter().map(|l| DatumReference { identifier: (*l).into(), material: None, common: Vec::new() }).collect();
+    bad.datums = ["A", "B", "C", "D"].iter().map(|l| DatumReference { identifier: (*l).into(), material: None }).collect();
     d.feature_frames.clear();
     d.feature_frames.add([Arc::new(bad)]);
     assert!(d.validate().is_err(), "four datums");
@@ -371,7 +371,7 @@ fn model_plane() -> crate::annotations::AnnotationPlane {
             at: [10.0, 40.0],
             characteristic: Characteristic::Parallelism,
             zone: Zone { value_mm: 0.05, shape: ZoneShape::Width, material: None, projected_height_mm: None },
-            datums: vec![DatumReference { identifier: "A".into(), material: None, common: Vec::new() }],
+            datums: vec![DatumReference { identifier: "A".into(), material: None }],
             filters: Vec::new(),
             checks: Vec::new(),
         }],
@@ -446,4 +446,37 @@ fn model_annotations_keep_the_gdt_rules_and_list_what_needs_attention_per_compon
     let mut doc = crate::Document::new("Plate");
     doc.annotations = bad;
     assert!(serde_json::from_str::<crate::Document>(&serde_json::to_string(&doc).unwrap()).is_err());
+}
+
+#[test]
+fn newly_refused_frames_come_in_plane_order_without_those_refused_before() {
+    use crate::annotations::{Annotations, ModelControls};
+    // On a size dimension ISO takes a symmetry and ASME refuses it. On an edge both refuse it.
+    let symmetry = |id: u64, on_size: bool| {
+        let mut frame = model_plane().frames.remove(0);
+        (frame.id, frame.characteristic) = (id, Characteristic::Symmetry);
+        if on_size {
+            frame.controls = ModelControls::Dimension { constraint: "d1".into() };
+        }
+        frame
+    };
+    // The first plane has the higher ids, so plane order is not id order.
+    let (mut first, mut second) = (model_plane(), model_plane());
+    first.frames = vec![symmetry(41, true), symmetry(42, false), symmetry(43, true)];
+    (second.id, second.frames[0].id) = (20, 31);
+    second.frames.push(symmetry(32, true));
+    second.datums.clear();
+    let a = Annotations { planes: vec![first, second], ..Annotations::default() };
+    let refused = |units: &str| -> Vec<u64> {
+        a.findings(units)
+            .into_iter()
+            .filter_map(|f| match f {
+                Attention::InvalidFrame { frame, .. } => Some(frame),
+                _ => None,
+            })
+            .collect()
+    };
+    assert_eq!((refused("mm"), refused("in")), (vec![42], vec![41, 42, 43, 32]));
+    assert_eq!(a.newly_refused("mm", &a, "in"), vec![41, 43, 32]);
+    assert!(a.newly_refused("in", &a, "mm").is_empty());
 }

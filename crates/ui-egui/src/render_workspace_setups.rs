@@ -462,10 +462,10 @@ fn load_values(view: &mut super::ViewState, setup: RenderSetup) {
     view.draft = setup;
 }
 
-/// Creating or undoing a user parameter group, keeping a measurement or saying what a face is for
-/// allocates from `Document.next_id` without changing model geometry or materials. Because undo keeps the engine's
+/// Creating or undoing a user parameter group, or keeping a measurement, allocates from
+/// `Document.next_id` without changing model geometry or materials. Because undo keeps the engine's
 /// issued-ID floor, recreating one can skip undone IDs in `start..later.next_id`; require the
-/// highest allocated ID to belong to a newly allocated parameter group, measurement or face's function (possibly
+/// highest allocated ID to belong to a newly allocated parameter group or measurement (possibly
 /// deleted before refresh) and every newly added group in the span to be absent in `earlier`, while
 /// still rejecting unrelated `next_id` advances.
 fn next_id_change_keeps_source(session: &solidcraft_engine::Session, source: &solidcraft_engine::doc::Document) -> bool {
@@ -486,11 +486,11 @@ fn next_id_change_keeps_source(session: &solidcraft_engine::Session, source: &so
         return false;
     }
     let added_group = later.user_parameter_groups.allocated_group_id(last_id) && !earlier.user_parameter_groups.allocated_group_id(last_id);
-    // An id is never given twice: a measurement or a face's function deleted or taken back since still
-    // has it in the step of the history that has the measurement or the function.
-    let has = |d: &Document| d.measurements.iter().any(|m| m.id.number() == Some(last_id)) || d.face_roles.iter().any(|r| r.id == last_id);
-    let added_record = || !has(earlier) && (has(later) || session.undo.iter().chain(&session.redo).any(|step| has(&step.doc)));
-    if !added_group && !added_record() {
+    // An id is never given twice: a measurement deleted or taken back since still has it in the
+    // step of the history that has the measurement.
+    let measures = |d: &Document| d.measurements.iter().any(|m| m.id.number() == Some(last_id));
+    let added_measurement = || !measures(earlier) && (measures(later) || session.undo.iter().chain(&session.redo).any(|step| measures(&step.doc)));
+    if !added_group && !added_measurement() {
         return false;
     }
     later
@@ -526,6 +526,7 @@ pub(super) fn same_model_source(app: &SolveApp, document: &std::sync::Weak<solid
                 faces_renumbered: _,
                 pieces_named_before: _,
                 rounds_named_before: _,
+                unstitch_names_unsettled: _,
                 renamed_faces: _,
                 pieces_never_asked: _,
                 tangents_estimated: _,
@@ -534,6 +535,7 @@ pub(super) fn same_model_source(app: &SolveApp, document: &std::sync::Weak<solid
                 joins_saved_as_one: _,
                 weld_touches: _,
                 copied_bodies: _,
+                body_origins: _,
                 body_name_log: _,
                 param_name_log: _,
                 remade_log: _,
@@ -543,13 +545,14 @@ pub(super) fn same_model_source(app: &SolveApp, document: &std::sync::Weak<solid
                 deleted_feature_names: _,
                 // Which rebuilt face a kept body's face is: only Use Rebuilt Body reads it.
                 kept_faces: _,
+                // Which bodies a kept body holds, for when their feature comes back: draws nothing now.
+                kept_pieces: _,
                 user_parameter_groups: _,
                 // Design notes record changes; they draw nothing. Nor do kept measurements.
                 design_notes: _,
                 measurements: _,
                 weld_symbol_look: _,
-                // Nor does what a face is for.
-                face_roles: _,
+                weld_procedures: _,
                 next_id,
                 $($field),*
             } = source.as_ref();
@@ -575,11 +578,13 @@ pub(super) fn same_model_source(app: &SolveApp, document: &std::sync::Weak<solid
         components,
         next_component_color_index,
         occurrences,
+        placed_after,
         assembly,
         cable_routes,
         sheet,
         plastic,
         parts,
+        weld_parts,
         gears,
         links,
         linked_bodies_left_out,
@@ -614,6 +619,7 @@ pub(super) fn same_model_source(app: &SolveApp, document: &std::sync::Weak<solid
         notes,
         annotations,
         welds,
+        beads_rebuilt,
         weld_standard,
         weld_bodies,
         weld_execution_class,

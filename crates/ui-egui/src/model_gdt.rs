@@ -26,7 +26,7 @@
 //!   text, OK: `sketch.dimension` with the plane as the sketch, as a sketch dimension is made. Its
 //!   value is then edited, dragged and toleranced as any shown sketch dimension is.
 
-pub(crate) mod zone;
+mod zone;
 
 use cad_values::{Plane, Vec2, Vec3};
 use egui::Pos2;
@@ -108,8 +108,6 @@ pub struct Tool {
     /// component's face gives a new datum that component's next free letter.
     pub(crate) component: u64,
     face_pick: Option<FacePick>,
-    /// PMI from Faces was pressed: its panel opens instead of this tool.
-    pub(crate) from_faces: bool,
 }
 
 /// Resolving the leader point searches the model. Keep even an ambiguous result across repaints.
@@ -134,7 +132,6 @@ impl Tool {
             clicked: None,
             component: 0,
             face_pick: None,
-            from_faces: false,
         }
     }
 
@@ -315,7 +312,7 @@ fn standard(app: &SolveApp, component: u64) -> Standard {
 }
 
 /// The component body `body` belongs to now.
-pub(crate) fn body_component(app: &SolveApp, body: &str) -> Option<u64> {
+fn body_component(app: &SolveApp, body: &str) -> Option<u64> {
     let state = app.session.model.state();
     state.body(body).map(|b| app.session.doc.model_body_component(b))
 }
@@ -585,6 +582,13 @@ fn end_as_placed(app: &SolveApp, k: &Tool, sel: &Sel) -> Option<LeaderEnd> {
     Some(LeaderEnd::on_face(body, *index, at).unwrap_or(picked))
 }
 
+/// The line the face `sel` is in annotation plane `plane`, for the preview of a datum whose leader ends at
+/// `end` on it ([`LeaderEnd::face_mark`]).
+fn face_mark(app: &SolveApp, sel: &Sel, end: &LeaderEnd, plane: &Plane) -> Option<Arc<FaceMark>> {
+    let Sel::Face { body, .. } = sel else { return None };
+    end.face_mark(&crate::open_meshing::shown_world(app).body(body)?.body, plane)
+}
+
 /// What it controls, as `annotation.*.add` takes it: a face by the point picked on it (where its
 /// leader ends), an edge by its own point, a dimension by its id. None while Feature is empty.
 fn controls(k: &Tool, inputs: &[SelInput]) -> Option<Value> {
@@ -665,9 +669,6 @@ pub fn rows(app: &mut SolveApp, host: &mut impl ToolBody, k: &mut Tool, inputs: 
     if !hint.is_empty() {
         host.show([Field::hint("model_gdt_step", hint)]);
     }
-    if k.what == What::Gdt && k.editing.is_none() {
-        host.show([Field::action("model_gdt_from_faces", "ui.pmi_faces.title", true, &mut k.from_faces)]);
-    }
     if let Some(hint) = face_hint(app, k, inputs) {
         host.show([Field::hint("model_gdt_face_hint", hint)]);
     }
@@ -697,7 +698,7 @@ pub fn rows(app: &mut SolveApp, host: &mut impl ToolBody, k: &mut Tool, inputs: 
     };
     let naming = own
         .as_ref()
-        .map_or(0, |old| app.session.doc.annotations.frames_of(component).filter(|f| f.datums.iter().any(|d| d.letters().any(|l| l == old))).count());
+        .map_or(0, |old| app.session.doc.annotations.frames_of(component).filter(|f| f.datums.iter().any(|d| &d.identifier == old)).count());
     let given = Given { standard, letters: &letters, own, naming, on_model: true, old_zones: false };
     k.fields.refused = None;
     if let Some(chosen) = host.gdt_fields(&mut k.fields, &given)
@@ -1092,12 +1093,17 @@ pub(crate) fn show(app: &SolveApp, painter: &egui::Painter, proj: &Proj, pointer
         return;
     }
     let Some(OwnBox { kind, layout, rect, scale }) = own_box(app, k, &d.inputs, proj, plane.to_world(local)) else { return };
+    let grow = scale / model_annotations::BASE_PIXELS_PER_MM;
     let picked = selection::items(&d.inputs, 0).first();
     let picked_end = picked.and_then(|sel| end_as_placed(app, k, sel));
     // A placed one being edited keeps its own end until Feature picks again.
     let end = match picked {
-        Some(sel) => model_annotations::end_on_screen(kind, plane_dimension(sel), picked_end.map(|e| e.at), proj, painter.clip_rect(), rect),
-        None => k.editing.and_then(|id| model_annotations::end_of(app, id, proj, painter.clip_rect(), rect)),
+        Some(sel) => {
+            let mark = picked_end.filter(|_| kind == model_annotations::Kind::Datum).and_then(|end| face_mark(app, sel, &end, &plane));
+            let end = picked_end.map(|end| (end.at, mark.as_deref()));
+            model_annotations::end_on_screen(kind, plane_dimension(sel), end, proj, painter.clip_rect(), rect, grow)
+        }
+        None => k.editing.and_then(|id| model_annotations::end_of(app, id, proj, painter.clip_rect(), rect, grow)),
     };
     let on_face = match picked {
         Some(_) => picked_end.is_some_and(|e| e.face.is_some() && !model_annotations::seen_edge_on(proj, Some(e.at), e.normal)),
@@ -1662,11 +1668,7 @@ mod tests {
         assert!(end.dist(Vec3::new(20.0, 15.0, 0.0)) < 1e-6, "{end:?}");
 
         let zone = rules::Zone { value_mm: 0.1, shape: rules::ZoneShape::Width, material: None, projected_height_mm: None };
-        k.fields.set_frame(
-            rules::Characteristic::Position,
-            &zone,
-            &[rules::DatumReference { identifier: "A".into(), material: None, common: Vec::new() }],
-        );
+        k.fields.set_frame(rules::Characteristic::Position, &zone, &[rules::DatumReference { identifier: "A".into(), material: None }]);
         k.at = Some([45.0, 20.0]);
         let cmds = commands(&h.app, &k, &inputs).unwrap();
         assert_eq!(cmds.len(), 1, "it goes on the dimension's plane");
@@ -1893,6 +1895,39 @@ mod tests {
         assert!((low - 60.0).abs() < 1e-6 && (high - 160.0).abs() < 1e-6, "drawn on the edges, not 60 mm to their left: {xs:?}");
         let o = on.origin;
         assert!((o.x - 60.0).abs() < 1e-9 && o.y.abs() < 1e-9 && (o.z - 190.0).abs() < 1e-9, "the plane stands at the component's origin: {o:?}");
+    }
+
+    /// The planes of a component placed twice stand together at the placement being worked in, also
+    /// when all that changed since they stood at the other one is a frame on one of them (#36651).
+    #[test]
+    fn the_planes_of_a_component_placed_twice_stay_together_when_one_is_edited() {
+        let mut h = Harness::new();
+        let created = h.app.run("component.create", json!({"name": "Frame", "grounded": false})).unwrap();
+        let (component, first) = (created["component"].as_u64().unwrap(), created["occurrence"].as_u64().unwrap());
+        h.app.run("solid.box", json!({"length": 100, "width": 20, "height": 30, "body_name": "Bar"})).unwrap();
+        h.app.run("component.activate", json!({"component": 0})).unwrap();
+        let copy = h.app.run("occurrence.copy", json!({"component": component, "translate": [0, 70, 0]})).unwrap();
+        let second = copy["occurrence"].as_u64().unwrap();
+        let mut plane = |view: &str| -> (u64, u64) {
+            let plane = json!({"component": component, "on": {"view": view}});
+            let plane = h.app.run("annotation.plane.add", plane).unwrap()["plane"].as_u64().unwrap();
+            let frame = json!({"plane": plane, "characteristic": "flatness", "tolerance_mm": 0.1, "controls": {"face": [50, 0, 15]}, "at": [0, -10]});
+            (plane, h.app.run("annotation.frame.add", frame).unwrap()["id"].as_u64().unwrap())
+        };
+        let ((front, edited), (top, _)) = (plane("front"), plane("top"));
+        // Where both planes stand along Y with a placement of the component active, after an edit of
+        // the front plane's frame if there is one.
+        let mut stand = |occurrence: u64, tolerance: Option<f64>| {
+            h.app.run("component.activate", json!({"component": component, "occurrence": occurrence, "path": [occurrence]})).unwrap();
+            if let Some(tolerance) = tolerance {
+                h.app.run("annotation.frame.edit", json!({"frame": edited, "set": {"tolerance_mm": tolerance}})).unwrap();
+            }
+            [front, top].map(|plane| model_annotations::plane_of(&h.app, plane).unwrap().origin.y)
+        };
+        assert_eq!(stand(first, None), [0.0, 0.0]);
+        assert_eq!(stand(second, Some(0.2)), [70.0, 70.0], "the second one active, then one frame edited");
+        assert_eq!(stand(first, None), [0.0, 0.0], "the first one active again");
+        assert_eq!(stand(first, Some(0.3)), [0.0, 0.0]);
     }
 
     /// In an assembly, an annotation on a sub-component's face is that component's, not the root's:

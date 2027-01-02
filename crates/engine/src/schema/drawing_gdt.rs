@@ -7,7 +7,7 @@ use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
-use solidcraft_geom::gdt::{Characteristic, CommonDatum, DatumReference, MaterialModifier, Standard};
+use solidcraft_geom::gdt::{Characteristic, MaterialModifier, Standard};
 
 use super::drawing_dimension::{ArrowResult, DimensionIdParam, EdgeParam, FaceParam};
 use super::drawing_view::ViewIdParam;
@@ -149,52 +149,13 @@ pub enum ControlsParam {
 }
 
 /// One datum compartment: its letters and an optional modifier on the datum.
-#[derive(Clone, Debug, Deserialize, JsonSchema)]
+#[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(deny_unknown_fields)]
 pub struct DatumRefParam {
     pub letters: String,
     #[serde(default)]
     pub material: Option<MaterialParam>,
-    /// The other datums of a common datum: `{letters: "A", common: [{letters: "B"}]}` is A-B in one
-    /// compartment, at most four datums together.
-    #[serde(default)]
-    pub common: Vec<CommonDatumParam>,
-}
-
-/// A further datum of a common datum, with its own modifier.
-#[derive(Clone, Debug, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-#[schemars(deny_unknown_fields)]
-pub struct CommonDatumParam {
-    pub letters: String,
-    #[serde(default)]
-    pub material: Option<MaterialParam>,
-}
-
-impl DatumRefParam {
-    /// It as a frame saves it.
-    pub(crate) fn reference(&self) -> DatumReference {
-        let material = |m: Option<MaterialParam>| m.and_then(|m| m.modifier());
-        DatumReference {
-            identifier: self.letters.clone(),
-            material: material(self.material),
-            common: self.common.iter().map(|d| CommonDatum { identifier: d.letters.clone(), material: material(d.material) }).collect(),
-        }
-    }
-
-    /// It as a command takes it.
-    pub(crate) fn params(&self) -> serde_json::Value {
-        let one = |letters: &str, material: Option<MaterialParam>| match material {
-            None => serde_json::json!({"letters": letters}),
-            Some(material) => serde_json::json!({"letters": letters, "material": material}),
-        };
-        let mut out = one(&self.letters, self.material);
-        if let (false, Some(o)) = (self.common.is_empty(), out.as_object_mut()) {
-            o.insert("common".into(), self.common.iter().map(|d| one(&d.letters, d.material)).collect());
-        }
-        out
-    }
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]

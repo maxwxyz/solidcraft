@@ -137,8 +137,11 @@ pub(super) fn move_features(s: &mut Session, p: &Value) -> Result<Value> {
             s.model.state_before(f.id).reframe_feature_geometry(&mut f.kind, &solidcraft_doc::IDENTITY, &body_delta);
         }
         // A Boundary Fill's cells are in its first tool's frame: they move with the tool, below.
-        if let (FeatureKind::BoundaryFill { cells, .. }, FeatureKind::BoundaryFill { cells: kept, .. }) = (&mut f.kind, &old.kind) {
+        if let (FeatureKind::BoundaryFill { cells, cell_sides, .. }, FeatureKind::BoundaryFill { cells: kept, cell_sides: kept_sides, .. }) =
+            (&mut f.kind, &old.kind)
+        {
             cells.clone_from(kept);
+            cell_sides.clone_from(kept_sides);
         }
         if let Some(m) = f.profile_frame
             && let Some(sketch_id) = f.kind.constructor_profile_sketch()
@@ -216,13 +219,19 @@ pub(super) fn move_features(s: &mut Session, p: &Value) -> Result<Value> {
     for f in &mut doc.features {
         let st = s.model.state_before(f.id);
         let first = solidcraft_doc::fill_tools(&st, &f.kind).first().and_then(|t| st.body(t)).map(|b| b.feature);
-        if let FeatureKind::BoundaryFill { cells, .. } = &mut f.kind
+        if let FeatureKind::BoundaryFill { cells, cell_sides, .. } = &mut f.kind
             && let Some(tool) = first
             && let Some(made) = moved.iter().find(|m| m.id == tool)
         {
             let delta = mat_mul(&to_dest, &s.doc.component_transform(made.component));
             for cell in cells {
                 cell.0 = solidcraft_doc::apply_point(&delta, cell.0);
+            }
+            for side in cell_sides {
+                side.at.0 = solidcraft_doc::apply_point(&delta, side.at.0);
+                for way in &mut side.toward {
+                    way.0 = solidcraft_doc::apply_vector(&delta, way.0);
+                }
             }
         }
     }
@@ -367,8 +376,6 @@ pub(super) fn move_features(s: &mut Session, p: &Value) -> Result<Value> {
             (item.component, item.path) = (dest, path);
         }
     }
-    // What a face is for goes with the face. Its component is shown once, so there is no other placement.
-    doc.follow_face_roles(|_| None);
     let sketches: Vec<_> = doc.features.iter().filter(|f| matches!(f.kind, FeatureKind::Sketch { .. })).map(|f| f.id).collect();
     for sketch in sketches {
         solidcraft_doc::project::capture_missing_sketch_references(doc, sketch, None)?;

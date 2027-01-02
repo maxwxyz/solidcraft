@@ -4,11 +4,9 @@ use super::{CMD, FrozenBodyInfo, Mat, Result, Session, bad, cloned_path};
 use crate::cmd::annotation_check::measures_askew;
 use crate::cmd::notes::MAX_NOTES;
 use solidcraft_doc::annotations::{AnnotationPlane, MAX_PLANES, ModelControls, ModelDatum, ModelFrame, PlaneSource};
-use solidcraft_doc::face_roles::{FaceRole, MAX_ROLES, Made, MadeOn, RoleFace};
 use solidcraft_doc::model_ref::{ModelEdge, ModelFace, Status};
 use solidcraft_doc::notes::Note;
 use solidcraft_doc::{Document, FaceMap, FeatureKind, ModelState, PlaneRef};
-use solidcraft_geom::gdt::DatumReference;
 use solidcraft_sketch::{Link, Sketch};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -196,13 +194,10 @@ pub(super) fn copy(scratch: &mut Session, maps: &CopyMaps<'_>) -> Result<Vec<Str
     if !source.annotations.planes.iter().any(|p| copied(p.component))
         && !source.annotations.standards.keys().any(|c| copied(*c))
         && !source.notes.iter().any(|n| copied(n.component))
-        && !source.face_roles.iter().any(|r| copied(source.face_role_component(r)))
     {
         return Ok(left);
     }
     let places = source.placements();
-    // Each datum and frame that has a copy, by the original's id.
-    let mut made: BTreeMap<u64, u64> = BTreeMap::new();
     for (old, new) in maps.components.iter().filter(|(old, _)| copied(**old)) {
         // Without a choice of its own a component reads its design's units, which can be others here.
         let used = source.annotations.standard_in_use(*old, &source.units);
@@ -258,28 +253,19 @@ pub(super) fn copy(scratch: &mut Session, maps: &CopyMaps<'_>) -> Result<Vec<Str
         };
         for datum in &plane.datums {
             match maps.controls(&scratch.doc, &places, &copy.sketch, &datum.controls) {
-                Some(controls) => {
-                    let id = scratch.doc_mut().allocate_id()?;
-                    made.insert(datum.id, id);
-                    copy.datums.push(ModelDatum { id, controls, ..datum.clone() });
-                }
+                Some(controls) => copy.datums.push(ModelDatum { id: scratch.doc_mut().allocate_id()?, controls, ..datum.clone() }),
                 None => left.push(stays(&datum_name(datum, &plane.name))),
             }
         }
         for frame in &plane.frames {
             match maps.controls(&scratch.doc, &places, &copy.sketch, &frame.controls) {
-                Some(controls) => {
-                    let id = scratch.doc_mut().allocate_id()?;
-                    made.insert(frame.id, id);
-                    copy.frames.push(ModelFrame { id, controls, ..frame.clone() });
-                }
+                Some(controls) => copy.frames.push(ModelFrame { id: scratch.doc_mut().allocate_id()?, controls, ..frame.clone() }),
                 None => left.push(stays(&frame_name(frame, &plane.name))),
             }
         }
         planes.insert(plane.id, copy.id);
         scratch.doc_mut().annotations.planes.push(copy);
     }
-    left.extend(copy_roles(scratch, maps, &places, &planes, &made)?);
     for note in &source.notes {
         let Some(component) = maps.new_component(note.component) else { continue };
         let Some(motion) = maps.motion(&scratch.doc, &places, note.component, &[]) else {
@@ -310,51 +296,6 @@ pub(super) fn copy(scratch: &mut Session, maps: &CopyMaps<'_>) -> Result<Vec<Str
     }
     if notes_past_limit > 0 {
         left.push(past_limit(notes_past_limit, "note", MAX_NOTES));
-    }
-    Ok(left)
-}
-
-/// Give the copy what its faces are for. A function whose own faces have no copy stays with the original.
-/// `planes` and `made` are the copies of the planes, and of the datums and frames on them.
-fn copy_roles(
-    scratch: &mut Session,
-    maps: &CopyMaps<'_>,
-    places: &[(u64, Vec<u64>, Mat)],
-    planes: &BTreeMap<u64, u64>,
-    made: &BTreeMap<u64, u64>,
-) -> Result<Vec<String>> {
-    let mut left = Vec::new();
-    let mut past = 0;
-    for role in &maps.source.face_roles {
-        let Some(component) = maps.new_component(maps.source.face_role_component(role)) else { continue };
-        let copied_face = |f: &RoleFace| {
-            let (face, motion) = maps.face(&scratch.doc, places, &f.face)?;
-            Some(RoleFace { face, at: solidcraft_doc::apply_point(&motion, f.at) })
-        };
-        let faces: Option<Vec<RoleFace>> = role.faces.iter().map(copied_face).collect();
-        let Some(faces) = faces else {
-            left.push(stays(&format!("the function {} of a face", role.role.word())));
-            continue;
-        };
-        if scratch.doc.face_roles.len() >= MAX_ROLES {
-            past += 1;
-            continue;
-        }
-        // The other part may be one that isn't copied: the copy says nothing about it then.
-        let mates_with = role.mates_with.as_ref().and_then(copied_face);
-        let on = |on: &MadeOn| {
-            Some(match on {
-                MadeOn::Datum(id) => MadeOn::Datum(*made.get(id)?),
-                MadeOn::Frame(id) => MadeOn::Frame(*made.get(id)?),
-                MadeOn::Dimension { plane, constraint } => MadeOn::Dimension { plane: *planes.get(plane)?, constraint: constraint.clone() },
-            })
-        };
-        let copied = role.made.iter().filter_map(|m| Some(Made { on: on(&m.on)?, ..m.clone() })).collect();
-        let id = scratch.doc_mut().allocate_id()?;
-        scratch.doc_mut().face_roles.push(FaceRole { id, component, faces, mates_with, made: copied, ..role.clone() });
-    }
-    if past > 0 {
-        left.push(past_limit(past, "function of a face", MAX_ROLES));
     }
     Ok(left)
 }
@@ -405,22 +346,6 @@ pub(super) fn drop_lost(scratch: &mut Session, from: usize, source: &Document, c
         });
         kept.push(copy);
     }
-    let roles = scratch.doc.face_roles.clone();
-    let kept_roles: Vec<FaceRole> = roles
-        .iter()
-        .filter(|r| {
-            let stays_lost = components.values().any(|new| *new == r.component)
-                && r.faces.iter().any(|f| scratch.doc.contact_face(&scratch.model, &f.face).is_err());
-            if stays_lost {
-                left.push(stays(&format!("the function {} of a face", r.role.word())));
-            }
-            !stays_lost
-        })
-        .cloned()
-        .collect();
-    if kept_roles.len() < roles.len() {
-        scratch.doc_mut().face_roles = kept_roles;
-    }
     if !left.is_empty() {
         let doc = scratch.doc_mut();
         doc.annotations.planes.truncate(from);
@@ -434,7 +359,7 @@ pub(super) fn drop_lost(scratch: &mut Session, from: usize, source: &Document, c
     for plane in annotations.planes.iter().skip(from) {
         let Some((original, _)) = components.iter().find(|(_, new)| **new == plane.component) else { continue };
         for frame in &plane.frames {
-            for datum in frame.datums.iter().flat_map(DatumReference::letters) {
+            for datum in frame.datums.iter().map(|datum| datum.identifier.as_str()) {
                 // One the original misses too is no news.
                 if annotations.datum_lettered(plane.component, datum).is_none() && source.annotations.datum_lettered(*original, datum).is_some() {
                     incomplete.insert(format!("{} names datum {datum}, which the copy does not have", frame_name(frame, &plane.name)));

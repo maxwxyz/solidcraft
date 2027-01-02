@@ -3,13 +3,13 @@
 //! datum's content takes the same parameters as `drawing.gdt.*` ([`super::drawing_gdt`]), with
 //! `plane` in place of `view` and a model face or edge in place of a view pick.
 
-use cad_values::Vec3;
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use solidcraft_doc::annotations::FlatnessFilter;
 use solidcraft_geom::gdt::Standard;
 
+use super::annotation_standard::{ComponentStandard, StandardInUse};
 use super::drawing_dimension::{EdgeParam, FaceParam};
 use super::drawing_gdt::{CharacteristicParam, DatumRefParam, MaterialParam, StandardParam};
 
@@ -87,7 +87,8 @@ pub struct PlaneResult {
     pub name: String,
     /// What it lies on, as saved.
     pub on: Value,
-    /// `ok` or `lost` (its face or named plane is gone; it stays where it was last found).
+    /// `ok`, `lost` (its face or named plane is gone), or `suppressed` or `failed` (away with the
+    /// feature that made its face). It stays where it was last found.
     pub status: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub why: Option<String>,
@@ -103,40 +104,6 @@ pub struct PlaneListResult {
     pub planes: Vec<PlaneResult>,
 }
 
-/// A face to put an annotation on: a [`FaceParam`], which beside its body and index can have the point
-/// its leader ends at. Two parts that touch have a face each at one point, which then names neither.
-#[derive(Debug)]
-pub struct LedFaceParam {
-    pub face: FaceParam,
-    pub leader: Option<Vec3>,
-}
-
-impl<'de> Deserialize<'de> for LedFaceParam {
-    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        use serde::de::Error;
-        let mut v = Value::deserialize(d)?;
-        let indexed = v.get("body").is_some() && v.get("index").is_some();
-        let point = v.as_object_mut().filter(|_| indexed).and_then(|o| o.remove("point"));
-        let leader = match point {
-            Some(p) => Some(crate::params::vec3(&p).ok_or_else(|| D::Error::custom("a face's `point` is [x, y, z]"))?),
-            None => None,
-        };
-        Ok(LedFaceParam { face: serde_json::from_value(v).map_err(D::Error::custom)?, leader })
-    }
-}
-
-impl JsonSchema for LedFaceParam {
-    fn schema_name() -> std::borrow::Cow<'static, str> {
-        "AnnotationFace".into()
-    }
-    fn json_schema(_: &mut SchemaGenerator) -> Schema {
-        json_schema!({
-            "description": "A face: a point on it [x, y, z] in the design's frame, or {point} or {body, index, point?} (its index among the body's faces as the model lists them, and where the leader ends: the point of the face nearest `point`, which a curved face needs), with path?: the ids of the occurrences its body is placed through, from the top.",
-            "anyOf": [{"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3}, {"type": "object"}]
-        })
-    }
-}
-
 /// What a frame controls, or what a datum feature is, on the model: `{face}` a face (the leader
 /// ends where it is picked), `{edge, along?}` an edge (the leader ends `along` it, 0 to 1 from its
 /// start; default its middle), or `{dimension}` a size dimension on the same plane (its constraint
@@ -144,7 +111,7 @@ impl JsonSchema for LedFaceParam {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum ModelControlsParam {
-    Face(LedFaceParam),
+    Face(FaceParam),
     Edge {
         edge: EdgeParam,
         #[serde(default)]
@@ -323,18 +290,6 @@ pub struct DatumMember {
     pub material: MaterialParam,
     #[serde(flatten)]
     pub link: DatumLink,
-    /// The other datums of a common datum, in the frame's order: none for a single one.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub common: Vec<CommonMember>,
-}
-
-/// A further datum of a common datum.
-#[derive(Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, JsonSchema)]
-pub struct CommonMember {
-    pub letters: String,
-    pub material: MaterialParam,
-    #[serde(flatten)]
-    pub link: DatumLink,
 }
 
 /// Frames sharing exactly this ordered list of datum features and modifiers.
@@ -367,18 +322,29 @@ pub struct DatumSystemListResult {
 pub struct StandardParams {
     #[serde(default)]
     pub component: u64,
-    pub standard: StandardParam,
+    /// `iso` or `asme`; or `automatic`, which takes the component's choice away, so that its
+    /// standard goes with the design's units again.
+    #[serde(deserialize_with = "super::annotation_standard::chosen")]
+    #[schemars(with = "ComponentStandard")]
+    pub standard: Option<StandardParam>,
+    /// Check and answer without changing anything.
+    #[serde(default)]
+    pub dry_run: bool,
 }
 
 /// What `annotation.standard` returns.
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct StandardResult {
-    pub component: u64,
-    pub standard: String,
+    /// What the component's annotations read in now (would read in, with `dry_run`).
+    #[serde(flatten)]
+    pub now: StandardInUse,
+    /// Whether what the component has chosen changed (would change, with `dry_run`).
     pub changed: bool,
     /// Frames the new standard refuses (concentricity and symmetry are ISO only): kept, and they
     /// need attention.
     pub needs_attention: Vec<u64>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub dry_run: bool,
 }
 
 /// What a model frame is on: a surface (a face or an edge), or a size dimension on its plane.
@@ -520,10 +486,10 @@ pub struct ItemResult {
     pub dry_run: bool,
 }
 
-/// One face or edge an annotation references.
-#[derive(Debug, Serialize, JsonSchema)]
+/// One face, edge or corner an annotation references.
+#[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]
 pub struct ReferenceResult {
-    /// `face` or `edge`.
+    /// `face` or `edge`, or in `annotation.query` `vertex`, a corner a dimension is taken from.
     pub kind: String,
     pub body: String,
     pub name: String,
@@ -559,7 +525,7 @@ pub struct ListParams {
 }
 
 /// An annotation kind.
-#[derive(Clone, Copy, Debug, PartialEq, Deserialize, JsonSchema)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum KindParam {
     Frame,
@@ -570,6 +536,9 @@ pub enum KindParam {
 /// What `annotation.list` returns.
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct ListResult {
+    /// What each component asked about that has an annotation plane or has chosen a standard reads
+    /// in, by component id.
+    pub standards: Vec<StandardInUse>,
     pub items: Vec<ItemResult>,
 }
 
@@ -718,6 +687,8 @@ pub struct UncheckedResult {
 /// What `annotation.check` returns.
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct CheckResult {
+    /// The standard each component's annotations are checked by, as `annotation.list` gives it.
+    pub standards: Vec<StandardInUse>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub coverage: Option<CoverageReport>,
     pub findings: Vec<CheckFinding>,

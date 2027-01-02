@@ -29,17 +29,21 @@
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::Arc;
 
+use cad_geom::face_mark::FaceMark;
 use cad_values::{Plane, Vec3};
 use serde::{Deserialize, Serialize};
 use solidcraft_geom::PlaneGeom;
 use solidcraft_geom::gdt::{self, Characteristic, DatumReference, Feature, Standard, Zone};
 use solidcraft_sketch::Sketch;
 
-use crate::drawing::dimension::{check_edge, check_face};
-use crate::drawing::gdt::{Attention, check_datums, check_letters, next_letter};
+use crate::drawing::dimension::{check_edge, check_face, gone};
+use crate::drawing::gdt::{Attention, check_letters, next_letter};
 use crate::format::MAX_REAL;
 use crate::model_ref::{ModelEdge, ModelFace, Reference, Status};
+use crate::naming::strip_edge_piece;
+use crate::persistent_name::{EdgeName, FaceName, FeatureId};
 use crate::{DocError, Document, Model, PlaneRef, Result};
 
 /// The most annotation planes a design may have.
@@ -136,6 +140,48 @@ impl ModelControls {
         match self {
             ModelControls::Dimension { .. } => Feature::DerivedFeatureOfSize,
             ModelControls::Face { .. } | ModelControls::Edge { .. } => Feature::Surface,
+        }
+    }
+}
+
+/// Which annotation of a design this is, for a list outside it such as an inspection report:
+/// `frame/7`, `datum/5` or `dimension/4/k1` (the plane, then the dimension on it).
+///
+/// Made of the ids the design saves and nothing else, so it is the same after a step is moved, a body
+/// renamed, an annotation edited or the design saved and opened, and it needs no list of its own.
+/// Ids aren't given twice, so a deleted annotation's never means another one. It holds inside one
+/// design.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum AnnotationId {
+    Frame(u64),
+    Datum(u64),
+    Dimension { plane: u64, constraint: String },
+}
+
+impl AnnotationId {
+    /// The id that `text` writes, as [`AnnotationId`]'s `Display` does. `None` for any other text.
+    pub fn parse(text: &str) -> Option<AnnotationId> {
+        let (kind, rest) = text.split_once('/')?;
+        let id = match kind {
+            "frame" => AnnotationId::Frame(rest.parse().ok()?),
+            "datum" => AnnotationId::Datum(rest.parse().ok()?),
+            "dimension" => {
+                let (plane, constraint) = rest.split_once('/')?;
+                AnnotationId::Dimension { plane: plane.parse().ok()?, constraint: constraint.to_owned() }
+            }
+            _ => return None,
+        };
+        // Only the one way it is written: no `+7` or `007`.
+        (id.to_string() == text).then_some(id)
+    }
+}
+
+impl std::fmt::Display for AnnotationId {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            AnnotationId::Frame(id) => write!(f, "frame/{id}"),
+            AnnotationId::Datum(id) => write!(f, "datum/{id}"),
+            AnnotationId::Dimension { plane, constraint } => write!(f, "dimension/{plane}/{constraint}"),
         }
     }
 }
@@ -304,12 +350,12 @@ impl LeaderEnd {
     /// [`LeaderEnd::on_face`] of each face and point of `asked`, in order.
     ///
     /// The kernel reads the whole body for each call, and the view asks for every annotation after any
-    /// change to the design. So the ends found are kept ([`LeaderEnds`]), and the others are asked for
+    /// change to the design. So the ends found are kept ([`Kept`]), and the others are asked for
     /// in one call: again only for another body, face or point.
     pub fn on_faces(body: &solidcraft_kernel::Body, asked: &[(usize, Vec3)]) -> Vec<Option<LeaderEnd>> {
         let known: Vec<_> = LEADER_ENDS.with(|ends| {
             let mut ends = ends.borrow_mut();
-            asked.iter().map(|&(index, near)| ends.find(body, index, near)).collect()
+            asked.iter().map(|&(index, near)| ends.find(body, end_key(index, near))).collect()
         });
         let new: Vec<_> = asked.iter().zip(&known).filter(|(_, end)| end.is_none()).map(|(of, _)| *of).collect();
         let mut found = if new.is_empty() { Vec::new() } else { Self::ask(body, &new) }.into_iter();
@@ -328,70 +374,111 @@ impl LeaderEnd {
             let kept = |&(index, near): &(usize, Vec3)| {
                 let end = found.next().flatten().map(|(at, normal)| LeaderEnd { at, normal, face: Some(index) });
                 if !stopped {
-                    ends.keep(body, index, near, end);
+                    ends.keep(body, end_key(index, near), end);
                 }
                 end
             };
             asked.iter().map(kept).collect()
         })
     }
+
+    /// The line this end's face is in annotation plane `plane`, for a datum's triangle to stand on, in
+    /// the same frame as `body`, `plane` and this end. From the body's exact face: its plane, how far
+    /// its trimmed border reaches, and where the annotation plane cuts it. None when the face isn't
+    /// flat, is (nearly) parallel to the plane or isn't found. Kept as [`LeaderEnd::on_faces`] keeps the
+    /// ends: the view asks at every frame of a preview.
+    pub fn face_mark(&self, body: &solidcraft_kernel::Body, plane: &Plane) -> Option<Arc<FaceMark>> {
+        let index = self.face?;
+        let bits = |v: Vec3| [v.x, v.y, v.z].map(f64::to_bits);
+        let key = (index, [self.at, plane.origin, plane.x, plane.y].map(bits));
+        if let Some(mark) = FACE_MARKS.with(|marks| marks.borrow_mut().find(body, key)) {
+            return mark;
+        }
+        let mark = exact_face_mark(body, index, self.at, plane).map(Arc::new);
+        FACE_MARKS.with(|marks| marks.borrow_mut().keep(body, key, mark.clone()));
+        mark
+    }
 }
 
-/// The status of an annotation on `face` when its name finds no face, or several.
-fn not_one_face(face: &ModelFace) -> Status {
-    Status::lost(format!("face `{}` is not found as one face", face.name))
+/// [`LeaderEnd::face_mark`] for face `index` of `body`, asked of the kernel.
+fn exact_face_mark(body: &solidcraft_kernel::Body, index: usize, near: Vec3, plane: &Plane) -> Option<FaceMark> {
+    let normal = body.planar_face(index)?.normal();
+    let across = plane.normal();
+    let reach = body.face_boundary_ends(&[index], across).ok()??;
+    let mut mark = FaceMark::new(near, normal, plane, reach)?;
+    if let Some(cut) = Plane::from_normal(mark.cut_at(plane, reach), across)
+        && let Ok(pieces) = body.selected_plane_sections(&cut, &[index])
+    {
+        let paths = pieces.iter().filter_map(|(_, curve, interval)| solidcraft_kernel::curve_path(curve, *interval).ok());
+        mark.cover(paths.flatten().map(|piece| [piece.start(), piece.end()]));
+    }
+    Some(mark)
 }
 
-/// How many answers [`LeaderEnds`] takes before it lets go of the ones not asked for since it last did:
+/// The status on `model` of an annotation on `face` when its name finds no face, or several ([`missing`]).
+fn not_one_face(doc: &Document, model: &Model, face: &ModelFace) -> Status {
+    missing(doc, model, &face.name, &face.path, Some(face.origin_feature), format!("face `{}` is not found as one face", face.name))
+}
+
+/// How many answers [`Kept`] takes before it lets go of the ones not asked for since it last did:
 /// more than the annotations of a large design, and it holds at most twice as many.
 pub(crate) const KEPT_ENDS: usize = 4096;
 
 /// A face's index in its body and the exact point a leader was put at.
 type EndAsked = (usize, [u64; 3]);
+/// A face's index in its body, the exact point a leader ends at, and the annotation plane's origin and
+/// directions.
+type MarkAsked = (usize, [[u64; 3]; 4]);
 /// The answers to the same question on different bodies.
-type EndsFound = HashMap<EndAsked, Vec<(solidcraft_kernel::WeakBodyIdentity, Option<LeaderEnd>)>>;
+type Found<K, A> = HashMap<K, Vec<(solidcraft_kernel::WeakBodyIdentity, Option<A>)>>;
 
-/// What the kernel answered [`LeaderEnd::on_faces`], each for the very body it was asked on: a body
-/// changed in any way is another one. The bodies are held weakly, so none is kept alive.
-#[derive(Default)]
-struct LeaderEnds {
+/// What the kernel answered [`LeaderEnd::on_faces`] or [`LeaderEnd::face_mark`], each for the very body
+/// it was asked on: a body changed in any way is another one. The bodies are held weakly, so none is
+/// kept alive.
+struct Kept<K, A> {
     /// The answers given or used since `older` was let go, and how many.
-    recent: EndsFound,
+    recent: Found<K, A>,
     count: usize,
     /// The ones before them: used again, one moves to `recent`.
-    older: EndsFound,
-    /// How often the kernel was called.
+    older: Found<K, A>,
+    /// How often the kernel was called for the ends.
     calls: usize,
+}
+
+impl<K, A> Default for Kept<K, A> {
+    fn default() -> Self {
+        Self { recent: HashMap::new(), count: 0, older: HashMap::new(), calls: 0 }
+    }
 }
 
 thread_local! {
     /// Kept per thread: the window's thread asks for the annotations it draws, and never waits for another.
-    static LEADER_ENDS: RefCell<LeaderEnds> = RefCell::default();
+    static LEADER_ENDS: RefCell<Kept<EndAsked, LeaderEnd>> = RefCell::default();
+    static FACE_MARKS: RefCell<Kept<MarkAsked, Arc<FaceMark>>> = RefCell::default();
 }
 
-impl LeaderEnds {
-    fn key(index: usize, near: Vec3) -> EndAsked {
-        (index, [near.x, near.y, near.z].map(f64::to_bits))
-    }
+fn end_key(index: usize, near: Vec3) -> EndAsked {
+    (index, [near.x, near.y, near.z].map(f64::to_bits))
+}
 
-    fn find(&mut self, body: &solidcraft_kernel::Body, index: usize, near: Vec3) -> Option<Option<LeaderEnd>> {
-        let key = Self::key(index, near);
-        let known = |ends: &EndsFound| ends.get(&key)?.iter().find(|(of, _)| of.matches(body)).map(|(_, end)| *end);
+impl<K: Copy + Eq + std::hash::Hash, A: Clone> Kept<K, A> {
+    fn find(&mut self, body: &solidcraft_kernel::Body, key: K) -> Option<Option<A>> {
+        let known = |ends: &Found<K, A>| ends.get(&key)?.iter().find(|(of, _)| of.matches(body)).map(|(_, end)| end.clone());
         if let Some(end) = known(&self.recent) {
             return Some(end);
         }
         let end = known(&self.older)?;
-        self.keep(body, index, near, end);
+        self.keep(body, key, end.clone());
         Some(end)
     }
 
-    fn keep(&mut self, body: &solidcraft_kernel::Body, index: usize, near: Vec3, end: Option<LeaderEnd>) {
+    fn keep(&mut self, body: &solidcraft_kernel::Body, key: K, end: Option<A>) {
         if self.count >= KEPT_ENDS {
             self.older = std::mem::take(&mut self.recent);
             self.count = 0;
         }
         self.count += 1;
-        let same = self.recent.entry(Self::key(index, near)).or_default();
+        let same = self.recent.entry(key).or_default();
         // The body this one replaced, once nothing else has it.
         let before = same.len();
         same.retain(|(of, _)| of.is_alive());
@@ -434,6 +521,38 @@ pub fn annotated_face_match(b: &crate::ModelBody, name: &str) -> Option<(usize, 
     }
 }
 
+/// How the face, edge or corner called `name` stands on `model` when it isn't found: suppressed when
+/// a feature its name holds, or `maker` (the one that made its body), is suppressed or rolled back,
+/// failed when one failed, else lost, because `lost`. A suppressed one comes back with its feature,
+/// so there is nothing to pick again. What a deleted feature made doesn't, nor what was picked on the
+/// deleted placement `path` of its part, and is lost whatever else is suppressed.
+pub fn missing(doc: &Document, model: &Model, name: &str, path: &[u64], maker: Option<u64>, lost: String) -> Status {
+    if is_deleted(model, name) || is_unplaced(doc, path) {
+        return Status::lost(lost);
+    }
+    let makers: Vec<FeatureId> = features_named(name).into_iter().chain(maker).map(FeatureId).collect();
+    gone(model, &makers, lost)
+}
+
+/// Whether a feature that made the face, edge or corner called `name` is no longer in the timeline.
+/// Those that made the faces around a piece don't count: the piece is found without them.
+fn is_deleted(model: &Model, name: &str) -> bool {
+    features_named(&strip_edge_piece(name)).iter().any(|id| model.results.iter().all(|r| r.id != *id))
+}
+
+/// Whether the placement `path`, its occurrences from the top, is no longer in the design. One that a
+/// pattern leaves out for now still is.
+fn is_unplaced(doc: &Document, path: &[u64]) -> bool {
+    let placed = |parent: u64, id: &u64| doc.occurrences.iter().find(|o| o.id == *id && o.parent == parent).map(|o| o.component);
+    path.iter().try_fold(0, placed).is_none()
+}
+
+/// The features the face, edge or corner name `name` holds, each once in order: what made it, and
+/// for an edge or a corner what made each of its faces. Empty for a name that doesn't read.
+pub fn features_named(name: &str) -> BTreeSet<u64> {
+    EdgeName::parse(name).map_or_else(|_| BTreeSet::new(), |read| read.faces.iter().flat_map(FaceName::features).map(|f| f.0).collect())
+}
+
 fn is_zero(v: &f64) -> bool {
     *v == 0.0
 }
@@ -461,6 +580,23 @@ impl Annotations {
         } else {
             Standard::Iso1101_2017Iso5459_2024
         })
+    }
+
+    /// The frames `after` refuses in a design in `units_after` that these annotations don't in one
+    /// in `units`: what another standard, or other units, leave needing attention. In plane then id
+    /// order.
+    pub fn newly_refused(&self, units: &str, after: &Annotations, units_after: &str) -> Vec<u64> {
+        let refused = |a: &Annotations, units: &str| -> Vec<u64> {
+            a.findings(units)
+                .into_iter()
+                .filter_map(|f| match f {
+                    Attention::InvalidFrame { frame, .. } => Some(frame),
+                    _ => None,
+                })
+                .collect()
+        };
+        let before: BTreeSet<u64> = refused(self, units).into_iter().collect();
+        refused(after, units_after).into_iter().filter(|id| !before.contains(id)).collect()
     }
 
     /// Follow simultaneous body renames (old name to new) in what frames and datums are on, in the
@@ -542,7 +678,7 @@ impl Annotations {
 
     /// The frames in component `component` that name datum `letters`.
     pub fn frames_naming(&self, component: u64, letters: &str) -> Vec<u64> {
-        self.frames_of(component).filter(|f| f.datums.iter().any(|d| d.letters().any(|l| l == letters))).map(|f| f.id).collect()
+        self.frames_of(component).filter(|f| f.datums.iter().any(|d| d.identifier == letters)).map(|f| f.id).collect()
     }
 
     /// What needs attention apart from lost references, in plane then id order: frames naming a
@@ -557,9 +693,9 @@ impl Annotations {
                 if let Err(why) = frame.frame(standard).validate() {
                     out.push(Attention::InvalidFrame { frame: frame.id, why: why.0.into() });
                 }
-                for letters in frame.datums.iter().flat_map(DatumReference::letters) {
-                    if self.datum_lettered(plane.component, letters).is_none() {
-                        out.push(Attention::MissingDatum { frame: frame.id, letters: letters.to_owned() });
+                for datum in &frame.datums {
+                    if self.datum_lettered(plane.component, &datum.identifier).is_none() {
+                        out.push(Attention::MissingDatum { frame: frame.id, letters: datum.identifier.clone() });
                     }
                 }
             }
@@ -619,7 +755,9 @@ impl Annotations {
                     )?;
                 }
                 require(frame.datums.len() <= 3, || "a frame names at most three datums".into())?;
-                check_datums(&frame.datums)?;
+                for datum in &frame.datums {
+                    check_letters(&datum.identifier)?;
+                }
                 require(frame.zone.value_mm.is_finite() && frame.zone.projected_height_mm.is_none_or(f64::is_finite), || {
                     "its tolerance is a finite number".into()
                 })?;
@@ -689,20 +827,14 @@ pub fn check_controls(plane: &AnnotationPlane, controls: &ModelControls) -> Resu
 impl Document {
     /// Where annotation plane `plane` stands with the model now: a face it lies on that is no
     /// longer found as one face, or a plane that no longer resolves, is lost (the plane stays where
-    /// it was last found, with its annotations).
+    /// it was last found, with its annotations). A face a suppressed feature made is suppressed.
     pub fn annotation_plane_status(&self, model: &Model, plane: &AnnotationPlane) -> Status {
         // A plane whose component was deleted is kept for recovery, and reads lost.
         if plane.component != 0 && !self.components.iter().any(|c| c.id == plane.component) {
             return Status::lost(format!("component {} is gone", plane.component));
         }
         match &plane.on {
-            PlaneSource::Face { face, .. } => {
-                if self.finds_one(model, Reference::Face(face)) {
-                    Status::Ok
-                } else {
-                    Status::lost(format!("face `{}` is not found as one face", face.name))
-                }
-            }
+            PlaneSource::Face { face, .. } => self.annotated_face_status(model, face),
             PlaneSource::Plane { plane: at } => {
                 let st = model.state();
                 match self.resolve_plane_in(&self.evaluation_values(), at, 0, plane.component, Some(&st)) {
@@ -710,6 +842,26 @@ impl Document {
                     Err(e) => Status::lost(e.to_string()),
                 }
             }
+        }
+    }
+
+    /// Where a face an annotation names stands with the model now: found as one face, away with a
+    /// suppressed or failed feature ([`missing`]), or lost.
+    fn annotated_face_status(&self, model: &Model, face: &ModelFace) -> Status {
+        if self.finds_one(model, Reference::Face(face)) {
+            return Status::Ok;
+        }
+        not_one_face(self, model, face)
+    }
+
+    /// Where an edge an annotation names stands with the model now, and the point `along` it. As a
+    /// face is, it is lost with a deleted feature, whatever else is suppressed ([`missing`]).
+    fn annotated_edge(&self, model: &Model, edge: &ModelEdge, along: Option<f64>) -> (Status, Option<Vec3>) {
+        match self.edge_along(model, edge, along) {
+            (Status::Suppressed | Status::Failed(_), _) if is_deleted(model, &edge.name) || is_unplaced(self, &edge.path) => {
+                (Status::lost(format!("edge `{}` no longer exists", edge.name)), None)
+            }
+            found => found,
         }
     }
 
@@ -766,22 +918,43 @@ impl Document {
     /// ([`Document::resolve_annotations`]).
     pub fn model_controls_status(&self, model: &Model, plane: &AnnotationPlane, controls: &ModelControls) -> Status {
         match controls {
-            ModelControls::Edge { edge, along } => self.edge_along(model, edge, *along).0,
-            ModelControls::Face { face, .. } if self.finds_one(model, Reference::Face(face)) => Status::Ok,
-            ModelControls::Face { face, .. } => not_one_face(face),
+            ModelControls::Edge { edge, along } => self.annotated_edge(model, edge, *along).0,
+            ModelControls::Face { face, .. } => self.annotated_face_status(model, face),
             ModelControls::Dimension { constraint } if plane.sketch.constraints.iter().any(|c| &c.id == constraint) => Status::Ok,
             ModelControls::Dimension { constraint } => Status::lost(format!("dimension `{constraint}` is gone")),
         }
+    }
+
+    /// The line `face` is in annotation plane `plane` ([`LeaderEnd::face_mark`]) for a datum on it whose
+    /// leader ends at `end`, all where they stand in the design.
+    pub fn face_mark(&self, model: &Model, face: &ModelFace, end: &LeaderEnd, plane: &Plane) -> Option<Arc<FaceMark>> {
+        let (body, frame) = self.body_of_face(model, face)?;
+        let state = model.state();
+        let body = &state.bodies.get(body)?.body;
+        if crate::is_identity(&frame) {
+            return end.face_mark(body, plane);
+        }
+        let back = crate::mat_inverse(&frame)?;
+        let own = LeaderEnd { at: crate::apply_point(&back, end.at), ..*end };
+        let mark = own.face_mark(body, &crate::assembly::map_plane(&back, plane)?)?;
+        Some(Arc::new(mark.placed(|p| crate::apply_point(&frame, p), |v| crate::apply_vector(&frame, v))))
     }
 
     /// Every frame and datum by its id: where what it controls stands with the model now, and where
     /// its leader ends on the model when it ends on it: an edge's middle (or `along` it), the point of
     /// a face nearest the picked one. A face not found keeps the picked point.
     pub fn resolve_annotations(&self, model: &Model) -> BTreeMap<u64, (Status, Option<LeaderEnd>)> {
-        let all: Vec<(u64, &AnnotationPlane, &ModelControls)> = self
-            .annotations
-            .planes
-            .iter()
+        self.resolve_annotations_of(model, &self.annotations.planes)
+    }
+
+    /// [`Document::resolve_annotations`] for what is on `planes` only.
+    pub fn resolve_annotations_of<'a>(
+        &'a self,
+        model: &Model,
+        planes: impl IntoIterator<Item = &'a AnnotationPlane>,
+    ) -> BTreeMap<u64, (Status, Option<LeaderEnd>)> {
+        let all: Vec<(u64, &AnnotationPlane, &ModelControls)> = planes
+            .into_iter()
             .flat_map(|plane| {
                 let datums = plane.datums.iter().map(|d| (d.id, &d.controls));
                 datums.chain(plane.frames.iter().map(|f| (f.id, &f.controls))).map(move |(id, controls)| (id, plane, controls))
@@ -799,12 +972,12 @@ impl Document {
         let resolved = |(id, plane, controls): (u64, &AnnotationPlane, &ModelControls)| {
             let found = match controls {
                 ModelControls::Edge { edge, along } => {
-                    let (status, at) = self.edge_along(model, edge, *along);
+                    let (status, at) = self.annotated_edge(model, edge, *along);
                     (status, at.map(|at| LeaderEnd { at, normal: None, face: None }))
                 }
                 ModelControls::Face { face, at } => match on_faces.next().flatten() {
                     Some(end) => (Status::Ok, Some(end)),
-                    None => (not_one_face(face), Some(LeaderEnd { at: *at, normal: None, face: None })),
+                    None => (not_one_face(self, model, face), Some(LeaderEnd { at: *at, normal: None, face: None })),
                 },
                 ModelControls::Dimension { .. } => (self.model_controls_status(model, plane, controls), None),
             };

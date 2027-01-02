@@ -65,19 +65,16 @@ The family and edition travel with each record; conversion is never automatic.
   diameter zone. ISO's external projected-height dimension is not treated as an
   ASME in-frame height: this field is rejected under ISO. ISO projected zones
   await the dimension/attachment work.
-- Zero to three ordered datum compartments, each one datum or a common datum. Form controls take no datums;
+- Zero to three ordered, single-datum references. Form controls take no datums;
   orientation, runout, concentricity and symmetry require one to three. Position
   and profiles can be datum-free. Datum-free position is accepted and returns
   `DatumFreePositionNeedsPatternContext` for the later drawing checker, following
   the plan's instruction not to reject all datum-free position specifications.
 - Datum identifiers are one or two uppercase ASCII letters excluding I, O and Q.
   This is a conservative supported alphabet, not a claim that ISO excludes all
-  three letters. A frame cannot repeat an identifier.
-- A common datum (`A-B`) is two to four datum features that act together in one
-  compartment. The first is the reference itself, the others are its `common`
-  list in the order they are written; each has its own material modifier. It is
-  another request than A and then B, and lists, checks and STEP keep the two
-  apart. A frame without a common datum is saved as before.
+  three letters. Ordered references cannot repeat an
+  identifier. Common/multiple-feature datums
+  such as A-B require a future structured grammar and are rejected here.
 
 Every text/layout boundary revalidates the record, including deserialized input.
 Unknown serde fields and enum variants are errors. Encoded-input callers must
@@ -102,58 +99,6 @@ no match or several matches, the frame appears separately in `unresolved` with t
 references marked `missing` or `ambiguous`. Other references keep their IDs.
 This checks the saved links only. Use `annotation.datum.inspect` to check the geometry.
 The list is derived on each call and saves no new records.
-
-## PMI from the function of faces
-
-You say what a face is for, and SolidCraft works out which annotations that function
-calls for. It never guesses the function from the shape, and it never makes up a value.
-
-1. Give each functional face its function with `annotation.role.set`: `support`,
-   `centring`, `locating_pin`, `sliding_guide`, `press_fit`, `stop`, `seal`, `thread`,
-   `bearing_seat`, `keyway`, `retaining_groove` or `free`. The two halves of a bore are
-   one function. When you pick one half, the reply names the other in `compatible`,
-   and `with_compatible` takes it along.
-   `mates_with` names the face of the other part it works with. Where two parts touch, a
-   point is on both, so give such a face as `{"body", "index"}`. New `faces` for a saved
-   function move it there and keep its fit, load and budget.
-   A function belongs to the component its faces are in and goes with the body when it moves to another
-   one. A face on a further placement of a part is given with the `path` to it.
-2. `annotation.suggest` replies with a datum order and a list of suggestions. It changes
-   nothing. Give functions you have not saved yet in `draft`.
-3. `annotation.suggest.accept` makes the suggestions you name in `accept`, as one undo step.
-
-In the app, open **PMI from Faces** from the Datum Feature or Feature Control Frame panel,
-from a face's right-click menu or from the command search.
-
-**Units.** The panel takes and shows lengths in the unit of the design. `value_mm`, `budget_mm` and
-`point` of the commands are always mm. A length inside a sentence of a reply has its unit.
-
-**The datum order.** Each datum has the number of movements it holds, out of six, and
-what stays free after it. A plate that lies on a face and sits on two bores gives 3, 2 and 1.
-Without the second bore's function the reply says that the plate still turns about the first.
-Two bearing seats on one axis make one common datum, such as `A-B`. `alternatives` lists other
-orders, `ambiguities` says where two faces are equally good, and `order` sets your own.
-
-**The state of a suggestion.** `ready` needs nothing more. `needs_value` waits for a tolerance.
-`present` is on the model already. `conflict` means the model says something else; that
-annotation stays as it is. `not_available` says why, with another way.
-
-**Open values.** A suggestion lists what is missing in `open`. A fit comes only from the
-function's own `fit`. `source` says whether a value is `chosen`, `required`, or what a
-`supplier` can hold.
-
-**Accepting a part.** `issues` lists what stands in the way of each suggestion you name,
-with `remedies`. A position that needs datum C is held back when you leave C out. You can
-take C again (`restore`), name another datum of the model that holds as much (`bind`) or leave
-the position out (`omit`). Its datums are never shortened for you. The same goes for datum
-letters that another feature got in the meantime, and for a size that was added by hand.
-A frame you accept gives back the `datums_from` of its suggestion: the functions its datums came from
-when you chose it. When they are others by then, because a function was cleared or the order is another
-one, `accept` asks first (`datums`).
-With an issue that blocks, `accept` changes nothing and replies `applied: false`.
-
-A design saves the functions, the choices made for them and which annotations came from
-them. It saves no suggestions, so drawings and STEP files only hold what was accepted.
 
 ## Finding missing checks in a first report
 
@@ -445,6 +390,87 @@ details above are not a complete verification against any of them.
 
 No sheet placement, leader, view/dimension attachment, datum target, composite or
 stacked frame, model evaluation, document persistence or UI/engine command is
-introduced. Tangent-plane/free-state modifiers, unequal profiles,
+introduced. Tangent-plane/free-state modifiers, unequal profiles, common datums,
 auxiliary plane indicators and ISO 5459:2024's advanced datum operators also await
 separate validated grammar. Unknown variants fail rather than being approximated.
+
+## What is asked of a hole or a face
+
+`annotation.query` answers "what must this hole meet?" with each dimension, tolerance and
+datum feature once. Ask by a point on the model or a saved face or edge name (`on`), by the
+step that made it (`feature`), or by component, annotation plane, kind or state. Several
+conditions narrow the result. It reads the design and changes nothing. A name that doesn't say
+which step made a face, as on a body that 400 steps made one after another, counts for the step that made the
+body, and so does the end of a dimension on the outline of a whole body, which names no face or
+edge. On a body's section a dimension is on the faces cut there, as a hole's diameter on its wall.
+
+Asking for a hole's wall or its rim asks for the whole hole: its size on the rim, the
+tolerances on that size and on the wall, and every datum those name. A datum that comes in
+only because a tolerance names it says so in `through`. A flat face gives what is on that face
+and the distances from it to another flat face, such as a wall's thickness or a step's depth, not
+the holes that open in it. A distance to a hole's centre is on the hole, also when the plane shows
+the whole face the hole opens in. Of a part placed more than once, ask for one placement with
+`path`: what is saved in the part is on each of them, and what an assembly's plane has on one is on
+that one only, also when the part was copied later or the face or edge is gone.
+
+Each entry has an `id` that lasts:
+
+| `id` | Is |
+|---|---|
+| `frame/7` | tolerance 7 |
+| `datum/5` | datum feature 5 |
+| `dimension/4/k1` | dimension `k1` on annotation plane 4 |
+
+It is made of the ids the design already saves. It stays the same when steps move, a body or
+datum letter gets another name, or the design is saved and opened, and a deleted one isn't given
+again. It holds inside one design.
+
+An entry whose face or edge is gone stays in the answer, with its `status` and the findings
+of `annotation.check`. `suppressed` means that a suppressed or rolled back step made it, so it
+comes back with the step, and `lost` that the model no longer has it. A size on one edge then keeps
+the number it was saved with. A dimension between two places gives no number while either is gone,
+and `notes` says so: the design may since have saved one end where it is now and the other where it
+was. Two places on one face that was projected whole are saved together, so that number stays.
+Where a later step cut the face or edge in pieces, asking for any piece finds what was saved on
+the whole.
+
+The numbers are millimetres or degrees whatever the design's unit, and `text` is what the window
+shows. A dimension's `upper` and `lower` are worked out from its tolerance, and from its fit code for
+`H` and `h` in grades 6 to 11 up to 500 mm. For another code `notes` says so. A dimension with a
+quantity (`4×`) is one entry, and the design saves only the one feature it measures. A flatness with
+filter conditions lists them in `filters`, as its frame does. Dimensions of ordinary sketches are not
+in the answer yet: `annotation.list` has them. `standard` is a name and where it comes from, so
+another family of standards fits the same reply.
+
+## Repairing a dimension whose face is gone
+
+A dimension's face can go for good: a hole is replaced by another one, or a slot cuts a flat face in
+two. `annotation.rebind` shows what would change if that one end of the dimension went on another
+face or edge. The rest of it, its text, tolerance or fit, and the tolerances and datums on it, stays.
+So far it is only a preview: `dry_run: true` is needed, and nothing is saved.
+
+1. `annotation.query {"status": "lost"}` gives the dimension's `id` and the `name` of what its end
+   was on.
+2. `annotation.rebind {"id": "dimension/4/k1", "was": "<that name>", "dry_run": true}` lists the
+   faces that could take the end in `candidates`, each with a `reason` and the size it would give.
+   None is ever chosen, also when there is only one.
+3. The same call with `to`, a point on a face or an edge or a name from the list, gives the
+   dimension `before` and `after`: its size, limits and fit, and the axis or median plane that a
+   tolerance on it controls. `findings` is what `annotation.check` would say afterwards.
+
+| `reason` | The candidate is |
+|---|---|
+| `same_face` | the face the end was on, or a piece of it |
+| `same_place` | round about the same axis, or in the same plane |
+| `same_step` | made by the step that made the old one |
+| `same_kind` | another round or flat face that runs the right way |
+
+`uses` lists the datums and tolerances on the dimension and those that name one of these datums,
+`views` the annotation planes that show them, and `drawings` what drawings have on the same face or
+edge. A drawing keeps its own reference, so repairing the dimension doesn't change it.
+
+It refuses a flat face for a hole, a face that runs another way, a boss for a hole's fit, and a face
+on another part or another placement of the part. It also refuses a `was` that the dimension isn't
+on, because the dimension then changed since it was read. When a suppressed or failed step took the
+face away there is nothing to repair, and the reply says how to bring the step back. Angles, arc
+lengths and dimensions on a body's section can't be repaired yet.
