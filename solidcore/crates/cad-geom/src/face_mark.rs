@@ -132,7 +132,8 @@ const MOST_STEPS: f64 = 4.0;
 #[must_use]
 pub fn leader_to_apex(bounds: [Vec2; 2], apex: Vec2, base: [Vec2; 2], step: f64) -> Vec<Vec2> {
     let [min, max] = bounds;
-    let straight = vec![facing_side(bounds, apex), apex];
+    let first = facing_side(bounds, apex);
+    let straight = vec![first, apex];
     let middle = base[0].lerp(base[1], 0.5);
     let covers = |p: Vec2| p.x >= min.x && p.x <= max.x && p.y >= min.y && p.y <= max.y;
     let (Some(out), Some(side)) = (
@@ -152,7 +153,7 @@ pub fn leader_to_apex(bounds: [Vec2; 2], apex: Vec2, base: [Vec2; 2], step: f64)
         [p.cross(out) / square, side.cross(p) / square]
     };
     let height = apex.dist(middle);
-    let [beside, front] = in_axis(straight[0]);
+    let [beside, front] = in_axis(first);
     if beside.abs() <= 0.01 * step && front > height {
         return straight;
     }
@@ -211,6 +212,7 @@ pub fn leader_to_apex(bounds: [Vec2; 2], apex: Vec2, base: [Vec2; 2], step: f64)
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::det::sin_cos;
 
     /// The front view's plane at depth `y`: X to the right, Z up, its normal to the viewer at -Y.
     fn front(y: f64) -> Plane {
@@ -264,7 +266,7 @@ mod tests {
             (80.1, false),
             (90.0, false),
         ] {
-            let (sin, cos) = f64::to_radians(degrees).sin_cos();
+            let (sin, cos) = sin_cos(f64::to_radians(degrees));
             let normal = Vec3::new(cos, sin, 0.0);
             let mark = FaceMark::new(near, normal, &front(2.0), [near, near]);
             assert_eq!(mark.is_some(), has, "{degrees}");
@@ -357,7 +359,7 @@ mod tests {
             let mut changes = 0;
             let mut before = (2, Vec2::new(-12.0, 0.0));
             for turn in 1..=720 {
-                let (sin, cos) = f64::to_radians(f64::from(turn) * 0.5).sin_cos();
+                let (sin, cos) = sin_cos(f64::to_radians(f64::from(turn) * 0.5));
                 let (x, y) = (3.0 + away * cos, away * sin);
                 let way = way_from(x, y);
                 let (start, last) = (way[0] - Vec2::new(x, y), way[way.len() - 2]);
