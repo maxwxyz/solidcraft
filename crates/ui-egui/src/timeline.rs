@@ -1,6 +1,7 @@
 //! The timeline (bottom): features in order, the rollback marker, errors and warnings.
 
 use crate::ui_kit::{Status, StatusTip};
+use cad_values::Vec3;
 use egui::{Rect, pos2};
 use serde_json::{Value, json};
 use solidcraft_engine::doc::{
@@ -1562,12 +1563,52 @@ pub(crate) fn with_import_gap(app: &SolveApp, id: u64, mut tip: StatusTip) -> St
     tip
 }
 
+/// The gaps found in one state of a design and its model, by import feature.
+type ImportGaps =
+    (std::sync::Weak<solidcraft_engine::doc::Document>, std::sync::Weak<solidcraft_engine::doc::ModelState>, std::collections::HashMap<u64, Option<Vec3>>);
+
+thread_local! {
+    /// [`import_gap`]'s answers, weakly: a closed design's state is freed.
+    static IMPORT_GAPS: std::cell::RefCell<Option<ImportGaps>> = const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(test)]
+thread_local! {
+    /// How often a gap was looked for in the model.
+    static GAPS_SOUGHT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Where a part import feature `id` brought in open has its first gap
+/// ([`solidcraft_engine::doc::import_defects::import_gap`]). Kept until the design or its model
+/// changes: a marked row in the Browser asks for its tooltip in every frame.
+fn import_gap(app: &SolveApp, id: u64) -> Option<Vec3> {
+    let (doc, state) = (std::sync::Arc::downgrade(&app.session.doc), std::sync::Arc::downgrade(&app.session.model.state()));
+    IMPORT_GAPS.with(|kept| {
+        let mut kept = kept.borrow_mut();
+        let current = kept.take().filter(|(d, s, _)| std::sync::Weak::ptr_eq(d, &doc) && std::sync::Weak::ptr_eq(s, &state));
+        let (_, _, gaps) = kept.insert(current.unwrap_or_else(|| (doc, state, std::collections::HashMap::new())));
+        *gaps.entry(id).or_insert_with(|| {
+            #[cfg(test)]
+            GAPS_SOUGHT.with(|n| n.set(n.get() + 1));
+            solidcraft_engine::doc::import_defects::import_gap(&app.session.doc, &app.session.model, id)
+        })
+    })
+}
+
+/// The length `text` without the minus sign of a zero, as a small negative length shown with few
+/// decimals has.
+fn unsigned_zero(text: String) -> String {
+    match text.strip_prefix('-') {
+        Some(rest) if !rest.contains(|c| ('1'..='9').contains(&c)) => rest.to_string(),
+        _ => text,
+    }
+}
+
 /// Where a part import feature `id` brought in open has its first gap, in the design's unit, and the
 /// commands that close it. `None` where no part came in open, or it is closed since.
 fn import_gap_text(app: &SolveApp, id: u64) -> Option<String> {
-    let at = solidcraft_engine::doc::import_defects::import_gap(&app.session.model, id)?;
-    // Without the minus sign of a rounded zero.
-    let length = |v: f64| crate::prefs::format_length((v * 1e6).round() / 1e6 + 0.0, &app.session.doc.units, app.preferences.length_decimals);
+    let at = import_gap(app, id)?;
+    let length = |v: f64| unsigned_zero(crate::prefs::format_length(v, &app.session.doc.units, app.preferences.length_decimals));
     Some(tr!(
         "import_report.open_at",
         x = &length(at.x),
@@ -4398,6 +4439,42 @@ mod tests {
             let said = tip(closed, "mm");
             assert!(!said.contains("Repair Part"), "{closed}: {said}");
         }
+    }
+
+    /// #46163: a marked import's tooltip is asked for in every frame the Browser shows its row; the
+    /// gap it names is looked for once in each state of the design.
+    #[test]
+    fn an_open_imports_gap_is_sought_once_in_each_state() {
+        let mut h = Harness::new();
+        let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/step-regressions/faces_apart_block_side_missing.step");
+        h.app.run("file.insert_step", json!({"path": file})).unwrap();
+        let id = h.app.session.doc.features.iter().find(|f| matches!(f.kind, FeatureKind::Import { .. })).unwrap().id;
+        let asked = |h: &Harness| {
+            super::GAPS_SOUGHT.with(|n| n.set(0));
+            let tips: Vec<String> = (0..5).map(|_| super::feature_tip(&h.app, id).unwrap().plain()).collect();
+            assert!(tips.iter().all(|tip| tip.contains("60.00") && *tip == tips[0]), "{tips:?}");
+            super::GAPS_SOUGHT.with(std::cell::Cell::get)
+        };
+        super::IMPORT_GAPS.with(|kept| kept.take());
+        assert_eq!(asked(&h), 1);
+        assert_eq!(asked(&h), 0);
+        // Another state of the design: what it says can have changed.
+        h.app.run("document.units", json!({"units": "cm"})).unwrap();
+        h.app.run("document.units", json!({"units": "mm"})).unwrap();
+        assert!(asked(&h) <= 1);
+        h.app.run("solid.box", json!({"corner": [100, 0, 0], "length": 10, "width": 10, "height": 10})).unwrap();
+        assert_eq!(asked(&h), 1);
+    }
+
+    /// #46163: a gap's coordinate is rounded once, and one that rounds to zero has no minus sign.
+    #[test]
+    fn a_small_negative_length_has_no_minus_sign_as_zero() {
+        let units = solidcraft_engine::doc::Document::default().units;
+        let shown = |v: f64, decimals| super::unsigned_zero(crate::prefs::format_length(v, &units, decimals));
+        assert_eq!(crate::prefs::format_length(-0.001, &units, 2), "-0.00 mm");
+        assert_eq!([shown(-0.001, 2), shown(0.0, 2), shown(-0.01, 2), shown(-10.0, 2)], ["0.00 mm", "0.00 mm", "-0.01 mm", "-10.00 mm"]);
+        // Just under half of the last decimal: to six decimals first, it would be 0.005.
+        assert_eq!(shown(0.0049999996, 2), "0.00 mm");
     }
 
     #[test]

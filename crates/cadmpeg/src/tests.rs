@@ -218,6 +218,24 @@ fn a_freecad_file_with_a_damaged_picture_still_opens() {
     assert!(imported.warnings.iter().any(|w| w.contains("thumbnails/Thumbnail.png")), "{:?}", imported.warnings);
 }
 
+/// #46170: a FreeCAD object marked while its STEP text is written has its own name again in it, with
+/// how closely its faces meet said of it alone; a name that only looks like a mark is left as it is.
+#[test]
+fn a_marked_object_gets_its_name_back_and_its_own_accuracy() {
+    let model = |id: u32, name: &str| format!("#{id} = SHELL_BASED_SURFACE_MODEL('{name}',(#1));\n");
+    let file = |models: &str| format!("ISO-10303-21;\nHEADER;\nENDSEC;\nDATA;\n#1 = OPEN_SHELL('',());\n{models}ENDSEC;\nEND-ISO-10303-21;\n");
+    let mark = staged::MARK;
+    let quoted = format!("SHELL_BASED_SURFACE_MODEL(''{mark}0'',");
+    let marked = [model(7, &format!("{mark}0")), model(8, &format!("{mark}1")), model(9, &format!("{mark}5")), model(10, &quoted)].concat();
+    let step = staged::with_face_accuracies(file(&marked), &[(Some("Bob's lid".into()), 0.005), (None, 0.0001)]);
+    let named = [model(7, "Bob''s lid"), model(8, ""), model(9, &format!("{mark}5")), model(10, &quoted)].concat();
+    let (before, said) = step.split_at(step.find(&named).expect("its own names") + named.len());
+    assert!(file(&named).starts_with(before), "{before}");
+    let place = |text: &str| said.find(text).unwrap_or_else(|| panic!("{text}: {said}"));
+    assert!(place("LENGTH_MEASURE(0.005)") < place("(#7)") && place("(#7)") < place("LENGTH_MEASURE(0.0001)"), "{said}");
+    assert!(place("LENGTH_MEASURE(0.0001)") < place("(#8)") && !said.contains("(#9)") && !said.contains("(#10)"), "{said}");
+}
+
 /// An entry that could not be read is linked to the document when its span of the archive, which
 /// cadmpeg 0.7.12 links it to, is not listed. A link to anything else that is missing is refused.
 #[test]

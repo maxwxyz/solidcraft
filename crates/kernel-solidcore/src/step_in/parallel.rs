@@ -1131,6 +1131,7 @@ fn not_sewn<'a>(pieces: &'a [(u64, Body)], part: &Part) -> impl Iterator<Item = 
 /// counted once.
 pub(super) fn repaired_alone(faces: &[solidcore_step::topology::FaceRead], returned: &[u64]) -> Vec<Note> {
     use solidcore_step::topology::{carried_note, chords_note};
+    let returned: std::collections::HashSet<u64> = returned.iter().copied().collect();
     let returned: Vec<_> = faces.iter().filter(|f| returned.contains(&f.face)).collect();
     let carried: Vec<(u64, f64)> = returned.iter().flat_map(|f| f.carried.iter().copied()).collect();
     let chords: Vec<u64> = returned.iter().flat_map(|f| f.chords.iter().copied()).collect();
