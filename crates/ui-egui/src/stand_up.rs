@@ -360,7 +360,7 @@ pub(crate) fn tick(app: &mut SolveApp, ctx: &egui::Context) {
             None => {
                 let world = crate::open_meshing::session_world(&app.session);
                 let (job_world, bodies) = (world.clone(), later.asked.bodies.clone());
-                match Worker::spawn("stand-up-estimate", ctx.clone(), move || estimate_in(&job_world, &bodies)) {
+                match Worker::spawn_for_kernel("stand-up-estimate", ctx.clone(), move || estimate_in(&job_world, &bodies)) {
                     Ok(worker) => {
                         later.worker = Some(worker);
                         return;

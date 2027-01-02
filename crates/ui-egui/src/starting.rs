@@ -196,10 +196,19 @@ impl<R: Send + 'static> Worker<R> {
         Self::spawn_with_wake(name, move || wake.request_repaint(), work)
     }
 
+    /// [`Self::spawn`] for kernel work, with the stack the kernel asks for.
+    pub fn spawn_for_kernel(name: &str, wake: egui::Context, work: impl FnOnce() -> R + Send + 'static) -> std::io::Result<Self> {
+        Self::on(solidcraft_engine::kernel::kernel_thread(name), move || wake.request_repaint(), work)
+    }
+
     /// Like [`Self::spawn`], with a custom wake called after the result is available to [`Self::poll`].
     pub fn spawn_with_wake(name: &str, wake: impl FnOnce() + Send + 'static, work: impl FnOnce() -> R + Send + 'static) -> std::io::Result<Self> {
+        Self::on(std::thread::Builder::new().name(name.to_owned()), wake, work)
+    }
+
+    fn on(thread: std::thread::Builder, wake: impl FnOnce() + Send + 'static, work: impl FnOnce() -> R + Send + 'static) -> std::io::Result<Self> {
         let (send, done) = std::sync::mpsc::channel();
-        solidcraft_engine::kernel::kernel_thread(name).spawn(move || {
+        thread.spawn(move || {
             let _ = send.send(work());
             // Work is complete, even if requesting repaint has to wait for the UI thread.
             // Release the sender before entering that callback.
