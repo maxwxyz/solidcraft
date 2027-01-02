@@ -17606,3 +17606,183 @@ fn a_surface_placement_has_the_design_s_unit_and_says_when_there_is_nothing_to_p
     h.settle();
     assert!(crate::dialogs_surface_place::start(&h.app, None, &[]).is_err());
 }
+
+fn press(h: &mut Harness, key: egui::Key) {
+    h.frame_with(vec![egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE }]);
+    h.settle();
+}
+
+/// Opens the window for the cover's surface and lets the live picture's clock run.
+fn place(h: &mut Harness) {
+    h.app.start("render.surface.place");
+    h.settle();
+    h.frames(30);
+    assert!(crate::dialogs_surface_place::here(&h.app), "{:?}", h.app.status);
+}
+
+#[test]
+fn a_repeat_left_alone_keeps_its_own_length_while_the_other_is_typed() {
+    let mut h = cover_with_an_image();
+    h.app.run("document.units", json!({"units": "in"})).unwrap();
+    place(&mut h);
+    // 30 mm is 1.181102 in to a millionth, which is 29.99999 mm.
+    *crate::dialogs_surface_place::repeat_mut(&mut h.app.dialog.as_mut().unwrap().kind, "repeat_v").unwrap() = "2".into();
+    h.settle();
+    let (_, u, v) = placing(&h);
+    assert!((u.len() - 30.0).abs() < 1e-9 && (v.len() - 50.8).abs() < 1e-9, "{} {}", u.len(), v.len());
+    h.step(&json!({"click": {"handle": "dialog:ok"}})).unwrap();
+    h.settle();
+    let (_, u, v) = saved_frame(&h);
+    assert!((u[0] - 30.0).abs() < 1e-9 && (v[1] - 50.8).abs() < 1e-9, "{u:?} {v:?}");
+}
+
+#[test]
+fn a_repeat_pulled_too_small_can_be_pulled_back_in_the_same_drag() {
+    let mut h = cover_with_an_image();
+    place(&mut h);
+    let refused = |h: &Harness| crate::dialogs_surface_place::form(h.app.dialog.as_ref().unwrap()).unwrap().refusal().map(str::to_string);
+    let at = |p: [f64; 2]| egui::pos2(p[0] as f32, p[1] as f32);
+    let button = |pos, pressed| egui::Event::PointerButton { pos, button: egui::PointerButton::Primary, pressed, modifiers: egui::Modifiers::NONE };
+    let tip = at(h.at(&json!({"handle": "size:repeat_u"})).unwrap());
+    let (from, to) = (at(h.at(&json!({"world": [30, 0, 4]})).unwrap()), at(h.at(&json!({"world": [-5, 0, 4]})).unwrap()));
+    h.frame_with(vec![egui::Event::PointerMoved(tip)]);
+    h.frame_with(vec![button(tip, true)]);
+    for i in 1..=10_u8 {
+        h.frame_with(vec![egui::Event::PointerMoved(tip + (to - from) * (f32::from(i) / 10.0))]);
+    }
+    h.frames(3);
+    assert!(refused(&h).unwrap().contains("128"), "{:?}", refused(&h));
+    for handle in ["size:repeat_u", "size:repeat_v", "surface_place:position", "surface_place:rotate"] {
+        assert!(crate::scenario::handle_at(handle).is_some(), "{handle} stays while the value is refused");
+    }
+    assert!(live::surfaces_drawn(&h.app).is_none(), "a refused placement is not drawn");
+    for i in 1..=10_u8 {
+        h.frame_with(vec![egui::Event::PointerMoved(tip + (to - from) * (1.0 - f32::from(i) / 10.0))]);
+    }
+    h.frame_with(vec![button(tip, false)]);
+    h.settle();
+    assert_eq!(refused(&h), None);
+    assert!((placing(&h).1.len() - 30.0).abs() < 1.01, "{}", placing(&h).1.len());
+}
+
+#[test]
+fn a_click_on_a_repeat_arrow_picks_the_face_under_it() {
+    let mut h = cover_with_an_image();
+    place(&mut h);
+    h.step(&json!({"click": {"world": [20, 20, 4]}})).unwrap();
+    h.settle();
+    assert!(placing(&h).0.dist(Vec3::new(20.0, 20.0, 4.0)) < 1.0, "{:?}", placing(&h).0);
+    // The pick went on to the direction, which takes no face.
+    h.app.dialog.as_mut().unwrap().active = 0;
+    h.step(&json!({"click": {"handle": "size:repeat_u"}})).unwrap();
+    h.settle();
+    let (origin, u, _) = placing(&h);
+    assert!(origin.x > 49.0 && (origin.y - 20.0).abs() < 1.0, "{origin:?}");
+    assert!((u.len() - 30.0).abs() < 1e-9, "a click pulls nothing");
+}
+
+#[test]
+fn a_surface_is_shown_where_it_would_go_only_in_its_own_shot() {
+    let mut h = cover_with_an_image();
+    let setups = &mut Arc::make_mut(&mut Arc::make_mut(&mut h.app.session.doc).render).setups;
+    let cover = setups["Cover"].clone();
+    setups.insert("Other".into(), cover);
+    place(&mut h);
+    h.step(&json!({"click": {"world": [30, 40, 4]}})).unwrap();
+    h.settle();
+    let origin = placing(&h).0;
+    assert!(live::surfaces_drawn(&h.app).is_some());
+    let show = |h: &mut Harness, shot: &str| {
+        h.app.render_workspace.view.name = shot.into();
+        setups::load(&mut h.app);
+        h.settle();
+    };
+    show(&mut h, "Other");
+    assert!(crate::dialogs_surface_place::open(&h.app), "the window stays");
+    assert!(live::surfaces_drawn(&h.app).is_none());
+    assert!(crate::scenario::handles("surface_place:").is_empty());
+    let pick = |h: &mut Harness| {
+        h.app.dialog.as_mut().unwrap().active = 0;
+        h.step(&json!({"click": {"world": [60, 20, 4]}})).unwrap();
+        h.settle();
+        placing(h).0
+    };
+    assert_eq!(pick(&mut h), origin, "nothing is picked for it in another shot");
+    show(&mut h, "Cover");
+    assert!(live::surfaces_drawn(&h.app).is_some());
+    assert_eq!(crate::scenario::handles("surface_place:").len(), 2);
+    assert!(pick(&mut h).dist(Vec3::new(60.0, 20.0, 4.0)) < 1.0);
+}
+
+#[test]
+fn a_paused_live_shows_a_surface_being_placed_and_is_paused_again_after() {
+    for picture in [false, true] {
+        let mut h = cover_with_an_image();
+        if picture {
+            live::show_picture(&mut h.app, &h.ctx);
+        }
+        h.frames(2);
+        let state = |h: &Harness| live::inspect(&h.app);
+        assert_eq!((state(&h)["paused"].clone(), state(&h)["suspended"].clone()), (json!(true), json!(true)));
+        place(&mut h);
+        assert_eq!((state(&h)["paused"].clone(), state(&h)["suspended"].clone()), (json!(true), json!(false)), "{}", state(&h));
+        press(&mut h, egui::Key::Escape);
+        assert!(h.app.dialog.is_none());
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while state(&h)["suspended"] == false {
+            assert!(std::time::Instant::now() < deadline, "{}", state(&h));
+            h.frame();
+        }
+        // No picture of the cancelled placement is left, and the setting is as it was.
+        assert_eq!((state(&h)["paused"].clone(), state(&h)["stale"].clone()), (json!(true), json!(false)), "{}", state(&h));
+        if !picture {
+            assert!(!live::has_picture(&h.app), "the model preview is back");
+        }
+    }
+}
+
+#[test]
+fn a_surface_is_not_placed_on_a_picture_of_another_shape() {
+    let mut h = cover_with_an_image();
+    let picture = |h: &Harness| inspect_state(&h.app)["displayed_receipt"].clone();
+    (h.app.render_workspace.view.draft.width, h.app.render_workspace.view.draft.height) = (128, 64);
+    h.frame();
+    live::show_picture(&mut h.app, &h.ctx);
+    h.frames(2);
+    assert!(!picture(&h).is_null());
+    h.app.start("render.surface.place");
+    h.frames(2);
+    assert!(live::shows_this_view(&h.app) && !picture(&h).is_null(), "it has the model as it is");
+    h.app.dialog = None;
+    h.settle();
+    h.app.render_workspace.view.live_paused = true;
+    live::show_picture(&mut h.app, &h.ctx);
+    (h.app.render_workspace.view.draft.width, h.app.render_workspace.view.draft.height) = (64, 128);
+    h.app.start("render.surface.place");
+    h.frames(2);
+    assert!(!live::shows_this_view(&h.app) && picture(&h).is_null(), "the model is shown instead");
+    // What is picked is what is seen.
+    h.step(&json!({"click": {"world": [30, 40, 4]}})).unwrap();
+    h.settle();
+    assert!(placing(&h).0.dist(Vec3::new(30.0, 40.0, 4.0)) < 1.0, "{:?}", placing(&h).0);
+}
+
+#[test]
+fn placing_a_surface_leaves_an_open_result_and_keeps_live_as_it_is_set() {
+    for paused in [true, false] {
+        let mut h = cover_with_an_image();
+        h.app.render_workspace.view.live_paused = paused;
+        h.app.render_workspace.view.result = true;
+        let target = h.app.session.doc.render.setups["Cover"].surfaces.iter().next().unwrap().target.clone();
+        place_surface(&mut h.app, Some(&target), &[]).unwrap();
+        h.frames(2);
+        assert!(!h.app.render_workspace.view.result && h.app.render_workspace.view.live_paused == paused);
+        assert_eq!(crate::scenario::handles("surface_place:").len(), 2);
+        h.app.dialog = None;
+        h.app.render_workspace.view.result = true;
+        h.app.start("render.surface.place");
+        h.frames(2);
+        assert!(!h.app.render_workspace.view.result, "the command does the same");
+        assert_eq!(crate::scenario::handles("surface_place:").len(), 2);
+    }
+}

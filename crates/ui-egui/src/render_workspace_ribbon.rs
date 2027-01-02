@@ -438,7 +438,7 @@ fn navigate(app: &mut SolveApp, id: &str, selected: &[solidcraft_engine::Sel]) -
             library::reveal_import(app);
         }
         "render.surface.place" => {
-            app.dialog = Some(crate::dialogs_surface_place::start(app, None, selected)?);
+            super::place_surface(app, None, selected)?;
         }
         "render.library.physical.prepare" => focus(app, object, Some("physical_profiles")),
         "render.library.studio.prepare" => focus(app, RenderSelection::Lighting, Some("rigs")),

@@ -33,6 +33,18 @@ struct Identity {
     shot: String,
     request: Value,
 }
+/// What a placed surface asks of Live while Live is paused.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Interim {
+    /// Nothing: Live is as it is set.
+    #[default]
+    Off,
+    /// The pattern is drawn where it would go. `picture` says whether a picture was on the canvas
+    /// before, or the model.
+    Placing { picture: bool },
+    /// The window is closed: one more picture shows what is saved.
+    Settling,
+}
 impl Identity {
     fn same(&self, other: &Self) -> bool {
         Weak::ptr_eq(&self.document, &other.document)
@@ -76,6 +88,8 @@ struct Picture {
     complete: bool,
     adaptive: Option<solidcraft_engine::render::job::adaptive::AdaptivePreview>,
     executor: solidcraft_engine::render::ExecutorId,
+    /// The scene, the view and the settings it was asked for with.
+    identity: Identity,
     /// Captured alongside this texture from the same validated immutable frame.
     scene_generation: u64,
     size: [u32; 2],
@@ -94,6 +108,9 @@ pub(crate) struct State {
     picture: Option<Picture>,
     error: Option<String>,
     suspended: bool,
+    /// Whether a surface was being placed in this shot in the last pass.
+    placing: bool,
+    interim: Interim,
     draining: Vec<JobHandle>,
     final_request: Option<ribbon::PendingFinal>,
 }
@@ -123,6 +140,37 @@ impl State {
         self.attempted = false;
         self.picture = None;
         self.error = None;
+    }
+    /// A paused Live still shows where a surface being placed would go, and then once what is
+    /// saved, so that no picture of a cancelled placement stays. The setting itself stays.
+    fn follow_placement(&mut self, placing: bool, paused: bool) {
+        if placing == self.placing {
+            return;
+        }
+        self.placing = placing;
+        self.interim = match (paused, placing, self.interim) {
+            (false, ..) => Interim::Off,
+            (true, true, _) => Interim::Placing { picture: self.picture.is_some() },
+            (true, false, Interim::Placing { picture: false }) => {
+                self.reset();
+                Interim::Off
+            }
+            (true, false, _) if self.picture.is_some() => Interim::Settling,
+            (true, false, _) => Interim::Off,
+        };
+    }
+    /// The last picture of [`Interim::Settling`] is there, or cannot be made: the one of the
+    /// placement then goes.
+    fn settle(&mut self) {
+        if self.interim != Interim::Settling {
+            return;
+        }
+        if self.error.is_some() {
+            self.picture = None;
+        }
+        if self.picture.as_ref().is_none_or(|picture| picture.complete && picture.generation == self.generation) {
+            self.interim = Interim::Off;
+        }
     }
     fn observe(&mut self, identity: Identity, now: f64) {
         if self.identity.as_ref().is_some_and(|old| old.same(&identity)) {
@@ -159,7 +207,7 @@ impl State {
         self.draining.retain(|handle| !handle.work_released());
     }
     fn poll_pixels(&mut self, ctx: &Context) {
-        let Some(job) = &self.running else { return };
+        let (Some(job), Some(identity)) = (&self.running, &self.identity) else { return };
         if job.generation != self.generation {
             return;
         }
@@ -209,6 +257,7 @@ impl State {
                     complete,
                     adaptive,
                     executor: info.executor.clone(),
+                    identity: identity.clone(),
                     scene_generation: info.scene_generation,
                     size: [info.width, info.height],
                     texture,
@@ -310,6 +359,9 @@ pub(crate) fn projection_rect(app: &SolveApp, rect: Rect) -> Rect {
 
 /// The shot's surfaces with the one being placed where it would go; what is saved stays until OK.
 pub(super) fn surfaces_drawn(app: &SolveApp) -> Option<solidcraft_engine::doc::render_surface::SurfaceBindings> {
+    if !crate::dialogs_surface_place::here(app) {
+        return None;
+    }
     let (_, surface) = crate::dialogs_surface_place::form(app.dialog.as_ref()?)?.solved()?;
     let mut surfaces = app.render_workspace.view.draft.surfaces.clone();
     // (one that the shot cannot hold is left out: the window says why)
@@ -429,6 +481,18 @@ pub(crate) fn tick(app: &mut SolveApp, ctx: &Context) {
 pub(super) fn hold_navigation(app: &mut SolveApp) {
     app.render_workspace.live.held_camera = Some(app.cam);
 }
+/// What a picture of this moment is asked for with.
+fn identity_now(app: &SolveApp, request: Value) -> Identity {
+    Identity {
+        document: Arc::downgrade(&app.session.doc),
+        revision: app.session.revision,
+        model: Arc::downgrade(&app.session.model.state()),
+        moves: app.session.pending_moves.clone(),
+        visibility: visibility(app),
+        shot: app.render_workspace.view.name.clone(),
+        request,
+    }
+}
 fn tick_at(app: &mut SolveApp, ctx: &Context, now: f64) {
     let mut state = std::mem::take(&mut app.render_workspace.live);
     let navigating = state.held_camera.take() == Some(app.cam);
@@ -461,19 +525,11 @@ fn tick_at(app: &mut SolveApp, ctx: &Context, now: f64) {
         app.render_workspace.live = state;
         return;
     }
+    state.follow_placement(crate::dialogs_surface_place::here(app), app.render_workspace.view.live_paused);
     let request = request(app);
     app.render_workspace.beads = super::shown_beads(app);
-    let identity = Identity {
-        document: Arc::downgrade(&app.session.doc),
-        revision: app.session.revision,
-        model: Arc::downgrade(&app.session.model.state()),
-        moves: app.session.pending_moves.clone(),
-        visibility: visibility(app),
-        shot: app.render_workspace.view.name.clone(),
-        request: request.as_ref().cloned().unwrap_or_else(|error| json!({"error":error})),
-    };
-    state.observe(identity, now);
-    let suspended = app.render_workspace.view.live_paused
+    state.observe(identity_now(app, request.as_ref().cloned().unwrap_or_else(|error| json!({"error":error}))), now);
+    let suspended = (app.render_workspace.view.live_paused && state.interim == Interim::Off)
         || ribbon::busy(app)
         || app.render_workspace.view.result
         || app.render_workspace.view.compare.is_some()
@@ -500,6 +556,7 @@ fn tick_at(app: &mut SolveApp, ctx: &Context, now: f64) {
         state.attempted = true;
     }
     state.poll_pixels(ctx);
+    state.settle();
     if let Some(left_out) = state.running.as_mut().and_then(|job| job.welds_left_out.take()) {
         super::tell_welds_left_out(app, left_out);
     }
@@ -525,8 +582,14 @@ fn tick_at(app: &mut SolveApp, ctx: &Context, now: f64) {
     app.render_workspace.live = state;
 }
 
+/// Whether Live holds its picture: it is paused, and no surface being placed asks for a new one.
+fn held(app: &SolveApp) -> bool {
+    app.render_workspace.view.live_paused && app.render_workspace.live.interim == Interim::Off
+}
+
 pub(crate) fn set_paused(app: &mut SolveApp, paused: bool) {
     app.render_workspace.view.live_paused = paused;
+    app.render_workspace.live.interim = Interim::Off;
     if paused {
         app.render_workspace.live.cancel_work();
     } else {
@@ -538,6 +601,7 @@ pub(crate) fn set_paused(app: &mut SolveApp, paused: bool) {
 pub(super) fn show_model_preview(app: &mut SolveApp) {
     app.render_workspace.view.live_paused = true;
     app.render_workspace.live.reset();
+    app.render_workspace.live.interim = Interim::Off;
     app.render_workspace.live.suspended = true;
 }
 /// Preparation owns the same live-release priority as an explicit final. The
@@ -585,15 +649,18 @@ fn visibility(app: &SolveApp) -> u64 {
 }
 fn picture_current(app: &SolveApp) -> bool {
     let state = &app.render_workspace.live;
-    let Some(identity) = &state.identity else { return false };
+    enabled(app)
+        && state.picture.as_ref().is_some_and(|picture| picture.generation == state.generation)
+        && state.error.is_none()
+        && state.identity.as_ref().is_some_and(|identity| sees(app, identity))
+}
+/// Whether `identity` has the model, the camera and the image shape of this moment.
+fn sees(app: &SolveApp, identity: &Identity) -> bool {
     let Some(viewport) = app.viewport.rect.filter(|rect| rect.is_finite() && rect.is_positive()) else { return false };
     let [width, height] = size(app, super::shot::render_rect(app, viewport));
     // Navigation runs after the frame's lifecycle tick. Check geometry/camera again before
     // picking or painting feedback, so this frame cannot overlay a new camera on old pixels.
-    enabled(app)
-        && state.picture.as_ref().is_some_and(|picture| picture.generation == state.generation)
-        && state.error.is_none()
-        && Weak::ptr_eq(&identity.document, &Arc::downgrade(&app.session.doc))
+    Weak::ptr_eq(&identity.document, &Arc::downgrade(&app.session.doc))
         && identity.revision == app.session.revision
         && Weak::ptr_eq(&identity.model, &Arc::downgrade(&app.session.model.state()))
         && identity.moves == app.session.pending_moves
@@ -606,11 +673,11 @@ pub(crate) fn picking_current(app: &SolveApp) -> bool {
     let state = &app.render_workspace.live;
     !enabled(app) || state.picture.is_none() || picture_current(app)
 }
-/// Whether the picture on screen, if there is one, shows the model from where the camera stands.
-/// While a surface is placed the model stays as it is, so it can be picked on a picture that still
-/// has the pattern's last place.
+/// Whether the picture on screen has the model as it is, from where the camera stands and in the
+/// shape of the image: a surface can then be placed on it, though it still has the pattern's last
+/// place.
 pub(crate) fn shows_this_view(app: &SolveApp) -> bool {
-    !has_picture(app) || app.render_workspace.live.picture.as_ref().is_some_and(|picture| picture.camera == app.cam)
+    app.render_workspace.live.picture.as_ref().is_some_and(|picture| sees(app, &picture.identity))
 }
 /// Terminal status precedes native cleanup. Live admission waits for that final work too.
 pub(super) fn drain_final(app: &mut SolveApp, handle: JobHandle) {
@@ -647,13 +714,12 @@ pub(crate) fn has_picture(app: &SolveApp) -> bool {
         && state.picture.as_ref().is_some_and(|picture| {
             // Outside a navigation gesture, keep the last observed request on screen until
             // the next tick observes the camera change. Picking still checks the camera now.
-            app.render_workspace.view.live_paused
-                || (state.held_camera.is_none() && (picture.generation == state.generation || picture.camera == app.cam))
+            held(app) || (state.held_camera.is_none() && (picture.generation == state.generation || picture.camera == app.cam))
         })
 }
 /// The model on the Live canvas is a framing aid until the renderer supplies the lighting.
 pub(super) fn waiting_for_picture(app: &SolveApp) -> bool {
-    enabled(app) && !app.render_workspace.view.live_paused && !has_picture(app)
+    enabled(app) && !held(app) && !has_picture(app)
 }
 /// Describe the image that is actually painted, including a retained previous capture.
 /// The selected draft method cannot rename pixels produced by another executor.
@@ -683,7 +749,7 @@ pub(crate) fn controls(app: &mut SolveApp, ui: &mut egui::Ui) {
         return;
     }
     let state = &app.render_workspace.live;
-    let status = if app.render_workspace.view.live_paused {
+    let status = if held(app) {
         app.tr_by_id(if state.picture.as_ref().is_some_and(|picture| picture.generation != state.generation) {
             "render.live.paused_outdated"
         } else {
@@ -745,6 +811,30 @@ pub(super) fn inspect(app: &SolveApp) -> Value {
         "sequence":state.picture.as_ref().map(|picture|picture.sequence),"request":state.identity.as_ref().map(|identity| &identity.request),
         "adaptive":state.picture.as_ref().and_then(|picture|picture.adaptive),
         "hash":state.running.as_ref().and_then(|job| job.handle.frame().ok().flatten()).map(|frame| frame.info.png_sha256.clone()),"complete":is_current && state.picture.as_ref().is_some_and(|picture|picture.complete)})
+}
+/// A finished picture of this moment on the canvas, as Live leaves one: a test build has no
+/// renderer to make it.
+#[cfg(test)]
+pub(super) fn show_picture(app: &mut SolveApp, ctx: &Context) {
+    let [width, height] = size(app, super::shot::render_rect(app, app.viewport.rect.unwrap()));
+    let identity = identity_now(app, json!({"settings":{"camera":app.cam,"width":width,"height":height}}));
+    let image = egui::ColorImage::filled([width as usize, height as usize], egui::Color32::TRANSPARENT);
+    let state = &mut app.render_workspace.live;
+    state.picture = Some(Picture {
+        generation: state.generation,
+        camera: app.cam,
+        job: JobId { session: 1, serial: 1, generation: 1 },
+        sequence: 1,
+        samples: 1,
+        complete: true,
+        adaptive: None,
+        executor: serde_json::from_value(json!("cpu-raytrace")).unwrap(),
+        identity: identity.clone(),
+        scene_generation: 1,
+        size: [width, height],
+        texture: ctx.load_texture("sc_render_live", image, egui::TextureOptions::LINEAR),
+    });
+    state.identity = Some(identity);
 }
 #[cfg(test)]
 pub(super) fn advance(app: &mut SolveApp, ctx: &Context, now: f64) {

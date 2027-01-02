@@ -130,7 +130,7 @@ impl SurfaceFrame {
             v: crate::apply_vector(m, f.v),
             mirrored: f.mirrored != (solidcraft_kernel::affine::linear_determinant(m) < 0.0),
         };
-        let result = Self::new(moved, self.space);
+        let result = Self::new(moved.settled(), self.space);
         result.planar().validate().map_err(|e| invalid(e.to_string()))?;
         Ok(result)
     }

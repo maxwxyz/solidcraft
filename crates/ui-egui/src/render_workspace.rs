@@ -957,6 +957,28 @@ pub(crate) fn apply_camera_projection(app: &mut SolveApp) {
     }
 }
 
+/// Opens Place Surface on Part, on the product: a finished picture or a comparison that is open is
+/// left, as nothing can be picked on it. Live stays paused or running, as it was.
+fn place_surface(
+    app: &mut SolveApp,
+    target: Option<&solidcraft_engine::doc::render_surface::RenderBodyTarget>,
+    selected: &[solidcraft_engine::Sel],
+) -> Result<(), String> {
+    app.dialog = Some(crate::dialogs_surface_place::start(app, target, selected)?);
+    let view = &mut app.render_workspace.view;
+    if view.result || view.compare.is_some() {
+        view.result = false;
+        view.compare = None;
+        view.denoise_mask_job = None;
+        app.render_workspace.comparison_images.clear();
+        app.cancel_view_animation();
+        app.viewport.nav = None;
+        app.viewport.key_hold = None;
+        app.viewport.orbit_free = None;
+    }
+    Ok(())
+}
+
 pub(crate) fn result_active(app: &SolveApp) -> bool {
     active(app) && app.render_workspace.view.result
 }
@@ -3870,7 +3892,8 @@ pub fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
     // Gray letterbox remains an ordinary navigation surface. Geometry assignment
     // and selection are separately limited to the actual image camera below.
     let input_rect = if app.preferences.render_legacy_image_defaults { rect } else { viewport };
-    let response = ui.interact(input_rect, ui.scope_id().with("render_preview"), Sense::click_and_drag());
+    let mut response = ui.interact(input_rect, ui.scope_id().with("render_preview"), Sense::click_and_drag());
+    crate::canvas::size_arrows::pass_click(app, &mut response);
     if !environment::ring_input(app, ui, rect, &response) {
         let camera_before_input = app.cam;
         let input = crate::navigation::handle(app, ui, input_rect, &response, crate::navigation::NavCaps::RENDER);
@@ -3878,7 +3901,8 @@ pub fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
             live::hold_navigation(app);
         }
         let placing = crate::dialogs_surface_place::open(app);
-        let geometry_current = live::picking_current(app) || (placing && live::shows_this_view(app));
+        // (while a surface is placed, a picture of another view gives way to the model below)
+        let geometry_current = placing || live::picking_current(app);
         let image_inside = input.inside && input.hover.is_some_and(|point| rect.contains(point));
         // The wheel, the trackpad and the pinch move the view under a pointer that stays
         // where it is: the face under it keeps its highlight while the view moves (#2130).
@@ -3911,7 +3935,11 @@ pub fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
             })
             .unwrap_or_default();
         // A surface being placed takes the faces, edges and corners its active input asks for.
-        let candidate = if placing { crate::viewport::dialog_candidate(app, &drawn_hits(hits)) } else { assign::candidate(app, &hits, input.mods) };
+        let candidate = match placing {
+            true if crate::dialogs_surface_place::here(app) => crate::viewport::dialog_candidate(app, &drawn_hits(hits)),
+            true => None,
+            false => assign::candidate(app, &hits, input.mods),
+        };
         // The view moved under a still pointer: the highlight under it stays on the face
         // it was on instead of going off (#2130). It is picked again when the gesture ends.
         if !(hover_frozen && image_inside) {
@@ -3952,15 +3980,16 @@ pub fn show(app: &mut SolveApp, ui: &mut egui::Ui) {
         background.viewport_middle,
         background.viewport_bottom,
     );
-    if live::has_picture(app) && (!tiled(app) || live::picking_current(app)) {
+    let placing = crate::dialogs_surface_place::here(app);
+    if live::has_picture(app) && (!tiled(app) || live::picking_current(app)) && (!placing || live::shows_this_view(app)) {
         live::paint(app, ui, rect);
-        if live::picking_current(app) || (crate::dialogs_surface_place::open(app) && live::shows_this_view(app)) {
+        if placing || live::picking_current(app) {
             paint_product_feedback(app, ui, rect, app.cam);
         }
     } else {
         paint_product(app, ui, rect, app.cam, None);
     }
-    if crate::dialogs_surface_place::open(app) {
+    if placing {
         // The outline of one repeat and the handles, as the model view draws a tool's.
         let proj = crate::viewport::projection(app, rect);
         let painter = ui.painter().with_clip_rect(viewport.intersect(ui.clip_rect()));

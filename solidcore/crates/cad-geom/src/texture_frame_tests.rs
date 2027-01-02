@@ -88,3 +88,42 @@ fn a_new_plane_keeps_the_side_that_still_runs_in_it() {
     assert!(near(f.along_in(Vec3::Y).unwrap(), Vec3::X));
     assert!(near(f.along_in(Vec3::X).unwrap(), Vec3::Y));
 }
+
+/// The renderer takes a side of 0.001 to 1000000 mm by its own length, so both ends of the range
+/// have to come out inside it whatever way the pattern runs, and stay there when it is turned.
+#[test]
+fn the_shortest_and_the_longest_repeat_stay_in_the_range_in_every_direction() {
+    let inside = |f: &TextureFrame| f.repeat().iter().all(|len| REPEAT_RANGE.contains(len));
+    for end in [*REPEAT_RANGE.start(), *REPEAT_RANGE.end()] {
+        for i in 0..60 {
+            for j in 1..60 {
+                let along = Vec3::new(f64::from(i), f64::from(j), 0.0);
+                let f = TextureFrame::new(Vec3::ZERO, Z, along, 0.0, [end; 2], false).unwrap();
+                assert!(inside(&f), "{end} along {along:?}: {:?}", f.repeat());
+                assert!(f.repeat().iter().all(|len| (len / end - 1.0).abs() < 1e-12));
+                // Laid again from its own lengths, turned.
+                let again =
+                    TextureFrame::new(Vec3::ZERO, Z, f.u, 0.1 * f64::from(i), f.repeat(), true)
+                        .unwrap();
+                assert!(inside(&again), "{end} again: {:?}", again.repeat());
+            }
+        }
+    }
+    // A length that is really outside is not pulled in.
+    let long = TextureFrame {
+        origin: Vec3::ZERO,
+        u: Vec3::X * 1_000_001.0,
+        v: Vec3::Y * 9e-4,
+        mirrored: false,
+    };
+    assert_eq!(long.settled(), long);
+}
+
+#[test]
+fn two_points_give_the_direction_from_the_first_to_the_second() {
+    let (a, b) = (Vec3::new(1.0, 2.0, 3.0), Vec3::new(4.0, 6.0, 3.0));
+    assert_eq!(direction(a, b), Ok(Vec3::new(3.0, 4.0, 0.0)));
+    assert_eq!(direction(a, a), Err(FrameRefusal::NoDirection));
+    let far = Vec3::new(f64::MAX, 0.0, 0.0);
+    assert_eq!(direction(-far, far), Err(FrameRefusal::NotFinite));
+}

@@ -452,6 +452,48 @@ fn a_pattern_is_placed_by_a_hole_and_a_diagonal_and_follows_its_part() {
     assert_eq!(s.doc.to_json(), before);
 }
 
+/// A repeat of 1000000 mm is the longest one. Run askew, or turned with its part, its side comes out
+/// a last digit longer, which is still that repeat: it is placed, read back, turned and drawn.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn the_longest_repeat_can_be_placed_read_back_and_turned() {
+    let (mut s, [target, second], _) = turned_cover();
+    let ask = |target: &solidcraft_doc::render_surface::RenderBodyTarget, extra: Value| {
+        let mut p = json!({"name":"Cover","target":target});
+        p.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        p
+    };
+    s.execute("render.surface.place", &ask(&target, json!({"direction":{"vector":[1,1,0]},"repeat_mm":[1e6,1e6]}))).unwrap();
+    // A frame saved with exactly that length, which laying it anew makes longer.
+    let (u, v) = ([141_421.356_237_309_5, 989_949.493_661_166_5, 0.0], [-989_949.493_661_166_5, 141_421.356_237_309_5, 0.0]);
+    let mut surfaces = serde_json::to_value(&s.doc.render.setups["Cover"].surfaces).unwrap();
+    for surface in surfaces.as_array_mut().unwrap() {
+        if surface["target"] == json!(second) {
+            surface["local_frame"]["u"] = json!(u);
+            surface["local_frame"]["v"] = json!(v);
+        }
+    }
+    let render = Arc::make_mut(&mut Arc::make_mut(&mut s.doc).render);
+    render.setups.get_mut("Cover").unwrap().surfaces = serde_json::from_value(surfaces).unwrap();
+    let frame = |s: &Session, target: &_| s.doc.render.setups["Cover"].surfaces.iter().find(|b| &b.target == target).unwrap().local_frame;
+    assert_eq!((frame(&s, &second).u, frame(&s, &second).v), (u, v));
+    for target in [&target, &second] {
+        let (had, undo) = (frame(&s, target), s.undo.len());
+        s.execute("render.surface.place", &ask(target, json!({"preview":true}))).unwrap();
+        s.execute("render.surface.place", &ask(target, json!({}))).unwrap();
+        assert_eq!((frame(&s, target), s.undo.len()), (had, undo), "nothing asked for changes nothing");
+        for turn in 1..20 {
+            s.execute("render.surface.place", &ask(target, json!({"turn_rad":0.1 * f64::from(turn)}))).unwrap();
+            let repeat = frame(&s, target).texture().repeat();
+            assert!(repeat.iter().all(|mm| (999_999.999_999..=1e6).contains(mm)), "{repeat:?}");
+        }
+    }
+    assert_eq!(drawn_frames(&s).len(), 2);
+    // Longer is refused as before.
+    let error = s.execute("render.surface.place", &ask(&target, json!({"repeat_mm":[1_000_001,20]}))).unwrap_err().to_string();
+    assert!(error.contains("from 0.001 to 1000000 mm"), "{error}");
+}
+
 /// What is left out stays, a mirrored pattern runs the other way round its U, and one kept in the
 /// design does not move with its part. The wall of the hole gives its axis, in the mapping plane.
 #[cfg(not(target_arch = "wasm32"))]

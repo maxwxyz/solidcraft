@@ -36,8 +36,9 @@ The existing Render library adds Save maps to this setup and saved-binding inspe
 the pattern of one body in one shot. Its origin goes to a corner, the center of a round edge or hole,
 or a point on a face; its U is laid along a straight edge, an axis or two corners, and turned from
 there; its two repeats are lengths. The live picture, the outline of one repeat and the handles show
-it before OK, Cancel leaves everything as it was, and OK is one undo step. The maps, their hashes,
-the other bodies and the other shots don't change.
+it before OK, in the shot the window was opened for. While Live is paused it still draws the picture
+for this, and is paused again when the window closes. Cancel leaves everything as it was, and OK is
+one undo step. The maps, their hashes, the other bodies and the other shots don't change.
 
 The Render workspace lists no axes and construction planes: select one in the Design workspace, then
 start the command, and it is in its field.

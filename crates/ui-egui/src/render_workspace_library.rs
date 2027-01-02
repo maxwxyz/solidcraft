@@ -1666,9 +1666,9 @@ fn place_button(app: &mut SolveApp, ui: &mut egui::Ui, target: &solidcraft_engin
     let response = ui_kit::button(ui, tr!(app, "render.surface_place.button"), ui_kit::Button::Enabled(ready));
     crate::scenario::publish_target("render:surface:place", response.rect);
     if response.clicked() {
-        match crate::dialogs_surface_place::start(app, Some(target), &app.session.selection) {
-            Ok(d) => app.dialog = Some(d),
-            Err(error) => app.set_status(error, true),
+        let selected = app.session.selection.clone();
+        if let Err(error) = super::place_surface(app, Some(target), &selected) {
+            app.set_status(error, true);
         }
     }
 }

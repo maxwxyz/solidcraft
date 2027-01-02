@@ -6,7 +6,6 @@
 //! Placement handles preference says, as Frame Member's are.
 
 use cad_values::Vec3;
-use solidcraft_engine::geom::prelude::*;
 
 use super::{PlaceSource, Spec, Turn, angle_of, one, stepped};
 use crate::SolveApp;
@@ -29,7 +28,7 @@ pub(super) static SPEC: Spec = Spec {
     freedom: super::anywhere,
     turn: Some(Turn {
         tip: "render.surface_place.ring_tip",
-        reach: |_, d| tool::shown(d).map(|(_, u, ..)| u.len()),
+        reach: |_, d| tool::shown_repeat_u(d),
         angle,
         set,
         readout: Some(|app, d| tool::turned(app, d).unwrap_or(0.0)),
@@ -45,7 +44,7 @@ fn angle(_: &SolveApp, d: &Dialog, n: Vec3) -> f64 {
 
 /// Turn is counted from where U runs without it, so a grip on an edge's own line is a round value.
 fn set(app: &SolveApp, d: &mut Dialog, n: Vec3, raw: f64, free: bool) -> f64 {
-    let Some(was) = tool::turned(app, d) else { return raw };
+    let Some(was) = tool::shown_turn(d) else { return raw };
     let base = angle(app, d, n) - was;
     let turn = (raw - base).to_degrees();
     let turn = (turn + 180.0).rem_euclid(360.0) - 180.0;

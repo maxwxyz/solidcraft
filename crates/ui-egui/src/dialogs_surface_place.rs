@@ -47,6 +47,11 @@ pub struct SurfacePlaceForm {
     body: String,
     surface: String,
     pub(crate) repeat: [String; 2],
+    /// The repeats as they are saved (mm).
+    start: [f64; 2],
+    /// What this window wrote in each repeat's field, with the length it stands for: the text shows
+    /// a millionth of a unit, and a field left alone keeps its own length (mm).
+    wrote: [(String, f64); 2],
     /// How far U is turned from Align U with, or from where it runs now.
     pub(crate) turn: String,
     mirrored: bool,
@@ -57,12 +62,20 @@ pub struct SurfacePlaceForm {
     /// V's repeat for each mm of U's, as it was when Keep proportions was ticked.
     share: f64,
     cached: Option<(u64, Solved)>,
+    /// The last placement there was, with its turn (radians): the handles stay at it while the
+    /// values give none, so a pull past what is taken can be pulled back.
+    last: Option<(SurfacePlaced, f64)>,
 }
 
 impl SurfacePlaceForm {
     /// Where the pattern would go, as worked out last.
     pub(crate) fn solved(&self) -> Option<&(SurfacePlaced, SavedSurface)> {
         self.cached.as_ref()?.1.as_ref().ok()
+    }
+
+    /// The last placement there was: what is solved now, or what was before the values gave none.
+    fn handled(&self) -> Option<&SurfacePlaced> {
+        self.solved().map(|(placed, _)| placed).or(self.last.as_ref().map(|(placed, _)| placed))
     }
 
     /// Why the values give no placement.
@@ -87,6 +100,12 @@ pub(crate) fn form(d: &Dialog) -> Option<&SurfacePlaceForm> {
 /// Whether this window is open: the Render workspace then also offers edges and corners to pick.
 pub(crate) fn open(app: &SolveApp) -> bool {
     app.dialog.as_ref().is_some_and(|d| form(d).is_some())
+}
+
+/// Whether this window is open for the shot the Render workspace shows. In another shot the surface
+/// is not shown where it would go, and nothing is picked for it.
+pub(crate) fn here(app: &SolveApp) -> bool {
+    app.dialog.as_ref().and_then(form).is_some_and(|form| form.setup == app.render_workspace.view.name)
 }
 
 fn bindings(app: &SolveApp) -> impl Iterator<Item = &SavedSurface> {
@@ -117,6 +136,8 @@ pub(crate) fn start(app: &SolveApp, target: Option<&RenderBodyTarget>, selected:
     let asked = json!({"name": setup, "target": binding.target});
     let (placed, surface) = solidcraft_engine::preview_surface_place(&app.session, &asked).map_err(|e| e.to_string())?;
     let doc = &app.session.doc;
+    let start = placed.frame.repeat_mm;
+    let repeat = start.map(|mm| crate::length_input::shown(doc, mm));
     let form = SurfacePlaceForm {
         setup,
         target: binding.target.clone(),
@@ -125,14 +146,17 @@ pub(crate) fn start(app: &SolveApp, target: Option<&RenderBodyTarget>, selected:
             SurfaceSource::Builtin(source) => source.id.to_string(),
             SurfaceSource::Embedded(_) => tr!(app, "render.surface_import.embedded").to_string(),
         },
-        repeat: placed.frame.repeat_mm.map(|mm| crate::length_input::shown(doc, mm)),
+        wrote: [(repeat[0].clone(), start[0]), (repeat[1].clone(), start[1])],
+        repeat,
+        start,
         turn: String::new(),
         mirrored: placed.frame.mirrored,
         stays: surface.local_frame.space == FrameSpace::Design,
         locked: false,
-        held: placed.frame.repeat_mm,
+        held: start,
         share: 1.0,
         cached: None,
+        last: None,
     };
     let inputs = vec![
         SelInput::new("render.surface_place.origin", VERTICES | EDGES | FACES, false).tip("render.surface_place.origin_tip"),
@@ -192,24 +216,20 @@ fn params(app: &SolveApp, d: &Dialog, form: &SurfacePlaceForm) -> Result<Value, 
     if turn != 0.0 {
         p["turn_rad"] = json!(turn);
     }
-    let start = started(app, form);
     let asked = repeats(app, form)?;
-    // A field shows a millionth of a unit; one that was not touched asks for nothing.
-    if start.is_none_or(|start| form.repeat != start.map(|mm| crate::length_input::shown(doc, mm))) {
+    if asked != form.start {
         p["repeat_mm"] = json!(asked);
     }
     Ok(p)
 }
 
-/// The two repeats as the fields say them (mm).
+/// The two repeats as the fields say them (mm), each whole where the window wrote its text.
 fn repeats(app: &SolveApp, form: &SurfacePlaceForm) -> Result<[f64; 2], String> {
-    let read = |text: &str| crate::length_input::eval(&app.session.doc, text, ValueKind::Length).map_err(|e| e.to_string());
-    Ok([read(&form.repeat[0])?, read(&form.repeat[1])?])
-}
-
-/// The repeats of the surface as it is saved.
-fn started(app: &SolveApp, form: &SurfacePlaceForm) -> Option<[f64; 2]> {
-    bindings(app).find(|b| b.target == form.target).map(|b| b.local_frame.texture().repeat())
+    let read = |i: usize| match &form.wrote[i] {
+        (text, mm) if *text == form.repeat[i] => Ok(*mm),
+        _ => crate::length_input::eval(&app.session.doc, &form.repeat[i], ValueKind::Length).map_err(|e| e.to_string()),
+    };
+    Ok([read(0)?, read(1)?])
 }
 
 pub(crate) fn command(app: &SolveApp, d: &Dialog, form: &SurfacePlaceForm) -> Result<(&'static str, Value), String> {
@@ -243,9 +263,9 @@ pub(crate) fn sync(app: &SolveApp, d: &mut Dialog) {
             let (other, mm) = if now[0] != form.held[0] { (1, now[0] * form.share) } else { (0, now[1] / form.share) };
             if mm.is_finite() && mm > 0.0 {
                 form.repeat[other] = crate::length_input::shown(&app.session.doc, mm);
+                form.wrote[other] = (form.repeat[other].clone(), mm);
             }
         }
-        // (read back, as the field has it: what it rounds is no change of its own)
         form.held = repeats(app, form).unwrap_or(now);
     }
     let mut h = std::collections::hash_map::DefaultHasher::new();
@@ -260,7 +280,11 @@ pub(crate) fn sync(app: &SolveApp, d: &mut Dialog) {
     }
     let snapshot = form.clone();
     let solved = solve(app, d, &snapshot);
+    let turn = crate::length_input::eval_or_zero(&app.session.doc, &snapshot.turn, ValueKind::Angle).unwrap_or(0.0);
     if let Kind::SurfacePlace(form) = &mut d.kind {
+        if let Ok((placed, _)) = &solved {
+            form.last = Some((placed.clone(), turn));
+        }
         form.cached = Some((key, solved));
     }
 }
@@ -363,16 +387,26 @@ fn design_frame(placed: &SurfacePlaced) -> SurfaceFrame {
     SurfaceFrame { origin: f.origin, u: f.u, v: f.v, mirrored: f.mirrored, space: FrameSpace::Design }
 }
 
-/// Where the pattern would start, its U and V (one repeat each) and the side it is laid on.
+/// Where the handles show the pattern to start, its U and V (one repeat each) and the side it is
+/// laid on.
 pub(crate) fn shown(d: &Dialog) -> Option<(Vec3, Vec3, Vec3, Vec3)> {
-    let (placed, _) = form(d)?.solved()?;
-    let frame = design_frame(placed).texture();
+    let frame = design_frame(form(d)?.handled()?).texture();
     Some((frame.origin, frame.u, frame.v, frame.normal()?))
 }
 
 /// The sides the two repeats move.
 pub(crate) fn repeat_walls(d: &Dialog) -> Option<[cad_geom::size_walls::SizeWall; 2]> {
-    design_frame(&form(d)?.solved()?.0).texture().repeat_walls()
+    design_frame(form(d)?.handled()?).texture().repeat_walls()
+}
+
+/// The repeat along U that the handles show (mm).
+pub(crate) fn shown_repeat_u(d: &Dialog) -> Option<f64> {
+    Some(form(d)?.handled()?.frame.repeat_mm[0])
+}
+
+/// The turn that what the handles show has (radians).
+pub(crate) fn shown_turn(d: &Dialog) -> Option<f64> {
+    form(d)?.last.as_ref().map(|(_, turn)| *turn)
 }
 
 /// How far the form turns the pattern (radians); `None` for a turn that can't be read.
@@ -400,6 +434,8 @@ pub(crate) fn definition() -> Result<(NodeId, Vec<Mode>), String> {
         body: String::new(),
         surface: String::new(),
         repeat: Default::default(),
+        start: [1.0; 2],
+        wrote: Default::default(),
         turn: String::new(),
         mirrored: false,
         stays: false,
@@ -407,6 +443,7 @@ pub(crate) fn definition() -> Result<(NodeId, Vec<Mode>), String> {
         held: [1.0; 2],
         share: 1.0,
         cached: None,
+        last: None,
     };
     let fields = rows(&mut form);
     let picks = ["origin", "along", "plane"];

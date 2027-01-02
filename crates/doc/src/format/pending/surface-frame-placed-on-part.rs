@@ -5,4 +5,4 @@
 //!
 //! An older design is not rewritten: its frames are not mirrored and follow their parts. The last
 //! release opens a design that has either with a warning about the newer format, leaves out the
-//! surfaces it cannot read and keeps them in the file.
+//! whole `render` section (every shot and its images) and puts it back into the file when it saves.

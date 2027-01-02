@@ -16,6 +16,12 @@ use crate::vec_geom::Vec3Geom;
 /// The shortest and the longest repeat (mm).
 pub const REPEAT_RANGE: std::ops::RangeInclusive<f64> = 1e-3..=1e6;
 
+/// How far past [`REPEAT_RANGE`] a side's length may be, as a share of it, and still be rounding: a
+/// side of the longest repeat that runs askew, or is turned with its part, comes out a little off.
+const ROUNDING: f64 = 1e-12;
+/// How far inside the range such a side is put, so that turning it with its part keeps it there.
+const INSIDE: f64 = 1e-14;
+
 /// A direction whose part in the plane is shorter than this share of it is square to the plane.
 const SQUARE_TO_PLANE: f64 = 1e-6;
 
@@ -45,6 +51,33 @@ pub struct TextureFrame {
     pub v: Vec3,
     /// V is turned clockwise from U, seen from the normal's side.
     pub mirrored: bool,
+}
+
+/// The direction from one picked point to another.
+pub fn direction(from: Vec3, to: Vec3) -> Result<Vec3, FrameRefusal> {
+    let dir = to - from;
+    if !dir.is_finite() {
+        Err(FrameRefusal::NotFinite)
+    } else if dir.normalized().is_none() {
+        Err(FrameRefusal::NoDirection)
+    } else {
+        Ok(dir)
+    }
+}
+
+/// `side` with a length that only rounding took out of [`REPEAT_RANGE`] put back in it. Any other
+/// length stays as it is.
+fn settled(side: Vec3) -> Vec3 {
+    let (low, high) = (*REPEAT_RANGE.start(), *REPEAT_RANGE.end());
+    let len = side.len();
+    let to = if len > high && len <= high * (1.0 + ROUNDING) {
+        high * (1.0 - INSIDE)
+    } else if len < low && len >= low * (1.0 - ROUNDING) {
+        low * (1.0 + INSIDE)
+    } else {
+        return side;
+    };
+    side * (to / len)
 }
 
 /// `dir` laid into the plane across `normal`, of length 1.
@@ -99,7 +132,19 @@ impl TextureFrame {
             u: u * repeat[0],
             v: if mirrored { -v } else { v } * repeat[1],
             mirrored,
-        })
+        }
+        .settled())
+    }
+
+    /// This pattern with its two lengths inside [`REPEAT_RANGE`], where only rounding took one out
+    /// of it: its part's placement turns a side, and the length changes in the last digits.
+    #[must_use]
+    pub fn settled(self) -> Self {
+        Self {
+            u: settled(self.u),
+            v: settled(self.v),
+            ..self
+        }
     }
 
     /// The side the plane is looked at from, of length 1.

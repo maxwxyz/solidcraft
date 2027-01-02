@@ -3,7 +3,7 @@
 //! model; the frame itself is `cad_geom::texture_frame`'s, and is saved in one place, the binding's
 //! [`SurfaceFrame`].
 
-use cad_geom::texture_frame::{FrameRefusal, TextureFrame, dropped_onto};
+use cad_geom::texture_frame::{FrameRefusal, TextureFrame, direction, dropped_onto};
 use cad_values::Vec3;
 use serde_json::Value;
 use solidcraft_doc::construct::{self, GeoRef};
@@ -137,6 +137,17 @@ fn solve(s: &Session, input: &SurfacePlaceParams) -> Result<(SurfaceFrame, Surfa
     let (body, placement) = placed(s, &world, input)?;
     let wrong = |e: solidcraft_doc::DocError| bad(COMMAND, e.to_string());
     let old = saved.local_frame.in_design(&placement).map_err(wrong)?;
+    // Nothing asked for: the saved numbers stay, without a round trip through the placement.
+    let asked = input.plane.is_some()
+        || input.origin.is_some()
+        || input.direction.is_some()
+        || input.repeat_mm.is_some()
+        || input.turn_rad != 0.0
+        || input.mirrored.is_some_and(|mirrored| mirrored != old.mirrored)
+        || input.space.is_some_and(|space| (space == PlaceSpace::Design) != (old.space == FrameSpace::Design));
+    if !asked {
+        return Ok((old, saved.local_frame));
+    }
     let now = old.texture();
 
     let (on, normal) = match &input.plane {
@@ -153,7 +164,9 @@ fn solve(s: &Session, input: &SurfacePlaceParams) -> Result<(SurfaceFrame, Surfa
     let along = match &input.direction {
         Some(v) => match resolve_direction(s, v, COMMAND)? {
             DirectionInput::Vector([x, y, z]) => Vec3::new(x, y, z),
-            DirectionInput::Points { from: [ax, ay, az], to: [bx, by, bz] } => Vec3::new(bx, by, bz) - Vec3::new(ax, ay, az),
+            DirectionInput::Points { from: [ax, ay, az], to: [bx, by, bz] } => {
+                direction(Vec3::new(ax, ay, az), Vec3::new(bx, by, bz)).map_err(|e| refused("direction", e))?
+            }
         },
         None => now.along_in(normal).map_err(|e| refused("direction", e))?,
     };
@@ -175,15 +188,7 @@ fn solve(s: &Session, input: &SurfacePlaceParams) -> Result<(SurfaceFrame, Surfa
         }
         FrameSpace::Design => design,
     };
-    // Nothing asked for: the saved numbers stay, without a round trip through the placement.
-    let asked = input.plane.is_some()
-        || input.origin.is_some()
-        || input.direction.is_some()
-        || input.repeat_mm.is_some()
-        || input.turn_rad != 0.0
-        || design.mirrored != old.mirrored
-        || space != old.space;
-    Ok(if asked { (design, kept) } else { (old, saved.local_frame) })
+    Ok((design, kept))
 }
 
 fn reply(input: SurfacePlaceParams, frame: SurfaceFrame, setup: Option<Value>) -> Result<SurfacePlaced> {
