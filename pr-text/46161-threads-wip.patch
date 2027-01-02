@@ -1,0 +1,340 @@
+diff --git a/crates/doc/src/eval.rs b/crates/doc/src/eval.rs
+index e91af6cd438..cb539f1ac24 100644
+--- a/crates/doc/src/eval.rs
++++ b/crates/doc/src/eval.rs
+@@ -1440,52 +1440,31 @@ impl ModelBody {
+     /// build has no threads: there it is made now. At `q`, the display quality the window asking
+     /// draws at (another window in the process may have set the process-wide level since).
+     pub fn plan_mesh_soon(&self, q: crate::display_quality::DisplayQuality) -> Option<Arc<Mesh>> {
+-        if let Some(mesh) = self.plan_mesh.get(q.index())?.get() {
++        let cell = self.plan_mesh.get(q.index())?;
++        if let Some(mesh) = cell.get() {
+             return mesh.clone();
+         }
+-        let key = Arc::as_ptr(&self.plan_mesh) as usize + q.index();
+-        if self.warming(key, move |body| drop(body.plan_mesh_at(q))) { None } else { self.plan_mesh_at(q) }
+-    }
+-
+-    /// [`ModelBody::plan_mesh_in_place_at`] if it is made already; otherwise it is made on a worker
+-    /// thread, as [`ModelBody::plan_mesh_soon`] makes the body's own.
+-    pub fn plan_mesh_in_place_soon(&self, q: crate::display_quality::DisplayQuality) -> Option<(Arc<Mesh>, crate::Mat)> {
+-        let cells = match self.mesh_placement.as_deref() {
+-            Some(placed) => placed.plan_mesh_cells(),
+-            None => &self.plan_mesh,
+-        };
+-        let key = std::ptr::from_ref(cells.get(q.index())?) as usize;
+-        if !self.plan_mesh_in_place_made(q) && self.warming(key, move |body| drop(body.plan_mesh_in_place_at(q))) {
+-            return None;
+-        }
+-        self.plan_mesh_in_place_at(q)
+-    }
+-
+-    /// Whether a worker thread runs `make` on the body, one at a time for each `key` (the address
+-    /// of what it makes, which the body it holds keeps); `false` where there are no threads.
+-    fn warming(&self, key: usize, make: impl FnOnce(&ModelBody) + Send + 'static) -> bool {
+         #[cfg(not(target_arch = "wasm32"))]
+         {
+             static WARMING: std::sync::Mutex<Vec<usize>> = std::sync::Mutex::new(Vec::new());
+-            let Ok(mut warming) = WARMING.lock() else { return true };
++            let key = Arc::as_ptr(&self.plan_mesh) as usize + q.index();
++            let Ok(mut warming) = WARMING.lock() else { return None };
+             if warming.contains(&key) {
+-                return true;
++                return None;
+             }
+             let body = self.clone();
+             let started = kernel::kernel_thread("plan-mesh").spawn(kernel::held_kernel::carrying(move || {
+-                make(&body);
++                let _ = body.plan_mesh_at(q);
+                 if let Ok(mut warming) = WARMING.lock() {
+                     warming.retain(|k| *k != key);
+                 }
+             }));
+             if started.is_ok() {
+                 warming.push(key);
+-                return true;
++                return None;
+             }
+         }
+-        #[cfg(target_arch = "wasm32")]
+-        let _ = (key, make);
+-        false
++        self.plan_mesh_at(q)
+     }
+ 
+     /// The display plan in the form the GPU evaluates ([`ModelBody::gpu_plan_at`]) and its mesh
+@@ -5499,6 +5478,17 @@ impl ModelState {
+     }
+ }
+ 
++/// Make what [`ModelBody::plan_mesh_in_place_at`] gives at `q` for each of `bodies`, on at most 16
++/// threads and one copy of each part first, as [`ModelState::warm_display_at`] warms a whole state.
++/// None is begun once `go_on` says no.
++pub fn warm_plan_meshes_in_place(bodies: &[ModelBody], q: crate::display_quality::DisplayQuality, go_on: impl Fn() -> bool + Sync) {
++    kernel::for_each_on_threads(&one_copy_per_solid_first(bodies.iter().collect()), 16, |body| {
++        if go_on() {
++            let _ = body.plan_mesh_in_place_at(q);
++        }
++    });
++}
++
+ /// `cold` in the order the threads of [`ModelState::warm_display`] (and the other warm-ups) should
+ /// take it: first one body per solid, then the rest, each part in body order. A solid is the
+ /// display cells a body is drawn from ([`ModelBody::solid_id`]): its own, or for a placed copy its
+diff --git a/crates/doc/src/lib.rs b/crates/doc/src/lib.rs
+index 4609b13bec2..b9a16766d1a 100644
+--- a/crates/doc/src/lib.rs
++++ b/crates/doc/src/lib.rs
+@@ -436,6 +436,7 @@ pub use eval::to_object_body;
+ pub use eval::trusted_edge_name;
+ pub use eval::turned_axis_line;
+ pub use eval::turned_profile_frame;
++pub use eval::warm_plan_meshes_in_place;
+ pub use eval::with_placed_copies;
+ pub use eval::world_axis_in_plane;
+ pub use eval::world_body_paths;
+diff --git a/crates/ui-egui/src/viewport_drag_layer.rs b/crates/ui-egui/src/viewport_drag_layer.rs
+index 2ab2be44e06..2a8785a2c66 100644
+--- a/crates/ui-egui/src/viewport_drag_layer.rs
++++ b/crates/ui-egui/src/viewport_drag_layer.rs
+@@ -165,7 +165,7 @@ fn next_layer(app: &SolveApp, layer: Option<DragLayer>) -> Option<DragLayer> {
+         let found = from.world.bodies.iter().zip(boxes.iter()).zip(&moved.moving);
+         bodies = found.map(|((b, (_, bb)), moving)| moving.then(|| MovedBody::new(app, b, *bb, &mut trees))).collect();
+     }
+-    bodies.iter_mut().flatten().for_each(|b| b.measure(app, &mut trees));
++    super::ground::measure(app, bodies.iter_mut().flatten(), &mut trees);
+     if let Some(now_boxes) = moved_boxes(&boxes, &moved, &mut bodies) {
+         let cold = |i: &usize| bodies.get(*i).and_then(Option::as_ref).is_some_and(MovedBody::cold);
+         let cold = moved.from.iter().enumerate().filter_map(|(k, i)| cold(i).then_some(k)).collect();
+diff --git a/crates/ui-egui/src/viewport_ground.rs b/crates/ui-egui/src/viewport_ground.rs
+index 69ba3198539..933205e270e 100644
+--- a/crates/ui-egui/src/viewport_ground.rs
++++ b/crates/ui-egui/src/viewport_ground.rs
+@@ -6,11 +6,13 @@
+ //! the bodies that stay along. So the ground keeps the height it had until the motion is over.
+ 
+ use std::collections::HashMap;
++use std::sync::atomic::{AtomicBool, Ordering};
+ use std::sync::{Arc, OnceLock};
+ 
+ use cad_geom::moved_bounds::{Farthest, PointBoxes};
+-use solidcraft_engine::doc::{IDENTITY, Mat, ModelBody, apply_point, is_identity, mat_mul};
++use solidcraft_engine::doc::{IDENTITY, Mat, ModelBody, apply_point, is_identity, mat_mul, warm_plan_meshes_in_place};
+ use solidcraft_engine::geom::{Aabb3, Mesh};
++use solidcraft_engine::kernel;
+ use solidcraft_viewport::UpAxis;
+ 
+ use super::SolveApp;
+@@ -24,6 +26,8 @@ pub(crate) struct Ground {
+     pub(super) dragging: bool,
+     /// The model scene has the ground of a motion: once it is over, [`settled`] has the ground.
+     moving_scene: bool,
++    /// A thread makes the meshes a drag's bodies wait for ([`measure`]).
++    meshing: Arc<AtomicBool>,
+ }
+ 
+ struct Rest {
+@@ -84,6 +88,50 @@ pub(super) fn settled(app: &SolveApp) -> Option<solidcraft_viewport_gpu::view::G
+     super::ground_ao(app, super::ground_bounds(app, &crate::open_meshing::shown_world(app)))
+ }
+ 
++/// Measures the bodies a drag moves by their meshes ([`MovedBody::measure`]). Those without one wait
++/// in one list for a thread of the view, which shares the list out over a few; until then, and where
++/// no thread starts (the browser), their boxes are those of their outlines. The next drag's list
++/// waits for the meshes already begun for the last one.
++pub(super) fn measure<'a>(app: &SolveApp, bodies: impl Iterator<Item = &'a mut MovedBody>, trees: &mut MeshTrees) {
++    let q = crate::prefs::drawn_quality(app);
++    let mut waiting = Vec::new();
++    for b in bodies.filter(|b| b.cold()) {
++        b.measure(app, trees);
++        if b.cold() && !b.body.plan_mesh_in_place_made(q) {
++            waiting.push(&b.body);
++        }
++    }
++    let meshing = &app.viewport.ground.meshing;
++    if cfg!(target_arch = "wasm32") || waiting.is_empty() || meshing.swap(true, Ordering::AcqRel) {
++        return;
++    }
++    let (done, drag) = (Done(meshing.clone()), Arc::downgrade(&trees.drag));
++    let waiting: Vec<ModelBody> = waiting.into_iter().cloned().collect();
++    // (`done` goes with the work, also when its thread does not start: a later frame asks again)
++    let make = move || {
++        let _done = done;
++        warm_plan_meshes_in_place(&waiting, q, || drag.strong_count() > 0);
++    };
++    if let Err(e) = kernel::kernel_thread("drag meshes").spawn(kernel::held_kernel::carrying(make)) {
++        log::debug!("no thread for the meshes of a drag: {e}");
++    }
++}
++
++/// A thread makes the meshes of a drag.
++#[cfg(test)]
++pub(super) fn meshing(app: &SolveApp) -> bool {
++    app.viewport.ground.meshing.load(Ordering::Acquire)
++}
++
++/// Says that the thread making a drag's meshes is done when it is dropped.
++struct Done(Arc<AtomicBool>);
++
++impl Drop for Done {
++    fn drop(&mut self) {
++        self.0.store(false, Ordering::Release);
++    }
++}
++
+ /// A body a drag moves, with what gives its box wherever it is moved to.
+ pub(super) struct MovedBody {
+     body: ModelBody,
+@@ -102,11 +150,15 @@ struct Points {
+ 
+ /// The trees of the meshes a drag moves, by address: placements of one part share theirs.
+ #[derive(Default)]
+-pub(super) struct MeshTrees(HashMap<usize, (Arc<Mesh>, Arc<OnceLock<PointBoxes>>)>);
++pub(super) struct MeshTrees {
++    trees: HashMap<usize, (Arc<Mesh>, Arc<OnceLock<PointBoxes>>)>,
++    /// Gone with the drag: no mesh is begun for it then.
++    drag: Arc<()>,
++}
+ 
+ impl MeshTrees {
+     fn of(&mut self, mesh: &Arc<Mesh>) -> Arc<OnceLock<PointBoxes>> {
+-        self.0.entry(Arc::as_ptr(mesh) as usize).or_insert_with(|| (mesh.clone(), Arc::default())).1.clone()
++        self.trees.entry(Arc::as_ptr(mesh) as usize).or_insert_with(|| (mesh.clone(), Arc::default())).1.clone()
+     }
+ }
+ 
+@@ -128,14 +180,19 @@ impl MovedBody {
+         self.points = None;
+     }
+ 
+-    /// Takes its points from the mesh [`super::body_bounds`] measures it by, when that is made; one
+-    /// that is not is made beside the drag.
+-    pub(super) fn measure(&mut self, app: &SolveApp, trees: &mut MeshTrees) {
++    /// Takes its points from the mesh [`super::body_bounds`] measures it by, when that is made.
++    fn measure(&mut self, app: &SolveApp, trees: &mut MeshTrees) {
+         if self.points.is_some() {
+             return;
+         }
+         let q = crate::prefs::drawn_quality(app);
+-        let made = if self.body.mesh_in_place_made() { Some(self.body.mesh_in_place()) } else { self.body.plan_mesh_in_place_soon(q) };
++        let made = if self.body.mesh_in_place_made() {
++            Some(self.body.mesh_in_place())
++        } else if self.body.plan_mesh_in_place_made(q) {
++            self.body.plan_mesh_in_place_at(q)
++        } else {
++            None
++        };
+         self.points = made.map(|(mesh, placed)| Points { tree: trees.of(&mesh), mesh, placed, farthest: Farthest::default() });
+     }
+ 
+diff --git a/crates/ui-egui/src/viewport_ground_tests.rs b/crates/ui-egui/src/viewport_ground_tests.rs
+index 5642d09c83d..5f096a32fba 100644
+--- a/crates/ui-egui/src/viewport_ground_tests.rs
++++ b/crates/ui-egui/src/viewport_ground_tests.rs
+@@ -371,6 +371,85 @@ fn a_shadow_from_an_outline_is_drawn_again_from_the_mesh() {
+     assert!(std::sync::Arc::ptr_eq(&meshed, &shadow_geometry(&app, &world).bytes), "and kept");
+ }
+ 
++/// Forty different parts a drag moves wait for their meshes in one list: at most 16 are made at
++/// once, none on the window thread, and a drag that is over begins no more.
++#[test]
++fn the_meshes_of_many_dragged_parts_are_made_a_few_at_a_time() {
++    use solidcraft_engine::doc::ModelBody;
++    use solidcraft_engine::kernel::{self, api};
++    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
++    use std::sync::{Arc, Mutex};
++    use std::thread::ThreadId;
++    use std::time::{Duration, Instant};
++
++    /// How many bodies are read at once for their meshes, the most of them, and which by which threads.
++    #[derive(Debug, Default)]
++    struct Reads {
++        dragging: AtomicBool,
++        now: AtomicUsize,
++        most: AtomicUsize,
++        made: Mutex<Vec<(usize, ThreadId)>>,
++    }
++    /// A body whose kernel takes a while to hand it over.
++    #[derive(Debug)]
++    struct Slow(usize, api::record::brep::Brep, Arc<Reads>);
++    impl api::HeldBody for Slow {
++        fn backend(&self) -> api::BackendId {
++            api::BackendId("test")
++        }
++        fn as_any(&self) -> &dyn std::any::Any {
++            self
++        }
++        fn export(&self) -> Result<api::Exported, api::BackendError> {
++            let reads = &self.2;
++            if reads.dragging.load(SeqCst) {
++                reads.made.lock().unwrap().push((self.0, std::thread::current().id()));
++                reads.most.fetch_max(reads.now.fetch_add(1, SeqCst) + 1, SeqCst);
++                std::thread::sleep(Duration::from_millis(50));
++                reads.now.fetch_sub(1, SeqCst);
++            }
++            Ok(api::Exported { record: self.1.clone(), history: None })
++        }
++    }
++
++    let reads = Arc::new(Reads::default());
++    let app = SolveApp::new(solidcraft_engine_app::session(), crate::Services::default());
++    let parts: Vec<(ModelBody, Aabb3)> = (0..40_usize)
++        .map(|i| {
++            let size = Vec3::new(10.0 + i as f64, 10.0, 10.0);
++            let record = kernel::box_solid(Vec3::ZERO, size).unwrap().try_record().unwrap().clone();
++            let body = ModelBody::new(format!("Part{i}"), kernel::Body::held(Arc::new(Slow(i, record, reads.clone()))), 1);
++            (body, Aabb3 { min: Vec3::ZERO, max: size })
++        })
++        .collect();
++    let begin = |trees: &mut ground::MeshTrees| -> Vec<_> { parts.iter().map(|(b, bb)| ground::MovedBody::new(&app, b, *bb, trees)).collect() };
++    reads.dragging.store(true, SeqCst);
++
++    let mut trees = ground::MeshTrees::default();
++    let mut moved = begin(&mut trees);
++    ground::measure(&app, moved.iter_mut(), &mut trees);
++    assert!(moved.iter().all(ground::MovedBody::cold), "the boxes of the outlines meanwhile");
++    drop((moved, trees));
++    let began = Instant::now();
++    while ground::meshing(&app) {
++        assert!(began.elapsed() < Duration::from_secs(60), "the thread ends with its drag");
++        std::thread::sleep(Duration::from_millis(1));
++    }
++    let made: std::collections::HashSet<usize> = reads.made.lock().unwrap().iter().map(|(part, _)| *part).collect();
++    assert!(made.len() <= 16, "no more begun once the drag is over: {}", made.len());
++
++    let mut trees = ground::MeshTrees::default();
++    let mut moved = begin(&mut trees);
++    while moved.iter().any(ground::MovedBody::cold) {
++        assert!(began.elapsed() < Duration::from_secs(60), "the next drag's meshes are made");
++        ground::measure(&app, moved.iter_mut(), &mut trees);
++        std::thread::sleep(Duration::from_millis(1));
++    }
++    let most = reads.most.load(SeqCst);
++    assert!((1..=16).contains(&most), "{most} at once");
++    assert!(reads.made.lock().unwrap().iter().all(|(_, by)| *by != std::thread::current().id()), "none on the window thread");
++}
++
+ /// So it stays while a loose part is dragged through the ground in Assemble mode, and while a
+ /// motion study is played as a preview.
+ #[test]
+diff --git a/crates/ui-egui/src/viewport_joint_motions.rs b/crates/ui-egui/src/viewport_joint_motions.rs
+index f97606d0346..d3d12d14df6 100644
+--- a/crates/ui-egui/src/viewport_joint_motions.rs
++++ b/crates/ui-egui/src/viewport_joint_motions.rs
+@@ -333,12 +333,10 @@ impl DragMotions {
+     /// Each moving body's box where its carrier's move has it, again when that has `stepped` or a
+     /// body has got its mesh since.
+     fn place_boxes(&mut self, app: &SolveApp, stepped: bool) {
+-        let mut measured = false;
+-        for b in self.bodies.iter_mut().filter(|b| b.body.cold()) {
+-            b.body.measure(app, &mut self.trees);
+-            measured |= !b.body.cold();
+-        }
+-        if !stepped && !measured {
++        let cold = |bodies: &[Moving]| bodies.iter().filter(|b| b.body.cold()).count();
++        let waited = cold(&self.bodies);
++        super::ground::measure(app, self.bodies.iter_mut().map(|b| &mut b.body), &mut self.trees);
++        if !stepped && cold(&self.bodies) == waited {
+             return;
+         }
+         let moved = |b: &mut Moving| b.body.moved(&self.carriers.get(b.carrier).map_or(IDENTITY, |c| c.delta));
