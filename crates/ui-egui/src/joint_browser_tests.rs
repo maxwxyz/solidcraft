@@ -2281,6 +2281,8 @@ fn a_change_to_another_body_looks_up_no_placed_leader_again() {
 /// In perspective a point is seen along its own line from the eye (#39544). With the eye at (0, -100, 10)
 /// and the view towards the origin, a plate's top face at z = 10 is level with the eye: a line, though the
 /// view's direction is atan(10 / 100) = 5.7° off it. The parallel view in that direction sees it as a face.
+/// The arrowhead at the line is on the face's front edge, where the annotation plane meets it (#46778), and the
+/// dot is where the face was picked.
 #[test]
 fn a_face_level_with_the_eye_is_seen_edge_on_in_perspective_only() {
     use solidcraft_engine::geom::prelude::*;
@@ -2294,18 +2296,18 @@ fn a_face_level_with_the_eye_is_seen_edge_on_in_perspective_only() {
     h.app.cam.pitch = cad_geom::det::atan2(10.0, 100.0);
     h.app.cam.distance = 10100f64.sqrt();
     let (ink, accent) = (solidcraft_theme::Tokens::get().text, solidcraft_theme::Tokens::get().accent);
-    for (perspective, expected) in [(true, "arrowhead"), (false, "dot")] {
+    for (perspective, end, expected) in [(true, [10.0, 0.0, 10.0], "arrowhead"), (false, top, "dot")] {
         h.app.ui.perspective = perspective;
         h.frames(3);
-        assert_eq!(leader_sign(&h, ink, top.into()), Some(expected), "perspective {perspective}");
+        assert_eq!(leader_sign(&h, ink, end.into()), Some(expected), "perspective {perspective}");
         // The tool's preview: of the placed one, then with the face picked again.
         crate::model_gdt::edit(&mut h.app, frame);
         h.frames(3);
-        assert_eq!(leader_sign(&h, accent, top.into()), Some(expected), "its preview, perspective {perspective}");
+        assert_eq!(leader_sign(&h, accent, end.into()), Some(expected), "its preview, perspective {perspective}");
         let face = flat_face(&h, "Plate", [0.0, 0.0, 1.0], top);
         h.app.dialog.as_mut().unwrap().inputs[0].items = vec![face];
         h.frames(3);
-        assert_eq!(leader_sign(&h, accent, top.into()), Some(expected), "the preview with the face picked, perspective {perspective}");
+        assert_eq!(leader_sign(&h, accent, end.into()), Some(expected), "the preview with the face picked, perspective {perspective}");
         assert_eq!(h.app.view_fov() > 0.0, perspective);
         assert!(h.app.cam.eye().dist(Vec3::new(0.0, -100.0, 10.0)) < 1e-9, "the eye stays level with the face");
         h.app.dialog = None;
@@ -2735,11 +2737,13 @@ fn a_frames_leader_leaves_its_side_level_and_meets_its_face() {
         let to = if seen_as_line { at([40.0, 0.0, 5.0]) } else { at([40.0, 10.0, 5.0]) };
         assert!((way[0][0].y - way[0][1].y).abs() < 0.05, "{why}: it leaves level: {way:?}");
         assert_eq!(way[0][0].x > rect.center().x, way[0][1].x > way[0][0].x, "{why}: away from the frame: {way:?}");
-        assert!((to.x > rect.center().x) == (way[0][0].x > rect.center().x), "{why}: on the side the face is on: {way:?}");
         let inner = rect.shrink(0.1);
         let through = way.iter().any(|p| segment_meets_box(pos(p[0]), pos(p[1]), pos(inner.min), pos(inner.max)));
         assert!(!through, "{why}: through its own frame {rect:?}: {way:?}");
         let last = *way.last().unwrap();
+        // It goes to the bend in front of the arrowhead, or to the dot: that says which side it leaves.
+        let toward = if seen_as_line { last[0] } else { to };
+        assert!((toward.x > rect.center().x) == (way[0][0].x > rect.center().x), "{why}: on the side it goes to: {way:?}");
         let grow = crate::model_annotations::pixels_per_mm(proj.rect, h.app.preferences.ui_scale) * 3.5 / 16.0;
         if seen_as_line {
             let arrow = h.shapes.iter().find_map(|s| match &s.shape {
